@@ -114,8 +114,8 @@ ${methods}
         def countHits = repository.getRequiredMethod("countHits", String)
 
         expect:
-        getQuery(search) == 'SELECT article_."id",article_."title",article_."body",article_."author",ts_rank_cd((setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\')),to_tsquery(\'english\',?)) AS mn_score FROM "article" article_ WHERE ((setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\')) @@ to_tsquery(\'english\',?)) ORDER BY ts_rank_cd((setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\')),to_tsquery(\'english\',?)) DESC'
-        getQuery(countHits) == 'SELECT COUNT(*) FROM "article" article_ WHERE ((setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\')) @@ to_tsquery(\'english\',?))'
+        getQuery(search) == 'SELECT article_."id",article_."title",article_."body",article_."author",ts_rank_cd(ts_delete(setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\'),\'mn_gap\'),to_tsquery(\'english\',?)) AS mn_score FROM "article" article_ WHERE (ts_delete(setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\'),\'mn_gap\') @@ to_tsquery(\'english\',?)) ORDER BY ts_rank_cd(ts_delete(setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\'),\'mn_gap\'),to_tsquery(\'english\',?)) DESC'
+        getQuery(countHits) == 'SELECT COUNT(*) FROM "article" article_ WHERE (ts_delete(setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\'),\'mn_gap\') @@ to_tsquery(\'english\',?))'
         converters(countHits) == [PostgresTsQueryConverter.Any.name]
     }
 
@@ -306,8 +306,8 @@ interface PostRepository extends CrudRepository<Post, Long> {
 """)
 
         expect:
-        getQuery(repository.getRequiredMethod("findBySearchAndAuthor", String, String)) == 'SELECT article_."id",article_."title",article_."body",article_."author" FROM "article" article_ WHERE ((setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\')) @@ to_tsquery(\'english\',?) AND article_."author" = ?)'
-        getQuery(repository.getRequiredMethod("countBySearchAll", String)) == 'SELECT COUNT(*) FROM "article" article_ WHERE ((setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\')) @@ to_tsquery(\'english\',?))'
+        getQuery(repository.getRequiredMethod("findBySearchAndAuthor", String, String)) == 'SELECT article_."id",article_."title",article_."body",article_."author" FROM "article" article_ WHERE (ts_delete(setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\'),\'mn_gap\') @@ to_tsquery(\'english\',?) AND article_."author" = ?)'
+        getQuery(repository.getRequiredMethod("countBySearchAll", String)) == 'SELECT COUNT(*) FROM "article" article_ WHERE (ts_delete(setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || setweight(to_tsvector(\'english\',coalesce(article_."body",\'\')),\'D\'),\'mn_gap\') @@ to_tsquery(\'english\',?))'
     }
 
     void "the entity language picks the text search configuration"() {
@@ -448,5 +448,147 @@ interface PlainRepository extends CrudRepository<Plain, Long>, SearchRepository<
         then:
         def e = thrown(RuntimeException)
         e.message.contains("declares no @SearchField properties")
+    }
+
+    void "search(String) of an entity that is not searchable stays a finder by the parameter name"() {
+        given:
+        def repository = buildRepository('test.PersonRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+
+@MappedEntity
+class Person {
+    @Id
+    @GeneratedValue
+    private Long id;
+    private String name;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+}
+
+@JdbcRepository(dialect = Dialect.POSTGRES)
+interface PersonRepository extends CrudRepository<Person, Long> {
+    List<Person> search(String name);
+}
+""")
+
+        expect:
+        getQuery(repository.getRequiredMethod("search", String)).endsWith('WHERE (person_."name" = ?)')
+    }
+
+    void "a search over every field requires a text parameter"() {
+        when:
+        articleRepository("List<Article> findBySearch(Long query);")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("Parameter [java.lang.Long query] of a Search over every search field must be a String")
+    }
+
+    void "a SearchResults text search cannot page a fetch join of a to-many association"() {
+        when:
+        buildRepository('test.ShelfRepository', """
+import io.micronaut.data.annotation.Join;
+import io.micronaut.data.annotation.Relation;
+import io.micronaut.data.annotation.search.SearchField;
+import io.micronaut.data.annotation.search.Searchable;
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.Pageable;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.vector.search.SearchResults;
+
+@MappedEntity
+@Searchable
+class Shelf {
+    @Id
+    @GeneratedValue
+    private Long id;
+    @SearchField
+    private String title;
+    @Relation(value = Relation.Kind.ONE_TO_MANY, mappedBy = "shelf")
+    private List<Chapter> chapters;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+    public List<Chapter> getChapters() { return chapters; }
+    public void setChapters(List<Chapter> chapters) { this.chapters = chapters; }
+}
+
+@MappedEntity
+class Chapter {
+    @Id
+    @GeneratedValue
+    private Long id;
+    private String name;
+    @Relation(Relation.Kind.MANY_TO_ONE)
+    private Shelf shelf;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+    public Shelf getShelf() { return shelf; }
+    public void setShelf(Shelf shelf) { this.shelf = shelf; }
+}
+
+@JdbcRepository(dialect = Dialect.ORACLE)
+interface ShelfRepository extends CrudRepository<Shelf, Long> {
+    @Join("chapters")
+    SearchResults<Shelf> searchByTitleSearch(String q, Pageable pageable);
+}
+""")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("A SearchResults text search cannot fetch join a to-many association and take a Pageable")
+    }
+
+    void "a vector search filtered by a text match records that it scores by distance"() {
+        given:
+        def repository = buildRepository('test.DocRepository', """
+import io.micronaut.data.annotation.search.SearchField;
+import io.micronaut.data.annotation.search.Searchable;
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.vector.FloatVector;
+import io.micronaut.data.model.vector.Vector;
+import io.micronaut.data.model.vector.search.Score;
+import io.micronaut.data.model.vector.search.SearchResults;
+import jakarta.persistence.Column;
+
+@MappedEntity
+@Searchable
+class Doc {
+    @Id
+    @GeneratedValue
+    private Long id;
+    @SearchField
+    private String title;
+    @Column(length = 3)
+    private FloatVector embedding;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+    public FloatVector getEmbedding() { return embedding; }
+    public void setEmbedding(FloatVector embedding) { this.embedding = embedding; }
+}
+
+@JdbcRepository(dialect = Dialect.POSTGRES)
+interface DocRepository extends CrudRepository<Doc, Long> {
+    SearchResults<Doc> searchByTitleSearchAndEmbeddingNear(String q, Vector vector, Score maxDistance);
+    SearchResults<Doc> searchByTitleSearch(String q);
+}
+""")
+        def vectorType = Class.forName("io.micronaut.data.model.vector.Vector")
+        def scoreType = Class.forName("io.micronaut.data.model.vector.search.Score")
+
+        expect:
+        repository.getRequiredMethod("searchByTitleSearchAndEmbeddingNear", String, vectorType, scoreType)
+                .getAnnotation(DataMethod).isTrue(DataMethodQuery.META_MEMBER_VECTOR_SCORE)
+        !repository.getRequiredMethod("searchByTitleSearch", String)
+                .getAnnotation(DataMethod).isTrue(DataMethodQuery.META_MEMBER_VECTOR_SCORE)
     }
 }

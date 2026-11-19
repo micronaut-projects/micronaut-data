@@ -126,6 +126,11 @@ public interface DelegateStoredQuery<E, R> extends StoredQuery<E, R> {
     }
 
     @Override
+    default boolean isVectorScore() {
+        return getStoredQueryDelegate().isVectorScore();
+    }
+
+    @Override
     default boolean isCount() {
         return getStoredQueryDelegate().isCount();
     }
