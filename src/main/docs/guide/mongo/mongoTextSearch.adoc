@@ -43,6 +43,7 @@ The query sets `$language` to the entity's language, which is also the text inde
 |`SearchPrefix` and `SearchFuzzy` |not supported, rejected at compile time
 |Highlighting and query-time boosts |not supported
 |`$text` under `OR` or `NOT` |rejected at compile time, as MongoDB only allows `$text` as a top-level condition
+|Two search keywords in one method, such as `findByTitleSearchAndBodySearch` |rejected at compile time, as MongoDB allows one `$text` per query and searches the whole text index with it
 |`$text` with joins |the `$text` match is moved ahead of the join lookups, as MongoDB requires it in the first stage
 |===
 
