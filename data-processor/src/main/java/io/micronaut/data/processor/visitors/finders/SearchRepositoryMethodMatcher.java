@@ -18,6 +18,7 @@ package io.micronaut.data.processor.visitors.finders;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.annotation.Join;
+import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.intercept.annotation.DataMethod;
 import io.micronaut.data.model.jpa.criteria.PersistentEntityCriteriaBuilder;
 import io.micronaut.data.model.jpa.criteria.PersistentEntityCriteriaQuery;
@@ -36,7 +37,9 @@ import java.util.List;
 /**
  * Matches the {@link SearchRepository} methods {@code search(String)}, {@code search(String, Pageable)}
  * and {@code countHits(String)}, implementing them as if they were named {@code searchBySearch} and
- * {@code countBySearch}: a text match over every {@code @SearchField} property ordered by relevance.
+ * {@code countBySearch}: a text match over every {@code @SearchField} property ordered by relevance. A
+ * {@code search(String)} method that does not return {@code SearchResults} is left to the finder matchers
+ * when the entity is not {@link Searchable}, as {@code search} is a finder prefix as well.
  *
  * @since 5.3.0
  */
@@ -71,6 +74,10 @@ public final class SearchRepositoryMethodMatcher implements MethodMatcher {
                 returnType = returnType.getFirstTypeArgument().orElse(returnType);
             }
             if (!returnType.getName().equals(SearchResults.class.getName())) {
+                if (!matchContext.getRootEntity().hasAnnotation(Searchable.class)) {
+                    // search is a finder prefix too: search(String name) of a plain entity finds by the name property
+                    return null;
+                }
                 throw new ProcessingException(matchContext.getMethodElement(), "A search(String) method must return SearchResults<"
                     + matchContext.getRootEntity().getSimpleName() + ">, optionally inside a reactive type or a CompletionStage, but returns "
                     + matchContext.getReturnType().getName());

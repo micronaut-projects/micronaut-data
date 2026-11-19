@@ -60,6 +60,7 @@ public final class MethodMatchInfo {
     private DataType resultDataType;
     private boolean optionalEmbeddedProjection;
     private boolean scoreOrderedWhenUnsorted;
+    private boolean vectorScore;
     private final List<QueryDefinition> additionalQueries = new ArrayList<>(2);
     private boolean isRawQuery;
     private boolean encodeEntityParameters;
@@ -284,6 +285,24 @@ public final class MethodMatchInfo {
      */
     public boolean isScoreOrderedWhenUnsorted() {
         return scoreOrderedWhenUnsorted;
+    }
+
+    /**
+     * @param vectorScore Whether the projected {@code SearchResults} score is a vector distance
+     * @return this
+     * @since 5.3.0
+     */
+    public MethodMatchInfo vectorScore(boolean vectorScore) {
+        this.vectorScore = vectorScore;
+        return this;
+    }
+
+    /**
+     * @return Whether the projected {@code SearchResults} score is a vector distance
+     * @since 5.3.0
+     */
+    public boolean isVectorScore() {
+        return vectorScore;
     }
 
     public List<QueryDefinition> getAdditionalQueries() {

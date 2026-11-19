@@ -218,6 +218,11 @@ public interface TextSearchDialect {
     enum PostgresTextSearchDialect implements TextSearchDialect {
         INSTANCE;
 
+        /** The positions between the vectors of two search fields, wider than any phrase distance. */
+        private static final int FIELD_GAP = 100;
+        /** The lexeme holding the gap, which a field cannot produce: the parser splits words at the underscore. */
+        private static final String GAP_LEXEME = "mn_gap";
+
         @Override
         public void appendTextMatch(StringBuilder query,
                                     List<Expression<?>> fields,
@@ -268,6 +273,12 @@ public interface TextSearchDialect {
             return ddl.append(");").toString();
         }
 
+        /**
+         * Appends the document vector of the fields. The vectors of several fields are concatenated with a
+         * gap of {@value #FIELD_GAP} positions, a lexeme deleted again afterwards, so that a phrase cannot
+         * match across the end of one field and the start of the next: {@code tsvector || tsvector} would
+         * otherwise place the first word of a field right after the last word of the previous one.
+         */
         private void appendVector(StringBuilder query,
                                   List<Expression<?>> fields,
                                   String language,
@@ -287,11 +298,11 @@ public interface TextSearchDialect {
                                          String language) {
             boolean multiple = fieldRenderers.size() > 1;
             if (multiple) {
-                query.append('(');
+                query.append("ts_delete(");
             }
             for (int i = 0; i < fieldRenderers.size(); i++) {
                 if (i > 0) {
-                    query.append(" || ");
+                    query.append(" || '''").append(GAP_LEXEME).append("'':").append(FIELD_GAP).append("'::tsvector || ");
                 }
                 SearchWeight weight = weights.get(i);
                 if (weight != null) {
@@ -311,7 +322,7 @@ public interface TextSearchDialect {
                 }
             }
             if (multiple) {
-                query.append(')');
+                query.append(",'").append(GAP_LEXEME).append("')");
             }
         }
     }

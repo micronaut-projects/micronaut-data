@@ -16,6 +16,7 @@
 package io.micronaut.data.runtime.operations.internal.sql
 
 import io.micronaut.core.annotation.AnnotationMetadata
+import io.micronaut.data.model.CursoredPageable
 import io.micronaut.data.model.Limit
 import io.micronaut.data.model.Pageable
 import io.micronaut.data.model.Sort
@@ -23,6 +24,8 @@ import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder
 import io.micronaut.data.model.runtime.QueryParameterBinding
 import io.micronaut.data.model.runtime.RuntimePersistentEntity
+import io.micronaut.data.model.runtime.StoredQuery
+import io.micronaut.core.convert.ConversionService
 import io.micronaut.data.model.runtime.convert.PostgresTsQueryConverter
 import io.micronaut.data.runtime.mapper.sql.MappedBook
 import spock.lang.Specification
@@ -60,6 +63,48 @@ class TextSearchScoreOrderSpec extends Specification {
         pageable             | suffix
         Pageable.from(0, 10) | ' LIMIT 10'
         Pageable.unpaged()   | ''
+    }
+
+    void "a search ordered by relevance rejects an unsorted cursored page"() {
+        when:
+        def query = preparedQuery(true)
+        def cursored = CursoredPageable.from(5, Sort.UNSORTED)
+        query.attachPageable(cursored, Limit.of(5, 0), cursored.sort)
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains("cannot be paged with an unsorted cursor")
+    }
+
+    void "a sorted cursored page of a search ordered by relevance is accepted"() {
+        when:
+        def query = preparedQuery(true)
+        def cursored = CursoredPageable.from(5, Sort.of(Sort.Order.asc("title")))
+        query.attachPageable(cursored, Limit.of(5, 0), cursored.sort)
+
+        then:
+        query.query.contains('ORDER BY mapped_book_."title" ASC')
+    }
+
+    void "a vector search filtered by a text match is not a text search"() {
+        given:
+        def text = Stub(QueryParameterBinding) {
+            getParameterConverterClass() >> PostgresTsQueryConverter.Any
+        }
+        StoredQuery<MappedBook, MappedBook> storedQuery = Stub(StoredQuery) {
+            getQuery() >> QUERY
+            getExpandableQueryParts() >> ([QUERY] as String[])
+            getQueryBindings() >> [text]
+            getAnnotationMetadata() >> AnnotationMetadata.EMPTY_METADATA
+            isVectorScore() >> vectorScore
+        }
+
+        expect:
+        new DefaultSqlStoredQuery<>(storedQuery, new RuntimePersistentEntity<MappedBook>(MappedBook), new SqlQueryBuilder(Dialect.POSTGRES),
+                ConversionService.SHARED).isTextSearch() == !vectorScore
+
+        where:
+        vectorScore << [true, false]
     }
 
     void "a text search is recognised by a parameter bound through a text search converter"() {

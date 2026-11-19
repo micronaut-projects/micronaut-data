@@ -45,13 +45,14 @@ public interface SqlStoredQuery<E, R> extends BindableParametersStoredQuery<E, R
 
     /**
      * Whether the query is a full-text search: its compiled parameter metadata binds a parameter through a
-     * {@link TextSearchQueryConverter}. Its {@code SearchResults} score is then a relevance rank, not a vector distance.
+     * {@link TextSearchQueryConverter}, and its score is not a vector distance (see {@link #isVectorScore()}). Its
+     * {@code SearchResults} score is then a relevance rank, not a vector distance.
      *
      * @return true if the query is a full-text search
      * @since 5.3.0
      */
     default boolean isTextSearch() {
-        return hasTextSearchBinding(getQueryBindings());
+        return !isVectorScore() && hasTextSearchBinding(getQueryBindings());
     }
 
     /**

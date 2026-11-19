@@ -736,6 +736,9 @@ public class RepositoryTypeElementVisitor implements TypeElementVisitor<Reposito
             if (methodInfo.isScoreOrderedWhenUnsorted()) {
                 annotationBuilder.member(DataMethodQuery.META_MEMBER_SCORE_ORDER, true);
             }
+            if (methodInfo.isVectorScore()) {
+                annotationBuilder.member(DataMethodQuery.META_MEMBER_VECTOR_SCORE, true);
+            }
 
             addQueryDefinition(methodMatchContext,
                 annotationBuilder,
