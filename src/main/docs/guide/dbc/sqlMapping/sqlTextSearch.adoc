@@ -50,7 +50,7 @@ snippet::example.BookRepository[project-base="doc-examples/jdbc-search-example",
 |`SearchFuzzy` |edit-distance match |not supported, fails at compile time
 |===
 
-On Oracle the same keywords render `CONTAINS` queries: `{a} | {b}`, `{a} & {b}`, `{a b}`, `a% & b%` and `fuzzy(a,60,100)` respectively, so `SearchFuzzy` is available there. A quoted phrase in a `SearchPrefix` search renders `a% b%`, a phrase whose every word is a prefix, as on PostgreSQL.
+On Oracle the same keywords render `CONTAINS` queries: `{a} | {b}`, `{a} & {b}`, `{a b}`, `a% & b%` and `fuzzy({a},60,100)` respectively, so `SearchFuzzy` is available there. A quoted phrase in a `SearchPrefix` search renders `a% b%`, a phrase whose every word is a prefix, as on PostgreSQL. `CONTAINS` only runs on a column with a `CONTEXT` index, which schema generation creates for the `@SearchField` properties, so on Oracle a search keyword after any other property, such as `findByAuthorSearch` for an unannotated `author`, fails the compilation; PostgreSQL searches any text column.
 
 Methods that return `List`, `Page` or a DTO filter by the search without projecting a score, so they are not ordered by relevance. On a `SearchResults` method a `Sort` or `Pageable` with orders replaces the relevance order, and an unsorted one keeps it.
 

@@ -1070,6 +1070,8 @@ public final class MongoQueryBuilder implements QueryBuilder {
         private final PersistentEntity entity;
 
         private final LookupsStage rootLookups;
+        /** The {@code $text} conditions of the query, of which MongoDB accepts one. */
+        private int textMatches;
 
         private QueryState(BaseQueryDefinition baseQueryDefinition, boolean allowJoins) {
             this.allowJoins = allowJoins;
@@ -1588,6 +1590,10 @@ public final class MongoQueryBuilder implements QueryBuilder {
             }
             if (textForbiddenDepth > 0) {
                 throw new UnsupportedOperationException("MongoDB $text cannot be combined with OR or negated: a full-text search must be a top-level condition, joined to the others with AND");
+            }
+            if (++queryState.textMatches > 1) {
+                // a second $text fails on the server with 'Too many text expressions', and $text cannot scope either to its field
+                throw new UnsupportedOperationException("MongoDB $text supports one search predicate per query: it searches the whole text index of the collection, so search several fields with one predicate");
             }
             if (!(queryExpression instanceof BindingParameter bindingParameter)) {
                 throw new IllegalStateException("A full-text search query must be a parameter, got: " + queryExpression);

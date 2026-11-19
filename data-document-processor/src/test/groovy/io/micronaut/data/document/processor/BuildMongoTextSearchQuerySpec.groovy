@@ -81,6 +81,17 @@ ${methods}
         TestUtils.getQuery(repository.getRequiredMethod("countHits", String)) == '[{$match:{$text:{$search:{$mn_qp:0},$language:\'german\'}}},{$count:\'result\'}]'
     }
 
+    void "two search predicates are rejected at compile time"() {
+        when:
+        articleRepository("""
+    List<Article> findByTitleSearchAndBodySearch(String title, String body);
+""")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("MongoDB \$text supports one search predicate per query")
+    }
+
     void "a search under OR or NOT is rejected at compile time"() {
         when:
         articleRepository("""

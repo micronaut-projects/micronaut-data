@@ -344,6 +344,11 @@ public interface TextSearchDialect {
     enum PostgresTextSearchDialect implements TextSearchDialect {
         INSTANCE;
 
+        /** The positions between the vectors of two search fields, wider than any phrase distance. */
+        private static final int FIELD_GAP = 100;
+        /** The lexeme holding the gap, which a field cannot produce: the parser splits words at the underscore. */
+        private static final String GAP_LEXEME = "mn_gap";
+
         @Override
         public void appendTextMatch(StringBuilder query,
                                     List<Expression<?>> fields,
@@ -396,6 +401,12 @@ public interface TextSearchDialect {
             return List.of(ddl.append(");").toString());
         }
 
+        /**
+         * Appends the document vector of the fields. The vectors of several fields are concatenated with a
+         * gap of {@value #FIELD_GAP} positions, a lexeme deleted again afterwards, so that a phrase cannot
+         * match across the end of one field and the start of the next: {@code tsvector || tsvector} would
+         * otherwise place the first word of a field right after the last word of the previous one.
+         */
         private void appendVector(StringBuilder query,
                                   List<Expression<?>> fields,
                                   String language,
@@ -415,11 +426,11 @@ public interface TextSearchDialect {
                                          String language) {
             boolean multiple = fieldRenderers.size() > 1;
             if (multiple) {
-                query.append('(');
+                query.append("ts_delete(");
             }
             for (int i = 0; i < fieldRenderers.size(); i++) {
                 if (i > 0) {
-                    query.append(" || ");
+                    query.append(" || '''").append(GAP_LEXEME).append("'':").append(FIELD_GAP).append("'::tsvector || ");
                 }
                 SearchWeight weight = weights.get(i);
                 if (weight != null) {
@@ -439,7 +450,7 @@ public interface TextSearchDialect {
                 }
             }
             if (multiple) {
-                query.append(')');
+                query.append(",'").append(GAP_LEXEME).append("')");
             }
         }
     }
@@ -466,6 +477,9 @@ public interface TextSearchDialect {
                                     Target target,
                                     Consumer<Expression<?>> appendExpression,
                                     Function<String, Consumer<Expression<?>>> appendParameter) {
+            if (target.jsonColumn() == null) {
+                requireContextIndexes(fields);
+            }
             Labels labels = target.labels();
             int base = labels == null ? 1 : labels.match(fields, queryExpression, labelCount(fields, mode));
             if (fields.size() == 1) {
@@ -487,6 +501,23 @@ public interface TextSearchDialect {
             Consumer<Expression<?>> negated = appendParameter.apply(OracleTextQueryConverter.converterFor(mode, OracleTextQueryConverter.Part.NEGATED));
             appendAnyField(query, fields, base + fields.size(), queryExpression, target, appendExpression, negated);
             query.append("))");
+        }
+
+        /**
+         * {@code CONTAINS} only runs on a column with a {@code CONTEXT} index, which schema generation creates
+         * for the {@code @SearchField} properties only, so a search keyword on any other property is rejected
+         * when the query is built rather than failing with DRG-10599 at its first call. PostgreSQL computes
+         * the vector of any text column and needs no such check.
+         */
+        private static void requireContextIndexes(List<Expression<?>> fields) {
+            for (Expression<?> field : fields) {
+                if (field instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> propertyPath
+                    && !propertyPath.getProperty().getAnnotationMetadata().hasAnnotation(SearchField.class)) {
+                    throw new IllegalArgumentException("Property [" + propertyPath.getPathAsString() + "] of " + propertyPath.getProperty().getOwner().getName()
+                        + " is not a @SearchField property: Oracle Text searches only the columns with a CONTEXT index, "
+                        + "which are created for the @SearchField properties");
+                }
+            }
         }
 
         @Override

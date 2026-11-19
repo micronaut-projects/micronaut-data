@@ -555,6 +555,10 @@ public abstract class AbstractCriteriaMethodMatch implements MethodMatcher.Metho
         if (restriction.getName().equals("Ids")) {
             property = root.id();
         }
+        if ((Object) restriction instanceof Restrictions.Search) {
+            // a search over every field has no property whose type the parameter is checked against
+            parameters = textParameters(parameters, restriction.getName());
+        }
         List<ParameterExpression<Object>> parameterExpressions = provideParams(parameters,
             restriction.getRequiredParameters(),
             restriction.getName(),
@@ -562,6 +566,29 @@ public abstract class AbstractCriteriaMethodMatch implements MethodMatcher.Metho
             property
         );
         return restriction.find(root, cb, parameterExpressions);
+    }
+
+    /**
+     * The parameters of a search over every search field, each of which must be text.
+     */
+    private static Iterator<ParameterElement> textParameters(Iterator<ParameterElement> parameters, String restrictionName) {
+        return new Iterator<>() {
+            @Override
+            public boolean hasNext() {
+                return parameters.hasNext();
+            }
+
+            @Override
+            public ParameterElement next() {
+                ParameterElement parameter = parameters.next();
+                ClassElement type = parameter.getGenericType();
+                if (!TypeUtils.isObjectClass(type) && !type.isAssignable(CharSequence.class)) {
+                    throw new MatchFailedException("Parameter [" + type.getName() + " " + parameter.getName() + "] of a " + restrictionName
+                        + " over every search field must be a String");
+                }
+                return parameter;
+            }
+        };
     }
 
     private <T> List<ParameterExpression<T>> provideParams(Iterator<ParameterElement> parameters,

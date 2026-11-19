@@ -19,7 +19,7 @@ class PostgresSearchIndexDdlSpec extends Specification {
         then:
         statements.size() == 2
         statements[0].startsWith('CREATE TABLE "search_book"')
-        statements[1] == 'CREATE INDEX IF NOT EXISTS "idx_search_book_search" ON "search_book" USING GIN ((setweight(to_tsvector(\'english\',coalesce("title",\'\')),\'A\') || setweight(to_tsvector(\'english\',coalesce("description",\'\')),\'C\')));'
+        statements[1] == 'CREATE INDEX IF NOT EXISTS "idx_search_book_search" ON "search_book" USING GIN (ts_delete(setweight(to_tsvector(\'english\',coalesce("title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || setweight(to_tsvector(\'english\',coalesce("description",\'\')),\'C\'),\'mn_gap\'));'
 
         when:
         def all = builder.buildCreateTableStatements([entity] as RuntimePersistentEntity[])

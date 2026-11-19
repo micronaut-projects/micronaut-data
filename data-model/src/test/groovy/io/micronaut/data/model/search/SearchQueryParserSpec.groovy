@@ -27,6 +27,11 @@ class SearchQueryParserSpec extends Specification {
         "OR coffee OR"                       | [["coffee"]]
         "a - b"                              | [["a", "-", "b"]]
         "  spaced   out  "                   | [["spaced", "out"]]
+        '"micronaut\tdata"'                  | [['"micronaut data"']]
+        '"micronaut\u00A0data"'              | [['"micronaut data"']]
+        '"micronaut \t\u00A0 data "'         | [['"micronaut data"']]
+        "micronaut\u00A0data"                | [["micronaut", "data"]]
+        "micronaut\u202Fdata -\u00A0x"       | [["micronaut", "data", "-", "x"]]
     }
 
     void "terms flattens the groups"() {
