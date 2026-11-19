@@ -128,7 +128,7 @@ public final class SearchQueryParser {
          * @return Whether a character follows the skipped whitespace
          */
         boolean skipWhitespace() {
-            while (position < query.length() && Character.isWhitespace(query.charAt(position))) {
+            while (position < query.length() && isSeparator(query.charAt(position))) {
                 position++;
             }
             return position < query.length();
@@ -142,7 +142,7 @@ public final class SearchQueryParser {
          * Consumes a {@code -} directly followed by a term.
          */
         boolean consumeNegation() {
-            if (peek() == '-' && position + 1 < query.length() && !Character.isWhitespace(query.charAt(position + 1))) {
+            if (peek() == '-' && position + 1 < query.length() && !isSeparator(query.charAt(position + 1))) {
                 position++;
                 return true;
             }
@@ -160,17 +160,50 @@ public final class SearchQueryParser {
             if (end < 0) {
                 end = query.length();
             }
-            String phrase = query.substring(position + 1, end).trim();
+            String phrase = normalizeSeparators(query.substring(position + 1, end));
             position = end + 1;
-            return phrase.isEmpty() ? null : new SearchTerm(phrase, phrase.contains(" "), negated);
+            return phrase.isEmpty() ? null : new SearchTerm(phrase, phrase.indexOf(' ') >= 0, negated);
         }
 
         String readWord() {
             int start = position;
-            while (position < query.length() && !Character.isWhitespace(query.charAt(position))) {
+            while (position < query.length() && !isSeparator(query.charAt(position))) {
                 position++;
             }
             return query.substring(start, position);
         }
+    }
+
+    /**
+     * Whether a character separates words: whitespace, including a tab, or a space character such as the
+     * no-break space, which pasted text can carry and {@link Character#isWhitespace(char)} does not count.
+     *
+     * @param c The character
+     * @return Whether it separates words
+     */
+    static boolean isSeparator(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
+    }
+
+    /**
+     * The words of a phrase separated by single spaces, so that the phrase flag and the word split of every
+     * store converter agree whatever separators the phrase was typed with.
+     */
+    private static String normalizeSeparators(String phrase) {
+        StringBuilder normalized = new StringBuilder(phrase.length());
+        boolean separator = false;
+        for (int i = 0; i < phrase.length(); i++) {
+            char c = phrase.charAt(i);
+            if (isSeparator(c)) {
+                separator = !normalized.isEmpty();
+            } else {
+                if (separator) {
+                    normalized.append(' ');
+                    separator = false;
+                }
+                normalized.append(c);
+            }
+        }
+        return normalized.toString();
     }
 }

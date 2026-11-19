@@ -397,6 +397,11 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                                 int paramIndex) {
         SqlQueryBuilder queryBuilder = sqlStoredQuery.getQueryBuilder();
         if (pageable instanceof CursoredPageable cursored) {
+            if (!cursored.isSorted() && sqlStoredQuery.isScoreOrderedWhenUnsorted()) {
+                // the cursor continues after the sort values of entity properties, which the score is not
+                throw new IllegalArgumentException("A search ordered by relevance cannot be paged with an unsorted cursor: "
+                    + "the cursor sorts by the identifier instead of the score. Use an offset Pageable, or sort the cursored page by entity properties");
+            }
             cursored = enhancePageable(cursored, getPersistentEntity());
             query.append(buildCursorPagination(cursored, paramIndex, tableAlias));
             appendSort(cursored.getSort(), query, queryBuilder, tableAlias);

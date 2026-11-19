@@ -117,6 +117,11 @@ public interface DelegatePreparedQuery<E, R> extends PreparedQuery<E, R>, Delega
         return getPreparedQueryDelegate().isScoreOrderedWhenUnsorted();
     }
 
+    @Override
+    default boolean isVectorScore() {
+        return getPreparedQueryDelegate().isVectorScore();
+    }
+
     @NonNull
     @Override
     default String getQuery() {

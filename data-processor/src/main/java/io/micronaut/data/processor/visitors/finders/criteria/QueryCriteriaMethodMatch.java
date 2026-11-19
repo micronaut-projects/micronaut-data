@@ -148,6 +148,7 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
         Collection<JoinPath> analyzedJoinPaths = ((AbstractPersistentEntityQuery<?, ?>) criteriaQuery)
             .toSelectQueryDefinition().getJoinPaths();
         if (isPageableWithJoins(matchContext, analyzedJoinPaths)) {
+            rejectTextSearchResultsWithJoinPagination(matchContext);
             int pageableParameterIndex = List.of(matchContext.getParameters()).indexOf(paginationParameter);
             return createQueryWithJoinsAndPagination(matchContext, cb, joinSpecs, analyzedJoinPaths, pageableParameterIndex);
         }
@@ -284,6 +285,24 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
         }
 
         return query;
+    }
+
+    /**
+     * A {@code SearchResults} text search cannot be paged through the join pagination subquery: the page
+     * would be cut in a subquery without the relevance order, two blocks away from the text match, and
+     * Oracle rejects a {@code SCORE} outside the block of its {@code CONTAINS} (ORA-29908).
+     */
+    private void rejectTextSearchResultsWithJoinPagination(MethodMatchContext matchContext) {
+        if (!unwrapReactiveReturnType(matchContext.getReturnType()).getName().equals(SearchResults.class.getName())) {
+            return;
+        }
+        List<MethodNameParser.Match> predicateMatches = matches.stream().filter(m -> m.id() == QueryMatchId.PREDICATE).toList();
+        if (predicateMatches.isEmpty() || resolveVectorPredicate(predicateMatches) != null
+            || resolveTextPredicate(matchContext.getRootEntity(), predicateMatches) == null) {
+            return;
+        }
+        throw new MatchFailedException("A SearchResults text search cannot fetch join a to-many association and take a Pageable: "
+            + "the page would be cut in a subquery without the relevance order. Remove the join, or load the association separately");
     }
 
     /**
@@ -633,6 +652,7 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
         PersistentPropertyPath embeddedSelection = findEmbeddedSelection(query);
         boolean dto = result.isDto() && embeddedSelection == null;
         ClassElement declaredReturnType = unwrapReactiveReturnType(matchContext.getReturnType());
+        boolean searchResults = declaredReturnType.getName().equals(SearchResults.class.getName());
         boolean textScoreProjected = applySearchResultsProjectionIfNeeded(matchContext, cb, query, declaredReturnType);
         // the query leaves the order to the Pageable or Sort parameter, which falls back to the score when unsorted
         boolean scoreOrderedWhenUnsorted = textScoreProjected
@@ -658,6 +678,7 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
             .resultDataType(embeddedSelection != null ? DataType.ENTITY : null)
             .optionalEmbeddedProjection(embeddedSelection != null && isOptional(embeddedSelection))
             .scoreOrderedWhenUnsorted(scoreOrderedWhenUnsorted)
+            .vectorScore(searchResults && !textScoreProjected)
             .queryResult(queryResult)
             .countQueryResult(countQueryResult);
     }

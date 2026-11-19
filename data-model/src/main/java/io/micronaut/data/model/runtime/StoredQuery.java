@@ -153,6 +153,18 @@ public interface StoredQuery<E, R> extends Named, StoredDataOperation<R> {
     }
 
     /**
+     * Whether the score a {@code SearchResults} query projects is a vector distance, decided when the query is
+     * compiled: a vector search filtered by a text match, such as {@code searchByTitleSearchAndEmbeddingNear},
+     * still scores by distance. Defaults to false.
+     *
+     * @return Whether the projected score is a vector distance
+     * @since 5.3.0
+     */
+    default boolean isVectorScore() {
+        return false;
+    }
+
+    /**
      * @return Is this a count query.
      */
     boolean isCount();
