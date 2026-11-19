@@ -161,6 +161,15 @@ abstract class AbstractTextSearchSpec extends Specification {
         bookSearchRepository.searchByDescriptionSearchPhrase("systems programming").results()*.entity()*.title == ["The Rust Programming Language"]
     }
 
+    void "a phrase does not match across the end of one field and the start of the next"() {
+        assumeTrue(capabilities().contains(SearchCapability.PHRASE))
+
+        expect: "the title ends with Language and the description starts with Learn"
+        bookSearchRepository.search('"language learn"').results().isEmpty()
+        bookSearchRepository.search('"rust programming"').results()*.entity()*.title == ["The Rust Programming Language"]
+        bookSearchRepository.search("language learn").results()*.entity()*.title == ["The Rust Programming Language"]
+    }
+
     void "SearchPrefix matches the start of words"() {
         assumeTrue(capabilities().contains(SearchCapability.PREFIX))
 
