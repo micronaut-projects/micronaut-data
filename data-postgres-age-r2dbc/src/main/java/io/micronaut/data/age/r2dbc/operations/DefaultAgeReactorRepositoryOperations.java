@@ -49,8 +49,10 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.util.context.ContextView;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -86,21 +88,31 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
      */
     static final String CREATED_SETTING_PREFIX = "micronaut.age_created_";
 
-    private static final Logger LOG = LoggerFactory.getLogger(DefaultAgeReactorRepositoryOperations.class);
     /**
      * Puts the AGE catalog last on the search path, unless it is on it: the agtype operators Cypher writes use
      * resolve through the search path, and ag_catalog goes last so that unqualified DDL run on the same pooled
      * connection later still lands in the first schema of the path.
      */
-    private static final String SEARCH_PATH = "SELECT set_config('search_path', current_setting('search_path') || ', ag_catalog', false)"
-        + " WHERE current_setting('search_path') NOT LIKE '%ag_catalog%'";
-    private static final String JDBC_PARAMETER = "$$, ?)";
-    private static final String R2DBC_PARAMETER = "$$, $1)";
-    private static final String CREATE_GRAPH = "SELECT ag_catalog.create_graph($1)";
-    private static final String SAVEPOINT = "micronaut_age_create_graph";
+    static final String SEARCH_PATH = "SELECT set_config('search_path', concat_ws(', ', nullif(current_setting('search_path'), ''), 'ag_catalog'), false)"
+        + " WHERE 'ag_catalog' <> ALL (current_schemas(false))";
+
+    /**
+     * The prefix of the session settings that record that the indexes of a tenant graph were created on a connection
+     * inside a transaction. Their values work as that of {@link #PREPARED_SETTING} does.
+     */
+    private static final String INDEXED_SETTING = "micronaut.age.indexed.g";
+
+    private static final Logger LOG = LoggerFactory.getLogger(DefaultAgeReactorRepositoryOperations.class);
     private static final int ABSENT = 0;
     private static final int CURRENT_TRANSACTION = 1;
     private static final int COMMITTED = 2;
+    private static final String SESSION_STATE_QUERY = "SELECT CASE WHEN coalesce(current_setting($1, true), '') = '' THEN " + ABSENT
+        + " WHEN coalesce(current_setting($1, true), '') = transaction_timestamp()::text THEN " + CURRENT_TRANSACTION
+        + " ELSE " + COMMITTED + " END";
+    private static final String MARK_SESSION = "SELECT set_config($1, transaction_timestamp()::text, false)";
+    private static final String CREATE_GRAPH = "SELECT ag_catalog.create_graph($1)";
+    private static final String SAVEPOINT = "micronaut_age_create_graph";
+    private static final String INDEX_SAVEPOINT = "micronaut_age_create_indexes";
 
     private final ReactorConnectionOperations<Connection> connectionOperations;
     private final R2dbcReactorTransactionOperations transactionOperations;
@@ -115,33 +127,70 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
      */
     private final Set<Connection> preparedConnections = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
     /**
-     * The creations of graphs outside any transaction that are under way, by graph, which concurrent first
-     * operations share.
-     */
-    private final Map<String, Mono<Void>> graphCreations = new ConcurrentHashMap<>();
-    /**
      * The graphs known to exist for good: created outside a transaction, or seen committed.
      */
     private final Set<String> readyGraphs = ConcurrentHashMap.newKeySet();
+    private final Set<String> configuredGraphs;
+    // An immutable list, replaced whole, so a volatile reference publishes it safely
+    @SuppressWarnings("java:S3077")
+    private volatile List<String> indexStatements = List.of();
 
     DefaultAgeReactorRepositoryOperations(DefaultAgeR2dbcRepositoryOperations operations,
                                           ReactorConnectionOperations<Connection> connectionOperations,
                                           R2dbcReactorTransactionOperations transactionOperations,
                                           JsonMapper jsonMapper,
                                           String defaultGraph,
-                                          @Nullable AgeGraphTenantResolver tenantResolver,
-                                          boolean createExtension,
-                                          boolean createGraph,
-                                          boolean createTenantGraphs) {
+                                          AgeConfiguration configuration,
+                                          @Nullable AgeGraphTenantResolver tenantResolver) {
         super(operations);
         this.connectionOperations = connectionOperations;
         this.transactionOperations = transactionOperations;
         this.jsonMapper = jsonMapper;
         this.defaultGraph = defaultGraph;
+        this.configuredGraphs = configuration.configuredGraphs();
         this.tenantResolver = tenantResolver;
-        this.createExtension = createExtension;
-        this.createGraph = createGraph;
-        this.createTenantGraphs = createTenantGraphs;
+        this.createExtension = configuration.isCreateExtension();
+        this.createGraph = configuration.isCreateGraph();
+        this.createTenantGraphs = configuration.isCreateTenantGraphs();
+    }
+
+    /**
+     * Creates the vertex label tables and indexes of entities in the configured graph, and keeps the statements to
+     * create them in each tenant graph on its first use.
+     *
+     * @param statements The statements built for the entities
+     * @return Completes when the indexes exist
+     */
+    Mono<Void> createIndexes(List<String> statements) {
+        if (statements.isEmpty()) {
+            return Mono.empty();
+        }
+        return Mono.defer(() -> {
+            this.indexStatements = List.copyOf(statements);
+            // A graph used before now has not had these statements run on it
+            this.readyGraphs.clear();
+            return connectionOperations.withConnectionMono(ConnectionDefinition.DEFAULT,
+                status -> prepare(status.getConnection(), defaultGraph).then(createIndexes(status.getConnection(), defaultGraph)));
+        }).onErrorMap(R2dbcException.class, e -> new DataAccessException("Error creating the indexes of graph [" + defaultGraph + "]: " + e.getMessage(), e));
+    }
+
+    private Mono<Void> createIndexes(Connection connection, String graph) {
+        return Flux.fromIterable(indexStatements)
+            .concatMap(sql -> {
+                String forGraph = AgeStatements.forGraph(sql, graph);
+                if (LOG.isDebugEnabled()) {
+                    LOG.debug("Creating an Apache AGE index: {}", forGraph);
+                }
+                return execute(connection, forGraph);
+            })
+            .then();
+    }
+
+    /**
+     * Whether a graph needs the indexes created at startup, which only cover the configured graph.
+     */
+    private boolean hasTenantIndexes(String graph) {
+        return !indexStatements.isEmpty() && !graph.equals(defaultGraph);
     }
 
     /**
@@ -155,7 +204,7 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
         String tenantGraph = ReactorPropagation.findPropagatedContext(context)
             .orElseGet(PropagatedContext::getOrEmpty)
             .propagate(tenantResolver::resolveTenantGraph);
-        return tenantGraph == null ? defaultGraph : AgeStatements.validateTenantGraphName(tenantGraph, defaultGraph);
+        return tenantGraph == null ? defaultGraph : AgeStatements.validateTenantGraphName(tenantGraph, configuredGraphs);
     }
 
     @Override
@@ -255,7 +304,7 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
         }
         return load.then(execute(connection, "LOAD 'age'"))
             .then(execute(connection, SEARCH_PATH))
-            .then(execute(connection, "SELECT set_config('" + PREPARED_SETTING + "', transaction_timestamp()::text, false)"));
+            .then(execute(connection, MARK_SESSION, PREPARED_SETTING));
     }
 
     /**
@@ -263,11 +312,15 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
      * transaction loaded it, or {@link #COMMITTED} when an earlier transaction did
      */
     private static Mono<Integer> preparation(Connection connection) {
-        String setting = "coalesce(current_setting('" + PREPARED_SETTING + "', true), '')";
-        String sql = "SELECT CASE WHEN " + setting + " = '' THEN " + ABSENT
-            + " WHEN " + setting + " = transaction_timestamp()::text THEN " + CURRENT_TRANSACTION
-            + " ELSE " + COMMITTED + " END";
-        return first(connection, sql).defaultIfEmpty(ABSENT);
+        return sessionState(connection, PREPARED_SETTING);
+    }
+
+    /**
+     * @return {@link #ABSENT} when the session does not have the setting, {@link #CURRENT_TRANSACTION} when the current
+     * transaction set it, or {@link #COMMITTED} when an earlier transaction did
+     */
+    private static Mono<Integer> sessionState(Connection connection, String setting) {
+        return first(connection, SESSION_STATE_QUERY, setting).defaultIfEmpty(ABSENT);
     }
 
     /**
@@ -286,35 +339,61 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
 
     /**
      * Creates the graph on the connection of the operation, so that no second connection is needed while the
-     * operation holds one. Outside a transaction the graph is created at once, by one creation that concurrent
-     * operations share. Inside a transaction it is created with the transaction, so that a rollback undoes it and
-     * the next operation creates it again.
+     * operation holds one. Outside a transaction the graph is created at once, on the connection of each first
+     * operation: a creation is not shared between operations, as an operation that is cancelled releases its
+     * connection, and the concurrent creations of the first operations are told apart as those of several instances
+     * are. Inside a transaction it is created with the transaction, so that a rollback undoes it and the next operation
+     * creates it again. The graph is ready once it exists and, for a tenant graph, its indexes do.
      */
     private Mono<Void> ensureGraph(Connection connection, String graph) {
         if (!connection.isAutoCommit()) {
             return ensureGraphInTransaction(connection, graph);
         }
-        return Mono.defer(() -> {
-            Mono<Void> creation = graphCreations.get(graph);
-            if (creation == null) {
-                Mono<Void> created = (mayCreate(graph) ? createGraph(connection, graph) : requireGraph(connection, graph))
-                    .doOnSuccess(ignored -> readyGraphs.add(graph))
-                    // A failed creation is tried again by the next operation
-                    .doFinally(signal -> graphCreations.remove(graph))
-                    .cache();
-                Mono<Void> witness = graphCreations.putIfAbsent(graph, created);
-                creation = witness != null ? witness : created;
-            }
-            return creation;
-        });
+        Mono<Void> exists = mayCreate(graph) ? createGraph(connection, graph) : requireGraph(connection, graph);
+        return exists
+            .then(Mono.defer(() -> hasTenantIndexes(graph) ? createIndexes(connection, graph) : Mono.<Void>empty()))
+            .then(Mono.fromRunnable(() -> readyGraphs.add(graph)));
     }
 
     private Mono<Void> ensureGraphInTransaction(Connection connection, String graph) {
-        return graphState(connection, graph).flatMap(state -> switch (state) {
-            case COMMITTED -> Mono.<Void>fromRunnable(() -> readyGraphs.add(graph));
-            case CURRENT_TRANSACTION -> Mono.<Void>empty();
-            // A savepoint keeps the transaction usable when another transaction creates the graph at the same time
-            default -> !mayCreate(graph) ? Mono.<Void>error(tenantGraphAbsent(graph)) : Mono.from(connection.createSavepoint(SAVEPOINT))
+        return graphState(connection, graph).flatMap(state -> {
+            Mono<Void> exists = state == ABSENT ? createGraphInTransaction(connection, graph) : Mono.empty();
+            return exists.then(Mono.defer(() -> {
+                if (hasTenantIndexes(graph)) {
+                    return createIndexesInTransaction(connection, graph);
+                }
+                return state == COMMITTED ? Mono.<Void>fromRunnable(() -> readyGraphs.add(graph)) : Mono.<Void>empty();
+            }));
+        });
+    }
+
+    /**
+     * Creates the indexes of a tenant graph with the current transaction, once per transaction, with a session setting
+     * that a rollback reverts recording that it did. The graph is only ready once a later transaction of the session
+     * sees that setting committed. An advisory lock makes the first transactions take turns, as the JDBC operations do.
+     */
+    private Mono<Void> createIndexesInTransaction(Connection connection, String graph) {
+        String setting = INDEXED_SETTING + HexFormat.of().formatHex(graph.getBytes(StandardCharsets.UTF_8));
+        return sessionState(connection, setting).flatMap(state -> {
+            if (state == COMMITTED) {
+                readyGraphs.add(graph);
+            }
+            if (state != ABSENT) {
+                return Mono.<Void>empty();
+            }
+            // A savepoint keeps the transaction usable when the indexes cannot be created
+            return Mono.from(connection.createSavepoint(INDEX_SAVEPOINT))
+                .then(Mono.defer(() -> execute(connection, "SELECT pg_advisory_xact_lock(hashtext($1))", setting)))
+                .then(Mono.defer(() -> createIndexes(connection, graph)))
+                .then(Mono.defer(() -> execute(connection, MARK_SESSION, setting)))
+                .then(Mono.defer(() -> Mono.from(connection.releaseSavepoint(INDEX_SAVEPOINT))))
+                .onErrorResume(R2dbcException.class, e -> Mono.from(connection.rollbackTransactionToSavepoint(INDEX_SAVEPOINT)).then(Mono.error(e)));
+        });
+    }
+
+    private Mono<Void> createGraphInTransaction(Connection connection, String graph) {
+        // A savepoint keeps the transaction usable when another transaction creates the graph at the same time
+        return !mayCreate(graph) ? Mono.<Void>error(tenantGraphAbsent(graph)) : Mono.from(connection.createSavepoint(SAVEPOINT))
                 .then(Mono.defer(() -> {
                     LOG.debug("Creating Apache AGE graph [{}]", graph);
                     return execute(connection, CREATE_GRAPH, graph);
@@ -330,7 +409,6 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
                         LOG.debug("Apache AGE graph [{}] was created by another transaction: {}", graph, e.getMessage());
                         return Mono.empty();
                     }));
-        });
     }
 
     /**
@@ -433,9 +511,10 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
         @Override
         public Flux<GraphRecord> stream(String query, Map<String, Object> parameters) {
             String sql = AgeStatements.forGraph(query, graph);
+            int marker = AgeStatements.parameterMarker(sql);
+            boolean takesParameters = marker >= 0;
+            String r2dbcSql = takesParameters ? sql.substring(0, marker) + "$1" + sql.substring(marker + 1) : sql;
             return Flux.defer(() -> {
-                boolean takesParameters = AgeStatements.takesParameters(sql);
-                String r2dbcSql = takesParameters ? sql.replace(JDBC_PARAMETER, R2DBC_PARAMETER) : sql;
                 if (LOG.isTraceEnabled()) {
                     // Parameter values may hold personal data, so they are logged at TRACE only
                     LOG.trace("Executing reactive Cypher on Apache AGE: {} with parameters {}", r2dbcSql, parameters);
@@ -459,7 +538,7 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
                         return new GraphRecord(columns, values);
                     }));
             }).onErrorMap(R2dbcException.class, e -> {
-                String message = "Error executing Cypher query on Apache AGE [" + sql + "]: " + e.getMessage();
+                String message = "Error executing Cypher query on Apache AGE [" + r2dbcSql + "]: " + e.getMessage();
                 return isConcurrentUpdate(e) ? new OptimisticLockException(message, e) : new DataAccessException(message, e);
             });
         }

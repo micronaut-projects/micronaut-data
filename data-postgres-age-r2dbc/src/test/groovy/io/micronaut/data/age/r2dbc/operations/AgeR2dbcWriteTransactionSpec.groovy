@@ -1,6 +1,7 @@
 package io.micronaut.data.age.r2dbc.operations
 
 import io.micronaut.data.connection.reactive.ReactorConnectionOperations
+import io.micronaut.data.graph.runtime.age.AgeConfiguration
 import io.micronaut.data.r2dbc.transaction.R2dbcReactorTransactionOperations
 import io.micronaut.inject.annotation.MutableAnnotationMetadata
 import io.micronaut.json.JsonMapper
@@ -42,7 +43,7 @@ class AgeR2dbcWriteTransactionSpec extends Specification {
                 Flux.empty()
             }
         }
-        def reactive = new DefaultAgeReactorRepositoryOperations(operations, connectionOperations, transactions, jsonMapper, "tck", null, false, false, false)
+        def reactive = new DefaultAgeReactorRepositoryOperations(operations, connectionOperations, transactions, jsonMapper, "tck", new AgeConfiguration(createGraph: false), null)
 
         when:
         reactive.withTransactionMono(metadata, session -> Mono.empty()).block()

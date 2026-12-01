@@ -24,6 +24,8 @@ import java.time.Duration
 @Property(name = "micronaut.data.age.tenant-graphs.globex", value = "reactive_globex_graph")
 @Property(name = "micronaut.data.age.tenant-graphs.legacy", value = "reactive_tck")
 @Property(name = "micronaut.data.age.tenant-graphs.pub", value = "public")
+@Property(name = "micronaut.data.age.tenant-graphs.thief", value = "reactive_reporting")
+@Property(name = "micronaut.data.age.graphs.reporting", value = "reactive_reporting")
 @Property(name = "micronaut.data.age.create-tenant-graphs", value = "true")
 class AgeR2dbcTenantSpec extends Specification {
 
@@ -111,6 +113,7 @@ class AgeR2dbcTenantSpec extends Specification {
         tenant   | graph
         "legacy" | "reactive_tck"
         "pub"    | "public"
+        "thief"  | "reactive_reporting"
     }
 
     void "the tenant is read from the Reactor context when the operation is subscribed to from an asynchronous callback"() {

@@ -19,6 +19,7 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.graph.model.query.PathQueryDefinition;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -41,13 +42,17 @@ public final class AgeStatements {
      */
     public static final String GRAPH_TOKEN = "$__graph";
 
+    private static final String CYPHER_CALL = "SELECT * FROM ag_catalog.cypher('";
+    private static final String GRAPH_END = "', ";
     /**
-     * Separates the Cypher query from the end of a statement.
+     * The parameters that the runtime replaces in a query before it runs, which are not parameters of the query.
      */
-    public static final String CYPHER_END = " $$";
-
-    private static final String CYPHER_START = "', $$ ";
-    private static final String PARAMETER_ARGUMENT = "$$, ?)";
+    private static final List<String> RUNTIME_TOKENS = List.of(
+        PathQueryDefinition.PATH_LIMIT_TOKEN,
+        PathQueryDefinition.MAX_PATH_DEPTH_TOKEN,
+        PathQueryDefinition.PATH_LEFT_TOKEN,
+        PathQueryDefinition.PATH_RIGHT_TOKEN
+    );
     private static final Pattern ALIAS = Pattern.compile("(?is)^(.*\\S)\\s+AS\\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)$");
     private static final Pattern PARAMETER = Pattern.compile("\\$([A-Za-z_][A-Za-z0-9_]*)");
     /**
@@ -57,6 +62,8 @@ public final class AgeStatements {
     private static final Pattern GRAPH_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Set<String> RESERVED_SCHEMAS = Set.of("public", "ag_catalog", "information_schema");
     private static final String DOLLAR_QUOTE = "$$";
+    private static final String TAGGED_QUOTE = "cypher";
+    private static final String DISTINCT = "DISTINCT";
     private static final String RESULT_COLUMN = "result";
 
     private AgeStatements() {
@@ -64,20 +71,21 @@ public final class AgeStatements {
 
     /**
      * Wraps a Cypher query in a call to {@code cypher()}. The statement takes the parameter map as its single SQL
-     * parameter when the query refers to parameters.
+     * parameter when the query refers to parameters. The query is quoted with {@code $$}, or with a tagged dollar
+     * quote such as {@code $cypher$} when it contains {@code $$}, in a string literal for example. A semicolon that
+     * ends the query is left out, as {@code cypher()} runs a single query.
      *
      * @param cypher The Cypher query
      * @return The SQL statement
      * @throws IllegalArgumentException if Apache AGE cannot run the query
      */
     public static String wrap(String cypher) {
-        if (cypher.contains(DOLLAR_QUOTE)) {
-            throw new IllegalArgumentException("A Cypher query for Apache AGE cannot contain $$");
-        }
-        List<String> columns = returnColumns(cypher);
-        StringBuilder sql = new StringBuilder("SELECT * FROM ag_catalog.cypher('")
-            .append(GRAPH_TOKEN).append(CYPHER_START).append(cypher).append(CYPHER_END);
-        if (hasParameters(cypher)) {
+        String query = withoutFinalSemicolon(cypher);
+        String quote = dollarQuote(query);
+        List<String> columns = returnColumns(query);
+        StringBuilder sql = new StringBuilder(CYPHER_CALL)
+            .append(GRAPH_TOKEN).append(GRAPH_END).append(quote).append(' ').append(query).append(' ').append(quote);
+        if (hasParameters(query)) {
             sql.append(", ?");
         }
         sql.append(") AS (");
@@ -98,7 +106,23 @@ public final class AgeStatements {
      * @return Whether the statement takes the parameter map
      */
     public static boolean takesParameters(String statement) {
-        return statement.contains(PARAMETER_ARGUMENT);
+        return parameterMarker(statement) >= 0;
+    }
+
+    /**
+     * The offset of the {@code ?} that stands for the parameter map in a statement, which a driver with other
+     * parameter markers replaces.
+     *
+     * @param statement A statement built by {@link #wrap(String)}
+     * @return The offset, or -1 if the statement takes no parameters
+     */
+    public static int parameterMarker(String statement) {
+        int end = cypherEnd(statement);
+        if (end < 0) {
+            return -1;
+        }
+        int marker = end + 1 + quote(statement).length() + 2;
+        return statement.startsWith(", ?)", marker - 2) ? marker : -1;
     }
 
     /**
@@ -106,16 +130,57 @@ public final class AgeStatements {
      * @return The offset of the Cypher query in the statement, or -1 if it is not a statement
      */
     public static int cypherStart(String statement) {
-        int index = statement.indexOf(CYPHER_START);
-        return index < 0 ? -1 : index + CYPHER_START.length();
+        int quoteStart = quoteStart(statement);
+        return quoteStart < 0 ? -1 : quoteStart + quote(statement).length() + 1;
     }
 
     /**
      * @param statement A statement built by {@link #wrap(String)}
-     * @return The offset just after the Cypher query in the statement
+     * @return The offset just after the Cypher query in the statement, or -1 if it is not a statement
      */
     public static int cypherEnd(String statement) {
-        return statement.lastIndexOf(CYPHER_END);
+        return quoteStart(statement) < 0 ? -1 : statement.lastIndexOf(" " + quote(statement));
+    }
+
+    /**
+     * The offset of the dollar quote that opens the Cypher query of a statement: the graph name before it, the token
+     * or a validated name, holds no quote.
+     */
+    private static int quoteStart(String statement) {
+        if (!statement.startsWith(CYPHER_CALL)) {
+            return -1;
+        }
+        int graphEnd = statement.indexOf(GRAPH_END, CYPHER_CALL.length());
+        int quoteStart = graphEnd + GRAPH_END.length();
+        return graphEnd < 0 || !statement.startsWith("$", quoteStart) ? -1 : quoteStart;
+    }
+
+    /**
+     * The dollar quote of the Cypher query of a statement, such as {@code $$}.
+     */
+    private static String quote(String statement) {
+        int start = quoteStart(statement);
+        return statement.substring(start, statement.indexOf('$', start + 1) + 1);
+    }
+
+    /**
+     * {@code $$}, unless the query contains it, else a tagged quote that the query does not contain.
+     */
+    private static String dollarQuote(String query) {
+        if (!query.contains(DOLLAR_QUOTE)) {
+            return DOLLAR_QUOTE;
+        }
+        String quote = "$" + TAGGED_QUOTE + "$";
+        for (int i = 1; query.contains(quote); i++) {
+            quote = "$" + TAGGED_QUOTE + i + "$";
+        }
+        return quote;
+    }
+
+    private static String withoutFinalSemicolon(String cypher) {
+        String masked = mask(cypher);
+        int end = masked.stripTrailing().length();
+        return end > 0 && masked.charAt(end - 1) == ';' ? cypher.substring(0, end - 1) : cypher;
     }
 
     /**
@@ -127,7 +192,7 @@ public final class AgeStatements {
      * @return The statement to run
      */
     public static String forGraph(String statement, String graph) {
-        int cypher = statement.indexOf(CYPHER_START);
+        int cypher = quoteStart(statement);
         // A statement without Cypher, such as one that creates an index, is written by the query builder
         return cypher < 0 ? statement.replace(GRAPH_TOKEN, graph) : statement.substring(0, cypher).replace(GRAPH_TOKEN, graph) + statement.substring(cypher);
     }
@@ -161,13 +226,27 @@ public final class AgeStatements {
      * @since 5.3.0
      */
     public static String validateTenantGraphName(String graph, String defaultGraph) {
+        return validateTenantGraphName(graph, Set.of(defaultGraph));
+    }
+
+    /**
+     * Checks the graph of a tenant can be written into a statement and is that tenant's own: a tenant cannot share a
+     * configured graph, that of any data source, or a schema of the database that is not a graph.
+     *
+     * @param graph            The graph name
+     * @param configuredGraphs The configured graphs of the data sources, used when there is no tenant
+     * @return The graph name
+     * @throws IllegalArgumentException if the name is not a valid identifier, or is reserved
+     * @since 5.3.0
+     */
+    public static String validateTenantGraphName(String graph, Collection<String> configuredGraphs) {
         validateGraphName(graph);
         String lowerCase = graph.toLowerCase(Locale.ROOT);
         if (RESERVED_SCHEMAS.contains(lowerCase) || lowerCase.startsWith("pg_")) {
             throw new IllegalArgumentException("Apache AGE graph name [" + graph + "] of a tenant is a reserved schema of the database");
         }
-        if (graph.equals(defaultGraph)) {
-            throw new IllegalArgumentException("Apache AGE graph name [" + graph + "] of a tenant is that of the configured graph");
+        if (configuredGraphs.contains(graph)) {
+            throw new IllegalArgumentException("Apache AGE graph name [" + graph + "] of a tenant is that of a configured graph");
         }
         return graph;
     }
@@ -175,12 +254,24 @@ public final class AgeStatements {
     private static boolean hasParameters(String cypher) {
         Matcher matcher = PARAMETER.matcher(mask(cypher));
         while (matcher.find()) {
-            // The path limit is replaced before the statement runs
-            if (!PathQueryDefinition.PATH_LIMIT_TOKEN.equals(matcher.group())) {
+            if (!isRuntimeToken(matcher.group())) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Whether a parameter is a token the runtime replaces before the statement runs: a path limit, the configured
+     * maximum depth, the direction of a path, or the depth of a criterion, which the token is followed by.
+     */
+    private static boolean isRuntimeToken(String parameter) {
+        if (RUNTIME_TOKENS.contains(parameter)) {
+            return true;
+        }
+        String depth = PathQueryDefinition.CRITERIA_DEPTH_TOKEN;
+        return parameter.startsWith(depth) && parameter.length() > depth.length()
+            && parameter.substring(depth.length()).chars().allMatch(Character::isDigit);
     }
 
     /**
@@ -206,15 +297,17 @@ public final class AgeStatements {
             }
         }
         String items = withoutOuterComments(cypher.substring(start, end));
-        if (items.toUpperCase(Locale.ENGLISH).startsWith("DISTINCT ")) {
-            items = withoutOuterComments(items.substring("DISTINCT ".length()));
-        }
-        if (items.equals("*")) {
-            throw new IllegalArgumentException("RETURN * is not supported with Apache AGE, name the returned columns");
+        String maskedItems = mask(items);
+        if (maskedItems.toUpperCase(Locale.ENGLISH).startsWith(DISTINCT)
+            && (maskedItems.length() == DISTINCT.length() || !isNameCharacter(maskedItems.charAt(DISTINCT.length())))) {
+            items = withoutOuterComments(items.substring(DISTINCT.length()));
         }
         List<String> columns = new ArrayList<>();
         for (String item : splitTopLevel(items, mask(items))) {
             String trimmed = withoutOuterComments(item);
+            if (trimmed.equals("*")) {
+                throw new IllegalArgumentException("RETURN * is not supported with Apache AGE, name the returned columns");
+            }
             Matcher matcher = ALIAS.matcher(mask(trimmed));
             if (matcher.matches()) {
                 String alias = trimmed.substring(matcher.start(2), matcher.end(2));

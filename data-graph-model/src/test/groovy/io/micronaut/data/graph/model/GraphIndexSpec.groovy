@@ -1,7 +1,9 @@
 package io.micronaut.data.graph.model
 
 import io.micronaut.data.graph.model.query.builder.entities.Catalogue
+import io.micronaut.data.graph.model.query.builder.AgeCypherQueryBuilder
 import io.micronaut.data.graph.model.query.builder.entities.Note
+import io.micronaut.data.graph.model.query.builder.entities.Ticket
 import io.micronaut.data.model.runtime.RuntimePersistentEntity
 import spock.lang.Specification
 
@@ -45,6 +47,26 @@ class GraphIndexSpec extends Specification {
     void "an index on the version property is created"() {
         expect:
         GraphIndex.of(new RuntimePersistentEntity<>(Catalogue)).find { it.properties() == ['version'] }?.name() == 'Catalogue_version_index'
+    }
+
+    void "an index declared on an assigned identifier names its unique index"() {
+        expect:
+        GraphIndex.of(new RuntimePersistentEntity<>(Ticket)).find { it.properties() == ['number'] } ==
+            new GraphIndex('ticket_number_key', 'Ticket', ['number'], true)
+    }
+
+    void "an index statement of Apache AGE is quoted with a tag its names do not contain"() {
+        when:
+        def statements = new AgeCypherQueryBuilder().buildCreateIndexStatements(new RuntimePersistentEntity<>(Ticket))
+        def seat = statements.find { it.contains('seat $do$ index') }
+
+        then: "the block of the index whose name holds \$do\$ ends at its own tag only"
+        seat.startsWith('DO $do1$ BEGIN BEGIN CREATE INDEX IF NOT EXISTS "seat $do$ index" ON "$__graph"."Ticket"')
+        seat.endsWith(' END $do1$')
+        seat.indexOf('$do1$', 'DO $do1$'.length()) == seat.length() - '$do1$'.length()
+
+        and: "the others keep the plain tag"
+        statements.findAll { it != seat }.every { it.startsWith('DO $do$ ') && it.endsWith(' $do$') }
     }
 
     private static int length(String name) {

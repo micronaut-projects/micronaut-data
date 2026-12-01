@@ -32,7 +32,8 @@ import java.util.zip.CRC32;
 
 /**
  * An index on the properties of the nodes with a label, declared with {@link Index} on a node entity or one of its
- * properties. An assigned identifier is indexed as unique.
+ * properties. An assigned identifier is indexed as unique, with the name of an {@link Index} declared on it. An
+ * identifier the database generates is not a property, so an {@link Index} on it is ignored.
  *
  * @param name       The name of the index
  * @param label      The label of the indexed nodes
@@ -64,7 +65,10 @@ public record GraphIndex(String name, String label, List<String> properties, boo
         Map<List<String>, GraphIndex> indexes = new LinkedHashMap<>();
         PersistentProperty identity = entity.getIdentity();
         if (identity != null && !GraphEntities.isNativeId(identity)) {
-            add(indexes, label, "", List.of(GraphEntities.propertyName(identity)), true);
+            // An assigned identifier is unique, whether or not its @Index says so, and takes the name the @Index declares
+            AnnotationValue<Index> index = identity.getAnnotationMetadata().getAnnotation(Index.class);
+            String name = index == null ? "" : index.stringValue("name").orElse("");
+            add(indexes, label, name, List.of(GraphEntities.propertyName(identity)), true);
         }
         List<AnnotationValue<Index>> declared = entity.findAnnotation(Indexes.class)
             .map(values -> values.getAnnotations(AnnotationMetadata.VALUE_MEMBER, Index.class))

@@ -148,9 +148,9 @@ public class AgeCypherQueryBuilder extends CypherQueryBuilder {
         List<String> statements = new ArrayList<>();
         String labelExists = "SELECT 1 FROM ag_catalog.ag_label l JOIN ag_catalog.ag_graph g ON l.graph = g.graphid"
             + " WHERE g.name = '" + AgeStatements.GRAPH_TOKEN + "' AND l.name = " + labelLiteral;
-        statements.add("DO $do$ BEGIN IF NOT EXISTS (" + labelExists + ") THEN "
+        statements.add(doBlock("BEGIN IF NOT EXISTS (" + labelExists + ") THEN "
             + unlessCreatedMeanwhile("PERFORM ag_catalog.create_vlabel('" + AgeStatements.GRAPH_TOKEN + "', " + labelLiteral + ")", labelExists)
-            + " END IF; END $do$");
+            + " END IF; END"));
         for (GraphIndex index : indexes) {
             String indexExists = "SELECT 1 FROM pg_catalog.pg_indexes WHERE schemaname = '" + AgeStatements.GRAPH_TOKEN + "' AND indexname = " + sqlLiteral(index.name());
             StringBuilder sql = new StringBuilder("CREATE ");
@@ -166,9 +166,21 @@ public class AgeCypherQueryBuilder extends CypherQueryBuilder {
                 String key = "\"" + index.properties().get(i).replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
                 sql.append("ag_catalog.agtype_access_operator(properties, ").append(sqlLiteral(key)).append("::agtype)");
             }
-            statements.add("DO $do$ BEGIN " + unlessCreatedMeanwhile(sql.append(')').toString(), indexExists) + " END $do$");
+            statements.add(doBlock("BEGIN " + unlessCreatedMeanwhile(sql.append(')').toString(), indexExists) + " END"));
         }
         return statements;
+    }
+
+    /**
+     * An anonymous block, dollar quoted with a tag that its body does not contain: the names of labels and indexes
+     * are quoted for SQL, but a dollar quote ends at its tag wherever the tag appears.
+     */
+    private static String doBlock(String body) {
+        String tag = "$do$";
+        for (int i = 1; body.contains(tag); i++) {
+            tag = "$do" + i + "$";
+        }
+        return "DO " + tag + " " + body + " " + tag;
     }
 
     private static String unlessCreatedMeanwhile(String statement, String exists) {
