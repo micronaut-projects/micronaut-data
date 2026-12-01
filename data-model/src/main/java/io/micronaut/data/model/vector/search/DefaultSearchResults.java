@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.model.vector.search;
 
+import org.jspecify.annotations.Nullable;
 import io.micronaut.core.annotation.Experimental;
 
 import java.util.List;
@@ -52,7 +53,7 @@ record DefaultSearchResults<T>(List<SearchResult<T>> results, long totalHits) im
     }
 
     @Override
-    public boolean equals(Object obj) {
+    public boolean equals(@Nullable Object obj) {
         if (!(obj instanceof DefaultSearchResults<?> other)) {
             return false;
         }

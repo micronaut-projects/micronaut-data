@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.search.document.runtime;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.operations.RepositoryOperations;
 
 /**
@@ -22,6 +23,7 @@ import io.micronaut.data.operations.RepositoryOperations;
  *
  * @since 5.3.0
  */
+@Experimental
 public interface DocumentSearchRepositoryOperations extends RepositoryOperations {
 
     /**

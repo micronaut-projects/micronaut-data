@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.search.document.runtime;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.exceptions.DataAccessException;
 import org.jspecify.annotations.Nullable;
 
@@ -32,6 +33,7 @@ import java.util.List;
  *
  * @since 5.3.0
  */
+@Experimental
 public final class BulkIndexException extends DataAccessException {
 
     private final transient List<@Nullable String> ids;

@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.search.elasticsearch.annotation;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.context.annotation.AliasFor;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.RepositoryConfiguration;
@@ -42,6 +43,7 @@ import java.lang.annotation.Target;
 @Target({ElementType.ANNOTATION_TYPE, ElementType.TYPE})
 @Documented
 @Repository
+@Experimental
 public @interface ElasticsearchRepository {
 
     /**

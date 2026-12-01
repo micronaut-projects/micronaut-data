@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.search.document.runtime;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
 import org.jspecify.annotations.Nullable;
 
@@ -29,6 +30,7 @@ import java.util.Map;
  *
  * @since 5.3.0
  */
+@Experimental
 public interface SearchTransport {
 
     /**

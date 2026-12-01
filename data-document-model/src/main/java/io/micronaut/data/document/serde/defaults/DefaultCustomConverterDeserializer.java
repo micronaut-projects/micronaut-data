@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.document.serde.defaults;
 
+import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.type.Argument;
 import io.micronaut.data.annotation.MappedProperty;
@@ -38,6 +39,7 @@ import java.io.IOException;
  * @author Denis Stepanov
  * @since 3.9.0
  */
+@Internal
 @Singleton
 final class DefaultCustomConverterDeserializer implements CustomConverterDeserializer, CustomizableDeserializer<Object> {
 
