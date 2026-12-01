@@ -281,6 +281,20 @@ class FakeClientTransportSpec extends Specification {
         driver = driver(kind)
     }
 
+    @Unroll("#kind get without source")
+    void "a found document without a _source reads as an empty document"() {
+        given: "an index whose mapping disables _source"
+        driver.fake.answer(GetRequest, '{"_index":"books","_id":"1","_version":2,"found":true}')
+
+        expect:
+        driver.get("books", "1") == [:]
+        driver.getHit("books", "1").source == [:]
+
+        where:
+        kind << KINDS
+        driver = driver(kind)
+    }
+
     @Unroll("#kind get")
     void "get and getHit read a found document"() {
         given:

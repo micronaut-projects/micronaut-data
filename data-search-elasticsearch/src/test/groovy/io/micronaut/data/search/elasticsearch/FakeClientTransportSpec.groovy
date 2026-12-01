@@ -590,6 +590,20 @@ class FakeClientTransportSpec extends Specification {
         "async" | asyncAsBlocking
     }
 
+    void "a found document without a _source reads as an empty document (#name)"() {
+        given: "an index whose mapping disables _source"
+        fake.respond("es/get", """{"_index":"$INDEX","_id":"k1","_version":5,"_seq_no":4,"_primary_term":1,"found":true}""")
+
+        expect:
+        transport.get(INDEX, "k1") == [:]
+        transport.getHit(INDEX, "k1").source == [:]
+
+        where:
+        name    | transport
+        "sync"  | sync
+        "async" | asyncAsBlocking
+    }
+
     void "a failed bulk item is a DataAccessException (#name)"() {
         given:
         fake.respond("es/bulk", """{"took":4,"errors":true,"items":[
