@@ -244,7 +244,7 @@ public final class SearchQuery {
     }
 
     @Override
-    public boolean equals(Object o) {
+    public boolean equals(@Nullable Object o) {
         if (!(o instanceof SearchQuery that)) {
             return false;
         }

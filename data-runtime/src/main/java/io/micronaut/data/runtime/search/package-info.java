@@ -18,4 +18,7 @@
  *
  * @since 5.3.0
  */
+@NullMarked
 package io.micronaut.data.runtime.search;
+
+import org.jspecify.annotations.NullMarked;

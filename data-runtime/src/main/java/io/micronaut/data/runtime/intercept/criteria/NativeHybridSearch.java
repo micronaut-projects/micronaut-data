@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.runtime.intercept.criteria;
 
+import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.search.SearchQuery;
 
@@ -26,6 +27,7 @@ import io.micronaut.data.model.search.SearchQuery;
  *
  * @since 5.3.0
  */
+@Internal
 public interface NativeHybridSearch {
 
     /**

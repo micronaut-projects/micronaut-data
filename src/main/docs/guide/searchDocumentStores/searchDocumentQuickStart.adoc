@@ -1,6 +1,4 @@
-Micronaut Data can use Elasticsearch or OpenSearch as a store: entities are indexed as documents, repositories offer the usual CRUD, paging and derived finders, and full-text search is a first-class repository feature. Both stores share one implementation in `micronaut-data-search-document`; the client modules differ only in the transport.
-
-NOTE: Elasticsearch and OpenSearch support is experimental.
+This section sets up an Elasticsearch or OpenSearch store and a first repository.
 
 == Dependencies
 
@@ -8,19 +6,19 @@ For Elasticsearch, add the Micronaut Data Elasticsearch module, which pulls in h
 
 dependency:io.micronaut.data:micronaut-data-search-elasticsearch[]
 
-For OpenSearch, add the OpenSearch module together with a https://micronaut-projects.github.io/micronaut-opensearch/latest/guide/[Micronaut OpenSearch] transport, for example `micronaut-opensearch-httpclient5`:
+For OpenSearch, add the OpenSearch module together with a https://micronaut-projects.github.io/micronaut-opensearch/latest/guide/[Micronaut OpenSearch] transport, for example the Apache HttpClient 5 transport:
 
 dependency:io.micronaut.data:micronaut-data-search-opensearch[]
+
+dependency:io.micronaut.opensearch:micronaut-opensearch-httpclient5[]
 
 Use one of the two modules per application. Each registers its blocking and its async transport under the name `default`, which the repositories select, so with both on the classpath there are two `default` transports and injecting a repository fails with a `NonUniqueBeanException`.
 
 Entities are serialised with Micronaut Serialization, so compile them with the document annotation processor, which marks `@MappedEntity` classes serialisable, and add the search module to the processor path so the repository query builder is found:
 
-[source,groovy]
-----
-annotationProcessor("io.micronaut.data:micronaut-data-document-processor")
-annotationProcessor("io.micronaut.data:micronaut-data-search-document")
-----
+dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotationProcessor"]
+
+dependency:io.micronaut.data:micronaut-data-search-document[scope="annotationProcessor"]
 
 Configure the client of the store you use, for example:
 
@@ -50,21 +48,16 @@ snippet::example.BookRepository[project-base="doc-examples/elasticsearch-search-
 <2> `Search` after a property matches that property only, as a `simple_query_string` on the field.
 <3> A `search` method returning `SearchResults` carries the `_score` of each hit and sorts by it.
 <4> `SearchPhrase` requires the terms adjacent and in order.
-<5> Search keywords combine with any other predicate in a `bool` query.
+<5> `SearchPrefix` matches every term as a prefix, for search-as-you-type.
+<6> Search keywords combine with any other predicate in a `bool` query.
 
 == Configuration
 
-|===
-|Property |Default |Purpose
+The `micronaut.data.search` properties apply to every Elasticsearch and OpenSearch repository of the application:
 
-|`micronaut.data.search.index-prefix` | |Prefix added to every index name, for per-environment indexes
-|`micronaut.data.search.refresh` |`WAIT_FOR` |Refresh policy of writes: `NONE`, `WAIT_FOR` or `TRUE`. `WAIT_FOR` makes a saved entity searchable before `save` returns
-|`micronaut.data.search.create-indexes` |`true` |Create the index of every entity a document repository stores, and of every `@Searchable` entity no other repository stores, on startup when it does not exist
-|`micronaut.data.search.max-results` |`10000` |The most hits a query without a `Pageable` or limit fetches, including a `@Query` body or a `SearchQueryExecutor` search without a `size`; it is also the `k` of a vector search without a limit, up to 10,000
-|`micronaut.data.search.unique-result-on-find-one` |`false` |Whether a query for one entity throws `NonUniqueResultException` when it matches several documents, as Jakarta Data requires, instead of returning the first hit; it costs a second hit per query
-|`micronaut.data.search.schema-generate` |`CREATE` |What happens to the indexes on startup: `CREATE` creates the missing ones, `CREATE_DROP` drops and recreates every index, deleting its documents, and `NONE` leaves them alone. `create-indexes: false` is the same as `NONE`
-|`micronaut.data.search.bulk-size` |`1000` |Largest number of documents `saveAll` sends in one bulk request; a larger batch is sent as several requests in sequence
-|===
+include::{includedir}configurationProperties/io.micronaut.data.search.document.conf.DocumentSearchConfiguration.adoc[]
+
+`refresh` defaults to `WAIT_FOR`, which makes a saved entity searchable before `save` returns. `schema-generate` defaults to `CREATE`, which creates the missing indexes on startup: the index of every entity a document repository stores, and of every `@Searchable` entity that no SQL or MongoDB repository stores. `CREATE_DROP` drops and recreates every index, deleting its documents, and `NONE`, or `create-indexes: false`, leaves the indexes alone. `max-results`, 10,000 by default, is the most hits a query without a `Pageable` or limit fetches, including a `@Query` body or a `SearchQueryExecutor` search without a `size`, and the `k` of a vector search without a limit. `bulk-size`, 1,000 by default, is the largest number of documents `saveAll` sends in one bulk request.
 
 Every request names the index of its entity, so with `schema-generate: NONE` the indexes must exist: a query, count or delete against a missing index, for example after a typo in `index-prefix` or a `SearchIndexOperations.drop`, fails with a `DataAccessException` from the store's `index_not_found_exception` rather than returning no results.
 

@@ -1,4 +1,7 @@
 === Micronaut Data 5.3
+- Full-text search: api:data.repository.SearchRepository[] and its reactive, async and Kotlin coroutine variants, the `Search`, `SearchAll`, `SearchPhrase`, `SearchPrefix` and `SearchFuzzy` keywords, api:data.model.search.SearchQuery[], highlighting and hybrid text and vector search, on <<sqlTextSearch, PostgreSQL and Oracle>> (JDBC and R2DBC) and <<mongoTextSearch, MongoDB>>
+- Experimental <<searchDocumentStores, Elasticsearch and OpenSearch>> repositories
+- The experimental `SearchResult` record has a fourth component holding the highlights, which <<breaks, breaks record patterns>> written against the three components
 - A `null` entity argument to a repository method is <<breaks, rejected with `IllegalArgumentException`>>, like a `null` ID
 - The unused `DataAccessResourceFailureException` and `TransactionManagerConfiguration` are deprecated for removal
 

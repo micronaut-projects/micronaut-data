@@ -63,4 +63,11 @@ class BookRepositorySpec implements ElasticsearchTestPropertyProvider {
         assertEquals(2, bookRepository.findByTitleSearchPrefix("coff").size());
         assertEquals(1, bookRepository.findBySearchAndAuthor("coffee", "Bean").size());
     }
+
+    @Test
+    void nativeQuery() {
+        SearchResults<Book> results = bookRepository.titleMatchesBy("coffee", "Roast");
+        assertEquals(1, results.results().size());
+        assertEquals("The Coffee Roaster", results.results().get(0).entity().title());
+    }
 }

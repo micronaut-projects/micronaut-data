@@ -117,7 +117,7 @@ public final class TextMatchOptions {
     }
 
     @Override
-    public boolean equals(Object o) {
+    public boolean equals(@Nullable Object o) {
         return o instanceof TextMatchOptions that && fuzziness == that.fuzziness && boosts.equals(that.boosts)
             && Objects.equals(language, that.language);
     }

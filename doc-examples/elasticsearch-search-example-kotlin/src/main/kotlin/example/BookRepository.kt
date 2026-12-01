@@ -1,5 +1,6 @@
 package example
 
+import io.micronaut.data.annotation.Query
 import io.micronaut.data.search.elasticsearch.annotation.ElasticsearchRepository
 import io.micronaut.data.model.vector.search.SearchResults
 import io.micronaut.data.repository.CrudRepository
@@ -18,5 +19,12 @@ interface BookRepository : CrudRepository<Book, String>, SearchRepository<Book, 
     fun findByTitleSearchPrefix(query: String): List<Book> // <5>
 
     fun findBySearchAndAuthor(query: String, author: String): List<Book> // <6>
+    // end::repository[]
+
+    // tag::native[]
+    @Query("""{"query": {"bool": {"must": {"match": {"title": ":title"}}, "filter": {"term": {"author": ":author"}}}}}""")
+    fun titleMatchesBy(title: String, author: String): SearchResults<Book>
+    // end::native[]
+    // tag::repository[]
 }
 // end::repository[]

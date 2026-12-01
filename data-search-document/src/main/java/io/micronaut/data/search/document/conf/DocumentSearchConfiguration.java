@@ -16,14 +16,16 @@
 package io.micronaut.data.search.document.conf;
 
 import io.micronaut.context.annotation.ConfigurationProperties;
-import io.micronaut.core.annotation.Nullable;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.runtime.config.SchemaGenerate;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Configuration of the document search stores.
  *
  * @since 5.3.0
  */
+@Experimental
 @ConfigurationProperties(DocumentSearchConfiguration.PREFIX)
 public class DocumentSearchConfiguration {
 
