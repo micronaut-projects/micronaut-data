@@ -31,7 +31,7 @@ ann:data.graph.annotation.PathLimit[] sets the maximum depth, either on the meth
 
 On Oracle property graphs path finders check for paths, count them and return every path up to the maximum depth, but not shortest paths, see <<graphOracle, Oracle Property Graphs>>.
 
-A variable-length path visits every path up to its depth, so a depth passed as an argument is capped: an argument above `micronaut.data.graph.max-path-depth` (10 by default) is rejected with an `IllegalArgumentException` before the query runs. Raise the limit in configuration when a repository needs deeper searches:
+A variable-length path visits every path up to its depth, so a depth passed as an argument is capped: an argument above `micronaut.data.graph.max-path-depth` (10 by default) is rejected with an `IllegalArgumentException` before the query runs. On Neo4j a path finder without ann:data.graph.annotation.PathLimit[] follows paths up to `micronaut.data.graph.max-path-depth`; the other databases need a limit. Raise the limit in configuration when a repository needs deeper searches:
 
 [configuration]
 ----

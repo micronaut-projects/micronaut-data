@@ -1130,7 +1130,9 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
             return "*1.." + definition.maxDepth();
         }
         if (supportsUnboundedPaths()) {
-            return "*";
+            // A path without a limit is bounded by micronaut.data.graph.max-path-depth at runtime,
+            // as a variable-length path visits every path up to its depth
+            return "*1.." + PathQueryDefinition.MAX_PATH_DEPTH_TOKEN;
         }
         throw new IllegalArgumentException("This database needs a maximum depth for path queries: add an int parameter annotated with @PathLimit, or annotate the method with @PathLimit(n)");
     }

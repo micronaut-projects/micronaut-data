@@ -149,7 +149,7 @@ interface MovieRepository extends CrudRepository<Movie, String> {
         'existsRelationshipByDirectorsBetweenReleasedAndId' | 2 | 'MATCH (s:Movie)<-[r:DIRECTED]-(e:Person:Actor) WHERE s.released = $p0 AND elementId(e) = $p1 RETURN true AS result LIMIT 1'
         'countRelationshipsByDirectors'                 | 1 | 'MATCH (s:Movie)$__pathLeft[r:DIRECTED]$__pathRight(e:Person:Actor) WHERE (\'$__pathLeft$__pathRight\' <> \'--\' OR (startNode(r) = s OR NOT (s:Person:Actor AND e:Movie))) RETURN count(r) AS result'
         'findAllPathsToPerson'                          | 2 | 'MATCH (s:Movie), (e:Person:Actor) WHERE s.title = $p0 AND elementId(e) = $p1 MATCH p = (s)-[*1..3]-(e) RETURN p ORDER BY length(p)'
-        'findShortestPath'                              | 2 | 'MATCH (s:Movie), (e:Person:Actor) WHERE s.title = $p0 AND elementId(e) = $p1 AND s <> e MATCH p = shortestPath((s)-[*]-(e)) RETURN p'
+        'findShortestPath'                              | 2 | 'MATCH (s:Movie), (e:Person:Actor) WHERE s.title = $p0 AND elementId(e) = $p1 AND s <> e MATCH p = shortestPath((s)-[*1..$__maxPathDepth]-(e)) RETURN p'
         'existsPathToPersonByDirectorsBetweenTitleAndName' | 2 | 'MATCH (s:Movie), (e:Person:Actor) WHERE s.title = $p0 AND e.name = $p1 AND s <> e MATCH p = shortestPath((s)<-[:DIRECTED*1..2]-(e)) RETURN true AS result LIMIT 1'
         'existsPathToPersonBetweenReleasedAndId'        | 2 | 'MATCH (s:Movie), (e:Person:Actor) WHERE s.released = $p0 AND elementId(e) = $p1 AND s <> e MATCH p = shortestPath((s)-[*1..2]-(e)) RETURN true AS result LIMIT 1'
         'countPathsToPersonBetweenTitleAndName'         | 3 | 'MATCH (s:Movie), (e:Person:Actor) WHERE s.title = $p0 AND e.name = $p1 MATCH p = (s)$__pathLeft[*1..2]$__pathRight(e) RETURN count(p) AS result'
@@ -225,13 +225,13 @@ interface RejectedRepository extends CrudRepository<Movie, String> {
 
         where:
         method                              | query
-        'findShortestPath'                  | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 AND s <> e MATCH p = shortestPath((s)-[*]-(e)) RETURN p'
+        'findShortestPath'                  | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 AND s <> e MATCH p = shortestPath((s)-[*1..$__maxPathDepth]-(e)) RETURN p'
         'findShortestPathByFriends'         | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 AND s <> e MATCH p = shortestPath((s)-[:FRIENDS*1..$__pathLimit]->(e)) RETURN p'
         'findPath'                          | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 AND s <> e MATCH p = shortestPath((s)-[*1..4]-(e)) RETURN p'
-        'findAllShortestPaths'              | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 AND s <> e MATCH p = allShortestPaths((s)-[*]-(e)) RETURN p'
+        'findAllShortestPaths'              | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 AND s <> e MATCH p = allShortestPaths((s)-[*1..$__maxPathDepth]-(e)) RETURN p'
         'findAllPathsByFriendsOrColleagues' | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 MATCH p = (s)-[:FRIENDS|WORKS_WITH*1..$__pathLimit]-(e) RETURN p ORDER BY length(p)'
         'findAllPathsByAcquaintancesOrFriends' | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 MATCH p = (s)-[:FRIENDS_OF_FRIENDS|FRIENDS*1..$__pathLimit]->(e) RETURN p ORDER BY length(p)'
-        'existsPath'                        | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 AND s <> e MATCH p = shortestPath((s)-[*]-(e)) RETURN true AS result LIMIT 1'
+        'existsPath'                        | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 AND s <> e MATCH p = shortestPath((s)-[*1..$__maxPathDepth]-(e)) RETURN true AS result LIMIT 1'
         'countPaths'                        | 'MATCH (s:Friend), (e:Friend) WHERE s.name = $p0 AND e.name = $p1 MATCH p = (s)-[*1..3]-(e) RETURN count(p) AS result'
         'findRelationship'                  | 'MATCH (s:Friend)-[r]-(e:Friend) WHERE s.name = $p0 AND e.name = $p1 RETURN r, startNode(r) AS f, endNode(r) AS t'
         'findRelationships'                 | 'MATCH (s:Friend)-[r]-(e:Friend) WHERE s.name = $p0 AND e.name = $p1 RETURN r, startNode(r) AS f, endNode(r) AS t'
@@ -395,7 +395,7 @@ interface StopRepository extends CrudRepository<Stop, Long> {
 
         expect:
         getQuery(repository.executableMethods.find { it.methodName == 'findShortestPathByLinksBetweenId' }) ==
-            'MATCH (s:Station), (e:Station) WHERE elementId(s) = $p0 AND elementId(e) = $p1 AND s <> e MATCH p = shortestPath((s)-[:LINKS*]->(e)) RETURN p'
+            'MATCH (s:Station), (e:Station) WHERE elementId(s) = $p0 AND elementId(e) = $p1 AND s <> e MATCH p = shortestPath((s)-[:LINKS*1..$__maxPathDepth]->(e)) RETURN p'
         getQuery(stops.executableMethods.find { it.methodName == 'existsPathByNextBetweenId' }) ==
             'MATCH (s:Stop), (e:Stop) WHERE id(s) = $p0 AND id(e) = $p1 AND s <> e MATCH p = shortestPath((s)-[:NEXT*1..3]->(e)) RETURN true AS result LIMIT 1'
     }

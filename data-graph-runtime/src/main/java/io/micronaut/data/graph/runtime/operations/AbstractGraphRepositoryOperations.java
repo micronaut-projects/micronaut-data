@@ -507,6 +507,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
                 tokenPosition = query.indexOf(PathQueryDefinition.PATH_LIMIT_TOKEN, tokenPosition);
             }
         }
+        replaceAll(query, PathQueryDefinition.MAX_PATH_DEPTH_TOKEN, String.valueOf(maxPathDepth));
         applyDirection(preparedQuery, query);
         if (applyLimits && !preparedQuery.isCount()) {
             checkOffsetPageable(preparedQuery.getPageable());
@@ -514,6 +515,14 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
             appendSortAndLimit(query, entity, preparedQuery.getSort(), unrenderedLimit(preparedQuery, query));
         }
         return new GraphQuery(query.toString(), parameters);
+    }
+
+    private static void replaceAll(StringBuilder query, String token, String value) {
+        int position = query.indexOf(token);
+        while (position >= 0) {
+            query.replace(position, position + token.length(), value);
+            position = query.indexOf(token, position + value.length());
+        }
     }
 
     private String checkCriteriaDepths(String query) {

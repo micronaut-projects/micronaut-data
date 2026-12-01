@@ -66,6 +66,12 @@ public record PathQueryDefinition(PersistentEntity entity,
     public static final String PATH_LIMIT_TOKEN = "$__pathLimit";
 
     /**
+     * The token in a query that the runtime replaces with the configured maximum path depth, for a path query
+     * that declares no limit.
+     */
+    public static final String MAX_PATH_DEPTH_TOKEN = "$__maxPathDepth";
+
+    /**
      * The token before the relationship pattern that the runtime replaces according to the direction argument:
      * {@code <-} for an incoming direction, {@code -} otherwise.
      */
