@@ -320,4 +320,30 @@ class Neo4jDriversSpec extends Specification {
         tags?.deleteAll()
         context?.close()
     }
+
+    void "indexes are created at startup in the configured database when the tenant comes from a request"() {
+        given: "a tenant resolver that fails outside a request, like the HTTP header resolver"
+        SchemaTenantResolver outsideRequest = { throw new IllegalStateException("No tenant outside a request") } as SchemaTenantResolver
+        def context = ApplicationContext.builder()
+            .properties(['neo4j.uri': EmbeddedNeo4j.boltUri(), 'micronaut.data.neo4j.create-indexes': true])
+            .singletons(outsideRequest)
+            .start()
+        def driver = context.getBean(Neo4jDriverRegistration, Qualifiers.byName("default")).driver()
+
+        when:
+        def constraints = driver.executableQuery("SHOW CONSTRAINTS YIELD name RETURN name").execute().records()*.get("name")*.asString()
+
+        then: "the context started and the constraints exist"
+        constraints.contains('Account_email_unique')
+
+        when: "a repository runs outside a request"
+        context.getBean(TagRepository).count()
+
+        then: "it still needs a tenant"
+        def e = thrown(RuntimeException)
+        rootCause(e).message == 'No tenant outside a request'
+
+        cleanup:
+        context?.close()
+    }
 }
