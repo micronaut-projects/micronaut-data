@@ -18,10 +18,12 @@ package io.micronaut.data.neo4j.transaction;
 import io.micronaut.context.annotation.Parameter;
 import io.micronaut.context.annotation.EachBean;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.connection.SynchronousConnectionManager;
 import io.micronaut.data.neo4j.session.Neo4jDriverRegistration;
 import io.micronaut.data.neo4j.session.Neo4jConnection;
+import io.micronaut.transaction.TransactionDefinition;
 import io.micronaut.transaction.exceptions.NoTransactionException;
 import io.micronaut.transaction.exceptions.TransactionUsageException;
 import io.micronaut.transaction.impl.DefaultTransactionStatus;
@@ -51,6 +53,11 @@ final class DefaultNeo4jTransactionOperations extends AbstractDefaultTransaction
             .map(status -> status.getConnection())
             .filter(connection -> connection.getTransaction() != null && connection.getTransaction().isOpen())
             .orElseThrow(() -> new NoTransactionException("No active Neo4j transaction"));
+    }
+
+    @Override
+    protected ConnectionDefinition getConnectionDefinition(TransactionDefinition transactionDefinition) {
+        return Neo4jReadOnlyTransactions.connectionDefinition(transactionDefinition);
     }
 
     @Override

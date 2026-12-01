@@ -3,20 +3,26 @@ package io.micronaut.data.neo4j
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.exceptions.BeanInstantiationException
 import io.micronaut.context.exceptions.ConfigurationException
+import io.micronaut.data.connection.ConnectionDefinition
 import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.neo4j.features.BookmarkRecorder
 import io.micronaut.data.neo4j.features.OtherDriverTagRepository
+import io.micronaut.data.neo4j.features.ReactiveTagRepository
 import io.micronaut.data.neo4j.features.Tag
 import io.micronaut.data.neo4j.features.TagRepository
 import io.micronaut.data.neo4j.features.TagService
 import io.micronaut.data.neo4j.operations.Neo4jReactorRepositoryOperations
 import io.micronaut.data.neo4j.operations.Neo4jRepositoryOperations
 import io.micronaut.data.neo4j.session.Neo4jConnectionOperations
+import io.micronaut.data.neo4j.session.Neo4jDriverRegistration
+import io.micronaut.data.neo4j.session.Neo4jGraphConfiguration
 import io.micronaut.data.neo4j.session.Neo4jSessionConfigurer
 import io.micronaut.data.neo4j.transaction.Neo4jReactorTransactionOperations
 import io.micronaut.data.neo4j.transaction.Neo4jTransactionOperations
 import io.micronaut.data.runtime.multitenancy.SchemaTenantResolver
 import io.micronaut.inject.qualifiers.Qualifiers
+import io.micronaut.transaction.TransactionDefinition
+import org.neo4j.driver.AccessMode
 import spock.lang.Specification
 
 import java.util.concurrent.Callable
@@ -104,6 +110,31 @@ class Neo4jDriversSpec extends Specification {
             e = e.cause
         }
         return e
+    }
+
+    void "the configuration binds the databases, bookmarks and index creation"() {
+        given:
+        def context = ApplicationContext.run([
+            'neo4j.uri'                                  : EmbeddedNeo4j.boltUri(),
+            'micronaut.data.neo4j.drivers.other.uri'     : EmbeddedNeo4j.boltUri(),
+            'micronaut.data.neo4j.database'              : 'neo4j',
+            'micronaut.data.neo4j.databases.other'       : 'system',
+            'micronaut.data.neo4j.bookmarks'             : false,
+            'micronaut.data.neo4j.create-indexes'        : true
+        ])
+        def configuration = context.getBean(Neo4jGraphConfiguration)
+
+        expect:
+        configuration.databaseOf('default') == 'neo4j'
+        configuration.databaseOf('other') == 'system'
+        configuration.databaseOf('unknown') == null
+        !configuration.bookmarks
+        configuration.createIndexes
+        context.getBean(Neo4jSessionConfigurer, Qualifiers.byName("default")).sessionConfig().database().get() == 'neo4j'
+        context.getBean(Neo4jSessionConfigurer, Qualifiers.byName("other")).sessionConfig().database().get() == 'system'
+
+        cleanup:
+        context?.close()
     }
 
     void "sessions of a driver share a bookmark manager unless disabled"() {
@@ -196,6 +227,121 @@ class Neo4jDriversSpec extends Specification {
         then:
         def e = thrown(DataAccessException)
         e.message.toLowerCase().contains('tenant-without-a-database')
+
+        cleanup:
+        context?.close()
+    }
+
+    void "each tenant database has a bookmark manager of its own"() {
+        given:
+        def context = ApplicationContext.run(['neo4j.uri': EmbeddedNeo4j.boltUri(), 'micronaut.data.neo4j.database': 'neo4j'])
+        String tenant = null
+        context.registerSingleton(SchemaTenantResolver, { tenant } as SchemaTenantResolver)
+        def driver = context.getBean(Neo4jDriverRegistration, Qualifiers.byName("default")).driver()
+        def sessions = context.getBean(Neo4jSessionConfigurer, Qualifiers.byName("default"))
+
+        when: "sessions are configured without a tenant, for the configured database and for two tenant databases"
+        def configured = sessions.sessionConfig().bookmarkManager().get()
+        tenant = 'neo4j'
+        def configuredTenant = sessions.sessionConfig().bookmarkManager().get()
+        tenant = 'acme'
+        def acme = sessions.sessionConfig().bookmarkManager().get()
+        def acmeAgain = sessions.sessionConfig().bookmarkManager().get()
+        tenant = 'globex'
+        def globex = sessions.sessionConfig().bookmarkManager().get()
+
+        then: "the configured database keeps the manager of the driver, and each tenant database gets one of its own"
+        configured.is(driver.executableQueryBookmarkManager())
+        configuredTenant.is(configured)
+        acme.is(acmeAgain)
+        !acme.is(configured)
+        !globex.is(acme)
+        !globex.is(configured)
+
+        cleanup:
+        context?.close()
+    }
+
+    void "sessions of read-only connections use the read access mode"() {
+        given:
+        def context = ApplicationContext.run(['neo4j.uri': EmbeddedNeo4j.boltUri()])
+        def sessions = context.getBean(Neo4jSessionConfigurer, Qualifiers.byName("default"))
+
+        expect:
+        sessions.sessionConfig().defaultAccessMode() == AccessMode.WRITE
+        sessions.sessionConfig(ConnectionDefinition.DEFAULT).defaultAccessMode() == AccessMode.WRITE
+        sessions.sessionConfig(ConnectionDefinition.READ_ONLY).defaultAccessMode() == AccessMode.READ
+        sessions.configuredDatabaseSessionConfig().defaultAccessMode() == AccessMode.WRITE
+
+        cleanup:
+        context?.close()
+    }
+
+    void "reads and read-only transactions open their sessions in read access mode"() {
+        given:
+        def context = ApplicationContext.run(['neo4j.uri': EmbeddedNeo4j.boltUri(), 'spec.name': 'Neo4jDriversSpec'])
+        def recorder = context.getBean(BookmarkRecorder)
+        def tags = context.getBean(TagRepository)
+        def reactiveTags = context.getBean(ReactiveTagRepository)
+        def transactions = context.getBean(Neo4jTransactionOperations)
+        def reactiveTransactions = context.getBean(Neo4jReactorTransactionOperations)
+        tags.deleteAll()
+
+        when: "a node is written, then read without a transaction"
+        recorder.reset()
+        def saved = tags.save(new Tag("routed"))
+        def writeModes = recorder.sessions*.accessMode()
+        recorder.reset()
+        def found = tags.findById(saved.id)
+
+        then:
+        writeModes == [AccessMode.WRITE]
+        recorder.sessions*.accessMode() == [AccessMode.READ]
+        found.present
+
+        when: "it is read in a read-only transaction and in a reactive read-only transaction"
+        recorder.reset()
+        def count = transactions.executeRead { status -> tags.count() }
+        def reactiveCount = reactiveTransactions.withTransactionMono(TransactionDefinition.READ_ONLY, status -> reactiveTags.count()).block()
+
+        then:
+        count == 1
+        reactiveCount == 1
+        recorder.sessions*.accessMode() == [AccessMode.READ, AccessMode.READ]
+
+        when: "a read-write transaction reads"
+        recorder.reset()
+        transactions.executeWrite { status -> tags.count() }
+
+        then:
+        recorder.sessions*.accessMode() == [AccessMode.WRITE]
+
+        cleanup:
+        tags?.deleteAll()
+        context?.close()
+    }
+
+    void "indexes are created at startup in the configured database when the tenant comes from a request"() {
+        given: "a tenant resolver that fails outside a request, like the HTTP header resolver"
+        SchemaTenantResolver outsideRequest = { throw new IllegalStateException("No tenant outside a request") } as SchemaTenantResolver
+        def context = ApplicationContext.builder()
+            .properties(['neo4j.uri': EmbeddedNeo4j.boltUri(), 'micronaut.data.neo4j.create-indexes': true])
+            .singletons(outsideRequest)
+            .start()
+        def driver = context.getBean(Neo4jDriverRegistration, Qualifiers.byName("default")).driver()
+
+        when:
+        def constraints = driver.executableQuery("SHOW CONSTRAINTS YIELD name RETURN name").execute().records()*.get("name")*.asString()
+
+        then: "the context started and the constraints exist"
+        constraints.contains('Account_email_unique')
+
+        when: "a repository runs outside a request"
+        context.getBean(TagRepository).count()
+
+        then: "it still needs a tenant"
+        def e = thrown(RuntimeException)
+        rootCause(e).message == 'No tenant outside a request'
 
         cleanup:
         context?.close()

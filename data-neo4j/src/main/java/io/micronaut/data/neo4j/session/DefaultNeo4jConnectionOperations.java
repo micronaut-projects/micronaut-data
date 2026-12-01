@@ -43,7 +43,7 @@ final class DefaultNeo4jConnectionOperations extends AbstractConnectionOperation
 
     @Override
     protected Neo4jConnection openConnection(ConnectionDefinition definition) {
-        return new Neo4jConnection(driver.session(sessions.sessionConfig()));
+        return new Neo4jConnection(driver.session(sessions.sessionConfig(definition)));
     }
 
     @Override

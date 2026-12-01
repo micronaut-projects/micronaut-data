@@ -39,6 +39,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.Period
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -295,6 +296,14 @@ class Neo4jSerdeSpec extends Specification implements TestPropertyProvider {
 
         then:
         kennel.pets() == []
+    }
+
+    void "zero and whole-year durations are read into a Period"() {
+        expect:
+        operations.executeQuery('RETURN duration("PT0S") AS d', [:], Period) == [Period.ZERO]
+        operations.executeQuery('RETURN duration("P1Y") AS d', [:], Period) == [Period.ofYears(1)]
+        operations.executeQuery('RETURN $p AS d', [p: Period.ofYears(2)], Period) == [Period.ofYears(2)]
+        operations.executeQuery('RETURN $p AS d', [p: Period.ZERO], Period) == [Period.ZERO]
     }
 
     void "a mixed duration on a node only fails a read of it into a Duration"() {

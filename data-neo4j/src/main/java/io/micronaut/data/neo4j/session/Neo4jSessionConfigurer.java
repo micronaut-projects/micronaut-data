@@ -18,17 +18,29 @@ package io.micronaut.data.neo4j.session;
 import io.micronaut.context.annotation.EachBean;
 import io.micronaut.context.annotation.Parameter;
 import io.micronaut.core.annotation.Internal;
-import io.micronaut.core.value.PropertyResolver;
+import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.runtime.multitenancy.SchemaTenantResolver;
 import org.jspecify.annotations.Nullable;
+import org.neo4j.driver.AccessMode;
 import org.neo4j.driver.BookmarkManager;
+import org.neo4j.driver.BookmarkManagerConfig;
+import org.neo4j.driver.BookmarkManagers;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.SessionConfig;
 
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * Builds the configuration of the sessions opened on one driver: the database, which is the tenant's database when
- * multi-tenancy uses a schema per tenant, and the bookmark manager shared by the sessions of the driver so that each
+ * multi-tenancy uses a schema per tenant, the access mode, which is {@link AccessMode#READ} for a read-only connection
+ * so that a cluster routes it to a reader, and the bookmark manager shared by the sessions of a database so that each
  * session sees the writes of the sessions before it.
+ *
+ * <p>The sessions of the configured database share the bookmark manager of the driver, also used by
+ * {@link Driver#executableQuery(String)}. Each tenant database has a bookmark manager of its own, so that the sessions
+ * of a tenant neither wait for nor carry the bookmarks of the other tenants.</p>
  *
  * <p>The database of the default driver is set with {@code micronaut.data.neo4j.database}, and that of a driver named
  * {@code name} with {@code micronaut.data.neo4j.databases.name}. Bookmarks are shared unless
@@ -45,16 +57,15 @@ public final class Neo4jSessionConfigurer {
     private final @Nullable String database;
     private final @Nullable BookmarkManager bookmarkManager;
     private final @Nullable SchemaTenantResolver tenantResolver;
+    private final Map<String, BookmarkManager> tenantBookmarkManagers = new ConcurrentHashMap<>();
 
     Neo4jSessionConfigurer(@Parameter Neo4jDriverRegistration registration,
-                           PropertyResolver properties,
+                           Neo4jGraphConfiguration configuration,
                            @Nullable SchemaTenantResolver tenantResolver) {
         this.name = registration.name();
         Driver driver = registration.driver();
-        String key = "default".equals(this.name) ? "micronaut.data.neo4j.database" : "micronaut.data.neo4j.databases." + this.name;
-        this.database = properties.get(key, String.class).filter(value -> !value.isBlank()).orElse(null);
-        boolean bookmarks = properties.get("micronaut.data.neo4j.bookmarks", Boolean.class).orElse(true);
-        this.bookmarkManager = bookmarks ? driver.executableQueryBookmarkManager() : null;
+        this.database = configuration.databaseOf(this.name);
+        this.bookmarkManager = configuration.isBookmarks() ? driver.executableQueryBookmarkManager() : null;
         this.tenantResolver = tenantResolver;
     }
 
@@ -66,18 +77,53 @@ public final class Neo4jSessionConfigurer {
     }
 
     /**
-     * @return The configuration of a new session
+     * @return The configuration of a new session that may write, on the database of the current tenant
      */
     public SessionConfig sessionConfig() {
-        SessionConfig.Builder builder = SessionConfig.builder();
+        return sessionConfig(ConnectionDefinition.DEFAULT);
+    }
+
+    /**
+     * @param definition The definition of the connection the session is opened for
+     * @return The configuration of a new session on the database of the current tenant, in read access mode when
+     * the connection is read-only
+     */
+    public SessionConfig sessionConfig(ConnectionDefinition definition) {
         String tenantDatabase = tenantResolver == null ? null : tenantResolver.resolveTenantSchemaName();
-        String sessionDatabase = tenantDatabase != null ? tenantDatabase : database;
+        boolean readOnly = definition.isReadOnly().orElse(false);
+        return build(tenantDatabase != null ? tenantDatabase : database, readOnly);
+    }
+
+    /**
+     * The configuration of a session on the configured database of the driver, which does not consult the tenant
+     * resolver, for work outside the request of a tenant such as creating indexes at startup.
+     *
+     * @return The configuration of a new session that may write, on the configured database
+     */
+    public SessionConfig configuredDatabaseSessionConfig() {
+        return build(database, false);
+    }
+
+    private SessionConfig build(@Nullable String sessionDatabase, boolean readOnly) {
+        SessionConfig.Builder builder = SessionConfig.builder()
+            .withDefaultAccessMode(readOnly ? AccessMode.READ : AccessMode.WRITE);
         if (sessionDatabase != null) {
             builder.withDatabase(sessionDatabase);
         }
-        if (bookmarkManager != null) {
-            builder.withBookmarkManager(bookmarkManager);
+        BookmarkManager manager = bookmarkManager(sessionDatabase);
+        if (manager != null) {
+            builder.withBookmarkManager(manager);
         }
         return builder.build();
+    }
+
+    private @Nullable BookmarkManager bookmarkManager(@Nullable String sessionDatabase) {
+        if (bookmarkManager == null || sessionDatabase == null || Objects.equals(sessionDatabase, database)) {
+            return bookmarkManager;
+        }
+        // Bookmarks hold the transactions of one database: sharing one manager would make each tenant wait for the
+        // writes of every other tenant, and grow with the number of tenants
+        return tenantBookmarkManagers.computeIfAbsent(sessionDatabase,
+            ignored -> BookmarkManagers.defaultManager(BookmarkManagerConfig.builder().build()));
     }
 }

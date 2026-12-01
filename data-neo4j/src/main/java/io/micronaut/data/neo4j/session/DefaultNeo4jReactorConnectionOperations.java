@@ -54,7 +54,7 @@ final class DefaultNeo4jReactorConnectionOperations extends AbstractReactorConne
             if (LOG.isDebugEnabled()) {
                 LOG.debug("Opening reactive Neo4j session for definition: {}", definition);
             }
-            return new Neo4jReactiveConnection(driver.session(ReactiveSession.class, sessions.sessionConfig()));
+            return new Neo4jReactiveConnection(driver.session(ReactiveSession.class, sessions.sessionConfig(definition)));
         });
     }
 

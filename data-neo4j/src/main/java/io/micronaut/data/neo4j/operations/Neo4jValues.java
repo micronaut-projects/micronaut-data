@@ -23,6 +23,7 @@ import io.micronaut.data.graph.runtime.GraphRecord;
 import org.jspecify.annotations.Nullable;
 import org.neo4j.driver.Record;
 import org.neo4j.driver.Value;
+import org.neo4j.driver.summary.SummaryCounters;
 import org.neo4j.driver.types.IsoDuration;
 import org.neo4j.driver.types.Node;
 import org.neo4j.driver.types.Path;
@@ -103,7 +104,12 @@ final class Neo4jValues {
      * seconds and nanoseconds, a {@link Period} when it only has months and days. A duration with both, such as
      * {@code P1DT2H}, has no exact Java counterpart because a day is not a fixed number of seconds. It stays a driver
      * value: a node can hold one that the entity does not declare, so it is only rejected when it is read into a
-     * {@link Duration} or a {@link Period}, by {@link Neo4jDurationConverters}.
+     * {@link Duration} or a {@link Period}, by {@link Neo4jDurationConverters}. So does a calendar duration too long
+     * for a {@link Period}.
+     *
+     * <p>Neo4j keeps the months of a duration without its years, so a {@link Period} is read back normalized:
+     * {@code P1Y} and {@code P12M} are both read as {@code P1Y}. A zero duration is read as {@link Duration#ZERO},
+     * which {@link Neo4jDurationConverters} reads into a {@link Period} as {@link Period#ZERO}.</p>
      */
     private static Object duration(IsoDuration duration) {
         boolean calendar = duration.months() != 0 || duration.days() != 0;
@@ -112,9 +118,23 @@ final class Neo4jValues {
             return duration;
         }
         if (calendar) {
-            return Period.of(0, Math.toIntExact(duration.months()), Math.toIntExact(duration.days()));
+            long years = duration.months() / 12;
+            long days = duration.days();
+            if (years != (int) years || days != (int) days) {
+                return duration;
+            }
+            return Period.of((int) years, (int) (duration.months() % 12), (int) days);
         }
         return Duration.ofSeconds(duration.seconds(), duration.nanoseconds());
+    }
+
+    /**
+     * @param counters The counters of a query
+     * @return The number of nodes, relationships, properties and labels the query changed
+     */
+    static long updateCount(SummaryCounters counters) {
+        return (long) counters.nodesCreated() + counters.nodesDeleted() + counters.relationshipsCreated()
+            + counters.relationshipsDeleted() + counters.propertiesSet() + counters.labelsAdded() + counters.labelsRemoved();
     }
 
     // Numeric identifiers are matched with id(n), and the driver's id() is the same value

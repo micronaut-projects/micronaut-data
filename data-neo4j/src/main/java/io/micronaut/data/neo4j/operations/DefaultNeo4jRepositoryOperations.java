@@ -36,15 +36,17 @@ import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
 import io.micronaut.data.neo4j.session.Neo4jDriverRegistration;
 import io.micronaut.data.neo4j.session.Neo4jConnection;
 import io.micronaut.data.neo4j.session.Neo4jConnectionOperations;
+import io.micronaut.data.neo4j.session.Neo4jSessionConfigurer;
 import io.micronaut.data.neo4j.transaction.Neo4jTransactionOperations;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.date.DateTimeProvider;
 import jakarta.inject.Named;
 import org.jspecify.annotations.Nullable;
 import org.neo4j.driver.Record;
+import org.neo4j.driver.Driver;
 import org.neo4j.driver.Result;
+import org.neo4j.driver.Session;
 import org.neo4j.driver.exceptions.Neo4jException;
-import org.neo4j.driver.summary.SummaryCounters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -73,10 +75,13 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
     private final Neo4jTransactionOperations transactionOperations;
     private final BeanLocator beanLocator;
     private final String driverName;
+    private final Driver driver;
+    private final Neo4jSessionConfigurer sessions;
 
     DefaultNeo4jRepositoryOperations(@Parameter Neo4jDriverRegistration registration,
                                      @Parameter Neo4jConnectionOperations connectionOperations,
                                      @Parameter Neo4jTransactionOperations transactionOperations,
+                                     @Parameter Neo4jSessionConfigurer sessions,
                                      BeanLocator beanLocator,
                                      DateTimeProvider<Object> dateTimeProvider,
                                      RuntimeEntityRegistry runtimeEntityRegistry,
@@ -90,6 +95,8 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
         this.transactionOperations = transactionOperations;
         this.beanLocator = beanLocator;
         this.driverName = registration.name();
+        this.driver = registration.driver();
+        this.sessions = sessions;
     }
 
     @Override
@@ -98,8 +105,9 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
     }
 
     /**
-     * Creates the indexes and unique constraints of entities, each in its own auto-committed statement since Neo4j
-     * does not change the schema and the data in one transaction.
+     * Creates the indexes and unique constraints of entities in the configured database of the driver, each in its
+     * own auto-committed statement since Neo4j does not change the schema and the data in one transaction. The
+     * session is opened without consulting the tenant resolver, as there is no tenant at startup.
      *
      * @param entityTypes The entity types
      */
@@ -108,22 +116,23 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
         if (statements.isEmpty()) {
             return;
         }
-        connectionOperations.execute(ConnectionDefinition.DEFAULT, status -> {
+        try (Session session = driver.session(sessions.configuredDatabaseSessionConfig())) {
+            Neo4jConnection connection = new Neo4jConnection(session);
             for (String statement : statements) {
-                run(status.getConnection(), statement, Map.of());
+                run(connection, statement, Map.of());
             }
-            return null;
-        });
+        }
     }
 
     @Override
     protected <R> R read(AnnotationMetadata annotationMetadata, Function<GraphSession, R> work) {
-        return run(annotationMetadata, work);
+        // A session opened for a read alone is read-only, so that a cluster routes it to a reader
+        return run(ConnectionDefinition.READ_ONLY, annotationMetadata, work);
     }
 
     @Override
     protected <R> R write(AnnotationMetadata annotationMetadata, Function<GraphSession, R> work) {
-        return run(annotationMetadata, work);
+        return run(ConnectionDefinition.DEFAULT, annotationMetadata, work);
     }
 
     @Override
@@ -132,11 +141,11 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
         return transactionOperations.execute(GraphWriteTransaction.of(annotationMetadata), status -> work.apply(session(status.getConnection())));
     }
 
-    private <R> R run(AnnotationMetadata annotationMetadata, Function<GraphSession, R> work) {
+    private <R> R run(ConnectionDefinition definition, AnnotationMetadata annotationMetadata, Function<GraphSession, R> work) {
         return connectionOperations.findConnectionStatus()
             .map(status -> work.apply(session(status.getConnection())))
             .orElseGet(() -> connectionOperations.execute(
-                ConnectionDefinition.DEFAULT.withAnnotationMetadata(annotationMetadata),
+                definition.withAnnotationMetadata(annotationMetadata),
                 status -> work.apply(session(status.getConnection()))
             ));
     }
@@ -159,9 +168,7 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
             for (Record record : records) {
                 decoded.add(Neo4jValues.decode(record));
             }
-            SummaryCounters counters = result.consume().counters();
-            long updateCount = (long) counters.nodesCreated() + counters.nodesDeleted() + counters.relationshipsCreated()
-                + counters.relationshipsDeleted() + counters.propertiesSet();
+            long updateCount = Neo4jValues.updateCount(result.consume().counters());
             return new GraphResult(decoded, updateCount);
         } catch (Neo4jException e) {
             throw new DataAccessException("Error executing Cypher query [" + query + "]: " + e.getMessage(), e);
