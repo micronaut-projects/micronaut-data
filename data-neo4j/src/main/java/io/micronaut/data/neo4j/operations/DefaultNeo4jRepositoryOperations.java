@@ -47,7 +47,6 @@ import org.neo4j.driver.Driver;
 import org.neo4j.driver.Result;
 import org.neo4j.driver.Session;
 import org.neo4j.driver.exceptions.Neo4jException;
-import org.neo4j.driver.summary.SummaryCounters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -169,9 +168,7 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
             for (Record record : records) {
                 decoded.add(Neo4jValues.decode(record));
             }
-            SummaryCounters counters = result.consume().counters();
-            long updateCount = (long) counters.nodesCreated() + counters.nodesDeleted() + counters.relationshipsCreated()
-                + counters.relationshipsDeleted() + counters.propertiesSet();
+            long updateCount = Neo4jValues.updateCount(result.consume().counters());
             return new GraphResult(decoded, updateCount);
         } catch (Neo4jException e) {
             throw new DataAccessException("Error executing Cypher query [" + query + "]: " + e.getMessage(), e);

@@ -31,7 +31,6 @@ import io.micronaut.data.neo4j.session.Neo4jReactiveConnection;
 import io.micronaut.data.neo4j.session.Neo4jReactorConnectionOperations;
 import io.micronaut.data.neo4j.transaction.Neo4jReactorTransactionOperations;
 import org.neo4j.driver.exceptions.Neo4jException;
-import org.neo4j.driver.summary.SummaryCounters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
@@ -121,9 +120,7 @@ final class DefaultNeo4jReactorRepositoryOperations extends AbstractReactiveGrap
                         .map(Neo4jValues::decode)
                         .collectList()
                         .flatMap(records -> Mono.from(result.consume()).map(summary -> {
-                            SummaryCounters counters = summary.counters();
-                            long updateCount = (long) counters.nodesCreated() + counters.nodesDeleted() + counters.relationshipsCreated()
-                                + counters.relationshipsDeleted() + counters.propertiesSet();
+                            long updateCount = Neo4jValues.updateCount(summary.counters());
                             return new GraphResult(records, updateCount);
                         })));
             }).onErrorMap(Neo4jException.class, e -> error(query, e));

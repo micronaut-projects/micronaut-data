@@ -27,7 +27,7 @@ import java.time.Period;
 
 /**
  * Rejects reading a Neo4j duration that {@link Neo4jValues} left as a driver value, because it has both a calendar part
- * and a time part, into a type that cannot represent it exactly.
+ * and a time part, into a type that cannot represent it exactly, and reads a zero duration into a {@link Period}.
  *
  * @author graemerocher
  * @since 5.3.0
@@ -40,6 +40,15 @@ final class Neo4jDurationConverters implements TypeConverterRegistrar {
     public void register(MutableConversionService conversionService) {
         conversionService.addConverter(IsoDuration.class, Duration.class, Neo4jDurationConverters::reject);
         conversionService.addConverter(IsoDuration.class, Period.class, Neo4jDurationConverters::reject);
+        // A zero duration has neither part, so Neo4jValues reads it as Duration.ZERO
+        conversionService.addConverter(Duration.class, Period.class, Neo4jDurationConverters::toPeriod);
+    }
+
+    private static Period toPeriod(Duration duration) {
+        if (duration.isZero()) {
+            return Period.ZERO;
+        }
+        throw new DataAccessException("Cannot read the duration [" + duration + "] into a java.time.Period: it has a time part (seconds or nanoseconds), which a Period does not represent");
     }
 
     private static <T> T reject(IsoDuration duration) {
