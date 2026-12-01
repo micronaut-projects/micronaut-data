@@ -15,6 +15,8 @@ class OpenSearchTestContainer {
     static synchronized String httpHostAddress() {
         if (container == null) {
             container = new OpenSearchContainer(DockerImageName.parse("opensearchproject/opensearch:3.2.0"))
+            // the disk watermarks would block index creation on a nearly full Docker disk, which the tests do not fill
+            container.withEnv("cluster.routing.allocation.disk.threshold_enabled", "false")
             container.start()
         }
         return container.httpHostAddress

@@ -29,11 +29,12 @@ import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.Refresh;
-import org.opensearch.client.opensearch._types.SortOptions;
 import org.opensearch.client.opensearch._types.mapping.TypeMapping;
-import org.opensearch.client.opensearch.core.search.Highlight;
+import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.indices.IndexSettings;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
+import org.opensearch.client.opensearch.core.BulkRequest;
+import org.opensearch.client.opensearch.core.BulkResponse;
 
 import java.io.IOException;
 import java.util.List;
@@ -48,7 +49,7 @@ import java.util.Map;
  */
 @Internal
 // JsonData.to finds the deserializer of each parsed clause type through its public static _DESERIALIZER field, by reflection
-@TypeHint(value = {Query.class, SortOptions.class, Highlight.class, IndexSettings.class, TypeMapping.class},
+@TypeHint(value = {SearchRequest.class, Query.class, IndexSettings.class, TypeMapping.class},
     accessType = TypeHint.AccessType.ALL_PUBLIC_FIELDS)
 public final class OpenSearchSearchTransport implements SearchTransport {
 
@@ -125,6 +126,24 @@ public final class OpenSearchSearchTransport implements SearchTransport {
     }
 
     @Override
+    public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return OpenSearchRequests.updatedIds(bulk(OpenSearchRequests.bulkUpdateRequest(index, documents, refresh)));
+    }
+
+    @Override
+    public List<Boolean> bulkDelete(String index, List<BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return OpenSearchRequests.deleted(bulk(OpenSearchRequests.bulkDeleteRequest(index, documents, refresh)));
+    }
+
+    private BulkResponse bulk(BulkRequest request) {
+        try {
+            return client.bulk(request);
+        } catch (IOException | RuntimeException e) {
+            throw OpenSearchRequests.conflictOrFailure(e, null, "bulk");
+        }
+    }
+
+    @Override
     public String create(String index, @Nullable String id, Map<String, Object> source, DocumentSearchConfiguration.Refresh refresh) {
         try {
             return client.index(i -> i.index(index).id(id).opType(OpType.Create).document(source).refresh(refresh(refresh))).id();
@@ -169,8 +188,7 @@ public final class OpenSearchSearchTransport implements SearchTransport {
         try {
             Query query = query(parse(body));
             // delete_by_query only accepts true or false, not wait_for
-            Long deleted = client.deleteByQuery(d -> d.index(index).query(query).refresh(OpenSearchRequests.deleteByQueryRefresh(refresh))).deleted();
-            return deleted == null ? 0 : deleted;
+            return OpenSearchRequests.deletedByQuery(client.deleteByQuery(d -> d.index(index).query(query).refresh(OpenSearchRequests.deleteByQueryRefresh(refresh))));
         } catch (IOException | OpenSearchException e) {
             throw new DataAccessException("OpenSearch delete by query failed: " + e.getMessage(), e);
         }
@@ -183,7 +201,7 @@ public final class OpenSearchSearchTransport implements SearchTransport {
     }
 
     @Override
-    public Map<String, Object> indexSettings() {
+    public Map<String, Object> vectorIndexSettings() {
         return OpenSearchRequests.KNN_SETTINGS;
     }
 

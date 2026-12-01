@@ -44,6 +44,8 @@ public class InMemorySearchTransport implements ElasticsearchStoreTransport {
     final List<DocumentSearchConfiguration.Refresh> refreshes = new ArrayList<>();
     final List<String> refreshed = new ArrayList<>();
     final List<Integer> bulkSizes = new ArrayList<>();
+    final List<Integer> bulkUpdateSizes = new ArrayList<>();
+    final List<Integer> bulkDeleteSizes = new ArrayList<>();
     /**
      * When set, the next index creation fails with it, after creating the index when {@link #createRacing} is set.
      */
@@ -60,6 +62,8 @@ public class InMemorySearchTransport implements ElasticsearchStoreTransport {
         bodies.clear();
         refreshes.clear();
         bulkSizes.clear();
+        bulkUpdateSizes.clear();
+        bulkDeleteSizes.clear();
         createFailure = null;
         createRacing = false;
         generated = 0;
@@ -99,6 +103,18 @@ public class InMemorySearchTransport implements ElasticsearchStoreTransport {
     public List<String> bulkIndex(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
         bulkSizes.add(documents.size());
         return ElasticsearchStoreTransport.super.bulkIndex(index, documents, refresh);
+    }
+
+    @Override
+    public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        bulkUpdateSizes.add(documents.size());
+        return ElasticsearchStoreTransport.super.bulkUpdate(index, documents, refresh);
+    }
+
+    @Override
+    public List<Boolean> bulkDelete(String index, List<BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        bulkDeleteSizes.add(documents.size());
+        return ElasticsearchStoreTransport.super.bulkDelete(index, documents, refresh);
     }
 
     @Override

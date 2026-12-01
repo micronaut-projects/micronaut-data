@@ -31,10 +31,11 @@ import org.opensearch.client.json.JsonpMapper;
 import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.Refresh;
+import org.opensearch.client.opensearch._types.Script;
 import org.opensearch.client.opensearch._types.VersionType;
+import org.opensearch.client.opensearch.core.DeleteByQueryResponse;
 import org.opensearch.client.opensearch.core.DeleteRequest;
 import org.opensearch.client.opensearch.core.IndexRequest;
-import org.opensearch.client.opensearch._types.SortOptions;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.BulkRequest;
 import org.opensearch.client.opensearch.core.BulkResponse;
@@ -42,9 +43,7 @@ import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.core.bulk.BulkOperation;
 import org.opensearch.client.opensearch.core.bulk.BulkResponseItem;
 import org.opensearch.client.opensearch.core.SearchResponse;
-import org.opensearch.client.opensearch.core.search.Highlight;
 import org.opensearch.client.opensearch.core.search.Hit;
-import org.opensearch.client.opensearch.core.search.TrackHits;
 
 import java.io.StringReader;
 import java.util.ArrayList;
@@ -62,69 +61,80 @@ import java.util.concurrent.CompletionException;
 final class OpenSearchRequests {
 
     /**
-     * The index settings enabling the k-NN plugin.
+     * The index settings enabling the k-NN plugin, in nested form so declared {@code index} settings merge with them.
      */
-    static final Map<String, Object> KNN_SETTINGS = Map.of("index.knn", true);
+    static final Map<String, Object> KNN_SETTINGS = Map.of("index", Map.of("knn", true));
 
+    private static final String STORE = "OpenSearch";
     private static final String QUERY = "query";
-    /** The keys of a request body the transport forwards; every other key is rejected rather than dropped. */
-    private static final java.util.Set<String> REQUEST_KEYS = java.util.Set.of(QUERY, "sort", "from", "size", "track_total_hits", "highlight", "version", "min_score", "search_after");
+    private static final String SORT = "sort";
+    private static final String HIGHLIGHT = "highlight";
     private static final String FILTER = "filter";
 
     private OpenSearchRequests() {
     }
 
+    /**
+     * The typed request of a search body. The body is read by the client's own request deserializer, so every key the
+     * OpenSearch search API knows is forwarded, such as {@code _source}, {@code aggs}, {@code post_filter} or a
+     * {@code track_total_hits} of {@code false} or a number; a key it does not know fails the request. The parts the
+     * query builder renders in the Elasticsearch form are rewritten first: the {@code knn} clauses, the list of
+     * highlighted fields, and a single {@code sort} entry, which becomes a list. A {@code null} sort value of
+     * {@code search_after}, the value of a document without the field, stays a JSON null.
+     *
+     * @param mapper The client's mapper
+     * @param index The index
+     * @param body The body
+     * @return The request
+     */
     static SearchRequest searchRequest(JsonpMapper mapper, String index, String body) {
         Map<String, Object> parsed = parse(mapper, body);
-        for (String key : parsed.keySet()) {
-            if (!REQUEST_KEYS.contains(key)) {
-                // the request is rebuilt key by key, so an unknown key would be dropped silently
-                throw new DataAccessException("The request body key '" + key + "' is not supported by the OpenSearch transport; supported keys: " + REQUEST_KEYS);
-            }
+        Object query = parsed.get(QUERY);
+        if (query != null) {
+            parsed.put(QUERY, translateKnn(query));
         }
-        SearchRequest.Builder request = new SearchRequest.Builder().index(index).query(query(mapper, parsed));
-        Object sort = parsed.get("sort");
-        if (sort instanceof List<?> entries) {
-            List<SortOptions> options = new ArrayList<>(entries.size());
-            for (Object entry : entries) {
-                options.add(JsonData.of(entry, mapper).to(SortOptions.class, mapper));
-            }
-            request.sort(options);
+        Object sort = parsed.get(SORT);
+        if (sort != null && !(sort instanceof List<?>)) {
+            parsed.put(SORT, List.of(sort));
         }
-        // The parsed values are JSON-P values, not Java numbers and booleans
-        Integer from = scalar(mapper, parsed.get("from"), Integer.class);
-        if (from != null) {
-            request.from(from);
-        }
-        Integer size = scalar(mapper, parsed.get("size"), Integer.class);
-        if (size != null) {
-            request.size(size);
-        }
-        if (Boolean.TRUE.equals(scalar(mapper, parsed.get("track_total_hits"), Boolean.class))) {
-            request.trackTotalHits(TrackHits.of(t -> t.enabled(true)));
-        }
-        Object highlight = parsed.get("highlight");
+        Object highlight = parsed.get(HIGHLIGHT);
         if (highlight != null) {
-            request.highlight(JsonData.of(highlightWithFieldMap(highlight), mapper).to(Highlight.class, mapper));
+            parsed.put(HIGHLIGHT, highlightWithFieldMap(highlight));
         }
-        if (Boolean.TRUE.equals(parsed.get("version"))) {
-            request.version(true);
+        SearchRequest request;
+        try {
+            request = JsonData.of(parsed, mapper).to(SearchRequest.class, mapper);
+        } catch (RuntimeException e) {
+            throw new DataAccessException("The request body is not a valid OpenSearch search request: " + e.getMessage(), e);
         }
-        Double minScore = scalar(mapper, parsed.get("min_score"), Double.class);
-        if (minScore != null) {
-            request.minScore(minScore);
-        }
-        if (parsed.get("search_after") instanceof List<?> after) {
-            List<FieldValue> values = new ArrayList<>(after.size());
-            for (Object value : after) {
-                values.add(fieldValue(value));
-            }
-            request.searchAfter(values);
-        }
-        return request.build();
+        rejectDroppedKeys(mapper, parsed, request);
+        return request.toBuilder().index(index).build();
     }
 
-    static FieldValue fieldValue(Object value) {
+    /**
+     * Fails on a key of the body that the client's request does not hold: its deserializer skips the keys it does
+     * not know, which would otherwise run the search without them.
+     */
+    private static void rejectDroppedKeys(JsonpMapper mapper, Map<String, Object> body, SearchRequest request) {
+        java.io.StringWriter json = new java.io.StringWriter();
+        try (jakarta.json.stream.JsonGenerator generator = mapper.jsonProvider().createGenerator(json)) {
+            request.serialize(generator, mapper);
+        }
+        java.util.Set<String> sent = parse(mapper, json.toString()).keySet();
+        for (String key : body.keySet()) {
+            boolean alias = "aggs".equals(key) && sent.contains("aggregations");
+            if (!sent.contains(key) && !alias) {
+                throw new DataAccessException("The request body is not a valid OpenSearch search request: the key '" + key
+                    + "' is not part of the OpenSearch search API");
+            }
+        }
+    }
+
+    static FieldValue fieldValue(@Nullable Object value) {
+        if (value == null) {
+            // the sort value of a document without the field, which search_after must send back as null
+            return FieldValue.NULL;
+        }
         if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte) {
             return FieldValue.of(((Number) value).longValue());
         }
@@ -234,7 +244,73 @@ final class OpenSearchRequests {
     }
 
     static List<String> bulkIds(BulkResponse response) {
-        return BulkResponses.ids("OpenSearch", response.items(), item -> item.error() == null ? null : item.error().reason(), BulkResponseItem::id, BulkResponseItem::status);
+        return BulkResponses.ids(STORE, response.items(), OpenSearchRequests::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+    }
+
+    /**
+     * The bulk request of an update: a versioned document is indexed with its external version; an unversioned one
+     * is an update whose script replaces the whole source, so the store rejects it when it holds no such document
+     * rather than creating one, as an index request would.
+     */
+    static BulkRequest bulkUpdateRequest(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<BulkOperation> operations = new ArrayList<>(documents.size());
+        for (SearchTransport.BulkDocument document : documents) {
+            Long version = document.version();
+            if (version != null) {
+                operations.add(BulkOperation.of(op -> op.index(i -> i.id(document.id()).document(document.source())
+                    .version(version).versionType(VersionType.External))));
+            } else {
+                operations.add(BulkOperation.of(op -> op.update(u -> u.id(document.id()).script(Script.of(s -> s.inline(i -> i
+                    .source(SearchTransport.REPLACE_SOURCE_SCRIPT)
+                    .params(SearchTransport.REPLACE_SOURCE_PARAMETER, JsonData.of(document.source()))))))));
+            }
+        }
+        return BulkRequest.of(b -> b.index(index).operations(operations).refresh(refresh(refresh)));
+    }
+
+    /** The bulk request of a delete: each document checked against its version with {@code external_gte}. */
+    static BulkRequest bulkDeleteRequest(String index, List<SearchTransport.BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<BulkOperation> operations = new ArrayList<>(documents.size());
+        for (SearchTransport.BulkDelete document : documents) {
+            operations.add(BulkOperation.of(op -> op.delete(d -> {
+                d.id(document.id());
+                if (document.version() != null) {
+                    d.version(document.version()).versionType(VersionType.ExternalGte);
+                }
+                return d;
+            })));
+        }
+        return BulkRequest.of(b -> b.index(index).operations(operations).refresh(refresh(refresh)));
+    }
+
+    static List<@Nullable String> updatedIds(BulkResponse response) {
+        return BulkResponses.updatedIds(STORE, response.items(), OpenSearchRequests::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+    }
+
+    static List<Boolean> deleted(BulkResponse response) {
+        return BulkResponses.deleted(STORE, response.items(), OpenSearchRequests::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+    }
+
+    @Nullable
+    private static String errorReason(BulkResponseItem item) {
+        return item.error() == null ? null : item.error().reason();
+    }
+
+    /**
+     * The documents a delete by query removed. The request stops at its first version conflict or other failure and
+     * leaves the documents it has not reached, so a response with failures is an error rather than a smaller count.
+     *
+     * @param response The response
+     * @return The number of deleted documents
+     */
+    static long deletedByQuery(DeleteByQueryResponse response) {
+        if (!response.failures().isEmpty()) {
+            long conflicts = response.versionConflicts() == null ? 0 : response.versionConflicts();
+            throw new DataAccessException(STORE + " delete by query failed on " + response.failures().size() + " documents ("
+                + conflicts + " version conflicts) after deleting " + (response.deleted() == null ? 0 : response.deleted())
+                + ": " + response.failures().get(0).cause().reason());
+        }
+        return response.deleted() == null ? 0L : response.deleted();
     }
 
     static Map<String, Object> parse(JsonpMapper mapper, String body) {

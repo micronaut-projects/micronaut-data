@@ -376,6 +376,39 @@ interface TenantArticleRepository extends CrudRepository<TenantArticle, String> 
         e.message.contains("Discriminator multi-tenancy is not supported by document search stores: entity test.TenantArticle has the @TenantId property tenancy")
     }
 
+    void "an entity with a timestamp @Version is rejected at compile time"() {
+        when:
+        buildBeanDefinition('test.StampedArticleRepository' + BeanDefinitionVisitor.PROXY_SUFFIX, """
+package test;
+
+import io.micronaut.data.annotation.*;
+import io.micronaut.data.repository.CrudRepository;
+import io.micronaut.data.search.elasticsearch.annotation.ElasticsearchRepository;
+import java.time.Instant;
+
+@MappedEntity("stamped_articles")
+class StampedArticle {
+    @Id
+    private String id;
+    @Version
+    private Instant updated;
+
+    public String getId() { return id; }
+    public void setId(String id) { this.id = id; }
+    public Instant getUpdated() { return updated; }
+    public void setUpdated(Instant updated) { this.updated = updated; }
+}
+
+@ElasticsearchRepository
+interface StampedArticleRepository extends CrudRepository<StampedArticle, String> {
+}
+""")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("A timestamp @Version is not supported by document search stores: entity test.StampedArticle has the @Version property updated of type java.time.Instant")
+    }
+
     void "a colon in a @Query string value is a parameter reference unless escaped with a backslash"() {
         when:
         articleRepository("""

@@ -489,6 +489,107 @@ class FakeClientTransportSpec extends Specification {
         "async" | asyncAsBlocking
     }
 
+    void "bulkUpdate replaces the source of unversioned documents with a script and writes versioned ones at their version (#name)"() {
+        given:
+        fake.respond("es/bulk", """{"took":4,"errors":true,"items":[
+            {"update":{"_index":"$INDEX","_id":"k1","_version":2,"result":"updated","status":200}},
+            {"update":{"_index":"$INDEX","_id":"k2","status":404,"error":{"type":"document_missing_exception","reason":"[k2]: document missing"}}},
+            {"index":{"_index":"$INDEX","_id":"k3","_version":4,"result":"updated","status":200}}
+        ]}""")
+
+        when:
+        List<String> ids = transport.bulkUpdate(INDEX, [
+            new BulkDocument("k1", [title: "One"], null, false),
+            new BulkDocument("k2", [title: "Two"], null, false),
+            new BulkDocument("k3", [title: "Three"], 4L, false),
+        ], WAIT_FOR)
+
+        then: "a missing document is not created"
+        ids == ["k1", null, "k3"]
+        fake.endpoints == ["es/bulk"]
+        with(fake.request() as BulkRequest) {
+            refresh() == Refresh.WaitFor
+            operations().size() == 3
+            operations()[0].isUpdate()
+            operations()[0].update().id() == "k1"
+            operations()[0].update().action().script().source().scriptString() == "ctx._source = params.doc"
+            operations()[0].update().action().script().params()["doc"].to(Map) == [title: "One"]
+            operations()[0].update().action().upsert() == null
+            operations()[2].isIndex()
+            operations()[2].index().version() == 4L
+            operations()[2].index().versionType() == VersionType.External
+        }
+
+        where:
+        name    | transport
+        "sync"  | sync
+        "async" | asyncAsBlocking
+    }
+
+    void "bulkDelete deletes at the read versions in one request and reports the missing documents (#name)"() {
+        given:
+        fake.respond("es/bulk", """{"took":4,"errors":false,"items":[
+            {"delete":{"_index":"$INDEX","_id":"k1","_version":3,"result":"deleted","status":200}},
+            {"delete":{"_index":"$INDEX","_id":"k2","_version":1,"result":"not_found","status":404}}
+        ]}""")
+
+        when:
+        def deleted = transport.bulkDelete(INDEX, [new SearchTransport.BulkDelete("k1", 2L), new SearchTransport.BulkDelete("k2", null)], NONE)
+
+        then:
+        deleted == [true, false]
+        fake.endpoints == ["es/bulk"]
+        with(fake.request() as BulkRequest) {
+            operations()*.isDelete() == [true, true]
+            operations()[0].delete().version() == 2L
+            operations()[0].delete().versionType() == VersionType.ExternalGte
+            operations()[1].delete().version() == null
+        }
+
+        where:
+        name    | transport
+        "sync"  | sync
+        "async" | asyncAsBlocking
+    }
+
+    void "a version conflict of a bulk delete is an OptimisticLockException naming the deleted documents (#name)"() {
+        given:
+        fake.respond("es/bulk", """{"took":4,"errors":true,"items":[
+            {"delete":{"_index":"$INDEX","_id":"k1","_version":3,"result":"deleted","status":200}},
+            {"delete":{"_index":"$INDEX","_id":"k2","status":409,"error":{"type":"version_conflict_engine_exception","reason":"version conflict"}}}
+        ]}""")
+
+        when:
+        transport.bulkDelete(INDEX, [new SearchTransport.BulkDelete("k1", 2L), new SearchTransport.BulkDelete("k2", 1L)], NONE)
+
+        then:
+        OptimisticLockException e = thrown()
+        BulkResponses.partialFailure(e).ids == ["k1", null]
+
+        where:
+        name    | transport
+        "sync"  | sync
+        "async" | asyncAsBlocking
+    }
+
+    void "a delete by query that stopped at a failure is a DataAccessException, not a smaller count (#name)"() {
+        given:
+        fake.respond("es/delete_by_query", '{"took":5,"timed_out":false,"total":3,"deleted":1,"batches":1,"version_conflicts":1,"noops":0,"retries":{"bulk":0,"search":0},"throttled_millis":0,"requests_per_second":-1.0,"throttled_until_millis":0,"failures":[{"index":"books","id":"k2","cause":{"type":"version_conflict_engine_exception","reason":"version conflict, current version [2]"},"status":409}]}')
+
+        when:
+        transport.deleteByQuery(INDEX, '{"query":{"match_all":{}}}', NONE)
+
+        then:
+        DataAccessException e = thrown()
+        e.message.contains("failed on 1 documents (1 version conflicts) after deleting 1")
+        e.message.contains("version conflict, current version [2]")
+
+        where:
+        name    | transport
+        "sync"  | sync
+        "async" | asyncAsBlocking
+    }
+
     void "a failed bulk item is a DataAccessException (#name)"() {
         given:
         fake.respond("es/bulk", """{"took":4,"errors":true,"items":[
@@ -782,6 +883,16 @@ class FakeClientTransportSpec extends Specification {
         @Override
         List<String> bulkIndex(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
             return await(delegate.bulkIndex(index, documents, refresh))
+        }
+
+        @Override
+        List<String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+            return await(delegate.bulkUpdate(index, documents, refresh))
+        }
+
+        @Override
+        List<Boolean> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+            return await(delegate.bulkDelete(index, documents, refresh))
         }
 
         @Override

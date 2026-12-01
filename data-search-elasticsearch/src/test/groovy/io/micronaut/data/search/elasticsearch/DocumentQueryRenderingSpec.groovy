@@ -123,13 +123,14 @@ interface CodeRepository extends io.micronaut.data.repository.GenericRepository<
                 "return doc['title.keyword'].value.toLowerCase(Locale.ROOT).compareTo(doc['author'].value) >= 0;")
     }
 
-    void "an attribute selection is marked unsupported, a DTO projection is not"() {
+    void "an attribute selection is marked with the selected path, a DTO projection is not"() {
         given:
         def ledgers = repository("LedgerRepository")
 
         expect:
-        query(ledgers.getRequiredMethod("findTitleByAuthor", String)).contains('"$mn_unsupported":"Selecting the attribute title is not supported by document search stores')
-        !query(ledgers.getRequiredMethod("findByAuthor", String)).contains('$mn_unsupported')
+        query(ledgers.getRequiredMethod("findTitleByAuthor", String)).contains('"$mn_projection":"title"')
+        !query(ledgers.getRequiredMethod("findTitleByAuthor", String)).contains('$mn_unsupported')
+        !query(ledgers.getRequiredMethod("findByAuthor", String)).contains('$mn_projection')
     }
 
     void "a prefix phrase with repeated spaces has no match-all word"() {

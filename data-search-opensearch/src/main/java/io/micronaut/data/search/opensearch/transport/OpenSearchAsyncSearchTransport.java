@@ -158,7 +158,17 @@ public final class OpenSearchAsyncSearchTransport implements AsyncSearchTranspor
     public CompletionStage<Long> deleteByQuery(String index, String body, DocumentSearchConfiguration.Refresh refresh) {
         Query query = OpenSearchRequests.query(mapper, OpenSearchRequests.parse(mapper, body));
         return call(() -> client.deleteByQuery(d -> d.index(index).query(query).refresh(OpenSearchRequests.deleteByQueryRefresh(refresh))))
-            .thenApply(response -> response.deleted() == null ? 0L : response.deleted());
+            .thenApply(OpenSearchRequests::deletedByQuery);
+    }
+
+    @Override
+    public CompletionStage<List<@Nullable String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return call(() -> client.bulk(OpenSearchRequests.bulkUpdateRequest(index, documents, refresh))).thenApply(OpenSearchRequests::updatedIds);
+    }
+
+    @Override
+    public CompletionStage<List<Boolean>> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return call(() -> client.bulk(OpenSearchRequests.bulkDeleteRequest(index, documents, refresh))).thenApply(OpenSearchRequests::deleted);
     }
 
     /**

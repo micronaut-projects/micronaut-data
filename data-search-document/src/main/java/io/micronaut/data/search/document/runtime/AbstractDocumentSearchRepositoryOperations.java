@@ -19,10 +19,13 @@ import io.micronaut.aop.MethodInvocationContext;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanProperty;
+import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.reflect.ReflectionUtils;
 import io.micronaut.core.type.Argument;
 import io.micronaut.data.model.Embedded;
 import io.micronaut.data.model.runtime.RuntimeAssociation;
+import io.micronaut.data.model.runtime.convert.AttributeConverter;
+import io.micronaut.data.annotation.MappedProperty;
 import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.event.EntityEventContext;
 import io.micronaut.data.annotation.TypeRole;
@@ -213,6 +216,7 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             return null;
         }
         Object value = entity.getVersion().getProperty().get(current);
+        // a numeric version: the query builder rejects a timestamp one at compile time
         return value == null ? null : conversionService.convertRequired(value, Long.class);
     }
 
@@ -253,8 +257,8 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
      * @param <T> The entity type
      * @return The batch
      */
-    protected final <T> PersistBatch<T> persistBatch(Iterable<T> values, RuntimePersistentEntity<T> entity, boolean replace) {
-        PersistBatch<T> batch = new PersistBatch<>(entity);
+    protected final <T> WriteBatch<T> persistBatch(Iterable<T> values, RuntimePersistentEntity<T> entity, boolean replace) {
+        WriteBatch<T> batch = new WriteBatch<>(entity, (current, id) -> postPersist(current, entity, id));
         for (T value : values) {
             T current = prePersist(value, entity);
             if (current == null) {
@@ -265,6 +269,55 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
                 batch.toIndex.add(current);
                 Long version = persistVersion(current, entity);
                 batch.documents.add(new SearchTransport.BulkDocument(documentId(current, entity), toDocument(current, entity), version, !replace && version == null));
+            }
+        }
+        return batch;
+    }
+
+    /**
+     * Fires the pre-update event of each entity of a batch and builds the documents that replace the stored ones:
+     * an entity with a {@code @Version} is written with its incremented external version, one without replaces the
+     * stored document only if there is one.
+     *
+     * @param values The entities
+     * @param entity The entity type
+     * @param <T> The entity type
+     * @return The batch, which fires the post-update event of each replaced entity
+     */
+    protected final <T> WriteBatch<T> updateBatch(Iterable<T> values, RuntimePersistentEntity<T> entity) {
+        WriteBatch<T> batch = new WriteBatch<>(entity, (current, id) -> postUpdate(current, entity));
+        for (T value : values) {
+            T current = preUpdate(value, entity);
+            if (current == null) {
+                batch.results.add(value);
+            } else {
+                batch.positions.add(batch.results.size());
+                batch.results.add(current);
+                batch.toIndex.add(current);
+                batch.documents.add(new SearchTransport.BulkDocument(documentId(current, entity), toDocument(current, entity), updateVersion(current, entity), false));
+            }
+        }
+        return batch;
+    }
+
+    /**
+     * Fires the pre-remove event of each entity of a batch and collects the deletes, each at the version the entity
+     * was read at.
+     *
+     * @param values The entities
+     * @param entity The entity type
+     * @param <T> The entity type
+     * @return The batch, which fires the post-remove event of each deleted entity
+     */
+    protected final <T> DeleteBatch<T> deleteBatch(Iterable<T> values, RuntimePersistentEntity<T> entity) {
+        DeleteBatch<T> batch = new DeleteBatch<>(entity);
+        for (T value : values) {
+            // the version as read: the pre-remove event increments it
+            Long version = deleteVersion(value, entity);
+            Removal<T> removal = preRemove(value, entity);
+            if (removal != null) {
+                batch.removed.add(removal.entity());
+                batch.deletes.add(new SearchTransport.BulkDelete(removal.id(), version));
             }
         }
         return batch;
@@ -297,16 +350,18 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
     /**
      * Fires the pre-remove event.
      *
-     * @return The id of the document to delete, or {@code null} when a listener vetoed the removal or the entity has no id
+     * @return The id of the document to delete with the entity as the listeners left it, which the post-remove event
+     * receives, or {@code null} when a listener vetoed the removal or the entity has no id
      */
     @Nullable
-    protected final <T> String preRemove(T value, RuntimePersistentEntity<T> entity) {
+    protected final <T> Removal<T> preRemove(T value, RuntimePersistentEntity<T> entity) {
         EntityEventContext<T> event = new DefaultEntityEventContext<>(entity, value);
         if (!entityEventRegistry.preRemove((EntityEventContext<Object>) event)) {
             return null;
         }
-        Object id = requireIdentity(entity).getProperty().get(event.getEntity());
-        return id == null ? null : idString(id);
+        T current = event.getEntity();
+        Object id = requireIdentity(entity).getProperty().get(current);
+        return id == null ? null : new Removal<>(idString(id), current);
     }
 
     protected final <T> void postRemove(T value, RuntimePersistentEntity<T> entity) {
@@ -331,6 +386,8 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         return SearchResults.of(results, hits.total());
     }
 
+    // the attribute a query selects may be null, as in SQL, and is then a null element of the results
+    @SuppressWarnings("NullAway")
     protected final <T, R> R toEntity(SearchTransport.SearchHit hit, RuntimePersistentEntity<T> entity, @Nullable PreparedQuery<T, ?> preparedQuery) {
         Map<String, Object> source = new LinkedHashMap<>(hit.source());
         RuntimePersistentProperty<T> identity = requireIdentity(entity);
@@ -341,6 +398,10 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         }
         if (preparedQuery != null) {
             Class<?> resultType = preparedQuery.getResultType();
+            String projection = projectionOf(preparedQuery);
+            if (projection != null) {
+                return (R) projectedValue(source, entity, projection, resultType);
+            }
             // a SearchResults query wraps entities; any other foreign result type is a DTO projection, read from the
             // source alone, which a @Query body may have filtered with _source to the DTO's properties
             if (resultType != SearchResults.class && !resultType.isAssignableFrom(entity.getIntrospection().getBeanType())) {
@@ -358,6 +419,40 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             value = triggerPostLoad(value, entity, io.micronaut.core.annotation.AnnotationMetadata.EMPTY_METADATA);
         }
         return (R) value;
+    }
+
+    @Nullable
+    private static String projectionOf(PreparedQuery<?, ?> preparedQuery) {
+        return preparedQuery instanceof DefaultPreparedQuery<?, ?> defaultPreparedQuery
+            && defaultPreparedQuery.getStoredQueryDelegate() instanceof DocumentStoredQuery<?, ?> storedQuery
+            ? storedQuery.getProjection()
+            : null;
+    }
+
+    /**
+     * The value of the one property a query selects, read from the source of a hit along its path and converted to
+     * the result type of the method.
+     */
+    @Nullable
+    private <T> Object projectedValue(Map<String, Object> source, RuntimePersistentEntity<T> entity, String path, Class<?> resultType) {
+        io.micronaut.data.model.PersistentPropertyPath propertyPath = entity.getPropertyPath(path);
+        if (propertyPath == null) {
+            throw new DataAccessException("Cannot select unknown property " + path + " of " + entity.getName());
+        }
+        Object raw = source;
+        for (String name : io.micronaut.core.util.StringUtils.splitOmitEmptyStrings(path, '.')) {
+            raw = raw instanceof Map<?, ?> map ? map.get(name) : null;
+        }
+        if (raw == null) {
+            return null;
+        }
+        try {
+            Object value = readValue(raw, (RuntimePersistentProperty<T>) propertyPath.getProperty());
+            Class<?> wrapperType = ReflectionUtils.getWrapperType(resultType);
+            return value == null || wrapperType.isInstance(value) ? value : conversionService.convertRequired(value, wrapperType);
+        } catch (IOException | RuntimeException e) {
+            throw new DataAccessException("Cannot read the selected property " + path + " of " + entity.getName() + ": " + e.getMessage(), e);
+        }
     }
 
     /**
@@ -386,6 +481,14 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             Object propertyValue = property.getProperty().get(value);
             if (propertyValue == null) {
                 continue;
+            }
+            AttributeConverter<Object, Object> converter = property.getConverter();
+            if (converter != null) {
+                // the persisted form, which the bound values of the queries take too
+                propertyValue = converter.convertToPersistedValue(propertyValue, ConversionContext.of(property.getArgument()));
+                if (propertyValue == null) {
+                    continue;
+                }
             }
             if (property instanceof Embedded) {
                 RuntimePersistentEntity<Object> embedded = (RuntimePersistentEntity<Object>) ((RuntimeAssociation<T>) property).getAssociatedEntity();
@@ -444,6 +547,14 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
     }
 
     private <T> @Nullable Object readValue(Object raw, RuntimePersistentProperty<T> property) throws IOException {
+        AttributeConverter<Object, Object> converter = property.getConverter();
+        if (converter != null) {
+            // the document holds the persisted form, read as the converter's persisted type
+            Argument<Object> persistedType = Argument.of(property.getAnnotationMetadata()
+                .classValue(MappedProperty.class, "converterPersistedType").orElse((Class) Object.class));
+            Object persisted = persistedType.getType().isInstance(raw) ? raw : jsonMapper.readValue(jsonMapper.writeValueAsBytes(raw), persistedType);
+            return converter.convertToEntityValue(persisted, ConversionContext.of(persistedType));
+        }
         if (property instanceof Embedded && raw instanceof Map<?, ?> nested) {
             RuntimePersistentEntity<Object> embedded = (RuntimePersistentEntity<Object>) ((RuntimeAssociation<T>) property).getAssociatedEntity();
             return readDocument((Map<String, Object>) nested, embedded);
@@ -540,7 +651,8 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
     }
 
     /**
-     * The body of a paged query: its predicate, or everything for a plain paged query, with the pageable applied.
+     * The body of a paged query: its predicate, or everything for a plain paged query, with the pageable applied and
+     * the total counted exactly unless the pageable is {@link Pageable#withoutTotal() without total}.
      */
     protected final <R> Map<String, Object> pagedBody(io.micronaut.data.model.runtime.PagedQuery<R> query, RuntimePersistentEntity<R> entity) {
         Map<String, Object> body;
@@ -551,7 +663,8 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             body = matchAll();
         }
         applyPageable(body, query, entity);
-        body.put("track_total_hits", true);
+        // an exact total costs the early termination of the scoring, so it is only counted when the page asks for it
+        body.put("track_total_hits", query.getPageable().requestTotal());
         return body;
     }
 
@@ -658,13 +771,14 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             return;
         }
         if (pageable.isUnpaged()) {
-            // without a size the stores return only their default of 10 hits; a query's own limit stays
-            body.putIfAbsent(SIZE, configuration.getMaxResults());
+            // without a size the stores return only their default of 10 hits; a query's own limit stays. A vector
+            // search fetches a neighbour per hit, so its ceiling is the far lower vector-max-results
+            body.putIfAbsent(SIZE, containsKnn(body) ? Math.min(configuration.getVectorMaxResults(), configuration.getMaxResults()) : configuration.getMaxResults());
         } else {
             body.put(FROM, pageable.getOffset());
             body.put(SIZE, pageable.getSize());
         }
-        // after the window is known, so an unlimited vector search follows the max-results ceiling
+        // after the window is known, so an unlimited vector search follows the vector-max-results ceiling
         sizeKnn(body, window(body));
         appendSort(body, pageable.getSort(), entity);
     }
@@ -826,7 +940,7 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
                                        @Nullable PreparedQuery<R, R> preparedQuery) {
         List<R> content = toEntities(hits, entity, preparedQuery);
         if (!(query.getPageable() instanceof CursoredPageable cursored)) {
-            return Page.of(content, query.getPageable(), hits.total());
+            return Page.of(content, query.getPageable(), query.getPageable().requestTotal() ? hits.total() : null);
         }
         List<Pageable.Cursor> cursors = new ArrayList<>(hits.hits().size());
         for (SearchTransport.SearchHit hit : hits.hits()) {
@@ -849,6 +963,16 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             throw new DataAccessException("Update queries are not supported by document search stores");
         }
         return storedQuery;
+    }
+
+    /** The items of a batch in requests of at most the configured bulk size. */
+    private <I> List<List<I>> chunks(List<I> items) {
+        int size = configuration.getBulkSize();
+        List<List<I>> requests = new ArrayList<>((items.size() + size - 1) / size);
+        for (int from = 0; from < items.size(); from += size) {
+            requests.add(items.subList(from, Math.min(from + size, items.size())));
+        }
+        return requests;
     }
 
     /**
@@ -905,13 +1029,13 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
     }
 
     /**
-     * The entities of a batch insert after the pre-persist event, sent in bulk requests of at most
-     * the configured bulk size. Each written entity gets its id and the post-persist event as soon as
-     * its request returns, also when the store rejected other documents of the request.
+     * The entities of a batch insert or update after their pre-persist or pre-update event, sent in bulk requests of
+     * at most the configured bulk size. Each written entity gets its id and its post-persist or post-update event as
+     * soon as its request returns, also when the store rejected other documents of the request.
      *
      * @param <T> The entity type
      */
-    protected final class PersistBatch<T> {
+    protected final class WriteBatch<T> {
 
         // the results keep the input order, with vetoed entities in place
         private final List<T> results = new ArrayList<>();
@@ -920,13 +1044,15 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         private final List<Integer> positions = new ArrayList<>();
         private final List<SearchTransport.BulkDocument> documents = new ArrayList<>();
         private final RuntimePersistentEntity<T> entity;
+        private final java.util.function.BiFunction<T, String, T> post;
 
-        private PersistBatch(RuntimePersistentEntity<T> entity) {
+        private WriteBatch(RuntimePersistentEntity<T> entity, java.util.function.BiFunction<T, String, T> post) {
             this.entity = entity;
+            this.post = post;
         }
 
         /**
-         * @return The entities in input order, the persisted ones after their post-persist event
+         * @return The entities in input order, the written ones after their post-persist or post-update event
          */
         public List<T> results() {
             return results;
@@ -943,16 +1069,11 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
          * @return The documents to index, split into requests of at most the configured bulk size
          */
         public List<List<SearchTransport.BulkDocument>> requests() {
-            int size = configuration.getBulkSize();
-            List<List<SearchTransport.BulkDocument>> requests = new ArrayList<>((documents.size() + size - 1) / size);
-            for (int from = 0; from < documents.size(); from += size) {
-                requests.add(documents.subList(from, Math.min(from + size, documents.size())));
-            }
-            return requests;
+            return chunks(documents);
         }
 
         /**
-         * Stores the ids of the written documents of one request and fires their post-persist event.
+         * Stores the ids of the written documents of one request and fires their post-persist or post-update event.
          *
          * @param request The position of the request in {@link #requests()}
          * @param ids The id of each document of the request, {@code null} for one that was not written
@@ -962,9 +1083,89 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             for (int i = 0; i < ids.size(); i++) {
                 String id = ids.get(i);
                 if (id != null) {
-                    results.set(positions.get(offset + i), postPersist(toIndex.get(offset + i), entity, id));
+                    results.set(positions.get(offset + i), post.apply(toIndex.get(offset + i), id));
                 }
             }
         }
+    }
+
+    /**
+     * The entities of a batch delete after their pre-remove event, sent in bulk requests of at most the configured
+     * bulk size. Each deleted entity gets its post-remove event as soon as its request returns, also when the store
+     * rejected other deletes of the request.
+     *
+     * @param <T> The entity type
+     */
+    protected final class DeleteBatch<T> {
+
+        private final List<T> removed = new ArrayList<>();
+        private final List<SearchTransport.BulkDelete> deletes = new ArrayList<>();
+        private final RuntimePersistentEntity<T> entity;
+        private int deleted;
+
+        private DeleteBatch(RuntimePersistentEntity<T> entity) {
+            this.entity = entity;
+        }
+
+        /**
+         * @return The index the entities are deleted from
+         */
+        public String index() {
+            return indexName(entity);
+        }
+
+        /**
+         * @return The deletes, split into requests of at most the configured bulk size
+         */
+        public List<List<SearchTransport.BulkDelete>> requests() {
+            return chunks(deletes);
+        }
+
+        /**
+         * @return The number of deleted documents so far
+         */
+        public int deleted() {
+            return deleted;
+        }
+
+        /**
+         * Fires the post-remove event of the deleted documents of one request.
+         *
+         * @param request The position of the request in {@link #requests()}
+         * @param flags Whether each delete of the request removed its document
+         */
+        public void removed(int request, List<Boolean> flags) {
+            int offset = request * configuration.getBulkSize();
+            for (int i = 0; i < flags.size(); i++) {
+                if (Boolean.TRUE.equals(flags.get(i))) {
+                    deleted++;
+                    postRemove(removed.get(offset + i), entity);
+                }
+            }
+        }
+
+        /**
+         * Fires the post-remove event of the documents a partly failed request deleted.
+         *
+         * @param request The position of the request in {@link #requests()}
+         * @param ids The id of each deleted document of the request, {@code null} for the others
+         */
+        public void removedIds(int request, List<@Nullable String> ids) {
+            List<Boolean> flags = new ArrayList<>(ids.size());
+            for (String id : ids) {
+                flags.add(id != null);
+            }
+            removed(request, flags);
+        }
+    }
+
+    /**
+     * An entity to remove after its pre-remove event.
+     *
+     * @param id The id of its document
+     * @param entity The entity as the listeners left it
+     * @param <T> The entity type
+     */
+    protected record Removal<T>(String id, T entity) {
     }
 }

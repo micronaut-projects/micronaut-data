@@ -71,14 +71,13 @@ class DocumentQueryBindingSpec extends Specification {
         transport.lastBody().startsWith('{"query":{"range":{"value":{"gt":3}}}')
     }
 
-    void "an attribute selection fails when it is invoked, with the reason"() {
-        when:
-        counters.findValueByValueGreaterThan(1)
+    void "an attribute selection reads the attribute from the source of each hit"() {
+        given: "the store returns the value as a JSON number of another width"
+        transport.indexes.computeIfAbsent("test_counters", { [:] })["7"] = [id: 7L, value: 5L]
 
-        then:
-        def e = thrown(UnsupportedOperationException)
-        e.message.contains("Selecting the attribute value is not supported by document search stores")
-        transport.bodies.isEmpty()
+        expect:
+        counters.findValueByValueGreaterThan(1) == [5]
+        transport.lastBody().startsWith('{"query":{"range":{"value":{"gt":1}}}')
     }
 
     void "a DTO projection is read from the source alone, without reading the entity"() {

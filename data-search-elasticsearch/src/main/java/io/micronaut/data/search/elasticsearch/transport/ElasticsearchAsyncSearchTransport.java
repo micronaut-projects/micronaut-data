@@ -24,11 +24,13 @@ import co.elastic.clients.elasticsearch._types.VersionType;
 import co.elastic.clients.elasticsearch.core.IndexRequest;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
+import co.elastic.clients.elasticsearch.core.DeleteByQueryResponse;
 import co.elastic.clients.elasticsearch.core.DeleteRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import co.elastic.clients.elasticsearch.core.search.Hit;
+import co.elastic.clients.json.JsonData;
 import co.elastic.clients.transport.TransportException;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.exceptions.DataAccessException;
@@ -195,7 +197,56 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     }
 
     static List<String> bulkIds(BulkResponse response) {
-        return BulkResponses.ids("Elasticsearch", response.items(), item -> item.error() == null ? null : item.error().reason(), BulkResponseItem::id, BulkResponseItem::status);
+        return BulkResponses.ids("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+    }
+
+    @Override
+    public CompletionStage<List<@Nullable String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return client.bulk(bulkUpdateRequest(index, documents, refresh)).thenApply(ElasticsearchAsyncSearchTransport::updatedIds);
+    }
+
+    @Override
+    public CompletionStage<List<Boolean>> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return client.bulk(bulkDeleteRequest(index, documents, refresh)).thenApply(ElasticsearchAsyncSearchTransport::deleted);
+    }
+
+    /**
+     * The bulk request of an update: a versioned document is indexed with its external version; an unversioned one
+     * is an update whose script replaces the whole source, so the store rejects it when it holds no such document
+     * rather than creating one, as an index request would.
+     */
+    static BulkRequest bulkUpdateRequest(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<BulkOperation> operations = documents.stream().map(document -> document.version() != null
+            ? indexOperation(document)
+            : BulkOperation.of(op -> op.update(u -> u.id(document.id()).action(a -> a.script(s -> s
+                .source(source -> source.scriptString(SearchTransport.REPLACE_SOURCE_SCRIPT))
+                .params(SearchTransport.REPLACE_SOURCE_PARAMETER, JsonData.of(document.source()))))))).toList();
+        return BulkRequest.of(b -> b.index(index).operations(operations).refresh(refresh(refresh)));
+    }
+
+    /** The bulk request of a delete: each document checked against its version with {@code external_gte}. */
+    static BulkRequest bulkDeleteRequest(String index, List<SearchTransport.BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<BulkOperation> operations = documents.stream().map(document -> BulkOperation.of(op -> op.delete(d -> {
+            d.id(document.id());
+            if (document.version() != null) {
+                d.version(document.version()).versionType(VersionType.ExternalGte);
+            }
+            return d;
+        }))).toList();
+        return BulkRequest.of(b -> b.index(index).operations(operations).refresh(refresh(refresh)));
+    }
+
+    static List<@Nullable String> updatedIds(BulkResponse response) {
+        return BulkResponses.updatedIds("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+    }
+
+    static List<Boolean> deleted(BulkResponse response) {
+        return BulkResponses.deleted("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+    }
+
+    @Nullable
+    private static String errorReason(BulkResponseItem item) {
+        return item.error() == null ? null : item.error().reason();
     }
 
     @Override
@@ -268,7 +319,21 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     @Override
     public CompletionStage<Long> deleteByQuery(String index, String body, DocumentSearchConfiguration.Refresh refresh) {
         return client.deleteByQuery(d -> d.index(index).withJson(new StringReader(body)).refresh(refresh != DocumentSearchConfiguration.Refresh.NONE))
-            .thenApply(response -> response.deleted() == null ? 0L : response.deleted());
+            .thenApply(ElasticsearchAsyncSearchTransport::deletedByQuery);
+    }
+
+    /**
+     * The documents a delete by query removed. The request stops at its first version conflict or other failure and
+     * leaves the documents it has not reached, so a response with failures is an error rather than a smaller count.
+     */
+    static long deletedByQuery(DeleteByQueryResponse response) {
+        if (!response.failures().isEmpty()) {
+            long conflicts = response.versionConflicts() == null ? 0 : response.versionConflicts();
+            throw new DataAccessException("Elasticsearch delete by query failed on " + response.failures().size() + " documents ("
+                + conflicts + " version conflicts) after deleting " + (response.deleted() == null ? 0 : response.deleted())
+                + ": " + response.failures().get(0).cause().reason());
+        }
+        return response.deleted() == null ? 0L : response.deleted();
     }
 
     static Refresh refresh(DocumentSearchConfiguration.Refresh refresh) {

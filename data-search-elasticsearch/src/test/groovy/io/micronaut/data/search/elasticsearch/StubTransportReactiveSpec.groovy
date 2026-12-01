@@ -221,7 +221,7 @@ class StubTransportReactiveSpec extends Specification {
         transport.bodies.any { it.contains('"k":2000,"num_candidates":10000') }
     }
 
-    void "an unpaged Near method returns up to max-results hits, its k capped at the 10000 the stores accept"() {
+    void "an unpaged Near method returns up to vector-max-results hits, not the max-results of the other queries"() {
         given:
         def articles = context.getBean(StubArticleRepository)
         def transport = context.getBean(StubSearchTransport)
@@ -230,12 +230,29 @@ class StubTransportReactiveSpec extends Specification {
         when:
         articles.searchByEmbeddingNear(Vector.of([1f, 0f, 0f] as float[]), new io.micronaut.data.model.vector.search.Score(0.5d), Pageable.UNPAGED)
 
-        then: "k covers the max-results size of an unpaged request"
-        transport.bodies.last().contains('"k":10000,"num_candidates":10000')
-        transport.bodies.last().contains('"size":10000')
+        then: "k covers the vector-max-results size of an unpaged request"
+        transport.bodies.last().contains('"k":100,"num_candidates":1000')
+        transport.bodies.last().contains('"size":100')
     }
 
-    void "an unpaged Near method follows a lower max-results"() {
+    void "an unpaged Near method follows the configured vector-max-results"() {
+        given:
+        def limited = ApplicationContext.run(["spec.name": "StubTransportReactiveSpec", "micronaut.data.search.vector-max-results": "2000"])
+        def transport = limited.getBean(StubSearchTransport)
+        transport.bodies.clear()
+
+        when:
+        limited.getBean(StubArticleRepository).searchByEmbeddingNear(Vector.of([1f, 0f, 0f] as float[]), new io.micronaut.data.model.vector.search.Score(0.5d), Pageable.UNPAGED)
+
+        then:
+        transport.bodies.last().contains('"k":2000,"num_candidates":10000')
+        transport.bodies.last().contains('"size":2000')
+
+        cleanup:
+        limited.close()
+    }
+
+    void "an unpaged Near method follows a max-results below vector-max-results"() {
         given:
         def limited = ApplicationContext.run(["spec.name": "StubTransportReactiveSpec", "micronaut.data.search.max-results": "50"])
         def transport = limited.getBean(StubSearchTransport)

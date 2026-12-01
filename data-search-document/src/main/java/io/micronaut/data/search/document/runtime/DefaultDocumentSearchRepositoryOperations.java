@@ -55,7 +55,6 @@ import java.io.IOException;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -311,7 +310,7 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
 
     @Override
     public <T> Iterable<T> persistAll(InsertBatchOperation<T> operation) {
-        PersistBatch<T> batch = persistBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()), replacesExisting(operation.getAnnotationMetadata()));
+        WriteBatch<T> batch = persistBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()), replacesExisting(operation.getAnnotationMetadata()));
         List<List<SearchTransport.BulkDocument>> requests = batch.requests();
         for (int i = 0; i < requests.size(); i++) {
             List<String> ids;
@@ -338,12 +337,24 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
 
     @Override
     public <T> Iterable<T> updateAll(UpdateBatchOperation<T> operation) {
-        RuntimePersistentEntity<T> entity = runtimeEntityRegistry.getEntity(operation.getRootEntity());
-        List<T> updated = new ArrayList<>();
-        for (T value : operation) {
-            updated.add(updateOne(value, entity));
+        WriteBatch<T> batch = updateBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()));
+        List<List<SearchTransport.BulkDocument>> requests = batch.requests();
+        // one bulk request, refreshed once, per bulk-size entities rather than one request per entity
+        for (int i = 0; i < requests.size(); i++) {
+            List<String> ids;
+            try {
+                ids = transport.bulkUpdate(batch.index(), requests.get(i), configuration.getRefresh());
+            } catch (DataAccessException e) {
+                BulkIndexException partial = BulkResponses.partialFailure(e);
+                if (partial != null) {
+                    // a bulk request is not atomic: the updated entities still get their events
+                    batch.written(i, partial.getIds());
+                }
+                throw e;
+            }
+            batch.written(i, ids);
         }
-        return updated;
+        return batch.results();
     }
 
     @Override
@@ -376,14 +387,23 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
 
     @Override
     public <T> Optional<Number> deleteAll(DeleteBatchOperation<T> operation) {
-        RuntimePersistentEntity<T> entity = runtimeEntityRegistry.getEntity(operation.getRootEntity());
-        int deleted = 0;
-        for (T value : operation) {
-            if (deleteOne(value, entity)) {
-                deleted++;
+        DeleteBatch<T> batch = deleteBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()));
+        List<List<SearchTransport.BulkDelete>> requests = batch.requests();
+        for (int i = 0; i < requests.size(); i++) {
+            List<Boolean> deleted;
+            try {
+                deleted = transport.bulkDelete(batch.index(), requests.get(i), configuration.getRefresh());
+            } catch (DataAccessException e) {
+                BulkIndexException partial = BulkResponses.partialFailure(e);
+                if (partial != null) {
+                    // a bulk request is not atomic: the deleted entities still get their events
+                    batch.removedIds(i, partial.getIds());
+                }
+                throw e;
             }
+            batch.removed(i, deleted);
         }
-        return Optional.of(deleted);
+        return Optional.of(batch.deleted());
     }
 
     // ---------- helpers
@@ -408,20 +428,28 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
             return value;
         }
         Long version = updateVersion(current, entity);
-        transport.index(indexName(entity), documentId(current, entity), toDocument(current, entity), version, configuration.getRefresh());
+        String id = documentId(current, entity);
+        if (version != null) {
+            // the external version rejects a write over a newer document
+            transport.index(indexName(entity), id, toDocument(current, entity), version, configuration.getRefresh());
+        } else if (transport.bulkUpdate(indexName(entity), List.of(new SearchTransport.BulkDocument(id, toDocument(current, entity), null, false)),
+            configuration.getRefresh()).get(0) == null) {
+            // an update does not create a document the store does not hold
+            return current;
+        }
         return postUpdate(current, entity);
     }
 
     private <T> boolean deleteOne(T value, RuntimePersistentEntity<T> entity) {
         // the version as read: the pre-remove event increments it
         Long version = deleteVersion(value, entity);
-        String id = preRemove(value, entity);
-        if (id == null) {
+        Removal<T> removal = preRemove(value, entity);
+        if (removal == null) {
             return false;
         }
-        boolean deleted = transport.delete(indexName(entity), id, version, configuration.getRefresh());
+        boolean deleted = transport.delete(indexName(entity), removal.id(), version, configuration.getRefresh());
         if (deleted) {
-            postRemove(value, entity);
+            postRemove(removal.entity(), entity);
         }
         return deleted;
     }

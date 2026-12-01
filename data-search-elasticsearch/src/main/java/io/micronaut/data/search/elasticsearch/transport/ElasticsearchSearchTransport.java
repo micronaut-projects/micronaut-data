@@ -108,6 +108,24 @@ public final class ElasticsearchSearchTransport implements SearchTransport {
     }
 
     @Override
+    public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return ElasticsearchAsyncSearchTransport.updatedIds(bulk(ElasticsearchAsyncSearchTransport.bulkUpdateRequest(index, documents, refresh)));
+    }
+
+    @Override
+    public List<Boolean> bulkDelete(String index, List<BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return ElasticsearchAsyncSearchTransport.deleted(bulk(ElasticsearchAsyncSearchTransport.bulkDeleteRequest(index, documents, refresh)));
+    }
+
+    private BulkResponse bulk(BulkRequest request) {
+        try {
+            return client.bulk(request);
+        } catch (IOException | RuntimeException e) {
+            throw ElasticsearchAsyncSearchTransport.conflictOrFailure(e, null, "bulk");
+        }
+    }
+
+    @Override
     public String create(String index, @Nullable String id, Map<String, Object> source, DocumentSearchConfiguration.Refresh refresh) {
         try {
             return client.index(i -> i.index(index).id(id).opType(OpType.Create).document(source).refresh(refresh(refresh))).id();
@@ -150,8 +168,7 @@ public final class ElasticsearchSearchTransport implements SearchTransport {
     @Override
     public long deleteByQuery(String index, String body, DocumentSearchConfiguration.Refresh refresh) {
         try {
-            Long deleted = client.deleteByQuery(d -> d.index(index).withJson(new StringReader(body)).refresh(refresh != DocumentSearchConfiguration.Refresh.NONE)).deleted();
-            return deleted == null ? 0 : deleted;
+            return ElasticsearchAsyncSearchTransport.deletedByQuery(client.deleteByQuery(d -> d.index(index).withJson(new StringReader(body)).refresh(refresh != DocumentSearchConfiguration.Refresh.NONE)));
         } catch (IOException | ElasticsearchException e) {
             throw new DataAccessException("Elasticsearch delete by query failed: " + e.getMessage(), e);
         }
