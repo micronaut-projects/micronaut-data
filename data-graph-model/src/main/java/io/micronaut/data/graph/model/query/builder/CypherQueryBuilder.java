@@ -16,6 +16,7 @@
 package io.micronaut.data.graph.model.query.builder;
 
 import io.micronaut.core.annotation.AnnotationMetadata;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.annotation.Introspected;
 import io.micronaut.data.annotation.Join;
 import io.micronaut.data.graph.annotation.Direction;
@@ -90,6 +91,7 @@ import java.util.stream.Collectors;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @Introspected
 public class CypherQueryBuilder implements GraphQueryBuilder {
 

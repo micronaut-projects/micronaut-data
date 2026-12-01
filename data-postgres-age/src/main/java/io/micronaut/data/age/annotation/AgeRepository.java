@@ -16,6 +16,7 @@
 package io.micronaut.data.age.annotation;
 
 import io.micronaut.context.annotation.AliasFor;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.age.operations.AgeRepositoryOperations;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.RepositoryConfiguration;
@@ -41,6 +42,7 @@ import java.lang.annotation.Target;
     implicitQueries = true,
     namedParameters = true
 )
+@Experimental
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.ANNOTATION_TYPE, ElementType.TYPE})
 @Documented

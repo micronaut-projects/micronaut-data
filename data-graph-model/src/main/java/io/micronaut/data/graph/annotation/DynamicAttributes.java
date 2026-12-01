@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.annotation;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.annotation.TypeDef;
 import io.micronaut.data.model.DataType;
 
@@ -39,6 +40,7 @@ import java.lang.annotation.Target;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.FIELD, ElementType.METHOD, ElementType.PARAMETER})
 @Documented

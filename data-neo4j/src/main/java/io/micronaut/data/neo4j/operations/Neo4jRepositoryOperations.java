@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.neo4j.operations;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.graph.runtime.operations.GraphRepositoryOperations;
 import io.micronaut.data.operations.reactive.ReactiveCapableRepository;
 
@@ -24,6 +25,7 @@ import io.micronaut.data.operations.reactive.ReactiveCapableRepository;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public interface Neo4jRepositoryOperations extends GraphRepositoryOperations, ReactiveCapableRepository {
 
     /**

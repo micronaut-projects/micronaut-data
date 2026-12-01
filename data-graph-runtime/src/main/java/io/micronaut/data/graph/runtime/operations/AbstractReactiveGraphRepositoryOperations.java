@@ -16,6 +16,7 @@
 package io.micronaut.data.graph.runtime.operations;
 
 import io.micronaut.core.annotation.AnnotationMetadata;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.beans.BeanProperty;
 import io.micronaut.data.annotation.Relation;
 import io.micronaut.data.exceptions.NonUniqueResultException;
@@ -67,6 +68,7 @@ import java.util.function.Supplier;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public abstract class AbstractReactiveGraphRepositoryOperations implements ReactiveGraphRepositoryOperations {
 
     /**

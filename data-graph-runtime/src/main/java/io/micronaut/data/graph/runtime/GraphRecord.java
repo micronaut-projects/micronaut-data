@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.runtime;
 
+import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -29,6 +30,7 @@ import java.util.Map;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public record GraphRecord(List<String> keys, List<@Nullable Object> values) {
 
     /**

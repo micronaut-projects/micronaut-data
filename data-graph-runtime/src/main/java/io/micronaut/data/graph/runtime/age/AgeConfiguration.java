@@ -16,6 +16,7 @@
 package io.micronaut.data.graph.runtime.age;
 
 import io.micronaut.context.annotation.ConfigurationProperties;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.naming.NameUtils;
 import io.micronaut.data.graph.model.query.builder.AgeStatements;
 
@@ -30,6 +31,7 @@ import java.util.Set;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @ConfigurationProperties(AgeConfiguration.PREFIX)
 public class AgeConfiguration {
 

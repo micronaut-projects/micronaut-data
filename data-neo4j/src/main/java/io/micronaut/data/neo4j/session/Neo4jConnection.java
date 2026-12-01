@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.neo4j.session;
 
+import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.Nullable;
 import org.neo4j.driver.QueryRunner;
 import org.neo4j.driver.Session;
@@ -26,6 +27,7 @@ import org.neo4j.driver.Transaction;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public final class Neo4jConnection {
 
     private final Session session;

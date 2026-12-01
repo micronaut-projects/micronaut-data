@@ -15,6 +15,8 @@
  */
 package io.micronaut.data.graph.model;
 
+import io.micronaut.core.annotation.Experimental;
+
 /**
  * One relationship of a path together with the nodes it connects, in path order.
  *
@@ -25,5 +27,6 @@ package io.micronaut.data.graph.model;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public record PathSegment<N>(N start, GraphRelationship<?, ?> relationship, N end) {
 }

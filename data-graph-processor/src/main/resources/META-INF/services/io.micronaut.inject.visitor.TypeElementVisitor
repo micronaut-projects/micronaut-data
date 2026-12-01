@@ -2,7 +2,7 @@ io.micronaut.data.processor.graph.visitors.GroovyDynamicAttributesVisitor
 io.micronaut.data.processor.graph.visitors.GraphDtoVisitor
 io.micronaut.data.processor.graph.visitors.GraphNonBlockingVisitor
 io.micronaut.data.processor.graph.visitors.GraphProjectionVisitor
-io.micronaut.data.graph.processor.visitors.GraphIdentityVisitor
+io.micronaut.data.processor.graph.visitors.GraphIdentityVisitor
 io.micronaut.data.processor.graph.visitors.GraphConverterSerdeVisitor
-io.micronaut.data.graph.processor.visitors.GraphRelationshipVisitor
-io.micronaut.data.graph.processor.visitors.OraclePropertyGraphVisitor
+io.micronaut.data.processor.graph.visitors.GraphRelationshipVisitor
+io.micronaut.data.processor.graph.visitors.OraclePropertyGraphVisitor

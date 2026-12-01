@@ -16,6 +16,7 @@
 package io.micronaut.data.age.r2dbc.annotation;
 
 import io.micronaut.context.annotation.AliasFor;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.age.r2dbc.operations.AgeR2dbcRepositoryOperations;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.RepositoryConfiguration;
@@ -46,6 +47,7 @@ import java.lang.annotation.Target;
     implicitQueries = true,
     namedParameters = true
 )
+@Experimental
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.ANNOTATION_TYPE, ElementType.TYPE})
 @Documented

@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.runtime;
 
+import io.micronaut.core.annotation.Experimental;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -27,6 +28,7 @@ import java.util.Map;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public interface ReactiveGraphSession {
 
     /**

@@ -15,6 +15,8 @@
  */
 package io.micronaut.data.graph.runtime;
 
+import io.micronaut.core.annotation.Experimental;
+
 /**
  * Registers encoders for the values of graph databases. Beans of this type are applied after the encoders of the
  * database, so they can add encoders for application types or replace those of the database.
@@ -22,6 +24,7 @@ package io.micronaut.data.graph.runtime;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @FunctionalInterface
 public interface GraphValueEncoderRegistrar {
 

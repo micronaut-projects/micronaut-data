@@ -15,6 +15,8 @@
  */
 package io.micronaut.data.graph.runtime;
 
+import io.micronaut.core.annotation.Experimental;
+
 /**
  * Encodes values of a type into values a graph database accepts as parameters or properties, as a
  * {@link io.micronaut.core.convert.TypeConverter} converts between types. Encoders are registered with
@@ -24,6 +26,7 @@ package io.micronaut.data.graph.runtime;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @FunctionalInterface
 public interface GraphValueEncoder<T> {
 

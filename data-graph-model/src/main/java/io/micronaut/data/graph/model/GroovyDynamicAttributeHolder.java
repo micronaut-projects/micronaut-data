@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.model;
 
+import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,6 +26,7 @@ import org.jspecify.annotations.Nullable;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public interface GroovyDynamicAttributeHolder extends DynamicAttributeHolder {
 
     /**

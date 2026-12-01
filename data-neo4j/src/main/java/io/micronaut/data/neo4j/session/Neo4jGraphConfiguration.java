@@ -16,6 +16,7 @@
 package io.micronaut.data.neo4j.session;
 
 import io.micronaut.context.annotation.ConfigurationProperties;
+import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.Nullable;
 
 import java.util.LinkedHashMap;
@@ -27,6 +28,7 @@ import java.util.Map;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @ConfigurationProperties(Neo4jGraphConfiguration.PREFIX)
 public final class Neo4jGraphConfiguration {
 

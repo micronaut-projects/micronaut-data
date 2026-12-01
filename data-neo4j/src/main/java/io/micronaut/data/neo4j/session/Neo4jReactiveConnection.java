@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.neo4j.session;
 
+import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.Nullable;
 import org.neo4j.driver.reactivestreams.ReactiveQueryRunner;
 import org.neo4j.driver.reactivestreams.ReactiveSession;
@@ -28,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public final class Neo4jReactiveConnection {
 
     private final ReactiveSession session;

@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.runtime;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.exceptions.DataAccessException;
 import org.jspecify.annotations.Nullable;
 
@@ -46,6 +47,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public final class GraphValueEncoders {
 
     private static final GraphValueEncoder<Object> AS_IS = (value, encoders) -> value;

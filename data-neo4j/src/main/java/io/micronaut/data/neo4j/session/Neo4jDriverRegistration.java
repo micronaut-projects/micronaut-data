@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.neo4j.session;
 
+import io.micronaut.core.annotation.Experimental;
 import org.neo4j.driver.Driver;
 
 /**
@@ -27,6 +28,7 @@ import org.neo4j.driver.Driver;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public record Neo4jDriverRegistration(String name, Driver driver) implements AutoCloseable {
 
     /**

@@ -46,8 +46,8 @@ micronaut:
       create-indexes: true
 ----
 
-* Neo4j gets a uniqueness constraint for each unique index and a range index for the others.
-* Apache AGE gets a PostgreSQL expression index on the properties of the vertex label table, unique for unique indexes. The label table is created first when no node has the label yet. Instances that start at the same time can create them together.
+* Neo4j gets a uniqueness constraint for each unique index and a range index for the others, in the database of each driver. With the multi-tenancy mode `SCHEMA`, the databases of the tenants are not indexed: create their indexes when you provision a tenant.
+* Apache AGE gets a PostgreSQL expression index on the properties of the vertex label table, unique for unique indexes. The label table is created first when no node has the label yet. Instances that start at the same time can create them together. Both the JDBC and the R2DBC modules create them, and with the multi-tenancy mode `SCHEMA` they are also created in the graph of each tenant on its first use, see <<graphAge>>.
 
 Saving a node that breaks a unique index fails with a `DataAccessException`.
 

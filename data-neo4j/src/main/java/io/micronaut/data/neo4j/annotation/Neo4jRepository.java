@@ -16,6 +16,7 @@
 package io.micronaut.data.neo4j.annotation;
 
 import io.micronaut.context.annotation.AliasFor;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.RepositoryConfiguration;
 import io.micronaut.data.graph.annotation.GraphRepository;
@@ -42,6 +43,7 @@ import java.lang.annotation.Target;
     implicitQueries = true,
     namedParameters = true
 )
+@Experimental
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.ANNOTATION_TYPE, ElementType.TYPE})
 @Documented

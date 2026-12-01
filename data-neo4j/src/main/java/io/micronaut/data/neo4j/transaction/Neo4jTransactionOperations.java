@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.neo4j.transaction;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.neo4j.session.Neo4jConnection;
 import io.micronaut.transaction.TransactionOperations;
 
@@ -24,5 +25,6 @@ import io.micronaut.transaction.TransactionOperations;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public interface Neo4jTransactionOperations extends TransactionOperations<Neo4jConnection> {
 }

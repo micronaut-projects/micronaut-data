@@ -17,6 +17,7 @@ package io.micronaut.data.graph.model;
 
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.annotation.Index;
 import io.micronaut.data.annotation.Indexes;
 import io.micronaut.data.model.PersistentEntity;
@@ -42,6 +43,7 @@ import java.util.zip.CRC32;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public record GraphIndex(String name, String label, List<String> properties, boolean unique) {
 
     /**

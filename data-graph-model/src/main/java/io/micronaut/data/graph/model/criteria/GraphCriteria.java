@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.model.criteria;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.model.jpa.criteria.PersistentEntityRoot;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
@@ -40,6 +41,7 @@ import org.jspecify.annotations.Nullable;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public final class GraphCriteria {
 
     private GraphCriteria() {

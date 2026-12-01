@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.neo4j.session;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.connection.reactive.ReactorConnectionOperations;
 
 /**
@@ -23,5 +24,6 @@ import io.micronaut.data.connection.reactive.ReactorConnectionOperations;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public interface Neo4jReactorConnectionOperations extends ReactorConnectionOperations<Neo4jReactiveConnection> {
 }

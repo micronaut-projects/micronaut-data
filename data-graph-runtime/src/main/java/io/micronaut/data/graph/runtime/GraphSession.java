@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.runtime;
 
+import io.micronaut.core.annotation.Experimental;
 import java.util.Map;
 
 /**
@@ -24,6 +25,7 @@ import java.util.Map;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @FunctionalInterface
 public interface GraphSession {
 

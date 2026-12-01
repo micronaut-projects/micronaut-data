@@ -1,6 +1,6 @@
 package io.micronaut.data.graph.processor
 
-import io.micronaut.data.graph.processor.visitors.GraphIdentityVisitor
+import io.micronaut.data.processor.graph.visitors.GraphIdentityVisitor
 import io.micronaut.inject.BeanDefinition
 import io.micronaut.inject.ExecutableMethod
 import spock.lang.Unroll

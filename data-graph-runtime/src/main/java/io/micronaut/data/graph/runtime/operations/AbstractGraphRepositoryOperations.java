@@ -18,6 +18,7 @@ package io.micronaut.data.graph.runtime.operations;
 import io.micronaut.aop.MethodInvocationContext;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanIntrospector;
 import io.micronaut.core.beans.BeanProperty;
@@ -126,6 +127,7 @@ import java.util.stream.Stream;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public abstract class AbstractGraphRepositoryOperations extends AbstractRepositoryOperations implements
     GraphRepositoryOperations,
     PreparedQueryDecorator,

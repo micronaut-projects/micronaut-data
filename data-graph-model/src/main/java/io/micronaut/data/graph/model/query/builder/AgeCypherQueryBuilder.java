@@ -16,6 +16,7 @@
 package io.micronaut.data.graph.model.query.builder;
 
 import io.micronaut.core.annotation.AnnotationMetadata;
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.annotation.Introspected;
 import io.micronaut.data.graph.annotation.Direction;
 import io.micronaut.data.graph.annotation.Labels;
@@ -53,6 +54,7 @@ import java.util.Map;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @Introspected
 public class AgeCypherQueryBuilder extends CypherQueryBuilder {
 

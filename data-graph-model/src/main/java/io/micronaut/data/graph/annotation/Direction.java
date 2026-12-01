@@ -15,12 +15,15 @@
  */
 package io.micronaut.data.graph.annotation;
 
+import io.micronaut.core.annotation.Experimental;
+
 /**
  * The direction of a relationship, relative to the node that declares it.
  *
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public enum Direction {
     /**
      * The relationship starts at the declaring node: {@code (declaring)-[:TYPE]->(target)}.

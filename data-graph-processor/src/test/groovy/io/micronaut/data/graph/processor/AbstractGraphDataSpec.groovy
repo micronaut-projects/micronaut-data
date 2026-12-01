@@ -8,9 +8,9 @@ import io.micronaut.core.naming.NameUtils
 import io.micronaut.data.annotation.Query
 import io.micronaut.data.intercept.annotation.DataMethod
 import io.micronaut.data.intercept.annotation.DataMethodQueryParameter
-import io.micronaut.data.graph.processor.visitors.GraphIdentityVisitor
-import io.micronaut.data.graph.processor.visitors.GraphRelationshipVisitor
-import io.micronaut.data.graph.processor.visitors.OraclePropertyGraphVisitor
+import io.micronaut.data.processor.graph.visitors.GraphIdentityVisitor
+import io.micronaut.data.processor.graph.visitors.GraphRelationshipVisitor
+import io.micronaut.data.processor.graph.visitors.OraclePropertyGraphVisitor
 import io.micronaut.data.processor.visitors.MappedEntityVisitor
 import io.micronaut.data.processor.visitors.RepositoryTypeElementVisitor
 import io.micronaut.inject.BeanDefinition

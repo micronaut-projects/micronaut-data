@@ -16,6 +16,7 @@
 package io.micronaut.data.graph.runtime.operations;
 
 import io.micronaut.context.annotation.ConfigurationProperties;
+import io.micronaut.core.annotation.Experimental;
 
 /**
  * Limits that apply to every graph repository.
@@ -23,6 +24,7 @@ import io.micronaut.context.annotation.ConfigurationProperties;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @ConfigurationProperties(GraphOperationsConfiguration.PREFIX)
 public class GraphOperationsConfiguration {
 

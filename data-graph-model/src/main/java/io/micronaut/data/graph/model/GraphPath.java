@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.model;
 
+import io.micronaut.core.annotation.Experimental;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -30,6 +31,7 @@ import java.util.List;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public record GraphPath<N>(List<N> nodes, List<GraphRelationship<?, ?>> relationships) {
 
     /**

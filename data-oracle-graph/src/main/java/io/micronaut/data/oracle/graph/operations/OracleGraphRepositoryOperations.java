@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.oracle.graph.operations;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.graph.runtime.operations.GraphRepositoryOperations;
 
 /**
@@ -23,5 +24,6 @@ import io.micronaut.data.graph.runtime.operations.GraphRepositoryOperations;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public interface OracleGraphRepositoryOperations extends GraphRepositoryOperations {
 }

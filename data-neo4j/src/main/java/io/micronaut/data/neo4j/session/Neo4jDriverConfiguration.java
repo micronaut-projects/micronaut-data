@@ -17,6 +17,7 @@ package io.micronaut.data.neo4j.session;
 
 import io.micronaut.context.annotation.EachProperty;
 import io.micronaut.context.annotation.Parameter;
+import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,6 +27,7 @@ import org.jspecify.annotations.Nullable;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @EachProperty("micronaut.data.neo4j.drivers")
 public final class Neo4jDriverConfiguration {
 

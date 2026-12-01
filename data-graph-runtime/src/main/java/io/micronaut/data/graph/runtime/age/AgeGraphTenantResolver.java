@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.runtime.age;
 
+import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,6 +30,7 @@ import org.jspecify.annotations.Nullable;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @FunctionalInterface
 public interface AgeGraphTenantResolver {
 

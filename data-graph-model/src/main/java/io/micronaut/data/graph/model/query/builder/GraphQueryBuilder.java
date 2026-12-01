@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.model.query.builder;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.graph.model.query.PathQueryDefinition;
 import io.micronaut.data.model.Association;
 import io.micronaut.data.model.PersistentEntity;
@@ -32,6 +33,7 @@ import java.util.List;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public interface GraphQueryBuilder extends QueryBuilder {
 
     /**

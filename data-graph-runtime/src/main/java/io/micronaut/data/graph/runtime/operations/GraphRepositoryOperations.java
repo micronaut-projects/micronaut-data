@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.runtime.operations;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.graph.runtime.GraphRecord;
 import io.micronaut.data.operations.RepositoryOperations;
 
@@ -27,6 +28,7 @@ import java.util.Map;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 public interface GraphRepositoryOperations extends RepositoryOperations {
 
     /**

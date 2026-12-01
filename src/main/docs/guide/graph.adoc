@@ -1,5 +1,7 @@
 Micronaut Data Graph adds repositories for property graph databases: graphs of nodes connected by relationships, where both nodes and relationships carry properties.
 
+NOTE: The graph modules are experimental in Micronaut Data 5.3: their API is annotated with https://docs.micronaut.io/latest/api/io/micronaut/core/annotation/Experimental.html[@Experimental] and may change in a minor release.
+
 As with every Micronaut Data module, queries are computed at build time. A repository method such as `findByDirectorsName` is compiled to the query language of the database when the application is compiled, so there is no runtime query parsing, no reflection and no proxies.
 
 The module supports three databases, each with its own module:

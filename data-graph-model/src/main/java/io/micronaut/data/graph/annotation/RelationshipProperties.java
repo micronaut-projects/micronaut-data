@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.annotation;
 
+import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.annotation.NamingStrategy;
 import io.micronaut.data.model.naming.NamingStrategies;
@@ -36,6 +37,7 @@ import java.lang.annotation.Target;
  * @author graemerocher
  * @since 5.3.0
  */
+@Experimental
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.TYPE, ElementType.ANNOTATION_TYPE})
 @Documented
