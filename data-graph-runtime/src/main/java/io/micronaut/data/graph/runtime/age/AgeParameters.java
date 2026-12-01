@@ -56,6 +56,8 @@ public final class AgeParameters {
             .register(TemporalAmount.class, (value, e) -> value.toString())
             .register(Instant.class, (value, e) -> value.toString())
             .register(java.sql.Date.class, (value, e) -> value.toLocalDate().toString())
+            // A time has no instant, which the encoder of Date would ask it for
+            .register(java.sql.Time.class, (value, e) -> value.toLocalTime().toString())
             .register(Date.class, (value, e) -> value.toInstant().atOffset(ZoneOffset.UTC).toString())
             .register(byte[].class, (value, e) -> Base64.getEncoder().encodeToString(value));
     }
