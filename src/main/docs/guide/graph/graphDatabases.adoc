@@ -17,6 +17,7 @@ Entities and repository methods are portable between the databases. Each databas
 |Join paths through several relationships |Yes |No |Yes
 |Explicit queries |Cypher |SQL/PGQ, with positional parameters |The AGE subset of Cypher, see <<graphAge>>
 |Transactions |Yes |Yes |Yes
+|Reactive repositories |Reactive Neo4j driver |Oracle R2DBC, or JDBC on the I/O executor |PostgreSQL R2DBC, or JDBC on the I/O executor
 |===
 
 Unsupported methods fail at build time with a message naming the limitation. Path depths given as arguments are capped by `micronaut.data.graph.max-path-depth` on every database, see <<graphPaths>>.

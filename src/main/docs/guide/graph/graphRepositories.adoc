@@ -21,11 +21,15 @@ DTOs are read with Micronaut Serialization and must be annotated with `@Serdeabl
 
 NOTE: Cypher has no `LIKE` operator, so `Like` is compiled to an anchored regular expression: a pattern known at build time is translated by the processor, and one passed as a method argument is translated when it is bound, with `\` as the escape character. SQL/PGQ supports `LIKE` natively.
 
-Repositories may return `Optional`, nullable types, lists, streams and pages, and Reactor, RxJava and Kotlin coroutine types. Reactive and coroutine methods run the blocking driver on an I/O executor.
+Repositories may return `Optional`, nullable types, lists, streams and pages, and Reactor, RxJava and Kotlin coroutine types. Reactive and coroutine methods run on the reactive Neo4j driver, or on R2DBC with the Apache AGE and Oracle R2DBC modules, without blocking a thread. With the JDBC modules for Apache AGE and Oracle property graphs they run on a thread of the I/O executor.
 
 == Criteria specifications
 
-Queries built at runtime with the JPA Criteria API run on graph repositories that extend `JpaSpecificationExecutor`, or one of its reactive variants:
+Queries built at runtime with the JPA Criteria API run on graph repositories that extend `JpaSpecificationExecutor`, or one of its reactive variants. The graph modules do not bring the Jakarta Persistence API with them, so add it to the application:
+
+dependency:jakarta.persistence:jakarta.persistence-api[]
+
+Then extend the interface in the repository:
 
 snippet::example.MovieSpecificationRepository[project-base="doc-examples/neo4j-example", source="main", tags="repository", languages="java,kotlin,groovy,python"]
 

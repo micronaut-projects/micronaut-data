@@ -67,3 +67,15 @@ snippet::example.PetRepositorySpec[project-base="doc-examples/neo4j-example", ta
 Only the owning node writes and reads the map. A target node whose label no entity maps is read as a map of its properties, and saving the entity leaves its relationship as it is. Removing an entry does not delete the relationship from the database. Use an explicit query to delete it. Dynamic relationships are supported by Neo4j. Apache AGE and Oracle property graphs reject them at build time.
 
 The read has no limit. Every read of the entity, by any finder, collects all of its undeclared relationships and their target nodes, so a node with many of them is costly to read, and paging bounds the entities only. Keep the map for nodes with few undeclared relationships. Declare a relationship whose size grows with ann:data.graph.annotation.Relationship[], so that it is loaded only by the finders that join it.
+
+== Query cache
+
+A write of an entity with schemaless properties generates a query for each set of property names it carries. Each repository operations bean keeps up to 1024 generated queries, and evicts the least recently used. Set `micronaut.data.graph.query-cache-size` to change the size:
+
+[configuration]
+----
+micronaut:
+  data:
+    graph:
+      query-cache-size: 2048
+----
