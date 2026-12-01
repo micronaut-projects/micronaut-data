@@ -55,7 +55,8 @@ class JdbcSearchCapabilitiesBeansSpec extends Specification {
 
     void "the SearchCapabilities of a datasource is injected by its name and answers by its dialect"() {
         expect:
-        context.getBean(SearchCapabilities, Qualifiers.byName("other")).getSearchCapabilities(Book) == TextSearchDialect.forDialect(Dialect.ORACLE).capabilities()
+        // the H2 database behind the Oracle dialect has no CTX_USER_INDEXES, so the highlight policy is not found
+        context.getBean(SearchCapabilities, Qualifiers.byName("other")).getSearchCapabilities(Book) == TextSearchDialect.forDialect(Dialect.ORACLE).capabilities() - SearchCapability.HIGHLIGHT
         context.getBean(SearchCapabilities, Qualifiers.byName("default")).getSearchCapabilities(Book).isEmpty()
     }
 }

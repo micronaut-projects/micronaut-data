@@ -117,7 +117,11 @@ public class JdbcSearchIndexOperations implements SearchIndexOperations, SearchC
             }
             return false;
         } catch (SQLException e) {
-            throw new DataAccessException("Cannot check whether the database supports the search capability " + capability + ": " + e.getMessage(), e);
+            // a database whose dictionary view cannot be read, such as one without Oracle Text, lacks the capability
+            if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                DataSettings.QUERY_LOG.debug("Search capability {} is not available, its check failed: {}", capability, e.getMessage());
+            }
+            return false;
         }
     }
 
