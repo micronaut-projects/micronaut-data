@@ -165,9 +165,10 @@ abstract class AbstractHybridSearchSpec extends Specification {
         def second = articleRepository.search(query, Pageable.from(1, 1))
         def third = articleRepository.search(query, Pageable.from(2, 1))
 
-        then:
-        first.results()*.entity()*.title == ["Baking Bread"]
-        second.results()*.entity()*.title == ["Cooking with Coffee"]
+        then: "both hits rank first in one ranking, so their fused scores tie and a store fusing natively may order them either way"
+        first.results().size() == 1
+        second.results().size() == 1
+        (first.results() + second.results())*.entity()*.title as Set == ["Baking Bread", "Cooking with Coffee"] as Set
         third.results().isEmpty()
         [first, second, third]*.totalHits() == [2L, 2L, 2L]
     }

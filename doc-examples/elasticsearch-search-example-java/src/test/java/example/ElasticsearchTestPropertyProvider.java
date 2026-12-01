@@ -17,6 +17,8 @@ public interface ElasticsearchTestPropertyProvider extends TestPropertyProvider 
         .withExposedPorts(HTTP_PORT)
         .withEnv("xpack.security.enabled", "false")
         .withEnv("discovery.type", "single-node")
+        // as ElasticsearchContainer does: a nearly full disk must not make the shards unassignable
+        .withEnv("cluster.routing.allocation.disk.threshold_enabled", "false")
         .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m")
         .waitingFor(Wait.forHttp("/").forPort(HTTP_PORT).forStatusCode(200).withStartupTimeout(Duration.ofMinutes(3)));
 
