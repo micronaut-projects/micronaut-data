@@ -23,13 +23,23 @@ import io.micronaut.data.annotation.MappedProperty;
 import io.micronaut.data.annotation.TenantId;
 import io.micronaut.data.annotation.Transient;
 import io.micronaut.data.graph.annotation.DynamicAttributes;
+import io.micronaut.data.graph.annotation.DynamicRelationships;
+import io.micronaut.data.graph.annotation.Labels;
 import io.micronaut.data.graph.annotation.Node;
+import io.micronaut.data.graph.annotation.Relationship;
 import io.micronaut.data.graph.annotation.RelationshipProperties;
+import io.micronaut.data.graph.annotation.TargetNode;
 import io.micronaut.data.graph.model.GraphEntities;
 import io.micronaut.inject.ast.ClassElement;
+import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.PropertyElement;
 import io.micronaut.inject.visitor.TypeElementVisitor;
 import io.micronaut.inject.visitor.VisitorContext;
+
+import java.lang.annotation.Annotation;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Rejects database-assigned identifiers of a primitive type. Such a property cannot be unset, and the value it starts
@@ -42,18 +52,30 @@ import io.micronaut.inject.visitor.VisitorContext;
  * they would not be restricted to the tenant. Graphs are separated by tenant with the multi-tenancy modes
  * {@code SCHEMA} and {@code DATASOURCE} instead.</p>
  *
+ * <p>Also rejects a relationship entity without a {@code @TargetNode}, more than one {@code @DynamicAttributes},
+ * {@code @DynamicRelationships} or {@code @Labels} property on an entity, and node labels and relationship types
+ * that cannot appear in a query.</p>
+ *
  * @author graemerocher
  * @since 5.3.0
  */
 @Internal
 public final class GraphIdentityVisitor implements TypeElementVisitor<Object, Object> {
 
+    private static final List<Class<? extends Annotation>> SINGLE_PER_ENTITY = List.of(DynamicAttributes.class, DynamicRelationships.class, Labels.class);
+
     @Override
     public void visitClass(ClassElement element, VisitorContext context) {
         if (!element.hasStereotype(Node.class) && !element.hasStereotype(RelationshipProperties.class)) {
             return;
         }
+        checkLabels(element, context);
+        boolean targetNode = false;
+        Map<Class<? extends Annotation>, PropertyElement> singles = new HashMap<>();
         for (PropertyElement property : element.getBeanProperties()) {
+            targetNode |= property.hasStereotype(TargetNode.class);
+            checkSingle(property, singles, context);
+            checkRelationshipType(property, context);
             if (property.hasStereotype(TenantId.class)) {
                 context.fail("@TenantId is not supported on graph entities, as saves, updates and deletes are not restricted to the tenant: "
                     + "use the multi-tenancy mode SCHEMA or DATASOURCE to keep a graph per tenant: " + property.getName(), property);
@@ -74,10 +96,56 @@ public final class GraphIdentityVisitor implements TypeElementVisitor<Object, Ob
                 context.fail("A database-assigned identifier cannot be primitive, use " + wrapper(property.getType().getName()) + ": " + property.getName(), property);
             }
         }
+        if (element.hasStereotype(RelationshipProperties.class) && !targetNode) {
+            context.fail("A @RelationshipProperties entity must declare the node at the other end of the relationship with @TargetNode: " + element.getName(), element);
+        }
     }
 
-    private static String wrapper(String primitive) {
-        return primitive.equals("int") ? "Integer" : Character.toUpperCase(primitive.charAt(0)) + primitive.substring(1);
+    private static void checkSingle(PropertyElement property, Map<Class<? extends Annotation>, PropertyElement> singles, VisitorContext context) {
+        for (Class<? extends Annotation> annotation : SINGLE_PER_ENTITY) {
+            if (property.hasAnnotation(annotation)) {
+                PropertyElement previous = singles.putIfAbsent(annotation, property);
+                if (previous != null) {
+                    context.fail("Only one property of an entity can be annotated with @" + annotation.getSimpleName()
+                        + ", found [" + previous.getName() + "] and [" + property.getName() + "]", property);
+                }
+            }
+        }
+    }
+
+    private static void checkLabels(ClassElement element, VisitorContext context) {
+        if (!element.hasStereotype(Node.class)) {
+            return;
+        }
+        for (String label : element.stringValues(Node.class, "labels")) {
+            requireName(label, element, context);
+        }
+        element.stringValue(Node.class).filter(name -> !name.isEmpty()).ifPresent(name -> requireName(name, element, context));
+    }
+
+    private static void checkRelationshipType(PropertyElement property, VisitorContext context) {
+        if (property.hasAnnotation(Relationship.class)) {
+            property.stringValue(Relationship.class, "type")
+                .or(() -> property.stringValue(Relationship.class))
+                .filter(type -> !type.isEmpty())
+                .ifPresent(type -> requireName(type, property, context));
+        }
+    }
+
+    private static void requireName(String name, Element element, VisitorContext context) {
+        try {
+            GraphEntities.requireName(name);
+        } catch (IllegalArgumentException e) {
+            context.fail(String.valueOf(e.getMessage()), element);
+        }
+    }
+
+    static String wrapper(String primitive) {
+        return switch (primitive) {
+            case "int" -> "Integer";
+            case "char" -> "Character";
+            default -> Character.toUpperCase(primitive.charAt(0)) + primitive.substring(1);
+        };
     }
 
     @Override

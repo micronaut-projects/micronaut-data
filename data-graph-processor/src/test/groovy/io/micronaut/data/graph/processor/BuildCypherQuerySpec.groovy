@@ -137,13 +137,13 @@ interface PersonRepository extends CrudRepository<Person, String> {
         'findByDirectorsNameOrderByDirectorsBorn'  | 1     | 'MATCH (n:Movie), (n)<-[:DIRECTED]-(a0:Person:Actor) WHERE a0.name = $p0 WITH n, min(a0.born) AS o0 RETURN n ORDER BY o0 ASC'
         'findByDirectorsIsEmpty'                   | 0     | 'MATCH (n:Movie) WHERE NOT (n)<-[:DIRECTED]-() RETURN n'
         'findByRolesIsNotEmpty'                    | 0     | 'MATCH (n:Movie) WHERE (n)<-[:ACTED_IN]-() RETURN n'
-        'findByReleasedOrderByDirectorsNameDesc'   | 1     | 'MATCH (n:Movie) WHERE n.released = $p0 OPTIONAL MATCH (n)<-[:DIRECTED]-(a0:Person:Actor) WITH n, max(a0.name) AS o0 OPTIONAL MATCH (n)<-[:DIRECTED]-(j0:Person:Actor) WITH n, o0, collect(j0) AS j_directors RETURN n, j_directors ORDER BY o0 DESC'
+        'findByReleasedOrderByDirectorsNameDesc'   | 1     | 'MATCH (n:Movie) WHERE n.released = $p0 OPTIONAL MATCH (n)<-[:DIRECTED]-(a0:Person:Actor) WITH n, max(a0.name) AS o0 OPTIONAL MATCH (n)<-[:DIRECTED]-(j0:Person:Actor) WITH n, o0, collect(DISTINCT j0) AS j_directors RETURN n, j_directors ORDER BY o0 DESC'
         'findByRolesPersonName'                    | 1     | 'MATCH (n:Movie), (n)<-[ar0:ACTED_IN]-(a0:Person:Actor) WHERE a0.name = $p0 WITH DISTINCT n RETURN n'
         'findByRoles'                              | 1     | 'MATCH (n:Movie), (n)<-[ar0:ACTED_IN]-(a0:Person:Actor) WHERE elementId(ar0) = $p0 WITH DISTINCT n RETURN n'
         'findByRolesPerson'                        | 1     | 'MATCH (n:Movie), (n)<-[ar0:ACTED_IN]-(a0:Person:Actor) WHERE elementId(a0) = $p0 WITH DISTINCT n RETURN n'
         'findByRolesRolesArrayContains'            | 1     | 'MATCH (n:Movie), (n)<-[ar0:ACTED_IN]-(a0:Person:Actor) WHERE $p0 IN ar0.roles WITH DISTINCT n RETURN n'
-        'findByReleased'                           | 1     | 'MATCH (n:Movie) WHERE n.released = $p0 OPTIONAL MATCH (n)<-[:DIRECTED]-(j0:Person:Actor) WITH n, collect(j0) AS j_directors RETURN n, j_directors'
-        'findByTitle'                              | 1     | 'MATCH (n:Movie) WHERE n.title = $p0 OPTIONAL MATCH (n)<-[r0:ACTED_IN]-(j0:Person:Actor) WITH n, collect(CASE WHEN r0 IS NULL THEN NULL ELSE {rel: r0, node: j0} END) AS j_roles OPTIONAL MATCH (n)<-[:DIRECTED]-(j1:Person:Actor) WITH n, j_roles, collect(j1) AS j_directors RETURN n, j_roles, j_directors'
+        'findByReleased'                           | 1     | 'MATCH (n:Movie) WHERE n.released = $p0 OPTIONAL MATCH (n)<-[:DIRECTED]-(j0:Person:Actor) WITH n, collect(DISTINCT j0) AS j_directors RETURN n, j_directors'
+        'findByTitle'                              | 1     | 'MATCH (n:Movie) WHERE n.title = $p0 OPTIONAL MATCH (n)<-[r0:ACTED_IN]-(j0:Person:Actor) WITH n, collect(CASE WHEN r0 IS NULL THEN NULL ELSE {rel: r0, node: j0} END) AS j_roles OPTIONAL MATCH (n)<-[:DIRECTED]-(j1:Person:Actor) WITH n, j_roles, collect(DISTINCT j1) AS j_directors RETURN n, j_roles, j_directors'
         'findTitleByReleased'                      | 1     | 'MATCH (n:Movie) WHERE n.released = $p0 RETURN n.title AS title'
         'findMaxReleased'                          | 0     | 'MATCH (n:Movie) RETURN max(n.released) AS result'
         'findByReleasedLessThan'                   | 1     | 'MATCH (n:Movie) WHERE n.released < $p0 RETURN n.title AS title, n.released AS released'
@@ -222,7 +222,7 @@ interface StageRepository extends GenericRepository<Stage, String> {
         where:
         method                        | query                                                                                                                                  | countQuery
         'findByBornGreaterThanEquals' | 'MATCH (n:Person:Actor), (n)-[:FOLLOWS]->(a0:Person:Actor) WHERE n.born >= $p0 WITH DISTINCT n RETURN n'                               | 'MATCH (n:Person:Actor), (n)-[:FOLLOWS]->(a0:Person:Actor) WHERE n.born >= $p0 WITH DISTINCT n RETURN count(DISTINCT n) AS result'
-        'findByBornLessThanEquals'    | 'MATCH (n:Person:Actor) WHERE n.born <= $p0 MATCH (n)-[:FOLLOWS]->(j0:Person:Actor) WITH n, collect(j0) AS j_mentor RETURN n, j_mentor' | 'MATCH (n:Person:Actor), (n)-[:FOLLOWS]->(a0:Person:Actor) WHERE n.born <= $p0 WITH DISTINCT n RETURN count(DISTINCT n) AS result'
+        'findByBornLessThanEquals'    | 'MATCH (n:Person:Actor) WHERE n.born <= $p0 MATCH (n)-[:FOLLOWS]->(j0:Person:Actor) WITH n, collect(DISTINCT j0) AS j_mentor RETURN n, j_mentor' | 'MATCH (n:Person:Actor), (n)-[:FOLLOWS]->(a0:Person:Actor) WHERE n.born <= $p0 WITH DISTINCT n RETURN count(DISTINCT n) AS result'
         'findByNameStartsWith'        | 'MATCH (n:Person:Actor) WHERE n.name STARTS WITH $p0 RETURN n'                                                                         | 'MATCH (n:Person:Actor) WHERE n.name STARTS WITH $p0 RETURN count(DISTINCT n) AS result'
     }
 
@@ -343,9 +343,9 @@ interface CastRepository extends CrudRepository<Show, String> {
         'findByMentor'         | 'MATCH (n:Person:Actor), (n)-[:FOLLOWS]->(a0:Person:Actor) WHERE elementId(a0) = $p0 WITH DISTINCT n RETURN n'
         'findByName'           | 'MATCH (n:Person:Actor) WHERE n.name = $p0 RETURN n'
         'findById'             | 'MATCH (n:Person:Actor) WHERE elementId(n) = $p0 RETURN n'
-        'findByBornGreaterThan'| 'MATCH (n:Person:Actor) WHERE n.born > $p0 OPTIONAL MATCH (n)-[:FOLLOWS]->(j0:Person:Actor) WITH n, collect(j0) AS j_mentor RETURN n, j_mentor'
+        'findByBornGreaterThan'| 'MATCH (n:Person:Actor) WHERE n.born > $p0 OPTIONAL MATCH (n)-[:FOLLOWS]->(j0:Person:Actor) WITH n, collect(DISTINCT j0) AS j_mentor RETURN n, j_mentor'
         'findByBornLessThan'   | 'MATCH (n:Person:Actor), (n)-[:FOLLOWS]->(a0:Person:Actor) WHERE n.born < $p0 WITH DISTINCT n RETURN n'
-        'findByBorn'           | 'MATCH (n:Person:Actor) WHERE n.born = $p0 MATCH (n)-[:FOLLOWS]->(j0:Person:Actor) WITH n, collect(j0) AS j_mentor RETURN n, j_mentor'
+        'findByBorn'           | 'MATCH (n:Person:Actor) WHERE n.born = $p0 MATCH (n)-[:FOLLOWS]->(j0:Person:Actor) WITH n, collect(DISTINCT j0) AS j_mentor RETURN n, j_mentor'
     }
 
     @Unroll

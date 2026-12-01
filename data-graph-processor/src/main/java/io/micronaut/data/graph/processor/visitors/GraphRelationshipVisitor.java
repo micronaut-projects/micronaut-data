@@ -41,7 +41,7 @@ import java.util.function.Function;
  * @since 5.3.0
  */
 @Internal
-public final class GraphRelationshipVisitor implements TypeElementVisitor<Object, Object> {
+public final class GraphRelationshipVisitor implements TypeElementVisitor<Node, Object> {
 
     @Override
     public void visitClass(ClassElement element, VisitorContext context) {
