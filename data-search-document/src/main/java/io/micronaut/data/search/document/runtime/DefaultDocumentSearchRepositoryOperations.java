@@ -17,8 +17,6 @@ package io.micronaut.data.search.document.runtime;
 
 import io.micronaut.aop.MethodInvocationContext;
 import io.micronaut.context.BeanContext;
-import io.micronaut.context.annotation.EachBean;
-import io.micronaut.context.annotation.Parameter;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.type.Argument;
 import io.micronaut.data.exceptions.DataAccessException;
@@ -68,15 +66,23 @@ import java.util.stream.Stream;
 /**
  * Repository operations over a {@link SearchTransport}. Entities are converted to and from documents
  * with the Micronaut {@link JsonMapper}, so Serde annotations control the document shape. Reactive
- * and async repositories use the {@link AsyncSearchTransport} of the same name when the store
- * provides one, and run this blocking transport on the IO executor otherwise.
+ * and async repositories use the {@link AsyncSearchTransport} of the transport, {@link SearchTransport#async()},
+ * or else the {@code AsyncSearchTransport} bean of the same name, and run this blocking transport on the IO
+ * executor when there is neither.
+ *
+ * <p>Each store module declares the bean of its own operations type, a subclass created for each transport of
+ * that store, so the repositories of two stores with the same name, such as {@code default}, find their own
+ * operations.</p>
  *
  * @since 5.3.0
  */
 @Internal
-@EachBean(SearchTransport.class)
-public final class DefaultDocumentSearchRepositoryOperations extends AbstractDocumentSearchRepositoryOperations
+public abstract class DefaultDocumentSearchRepositoryOperations extends AbstractDocumentSearchRepositoryOperations
     implements DocumentSearchRepositoryOperations, SearchQueryExecutor, MethodContextAwareStoredQueryDecorator, ReactiveCapableRepository, AsyncCapableRepository {
+
+    private static final String DEFAULT_NAME = "default";
+    // the name an @EachBean parameter gets from a primary bean without a name
+    private static final String PRIMARY_NAME = "Primary";
 
     private final String name;
     private final SearchTransport transport;
@@ -97,8 +103,8 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
      * @param beanContext The bean context, to find the async transport of the same name
      * @param executorService The IO executor for the blocking fallback of reactive repositories
      */
-    DefaultDocumentSearchRepositoryOperations(@Parameter @Nullable String name,
-                                              @Parameter SearchTransport transport,
+    protected DefaultDocumentSearchRepositoryOperations(@Nullable String name,
+                                              SearchTransport transport,
                                               JsonMapper jsonMapper,
                                               DocumentSearchConfiguration configuration,
                                               DateTimeProvider<Object> dateTimeProvider,
@@ -108,7 +114,8 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
                                               BeanContext beanContext,
                                               @Named("io") @Nullable ExecutorService executorService) {
         super(jsonMapper, configuration, dateTimeProvider, runtimeEntityRegistry, conversionService, attributeConverterRegistry);
-        this.name = name == null ? "default" : name;
+        // the transport of an unqualified or a primary client serves the repositories without a name
+        this.name = name == null || PRIMARY_NAME.equalsIgnoreCase(name) ? DEFAULT_NAME : name;
         this.transport = transport;
         this.beanContext = beanContext;
         this.executorServiceResolver = new ExecutorServiceResolver(executorService);
@@ -148,11 +155,23 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
     }
 
     private ReactiveRepositoryOperations createReactive() {
-        Optional<DefaultDocumentSearchReactiveRepositoryOperations> nonBlocking =
-            beanContext.findBean(DefaultDocumentSearchReactiveRepositoryOperations.class, Qualifiers.byName(name));
-        return nonBlocking.isPresent()
-            ? nonBlocking.get()
+        // the transport's own async peer talks to the same cluster; a bean of the same name serves a custom store
+        AsyncSearchTransport asyncTransport = transport.async();
+        if (asyncTransport == null) {
+            asyncTransport = beanContext.findBean(AsyncSearchTransport.class, Qualifiers.byName(name)).orElse(null);
+        }
+        return asyncTransport != null
+            ? new DefaultDocumentSearchReactiveRepositoryOperations(asyncTransport, jsonMapper, configuration, dateTimeProvider,
+                runtimeEntityRegistry, conversionService, attributeConverterRegistry)
             : new ExecutorReactiveOperations(this, executorServiceResolver.get(), conversionService);
+    }
+
+    /**
+     * @return The name of the transport, {@code default} for an unqualified one, which the repositories of the store
+     * select with their annotation value
+     */
+    public final String getName() {
+        return name;
     }
 
     @Override

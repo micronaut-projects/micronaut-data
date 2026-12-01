@@ -15,8 +15,6 @@
  */
 package io.micronaut.data.search.document.runtime;
 
-import io.micronaut.context.annotation.EachBean;
-import io.micronaut.context.annotation.Parameter;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.Page;
@@ -48,14 +46,13 @@ import java.util.function.Supplier;
 
 /**
  * Non-blocking repository operations over an {@link AsyncSearchTransport}, backing the reactive and
- * async repositories of the {@link SearchTransport} with the same name. Results are emitted on the
+ * async repositories of a {@link SearchTransport} that has an async peer. Results are emitted on the
  * thread that completes the transport's stage, the HTTP client's I/O thread for the store transports;
  * there is no scheduler hop, so code that blocks must move to another scheduler first.
  *
  * @since 5.3.0
  */
 @Internal
-@EachBean(AsyncSearchTransport.class)
 public final class DefaultDocumentSearchReactiveRepositoryOperations extends AbstractDocumentSearchRepositoryOperations
     implements ReactorReactiveRepositoryOperations {
 
@@ -70,7 +67,7 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
      * @param conversionService The conversion service
      * @param attributeConverterRegistry The attribute converter registry
      */
-    DefaultDocumentSearchReactiveRepositoryOperations(@Parameter AsyncSearchTransport transport,
+    DefaultDocumentSearchReactiveRepositoryOperations(AsyncSearchTransport transport,
                                                       JsonMapper jsonMapper,
                                                       DocumentSearchConfiguration configuration,
                                                       DateTimeProvider<Object> dateTimeProvider,

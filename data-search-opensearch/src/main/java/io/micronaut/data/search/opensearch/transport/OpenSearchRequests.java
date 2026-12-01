@@ -137,6 +137,18 @@ final class OpenSearchRequests {
         return FieldValue.of(String.valueOf(value));
     }
 
+    /**
+     * The source of a document the store found, empty when the store returned none, as for an index whose
+     * mapping disables {@code _source}; a source the document has is copied as the store returned it.
+     *
+     * @param source The source of the response
+     * @return The document
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> source(@Nullable Map<?, ?> source) {
+        return source == null ? Map.of() : (Map<String, Object>) source;
+    }
+
     static List<Object> sortValues(List<FieldValue> sort) {
         if (sort == null || sort.isEmpty()) {
             return List.of();

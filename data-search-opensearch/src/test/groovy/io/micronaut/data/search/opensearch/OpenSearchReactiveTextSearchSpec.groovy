@@ -35,8 +35,9 @@ class OpenSearchReactiveTextSearchSpec extends AbstractReactiveTextSearchSpec im
 
     void "an async create of an existing id says the document exists"() {
         given:
-        def transport = context.getBean(AsyncSearchTransport)
-        def index = context.getBean(DocumentSearchRepositoryOperations).getIndexName(Book)
+        def operations = context.getBean(DocumentSearchRepositoryOperations)
+        AsyncSearchTransport transport = operations.transport.async()
+        def index = operations.getIndexName(Book)
         def id = UUID.randomUUID().toString()
         transport.create(index, id, [title: "Baking Bread"], WAIT_FOR).toCompletableFuture().join()
 

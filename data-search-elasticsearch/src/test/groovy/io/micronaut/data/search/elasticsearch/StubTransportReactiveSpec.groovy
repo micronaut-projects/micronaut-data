@@ -15,6 +15,8 @@ import io.micronaut.data.search.document.runtime.AsyncSearchTransport
 import io.micronaut.data.search.document.runtime.BulkIndexException
 import io.micronaut.data.search.document.runtime.DefaultDocumentSearchReactiveRepositoryOperations
 import io.micronaut.data.search.document.runtime.DefaultDocumentSearchRepositoryOperations
+import io.micronaut.data.search.elasticsearch.operations.DefaultElasticsearchRepositoryOperations
+import io.micronaut.data.search.elasticsearch.transport.ElasticsearchStoreTransport
 import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.exceptions.OptimisticLockException
 import io.micronaut.data.search.document.runtime.SearchQueryExecutor
@@ -434,7 +436,7 @@ class StubTransportReactiveSpec extends Specification {
 
     void "closing the operations shuts down the thread pool created when no IO executor is configured"() {
         given:
-        def operations = new DefaultDocumentSearchRepositoryOperations("stub", context.getBean(StubSearchTransport),
+        def operations = new DefaultElasticsearchRepositoryOperations("stub", context.getBean(StubSearchTransport),
                 context.getBean(JsonMapper), context.getBean(DocumentSearchConfiguration), context.getBean(DateTimeProvider),
                 context.getBean(RuntimeEntityRegistry), context.getBean(DataConversionService), context.getBean(AttributeConverterRegistry),
                 context, null)
@@ -571,7 +573,7 @@ class StubTransportReactiveSpec extends Specification {
     @Singleton
     @Named("stub")
     @Requires(property = "spec.name", value = "StubTransportReactiveSpec")
-    static class StubSearchTransport implements SearchTransport {
+    static class StubSearchTransport implements ElasticsearchStoreTransport {
 
         final Map<String, Map<String, Map<String, Object>>> indexes = [:]
         final Map<String, Long> versions = [:]

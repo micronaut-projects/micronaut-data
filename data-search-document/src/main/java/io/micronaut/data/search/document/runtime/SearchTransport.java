@@ -255,6 +255,18 @@ public interface SearchTransport {
     void refresh(String index);
 
     /**
+     * The non-blocking transport over the same cluster, which the reactive and async repositories use. A store
+     * without one returns {@code null}; its reactive repositories then use the {@link AsyncSearchTransport}
+     * bean of the same name, if any, or run this transport on the IO executor.
+     *
+     * @return The async transport, or {@code null}
+     */
+    @Nullable
+    default AsyncSearchTransport async() {
+        return null;
+    }
+
+    /**
      * A document of a bulk request.
      *
      * @param id The document id, or {@code null} to let the store assign one

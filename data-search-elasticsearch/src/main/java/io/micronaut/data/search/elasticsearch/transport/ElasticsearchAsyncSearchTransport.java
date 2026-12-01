@@ -30,7 +30,6 @@ import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.transport.TransportException;
-import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.exceptions.OptimisticLockException;
@@ -39,8 +38,6 @@ import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
 import io.micronaut.data.search.document.runtime.AsyncSearchTransport;
 import io.micronaut.data.search.document.runtime.BulkResponses;
 import io.micronaut.data.search.document.runtime.SearchTransport;
-import jakarta.inject.Named;
-import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 
 import java.io.StringReader;
@@ -53,17 +50,17 @@ import java.util.concurrent.CompletionStage;
 
 /**
  * The non-blocking {@link AsyncSearchTransport} over the {@link ElasticsearchAsyncClient}, which
- * completes on the HTTP client's threads.
+ * completes on the HTTP client's threads. It is the {@link SearchTransport#async()} peer of an
+ * {@link ElasticsearchSearchTransport}, over the same Elasticsearch transport.
  *
  * @since 5.3.0
  */
 @Internal
-@Singleton
-@Named("default")
-@Requires(beans = ElasticsearchAsyncClient.class)
 public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTransport {
 
     private static final boolean REST_CLIENT_PRESENT = ClassUtils.isPresent("org.elasticsearch.client.ResponseException", ElasticsearchAsyncSearchTransport.class.getClassLoader());
+    // the low-level client of the rest5 transport, a dependency of the Java client that an application on the RestClient may exclude
+    private static final boolean REST5_CLIENT_PRESENT = ClassUtils.isPresent("co.elastic.clients.transport.rest5_client.low_level.ResponseException", ElasticsearchAsyncSearchTransport.class.getClassLoader());
 
     private final ElasticsearchAsyncClient client;
 
@@ -144,6 +141,18 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
         return new DataAccessException("Elasticsearch " + operation + " failed: " + cause.getMessage(), cause);
     }
 
+    /**
+     * The source of a document the store found, empty when the store returned none, as for an index whose
+     * mapping disables {@code _source}; a source the document has is copied as the store returned it.
+     *
+     * @param source The source of the response
+     * @return The document
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> source(@Nullable Map<?, ?> source) {
+        return source == null ? Map.of() : (Map<String, Object>) source;
+    }
+
     static List<Object> sortValues(List<FieldValue> sort) {
         if (sort == null || sort.isEmpty()) {
             return List.of();
@@ -159,7 +168,7 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     public CompletionStage<Optional<SearchTransport.SearchHit>> getHit(String index, String id) {
         return client.get(g -> g.index(index).id(id), Map.class)
             .thenApply(response -> response.found()
-                ? Optional.of(new SearchTransport.SearchHit(id, null, (Map<String, Object>) response.source(), Map.of(), response.version(), List.of()))
+                ? Optional.of(new SearchTransport.SearchHit(id, null, source(response.source()), Map.of(), response.version(), List.of()))
                 : Optional.empty());
     }
 
@@ -215,8 +224,9 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
         if (failure instanceof TransportException e) {
             return e.statusCode();
         }
-        if (failure instanceof co.elastic.clients.transport.rest5_client.low_level.ResponseException e) {
-            return e.getResponse().getStatusCode();
+        int rest5Status = REST5_CLIENT_PRESENT ? Rest5ClientStatus.status(failure) : 0;
+        if (rest5Status > 0) {
+            return rest5Status;
         }
         return REST_CLIENT_PRESENT ? RestClientStatus.status(failure) : 0;
     }
@@ -224,7 +234,7 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     @Override
     public CompletionStage<Optional<Map<String, Object>>> get(String index, String id) {
         return client.get(g -> g.index(index).id(id), Map.class)
-            .thenApply(response -> response.found() ? Optional.of((Map<String, Object>) response.source()) : Optional.empty());
+            .thenApply(response -> response.found() ? Optional.of(source(response.source())) : Optional.empty());
     }
 
     @Override
@@ -277,6 +287,17 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
 
         static int status(Throwable failure) {
             return failure instanceof org.elasticsearch.client.ResponseException e ? e.getResponse().getStatusLine().getStatusCode() : 0;
+        }
+    }
+
+    /**
+     * Reads the exception of the low-level client of the rest5 transport, in its own class so that client is
+     * loaded only when present.
+     */
+    private static final class Rest5ClientStatus {
+
+        static int status(Throwable failure) {
+            return failure instanceof co.elastic.clients.transport.rest5_client.low_level.ResponseException e ? e.getResponse().getStatusCode() : 0;
         }
     }
 }

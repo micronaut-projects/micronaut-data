@@ -15,14 +15,12 @@
  */
 package io.micronaut.data.search.opensearch.transport;
 
-import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.reflect.ClassUtils;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
 import io.micronaut.data.search.document.runtime.AsyncSearchTransport;
 import io.micronaut.data.search.document.runtime.SearchTransport;
-import jakarta.inject.Named;
-import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 import org.opensearch.client.json.JsonpMapper;
 import org.opensearch.client.opensearch.OpenSearchAsyncClient;
@@ -30,7 +28,6 @@ import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.transport.OpenSearchTransport;
-import org.opensearch.client.transport.httpclient5.ResponseException;
 
 import java.io.IOException;
 import java.util.List;
@@ -41,15 +38,14 @@ import java.util.concurrent.CompletionStage;
 
 /**
  * The non-blocking {@link AsyncSearchTransport} over an {@link OpenSearchAsyncClient} created from
- * the configured {@link OpenSearchTransport}.
+ * the {@link OpenSearchTransport} of an {@link OpenSearchSearchTransport}, its {@link SearchTransport#async()} peer.
  *
  * @since 5.3.0
  */
 @Internal
-@Singleton
-@Named("default")
-@Requires(beans = OpenSearchTransport.class)
 public final class OpenSearchAsyncSearchTransport implements AsyncSearchTransport {
+
+    private static final boolean HTTP_CLIENT5_PRESENT = ClassUtils.isPresent("org.apache.hc.core5.http.HttpResponse", OpenSearchAsyncSearchTransport.class.getClassLoader());
 
     private final OpenSearchAsyncClient client;
     private final JsonpMapper mapper;
@@ -58,8 +54,15 @@ public final class OpenSearchAsyncSearchTransport implements AsyncSearchTranspor
      * @param transport The OpenSearch transport
      */
     public OpenSearchAsyncSearchTransport(OpenSearchTransport transport) {
-        this.client = new OpenSearchAsyncClient(transport);
-        this.mapper = transport.jsonpMapper();
+        this(new OpenSearchAsyncClient(transport));
+    }
+
+    /**
+     * @param client The async client
+     */
+    public OpenSearchAsyncSearchTransport(OpenSearchAsyncClient client) {
+        this.client = client;
+        this.mapper = client._transport().jsonpMapper();
     }
 
     @Override
@@ -93,7 +96,7 @@ public final class OpenSearchAsyncSearchTransport implements AsyncSearchTranspor
     public CompletionStage<Optional<SearchTransport.SearchHit>> getHit(String index, String id) {
         return call(() -> client.get(g -> g.index(index).id(id), Map.class))
             .thenApply(response -> response.found()
-                ? Optional.of(new SearchTransport.SearchHit(id, null, (Map<String, Object>) response.source(), Map.of(), response.version(), List.of()))
+                ? Optional.of(new SearchTransport.SearchHit(id, null, OpenSearchRequests.source(response.source()), Map.of(), response.version(), List.of()))
                 : Optional.empty());
     }
 
@@ -116,7 +119,8 @@ public final class OpenSearchAsyncSearchTransport implements AsyncSearchTranspor
     /**
      * The HTTP status of a failed request. The async client over the Apache HttpClient 5 transport
      * completes a request the store answered with an error with the transport's
-     * {@link ResponseException} rather than an {@link OpenSearchException}, so both are read.
+     * {@code ResponseException} rather than an {@link OpenSearchException}, so both are read; the HttpClient 5
+     * classes are read only when present, as an application on another transport may exclude them.
      *
      * @param failure The failure
      * @return The status, or {@code 0} when the failure is not a store response
@@ -125,16 +129,13 @@ public final class OpenSearchAsyncSearchTransport implements AsyncSearchTranspor
         if (failure instanceof OpenSearchException e) {
             return e.status();
         }
-        if (failure instanceof ResponseException e) {
-            return e.status();
-        }
-        return 0;
+        return HTTP_CLIENT5_PRESENT ? HttpClient5Status.status(failure) : 0;
     }
 
     @Override
     public CompletionStage<Optional<Map<String, Object>>> get(String index, String id) {
         return call(() -> client.get(g -> g.index(index).id(id), Map.class))
-            .thenApply(response -> response.found() ? Optional.of((Map<String, Object>) response.source()) : Optional.empty());
+            .thenApply(response -> response.found() ? Optional.of(OpenSearchRequests.source(response.source())) : Optional.empty());
     }
 
     @Override
@@ -174,5 +175,15 @@ public final class OpenSearchAsyncSearchTransport implements AsyncSearchTranspor
     @FunctionalInterface
     private interface Request<T> {
         CompletionStage<T> submit() throws IOException;
+    }
+
+    /**
+     * Reads the exception of the HttpClient 5 transport, in its own class so its classes are loaded only when present.
+     */
+    private static final class HttpClient5Status {
+
+        static int status(Throwable failure) {
+            return failure instanceof org.opensearch.client.transport.httpclient5.ResponseException e ? e.status() : 0;
+        }
     }
 }

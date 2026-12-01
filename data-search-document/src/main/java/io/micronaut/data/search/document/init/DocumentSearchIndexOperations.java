@@ -15,10 +15,10 @@
  */
 package io.micronaut.data.search.document.init;
 
+import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.annotation.search.Searchable;
-import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.search.SearchCapability;
@@ -27,14 +27,17 @@ import io.micronaut.data.runtime.search.SearchIndexOperations;
 import io.micronaut.data.search.document.runtime.DocumentSearchRepositoryOperations;
 import io.micronaut.data.search.document.runtime.SearchTransport;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
  * {@link SearchIndexOperations} of the document search stores: the index of an entity holds its documents,
- * so {@link #drop} removes them too, and {@link #sync} refreshes the index.
+ * so {@link #drop} removes them too, and {@link #sync} refreshes the index. Each operation acts on the store
+ * of the repositories of the entity, see {@link SearchIndexTargets}.
  *
  * @since 5.3.0
  */
@@ -50,10 +53,14 @@ public final class DocumentSearchIndexOperations implements SearchIndexOperation
 
     private final List<DocumentSearchRepositoryOperations> operations;
     private final RuntimeEntityRegistry runtimeEntityRegistry;
+    private final BeanContext beanContext;
+    // resolved on first use, once the repositories and their operations are defined
+    private volatile @Nullable Map<Class<?>, List<DocumentSearchRepositoryOperations>> targets;
 
-    DocumentSearchIndexOperations(List<DocumentSearchRepositoryOperations> operations, RuntimeEntityRegistry runtimeEntityRegistry) {
+    DocumentSearchIndexOperations(List<DocumentSearchRepositoryOperations> operations, RuntimeEntityRegistry runtimeEntityRegistry, BeanContext beanContext) {
         this.operations = operations;
         this.runtimeEntityRegistry = runtimeEntityRegistry;
+        this.beanContext = beanContext;
     }
 
     @Override
@@ -63,43 +70,30 @@ public final class DocumentSearchIndexOperations implements SearchIndexOperation
 
     @Override
     public boolean exists(Class<?> entityType) {
-        for (DocumentSearchRepositoryOperations ops : operations) {
+        List<DocumentSearchRepositoryOperations> targetOperations = operationsFor(entityType);
+        for (DocumentSearchRepositoryOperations ops : targetOperations) {
             if (!ops.getTransport().indexExists(ops.getIndexName(entityType))) {
                 return false;
             }
         }
-        return !operations.isEmpty();
+        return !targetOperations.isEmpty();
     }
 
     @Override
     public void create(Class<?> entityType) {
         RuntimePersistentEntity<?> entity = runtimeEntityRegistry.getEntity(entityType);
-        for (DocumentSearchRepositoryOperations ops : operations) {
+        for (DocumentSearchRepositoryOperations ops : operationsFor(entityType)) {
             String index = ops.getIndexName(entityType);
             SearchTransport transport = ops.getTransport();
             if (!transport.indexExists(index)) {
-                createIndex(transport, index, SearchIndexDefinitions.mappingFor(entity, transport));
-            }
-        }
-    }
-
-    /**
-     * Creates an index that did not exist, leaving alone one that a concurrent create, or the startup index
-     * creator, made in the meantime: the store then rejects the create as an index that exists.
-     */
-    private static void createIndex(SearchTransport transport, String index, String mapping) {
-        try {
-            transport.createIndex(index, mapping);
-        } catch (DataAccessException e) {
-            if (!transport.indexExists(index)) {
-                throw e;
+                SearchIndexTargets.createIndex(transport, index, SearchIndexDefinitions.mappingFor(entity, transport));
             }
         }
     }
 
     @Override
     public void drop(Class<?> entityType) {
-        for (DocumentSearchRepositoryOperations ops : operations) {
+        for (DocumentSearchRepositoryOperations ops : operationsFor(entityType)) {
             String index = ops.getIndexName(entityType);
             if (ops.getTransport().indexExists(index)) {
                 ops.getTransport().deleteIndex(index);
@@ -109,8 +103,21 @@ public final class DocumentSearchIndexOperations implements SearchIndexOperation
 
     @Override
     public void sync(Class<?> entityType) {
-        for (DocumentSearchRepositoryOperations ops : operations) {
+        for (DocumentSearchRepositoryOperations ops : operationsFor(entityType)) {
             ops.getTransport().refresh(ops.getIndexName(entityType));
         }
+    }
+
+    /**
+     * The operations whose store holds the index of an entity: those of its repositories, or every one for an
+     * entity no document search repository stores.
+     */
+    private List<DocumentSearchRepositoryOperations> operationsFor(Class<?> entityType) {
+        Map<Class<?>, List<DocumentSearchRepositoryOperations>> resolved = targets;
+        if (resolved == null) {
+            resolved = SearchIndexTargets.resolve(beanContext, operations);
+            targets = resolved;
+        }
+        return resolved.getOrDefault(entityType, operations);
     }
 }
