@@ -22,6 +22,7 @@ import io.micronaut.data.annotation.TenantId;
 import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.SearchFieldType;
 import io.micronaut.data.annotation.search.SearchWeight;
+import io.micronaut.data.model.Embedded;
 import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.PersistentProperty;
 import io.micronaut.data.model.PersistentPropertyPath;
@@ -178,6 +179,7 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
     @SuppressWarnings("NullAway")
     public QueryResult buildInsert(AnnotationMetadata repositoryMetadata, InsertQueryDefinition definition) {
         // Entities are indexed through the repository operations, not through a stored insert query
+        rejectUnsupportedEntity(definition.persistentEntity());
         return null;
     }
 
@@ -271,15 +273,18 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
      * Rejects an entity with a {@link TenantId} property: saving, updating and deleting an entity
      * address its document by id alone, so the tenant restriction that the queries carry would not
      * apply to them and a tenant could overwrite or delete the document of another. Also rejects a timestamp
-     * {@code @Version}, which the external versions of the stores cannot check.
+     * {@code @Version}, which the external versions of the stores cannot check. The repository operations
+     * call it again for every entity they read or write, which covers the repositories without query methods.
+     *
+     * @param entity The entity
      */
-    private static void rejectUnsupportedEntity(PersistentEntity entity) {
-        for (PersistentProperty property : entity.getPersistentProperties()) {
-            if (property.getAnnotationMetadata().hasStereotype(TenantId.class)) {
-                throw new UnsupportedOperationException("Discriminator multi-tenancy is not supported by document search stores: entity "
-                    + entity.getName() + " has the @TenantId property " + property.getName()
-                    + ", but its documents are saved, updated and deleted by id without the tenant restriction");
-            }
+    @Internal
+    public static void rejectUnsupportedEntity(PersistentEntity entity) {
+        String tenantId = tenantIdProperty(entity, "", new IdentityHashMap<>());
+        if (tenantId != null) {
+            throw new UnsupportedOperationException("Discriminator multi-tenancy is not supported by document search stores: entity "
+                + entity.getName() + " has the @TenantId property " + tenantId
+                + ", but its documents are saved, updated and deleted by id without the tenant restriction");
         }
         PersistentProperty version = entity.hasVersion() ? entity.getVersion() : null;
         if (version != null && !version.getDataType().isNumeric()) {
@@ -289,6 +294,24 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
                 + ", but the stores check a version as an external version number, which a write at the current time always passes;"
                 + " declare a numeric @Version");
         }
+    }
+
+    private static @Nullable String tenantIdProperty(PersistentEntity entity, String prefix, Map<PersistentEntity, Boolean> visited) {
+        if (visited.put(entity, Boolean.TRUE) != null) {
+            return null;
+        }
+        for (PersistentProperty property : entity.getPersistentProperties()) {
+            String found = null;
+            if (property.getAnnotationMetadata().hasStereotype(TenantId.class)) {
+                found = prefix + property.getName();
+            } else if (property instanceof Embedded embedded) {
+                found = tenantIdProperty(embedded.getAssociatedEntity(), prefix + property.getName() + ".", visited);
+            }
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     @Override

@@ -376,6 +376,47 @@ interface TenantArticleRepository extends CrudRepository<TenantArticle, String> 
         e.message.contains("Discriminator multi-tenancy is not supported by document search stores: entity test.TenantArticle has the @TenantId property tenancy")
     }
 
+    void "an entity with a @TenantId inside an embedded property is rejected at compile time"() {
+        when:
+        buildBeanDefinition('test.EmbeddedTenantArticleRepository' + BeanDefinitionVisitor.PROXY_SUFFIX, """
+package test;
+
+import io.micronaut.data.annotation.*;
+import io.micronaut.data.repository.CrudRepository;
+import io.micronaut.data.search.elasticsearch.annotation.ElasticsearchRepository;
+
+@Embeddable
+class Ownership {
+    @TenantId
+    private String tenancy;
+
+    public String getTenancy() { return tenancy; }
+    public void setTenancy(String tenancy) { this.tenancy = tenancy; }
+}
+
+@MappedEntity("embedded_tenant_articles")
+class EmbeddedTenantArticle {
+    @Id
+    private String id;
+    @Relation(Relation.Kind.EMBEDDED)
+    private Ownership ownership;
+
+    public String getId() { return id; }
+    public void setId(String id) { this.id = id; }
+    public Ownership getOwnership() { return ownership; }
+    public void setOwnership(Ownership ownership) { this.ownership = ownership; }
+}
+
+@ElasticsearchRepository
+interface EmbeddedTenantArticleRepository extends CrudRepository<EmbeddedTenantArticle, String> {
+}
+""")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("entity test.EmbeddedTenantArticle has the @TenantId property ownership.tenancy")
+    }
+
     void "an entity with a timestamp @Version is rejected at compile time"() {
         when:
         buildBeanDefinition('test.StampedArticleRepository' + BeanDefinitionVisitor.PROXY_SUFFIX, """

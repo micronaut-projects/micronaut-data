@@ -56,6 +56,21 @@ class StubTransportReactiveSpec extends Specification {
         context.getBean(DefaultDocumentSearchRepositoryOperations, Qualifiers.byName("stub")).reactive() instanceof DefaultDocumentSearchReactiveRepositoryOperations
     }
 
+    void "the operations refuse an entity with a @TenantId at runtime, also without a repository"() {
+        given:
+        def operations = context.getBean(DefaultDocumentSearchRepositoryOperations, Qualifiers.byName("stub"))
+        def transport = context.getBean(SearchTransport, Qualifiers.byName("stub"))
+        def calls = transport.calls.size()
+
+        when:
+        operations.findOne(TenantNote, "n1")
+
+        then:
+        def e = thrown(UnsupportedOperationException)
+        e.message.contains("has the @TenantId property tenancy")
+        transport.calls.size() == calls
+    }
+
     void "a @Query method sends its body with the named parameters replaced"() {
         given:
         def transport = context.getBean(SearchTransport, Qualifiers.byName("stub"))

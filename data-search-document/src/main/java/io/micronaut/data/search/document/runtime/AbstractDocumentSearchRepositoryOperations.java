@@ -69,7 +69,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The request building, document mapping and entity events shared by the blocking and the
@@ -94,6 +96,7 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
 
     protected final JsonMapper jsonMapper;
     protected final DocumentSearchConfiguration configuration;
+    private final Set<RuntimePersistentEntity<?>> supportedEntities = ConcurrentHashMap.newKeySet();
 
     AbstractDocumentSearchRepositoryOperations(JsonMapper jsonMapper,
                                                DocumentSearchConfiguration configuration,
@@ -114,6 +117,12 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
      * @return The index name
      */
     protected final String indexName(RuntimePersistentEntity<?> entity) {
+        // every read and write names the index, so an entity the stores cannot isolate or version is refused here
+        // also when its repository has no query method the processor could reject it for
+        if (!supportedEntities.contains(entity)) {
+            DocumentSearchQueryBuilder.rejectUnsupportedEntity(entity);
+            supportedEntities.add(entity);
+        }
         String name = entity.getAnnotationMetadata().stringValue(Searchable.class, "name")
             .filter(n -> !n.isEmpty())
             .orElseGet(entity::getPersistedName);
