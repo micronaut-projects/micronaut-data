@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.graph.model.query;
 
+import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.graph.annotation.Direction;
 import io.micronaut.data.model.Association;
 import io.micronaut.data.model.PersistentEntity;
@@ -45,6 +46,7 @@ import java.util.List;
  * @author graemerocher
  * @since 5.3.0
  */
+@Internal
 public record PathQueryDefinition(PersistentEntity entity,
                                   Kind kind,
                                   Result result,
@@ -88,50 +90,6 @@ public record PathQueryDefinition(PersistentEntity entity,
      * against the configured maximum and replaces the token with it.
      */
     public static final String CRITERIA_DEPTH_TOKEN = "$__pathDepth";
-
-    /**
-     * A definition whose endpoints are matched by identifier.
-     *
-     * @param entity        The node entity at both ends
-     * @param kind          The kind of query
-     * @param result        What the query returns
-     * @param relationships The associations whose relationship types may be traversed; empty for any type
-     * @param direction     The direction to traverse
-     * @param maxDepth      The maximum number of relationships, or -1 for no bound
-     * @param maxDepthBound Whether the maximum is a method argument rather than {@code maxDepth}
-     * @param start         The identifier of the start node, or null for any node
-     * @param end           The identifier of the end node, or null for any node
-     * @deprecated Use the canonical constructor
-     */
-    @Deprecated(since = "5.3.0")
-    public PathQueryDefinition(PersistentEntity entity, Kind kind, Result result, List<Association> relationships,
-                               Direction direction, int maxDepth, boolean maxDepthBound,
-                               @Nullable BindingParameter start, @Nullable BindingParameter end) {
-        this(entity, kind, result, relationships, direction, maxDepth, maxDepthBound, start, end, null, null, null, false, false);
-    }
-
-    /**
-     * A definition whose endpoints are nodes of the same entity matched by one property.
-     *
-     * @param entity           The node entity at both ends
-     * @param kind             The kind of query
-     * @param result           What the query returns
-     * @param relationships    The associations whose relationship types may be traversed; empty for any type
-     * @param direction        The direction to traverse
-     * @param maxDepth         The maximum number of relationships, or -1 for no bound
-     * @param maxDepthBound    Whether the maximum is a method argument rather than {@code maxDepth}
-     * @param start            The value matching the start node, or null for any node
-     * @param end              The value matching the end node, or null for any node
-     * @param endpointProperty The property the endpoints are matched by, or null for the identity
-     * @deprecated Use the canonical constructor
-     */
-    @Deprecated(since = "5.3.0")
-    public PathQueryDefinition(PersistentEntity entity, Kind kind, Result result, List<Association> relationships,
-                               Direction direction, int maxDepth, boolean maxDepthBound,
-                               @Nullable BindingParameter start, @Nullable BindingParameter end,
-                               @Nullable PersistentProperty endpointProperty) {
-        this(entity, kind, result, relationships, direction, maxDepth, maxDepthBound, start, end, endpointProperty, null, null, false, false);
-    }
 
     /**
      * @return The property the start node is matched by: {@link #endpointProperty()}, or the identity of the entity

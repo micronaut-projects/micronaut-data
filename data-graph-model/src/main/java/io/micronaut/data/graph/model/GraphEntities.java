@@ -54,6 +54,27 @@ public final class GraphEntities {
      */
     public static final String LOCK_PROPERTY = "__lock";
 
+    /**
+     * The reserved words of Oracle SQL and the keywords of Cypher, which are quoted when used as names. {@code GRAPH}
+     * is left out, so that the default property graph name stays a plain identifier.
+     */
+    private static final java.util.Set<String> RESERVED_WORDS = java.util.Set.of(
+        // Oracle SQL reserved words
+        "ACCESS", "ADD", "ALL", "ALTER", "AND", "ANY", "AS", "ASC", "AUDIT", "BETWEEN", "BY", "CHAR", "CHECK",
+        "CLUSTER", "COLUMN", "COMMENT", "COMPRESS", "CONNECT", "CREATE", "CURRENT", "DATE", "DECIMAL", "DEFAULT",
+        "DELETE", "DESC", "DISTINCT", "DROP", "ELSE", "EXCLUSIVE", "EXISTS", "FILE", "FLOAT", "FOR", "FROM", "GRANT",
+        "GROUP", "HAVING", "IDENTIFIED", "IMMEDIATE", "IN", "INCREMENT", "INDEX", "INITIAL", "INSERT", "INTEGER",
+        "INTERSECT", "INTO", "IS", "LEVEL", "LIKE", "LOCK", "LONG", "MAXEXTENTS", "MINUS", "MLSLABEL", "MODE",
+        "MODIFY", "NOAUDIT", "NOCOMPRESS", "NOT", "NOWAIT", "NULL", "NUMBER", "OF", "OFFLINE", "ON", "ONLINE",
+        "OPTION", "OR", "ORDER", "PCTFREE", "PRIOR", "PUBLIC", "RAW", "RENAME", "RESOURCE", "REVOKE", "ROW",
+        "ROWID", "ROWNUM", "ROWS", "SELECT", "SESSION", "SET", "SHARE", "SIZE", "SMALLINT", "START", "SUCCESSFUL",
+        "SYNONYM", "SYSDATE", "TABLE", "THEN", "TO", "TRIGGER", "UID", "UNION", "UNIQUE", "UPDATE", "USER",
+        "VALIDATE", "VALUES", "VARCHAR", "VARCHAR2", "VIEW", "WHENEVER", "WHERE", "WITH",
+        // Cypher keywords that are not Oracle reserved words
+        "MATCH", "OPTIONAL", "RETURN", "UNWIND", "MERGE", "DETACH", "REMOVE", "CALL", "YIELD", "SKIP", "LIMIT",
+        "ASCENDING", "DESCENDING", "XOR", "TRUE", "FALSE", "CASE", "WHEN", "END", "STARTS", "ENDS", "CONTAINS",
+        "FOREACH", "LOAD", "CSV", "USE", "NONE", "SINGLE", "OFFSET", "FINISH"
+    );
     private static final java.util.Set<String> NATIVE_ID_TYPES = java.util.Set.of(
         String.class.getName(),
         Long.class.getName(),
@@ -356,22 +377,26 @@ public final class GraphEntities {
     }
 
     /**
-     * Whether a name can appear in a query without quoting: a letter or underscore followed by
-     * letters, digits and underscores.
+     * Whether a name can appear in a query without quoting: an ASCII letter followed by ASCII letters,
+     * digits and underscores, that is not a reserved word of Oracle SQL or a Cypher keyword.
      *
      * @param name The name
      * @return True if it needs no quoting
      */
     public static boolean isPlainIdentifier(String name) {
-        if (name.isEmpty() || !Character.isLetter(name.charAt(0))) {
+        if (name.isEmpty() || !isAsciiLetter(name.charAt(0))) {
             return false;
         }
         for (int i = 1; i < name.length(); i++) {
             char c = name.charAt(i);
-            if (!Character.isLetterOrDigit(c) && c != '_') {
+            if (!isAsciiLetter(c) && !(c >= '0' && c <= '9') && c != '_') {
                 return false;
             }
         }
-        return true;
+        return !RESERVED_WORDS.contains(name.toUpperCase(java.util.Locale.ENGLISH));
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
     }
 }

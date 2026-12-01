@@ -262,19 +262,19 @@ class OracleGraphCriteriaQuerySpec extends Specification {
         def p1 = cb.parameter(Long)
         def p2 = cb.parameter(Long)
         def definitions = [
-            rel: new PathQueryDefinition(person, PathQueryDefinition.Kind.RELATIONSHIPS, PathQueryDefinition.Result.ELEMENTS, [movies], Direction.UNDIRECTED, -1, false, p1, p2),
-            relCount: new PathQueryDefinition(person, PathQueryDefinition.Kind.RELATIONSHIPS, PathQueryDefinition.Result.COUNT, [movies], Direction.OUTGOING, -1, false, null, null),
-            relExists: new PathQueryDefinition(person, PathQueryDefinition.Kind.RELATIONSHIPS, PathQueryDefinition.Result.EXISTS, [movies], Direction.INCOMING, -1, false, null, null),
-            relTwo: new PathQueryDefinition(person, PathQueryDefinition.Kind.RELATIONSHIPS, PathQueryDefinition.Result.ELEMENTS, [movies, movies], Direction.OUTGOING, -1, false, null, null),
-            shortest: new PathQueryDefinition(person, PathQueryDefinition.Kind.SHORTEST, PathQueryDefinition.Result.ELEMENTS, [movies], Direction.OUTGOING, 5, false, null, null),
-            anyShortest: new PathQueryDefinition(person, PathQueryDefinition.Kind.SHORTEST, PathQueryDefinition.Result.ELEMENTS, [], Direction.OUTGOING, 5, true, null, null),
-            allShortestCount: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL_SHORTEST, PathQueryDefinition.Result.COUNT, [], Direction.OUTGOING, 5, false, p1, p2),
-            allExists: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.EXISTS, [movies], Direction.UNDIRECTED, 3, false, p1, null),
-            noDepth: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.COUNT, [movies], Direction.OUTGOING, -1, false, null, null),
-            boundDepth: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.COUNT, [movies], Direction.OUTGOING, 5, true, null, null),
-            allPaths: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.ELEMENTS, [movies], Direction.OUTGOING, 3, false, p1, p2),
-            allPathsTwo: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.ELEMENTS, [movies, movies], Direction.UNDIRECTED, 3, false, p1, null),
-            allPathsAnyType: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.ELEMENTS, [], Direction.OUTGOING, 3, false, p1, p2),
+            rel: new PathQueryDefinition(person, PathQueryDefinition.Kind.RELATIONSHIPS, PathQueryDefinition.Result.ELEMENTS, [movies], Direction.UNDIRECTED, -1, false, p1, p2, null, null, null, false, false),
+            relCount: new PathQueryDefinition(person, PathQueryDefinition.Kind.RELATIONSHIPS, PathQueryDefinition.Result.COUNT, [movies], Direction.OUTGOING, -1, false, null, null, null, null, null, false, false),
+            relExists: new PathQueryDefinition(person, PathQueryDefinition.Kind.RELATIONSHIPS, PathQueryDefinition.Result.EXISTS, [movies], Direction.INCOMING, -1, false, null, null, null, null, null, false, false),
+            relTwo: new PathQueryDefinition(person, PathQueryDefinition.Kind.RELATIONSHIPS, PathQueryDefinition.Result.ELEMENTS, [movies, movies], Direction.OUTGOING, -1, false, null, null, null, null, null, false, false),
+            shortest: new PathQueryDefinition(person, PathQueryDefinition.Kind.SHORTEST, PathQueryDefinition.Result.ELEMENTS, [movies], Direction.OUTGOING, 5, false, null, null, null, null, null, false, false),
+            anyShortest: new PathQueryDefinition(person, PathQueryDefinition.Kind.SHORTEST, PathQueryDefinition.Result.ELEMENTS, [], Direction.OUTGOING, 5, true, null, null, null, null, null, false, false),
+            allShortestCount: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL_SHORTEST, PathQueryDefinition.Result.COUNT, [], Direction.OUTGOING, 5, false, p1, p2, null, null, null, false, false),
+            allExists: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.EXISTS, [movies], Direction.UNDIRECTED, 3, false, p1, null, null, null, null, false, false),
+            noDepth: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.COUNT, [movies], Direction.OUTGOING, -1, false, null, null, null, null, null, false, false),
+            boundDepth: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.COUNT, [movies], Direction.OUTGOING, 5, true, null, null, null, null, null, false, false),
+            allPaths: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.ELEMENTS, [movies], Direction.OUTGOING, 3, false, p1, p2, null, null, null, false, false),
+            allPathsTwo: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.ELEMENTS, [movies, movies], Direction.UNDIRECTED, 3, false, p1, null, null, null, null, false, false),
+            allPathsAnyType: new PathQueryDefinition(person, PathQueryDefinition.Kind.ALL, PathQueryDefinition.Result.ELEMENTS, [], Direction.OUTGOING, 3, false, p1, p2, null, null, null, false, false),
         ]
 
         expect:

@@ -103,7 +103,11 @@ public final class LiteralMasker {
     }
 
     private void maskQuoted(char c, char next) {
-        if (c == '\\' && next != 0 && !sql) {
+        // A backtick quoted Cypher name, like SQL, escapes its quote by doubling it, and has no backslash escapes
+        boolean doubling = sql || quote == '`';
+        if (c == '\\' && next != 0 && !doubling) {
+            appendTwo("  ");
+        } else if (c == quote && next == quote && doubling) {
             appendTwo("  ");
         } else if (c == quote) {
             quote = 0;

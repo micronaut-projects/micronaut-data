@@ -61,7 +61,8 @@ final class CypherTemporals {
             case Instant ignored -> DATETIME;
             default -> null;
         };
-        return function == null ? "'" + value + "'" : function + "('" + value + "')";
+        String quoted = CypherFragments.quote(value.toString());
+        return function == null ? quoted : function + "(" + quoted + ")";
     }
 
     /**
@@ -71,6 +72,6 @@ final class CypherTemporals {
      * @return The Cypher literal
      */
     static String literal(TemporalAmount value) {
-        return "duration('" + value + "')";
+        return "duration(" + CypherFragments.quote(value.toString()) + ")";
     }
 }

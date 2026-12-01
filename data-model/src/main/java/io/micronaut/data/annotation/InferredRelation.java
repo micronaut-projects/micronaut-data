@@ -26,8 +26,9 @@ import java.lang.annotation.Target;
  * inferred from the type of the annotated property.
  *
  * <p>A property annotated with such an annotation, and not also annotated with {@link Relation},
- * is mapped as {@link Relation.Kind#ONE_TO_MANY} when its type is a collection, an iterable or an array,
- * and as {@link Relation.Kind#MANY_TO_ONE} otherwise.</p>
+ * is mapped as {@link Relation.Kind#ONE_TO_MANY} when its type is a collection or an iterable,
+ * and as {@link Relation.Kind#MANY_TO_ONE} otherwise. An array is rejected at compile time,
+ * as the target of the association is read from the type argument of a collection.</p>
  *
  * <p>Used by data models where the kind of an association is not part of the mapping,
  * such as relationships between graph nodes.</p>

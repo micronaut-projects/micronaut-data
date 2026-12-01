@@ -16,10 +16,10 @@
 package io.micronaut.data.graph.model.query.builder;
 
 import io.micronaut.core.annotation.Internal;
-import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.JsonDataType;
 import io.micronaut.data.model.query.builder.QueryParameterBinding;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The parameter of a {@code LIKE} pattern: either the regular expression of a pattern known when the query is
