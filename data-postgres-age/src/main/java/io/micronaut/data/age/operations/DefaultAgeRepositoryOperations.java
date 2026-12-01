@@ -19,6 +19,7 @@ import io.micronaut.context.annotation.EachBean;
 import io.micronaut.context.annotation.Parameter;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.reflect.ClassUtils;
 import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.exceptions.DataAccessException;
@@ -103,29 +104,35 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
     static final String CREATED_SETTING_PREFIX = "micronaut.age_created_";
 
     /**
+     * Puts the AGE catalog last on the search path, unless it is on it: the agtype operators Cypher writes use
+     * resolve through the search path, and ag_catalog goes last so that unqualified DDL run on the same pooled
+     * connection later still lands in the first schema of the path.
+     */
+    static final String SEARCH_PATH = "SELECT set_config('search_path', concat_ws(', ', nullif(current_setting('search_path'), ''), 'ag_catalog'), false)"
+        + " WHERE 'ag_catalog' <> ALL (current_schemas(false))";
+
+    /**
      * The prefix of the session settings that record that the indexes of a tenant graph were created on a connection
      * inside a transaction. Their values work as that of {@link #PREPARED_SETTING} does.
      */
     private static final String INDEXED_SETTING = "micronaut.age.indexed.g";
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultAgeRepositoryOperations.class);
+    /**
+     * The connection interface of the PostgreSQL driver, when it is on the classpath.
+     */
+    private static final @Nullable Class<?> PG_CONNECTION = ClassUtils.forName("org.postgresql.PGConnection", DefaultAgeRepositoryOperations.class.getClassLoader()).orElse(null);
     private static final int ABSENT = 0;
     private static final int CURRENT_TRANSACTION = 1;
     private static final int COMMITTED = 2;
     private static final String SESSION_STATE_QUERY = "SELECT CASE WHEN coalesce(current_setting(?, true), '') = '' THEN " + ABSENT
         + " WHEN coalesce(current_setting(?, true), '') = transaction_timestamp()::text THEN " + CURRENT_TRANSACTION
         + " ELSE " + COMMITTED + " END";
-    /**
-     * Puts the AGE catalog last on the search path, unless it is on it: the agtype operators Cypher writes use
-     * resolve through the search path, and ag_catalog goes last so that unqualified DDL run on the same pooled
-     * connection later still lands in the first schema of the path.
-     */
-    private static final String SEARCH_PATH = "SELECT set_config('search_path', current_setting('search_path') || ', ag_catalog', false)"
-        + " WHERE current_setting('search_path') NOT LIKE '%ag_catalog%'";
 
     private final ConnectionOperations<Connection> connectionOperations;
     private final @Nullable TransactionOperations<Connection> transactionOperations;
     private final String defaultGraph;
+    private final Set<String> configuredGraphs;
     private @Nullable AgeGraphTenantResolver tenantResolver;
     private final boolean createExtension;
     private final boolean createGraph;
@@ -164,15 +171,13 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
         this.connectionOperations = connectionOperations;
         this.transactionOperations = transactionOperations;
         this.defaultGraph = AgeStatements.validateGraphName(configuration.graphFor(dataSourceName));
+        this.configuredGraphs = configuration.configuredGraphs();
         this.createExtension = configuration.isCreateExtension();
         this.createGraph = configuration.isCreateGraph();
         this.createTenantGraphs = configuration.isCreateTenantGraphs();
         this.jsonMapper = jsonMapper;
     }
 
-    /**
-     * The graph of the current tenant, or the configured graph when there is no tenant.
-     */
     /**
      * The resolver of the tenant graph, when multi-tenancy is enabled.
      *
@@ -183,9 +188,13 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
         this.tenantResolver = tenantResolver;
     }
 
+    /**
+     * The graph of the current tenant, or the configured graph when there is no tenant. A tenant cannot use the
+     * graph of any data source.
+     */
     private String currentGraph() {
         String tenantGraph = tenantResolver == null ? null : tenantResolver.resolveTenantGraph();
-        return tenantGraph == null ? defaultGraph : AgeStatements.validateTenantGraphName(tenantGraph, defaultGraph);
+        return tenantGraph == null ? defaultGraph : AgeStatements.validateTenantGraphName(tenantGraph, configuredGraphs);
     }
 
     @Override
@@ -285,24 +294,39 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
         return transactionOperations.execute(GraphWriteTransaction.of(annotationMetadata), status -> work.apply(session(status.getConnection(), graph)));
     }
 
-    private <R> R commitOrRollback(Connection connection, String graph, Function<GraphSession, R> work) throws SQLException {
+    /**
+     * Runs work in a transaction that commits when the work completes and rolls back on any failure, an error
+     * included: turning auto-commit back on commits what a transaction left open. A failure to turn it back on is
+     * added to the failure of the work rather than hiding it.
+     */
+    @SuppressWarnings("java:S1181")
+    <R> R commitOrRollback(Connection connection, String graph, Function<GraphSession, R> work) throws SQLException {
+        R result;
         try {
-            R result = work.apply(session(connection, graph));
+            result = work.apply(session(connection, graph));
             connection.commit();
-            return result;
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             rollback(connection, e);
+            restoreAutoCommit(connection, e);
             throw e;
-        } finally {
-            connection.setAutoCommit(true);
         }
+        connection.setAutoCommit(true);
+        return result;
     }
 
-    private static void rollback(Connection connection, RuntimeException cause) {
+    private static void rollback(Connection connection, Throwable cause) {
         try {
             connection.rollback();
         } catch (SQLException rollbackError) {
             cause.addSuppressed(rollbackError);
+        }
+    }
+
+    private static void restoreAutoCommit(Connection connection, Throwable cause) {
+        try {
+            connection.setAutoCommit(true);
+        } catch (SQLException autoCommitError) {
+            cause.addSuppressed(autoCommitError);
         }
     }
 
@@ -317,18 +341,29 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
             ));
     }
 
+    /**
+     * A session for the statements of one operation on one connection, which prepares the connection and graph
+     * before its first statement only: nothing else runs on the connection until the operation completes.
+     */
     private GraphSession session(Connection connection, String graph) {
-        return (query, parameters) -> run(connection, graph, query, parameters);
+        boolean[] prepared = new boolean[1];
+        return (query, parameters) -> {
+            GraphResult result = run(connection, graph, query, parameters, !prepared[0]);
+            prepared[0] = true;
+            return result;
+        };
     }
 
     /**
      * Runs a statement built by {@link AgeCypherQueryBuilder} when the repository was compiled, whose result columns
      * carry the names of the columns of its Cypher query.
      */
-    private GraphResult run(Connection connection, String graph, String statement, Map<String, Object> parameters) {
+    private GraphResult run(Connection connection, String graph, String statement, Map<String, Object> parameters, boolean prepare) {
         String sql = AgeStatements.forGraph(statement, graph);
         try {
-            prepare(connection, graph);
+            if (prepare) {
+                prepare(connection, graph);
+            }
             if (LOG.isTraceEnabled()) {
                 // Parameter values may hold personal data, so they are logged at TRACE only
                 LOG.trace("Executing Cypher on Apache AGE: {} with parameters {}", sql, parameters);
@@ -487,8 +522,15 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
      * @param connection The connection
      * @return The underlying connection, or the connection itself when it wraps none
      */
-    private static Connection physicalConnection(Connection connection) {
+    static Connection physicalConnection(Connection connection) {
         try {
+            // A pool such as DBCP answers an unwrap to Connection with its own proxy: the driver's connection is asked for
+            if (PG_CONNECTION != null && connection.isWrapperFor(PG_CONNECTION)) {
+                Object unwrapped = connection.unwrap(PG_CONNECTION);
+                if (unwrapped instanceof Connection physical) {
+                    return physical;
+                }
+            }
             if (connection.isWrapperFor(Connection.class)) {
                 Connection unwrapped = connection.unwrap(Connection.class);
                 if (unwrapped != null) {

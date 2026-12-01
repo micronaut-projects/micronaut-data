@@ -26,6 +26,8 @@ import java.util.concurrent.Executors
 @Property(name = "micronaut.data.age.tenant-graphs.globex", value = "globex_graph")
 @Property(name = "micronaut.data.age.tenant-graphs.legacy", value = "tck")
 @Property(name = "micronaut.data.age.tenant-graphs.pub", value = "public")
+@Property(name = "micronaut.data.age.tenant-graphs.thief", value = "reporting_graph")
+@Property(name = "micronaut.data.age.graphs.reporting", value = "reporting_graph")
 @Property(name = "micronaut.data.age.create-indexes", value = "true")
 @Property(name = "micronaut.data.age.create-tenant-graphs", value = "true")
 class AgeTenantSpec extends Specification {
@@ -131,6 +133,7 @@ class AgeTenantSpec extends Specification {
         tenant   | graph
         "legacy" | "tck"
         "pub"    | "public"
+        "thief"  | "reporting_graph"
     }
 
     void "the AGE catalog goes back on the search path after a schema switch on the same connection"() {

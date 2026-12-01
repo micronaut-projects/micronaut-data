@@ -96,6 +96,35 @@ class AgeConfigurationSpec extends Specification {
         "initech"     | "shared"
     }
 
+    void "a tenant cannot use the graph of another data source"() {
+        given:
+        def configuration = new AgeConfiguration(graph: "movies", graphs: [reporting: "analytics"])
+
+        expect:
+        configuration.configuredGraphs() == ["movies", "analytics"] as Set
+        configuration.tenantGraph("acme") == "acme"
+
+        when:
+        configuration.tenantGraph("analytics")
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains("graph name [analytics]")
+    }
+
+    void "the creation of indexes is configured"() {
+        given:
+        def context = ApplicationContext.run(['micronaut.data.age.create-indexes': 'true'])
+
+        expect:
+        !new AgeConfiguration().createIndexes
+        context.getBean(AgeConfiguration).createIndexes
+        AgeConfiguration.CREATE_INDEXES == 'micronaut.data.age.create-indexes'
+
+        cleanup:
+        context?.close()
+    }
+
     void "a prefix keeps a tenant id away from the names of other things"() {
         given:
         def configuration = new AgeConfiguration(graph: "movies", tenantGraphPrefix: "tenant_", tenantGraphs: [acme: "acme_movies"])
