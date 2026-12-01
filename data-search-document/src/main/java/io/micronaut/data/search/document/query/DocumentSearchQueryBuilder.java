@@ -18,6 +18,7 @@ package io.micronaut.data.search.document.query;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.annotation.Introspected;
+import io.micronaut.data.annotation.TenantId;
 import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.SearchFieldType;
 import io.micronaut.data.annotation.search.SearchWeight;
@@ -159,6 +160,7 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
     @Override
     public QueryResult buildSelect(AnnotationMetadata annotationMetadata, SelectQueryDefinition definition) {
         PersistentEntity entity = definition.persistentEntity();
+        rejectTenantId(entity);
         Bindings bindings = new Bindings();
         Map<String, Object> body = new LinkedHashMap<>();
         DocumentPredicateVisitor visitor = new DocumentPredicateVisitor(entity, bindings, definition.limit());
@@ -190,6 +192,7 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
     @Override
     public QueryResult buildUpdate(AnnotationMetadata annotationMetadata, UpdateQueryDefinition definition) {
         // Entity updates re-index the whole document at runtime; the query only identifies the documents
+        rejectTenantId(definition.persistentEntity());
         Bindings bindings = new Bindings();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put(QUERY, buildQuery(definition.predicate(), definition.persistentEntity(), bindings));
@@ -198,10 +201,26 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
 
     @Override
     public QueryResult buildDelete(AnnotationMetadata annotationMetadata, DeleteQueryDefinition definition) {
+        rejectTenantId(definition.persistentEntity());
         Bindings bindings = new Bindings();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put(QUERY, buildQuery(definition.predicate(), definition.persistentEntity(), bindings));
         return QueryResult.of(SearchJson.write(body), bindings.list);
+    }
+
+    /**
+     * Rejects an entity with a {@link TenantId} property: saving, updating and deleting an entity
+     * address its document by id alone, so the tenant restriction that the queries carry would not
+     * apply to them and a tenant could overwrite or delete the document of another.
+     */
+    private static void rejectTenantId(PersistentEntity entity) {
+        for (PersistentProperty property : entity.getPersistentProperties()) {
+            if (property.getAnnotationMetadata().hasStereotype(TenantId.class)) {
+                throw new UnsupportedOperationException("Discriminator multi-tenancy is not supported by document search stores: entity "
+                    + entity.getName() + " has the @TenantId property " + property.getName()
+                    + ", but its documents are saved, updated and deleted by id without the tenant restriction");
+            }
+        }
     }
 
     @Override

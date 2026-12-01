@@ -90,15 +90,27 @@ public abstract class MongoTextSearchConverter implements TextSearchQueryConvert
         StringJoiner joiner = new StringJoiner(" ");
         for (List<SearchTerm> group : groups) {
             for (SearchTerm term : group) {
-                joiner.add(renderTerm(term, mode));
+                String rendered = renderTerm(term, mode);
+                if (rendered != null) {
+                    joiner.add(rendered);
+                }
             }
         }
         return joiner.toString();
     }
 
-    private static String renderTerm(SearchTerm term, MatchMode mode) {
-        boolean quoted = term.phrase() || mode == MatchMode.ALL || term.text().indexOf('"') >= 0;
-        String rendered = quoted ? quote(term.text()) : term.text();
+    private static @Nullable String renderTerm(SearchTerm term, MatchMode mode) {
+        String rendered;
+        if (term.phrase() || mode == MatchMode.ALL) {
+            rendered = quote(term.text());
+        } else {
+            // $text reads a quote as the start of a phrase, which every match must contain, so a word
+            // with a quote inside it loses the quote to stay an optional term
+            rendered = term.text().replace("\"", "");
+            if (rendered.isEmpty()) {
+                return null;
+            }
+        }
         return term.negated() ? "-" + rendered : rendered;
     }
 

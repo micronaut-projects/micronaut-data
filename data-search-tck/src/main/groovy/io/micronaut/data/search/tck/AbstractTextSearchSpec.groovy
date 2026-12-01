@@ -658,7 +658,7 @@ abstract class AbstractTextSearchSpec extends Specification {
         results.results()[0].highlights()["description"][0].toLowerCase().contains("<em>saffron</em>")
     }
 
-    void "a highlighted fragment is not HTML-escaped"() {
+    void "a raw highlighted fragment is not HTML-escaped and the default one is"() {
         assumeTrue(capabilities().contains(SearchCapability.HIGHLIGHT))
 
         given:
@@ -666,14 +666,20 @@ abstract class AbstractTextSearchSpec extends Specification {
         awaitIndexing()
 
         when:
-        def fragment = bookSearchRepository.search(SearchQuery.builder("saffron").highlight("description").build())
-                .results()[0].highlights()["description"][0]
+        def result = bookSearchRepository.search(SearchQuery.builder("saffron").highlight("description").build()).results()[0]
+        def fragment = result.rawHighlights()["description"][0]
+        def escaped = result.highlights()["description"][0]
 
-        then: "nothing is HTML-escaped; PostgreSQL drops the markup of the text, the other stores keep it"
+        then: "the raw fragment is not HTML-escaped; PostgreSQL drops the markup of the text, the other stores keep it"
         fragment.contains("AT&T uses ")
         fragment.toLowerCase().contains("<em>saffron</em>")
         !fragment.contains("&amp;")
         !fragment.contains("&lt;")
+
+        and: "the default fragment escapes the text and keeps only the match markers as tags"
+        escaped.contains("AT&amp;T uses ")
+        escaped.toLowerCase().contains("<em>saffron</em>")
+        !escaped.contains("<b>")
     }
 
     void "search with a SearchQuery rejects highlighting when the store cannot highlight"() {

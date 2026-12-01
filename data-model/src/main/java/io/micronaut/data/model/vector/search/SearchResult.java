@@ -30,20 +30,21 @@ import java.util.Map;
  * @param entity The matched entity
  * @param score The computed score
  * @param similarity The normalized similarity derived from score when scoring function is known
- * @param highlights Highlighted fragments by property name, empty when none were requested. Each
- *                   fragment is document text with {@code <em>} and {@code </em>} around the matched
- *                   terms and is not HTML-escaped: use {@link #escapedHighlights()} before rendering it
- *                   as HTML. Every store returns at most one fragment per property; its length is
- *                   store-specific (the {@code ts_headline} defaults on PostgreSQL, the
- *                   {@code CTX_DOC.POLICY_SNIPPET} default on Oracle, about 100 characters on
- *                   Elasticsearch and OpenSearch)
+ * @param rawHighlights Highlighted fragments by property name as the store returns them, empty when
+ *                      none were requested. Each fragment is document text with {@code <em>} and
+ *                      {@code </em>} around the matched terms and is not HTML-escaped, so it carries any
+ *                      markup stored in the document: use {@link #highlights()} to render it as HTML.
+ *                      Every store returns at most one fragment per property; its length is
+ *                      store-specific (the {@code ts_headline} defaults on PostgreSQL, the
+ *                      {@code CTX_DOC.POLICY_SNIPPET} default on Oracle, about 100 characters on
+ *                      Elasticsearch and OpenSearch)
  * @since 5.0.0
  */
 @Experimental
 public record SearchResult<T>(@NonNull T entity,
                               @NonNull Score score,
                               @Nullable Similarity similarity,
-                              @NonNull Map<String, List<String>> highlights) {
+                              @NonNull Map<String, List<String>> rawHighlights) {
 
     /**
      * Canonical constructor copying the highlights.
@@ -51,10 +52,10 @@ public record SearchResult<T>(@NonNull T entity,
      * @param entity The matched entity
      * @param score The computed score
      * @param similarity The normalized similarity
-     * @param highlights Highlighted fragments by property name
+     * @param rawHighlights Highlighted fragments by property name, not HTML-escaped
      */
     public SearchResult {
-        highlights = highlights == null || highlights.isEmpty() ? Map.of() : Map.copyOf(highlights);
+        rawHighlights = rawHighlights == null || rawHighlights.isEmpty() ? Map.of() : Map.copyOf(rawHighlights);
     }
 
     /**
@@ -83,25 +84,26 @@ public record SearchResult<T>(@NonNull T entity,
      *
      * @param entity matched entity
      * @param score computed score
-     * @param highlights Highlighted fragments by property name
+     * @param rawHighlights Highlighted fragments by property name, not HTML-escaped
      */
-    public SearchResult(@NonNull T entity, @NonNull Score score, @NonNull Map<String, List<String>> highlights) {
-        this(entity, score, null, highlights);
+    public SearchResult(@NonNull T entity, @NonNull Score score, @NonNull Map<String, List<String>> rawHighlights) {
+        this(entity, score, null, rawHighlights);
     }
 
     /**
-     * The highlights made safe for an HTML page: the document text of each fragment is HTML-escaped
-     * and only the {@code <em>} and {@code </em>} markers around the matched terms remain tags.
+     * The highlighted fragments by property name, safe for an HTML page: the document text of each
+     * fragment is HTML-escaped and only the {@code <em>} and {@code </em>} markers around the matched
+     * terms remain tags. {@link #rawHighlights()} returns the fragments as the store returned them.
      *
-     * @return The escaped fragments by property name
+     * @return The escaped fragments by property name, empty when none were requested
      * @since 5.3.0
      */
-    public @NonNull Map<String, List<String>> escapedHighlights() {
-        if (highlights.isEmpty()) {
-            return highlights;
+    public @NonNull Map<String, List<String>> highlights() {
+        if (rawHighlights.isEmpty()) {
+            return rawHighlights;
         }
-        Map<String, List<String>> escaped = new java.util.LinkedHashMap<>(highlights.size());
-        highlights.forEach((property, fragments) -> escaped.put(property, fragments.stream().map(SearchResult::escapeFragment).toList()));
+        Map<String, List<String>> escaped = new java.util.LinkedHashMap<>(rawHighlights.size());
+        rawHighlights.forEach((property, fragments) -> escaped.put(property, fragments.stream().map(SearchResult::escapeFragment).toList()));
         return java.util.Collections.unmodifiableMap(escaped);
     }
 

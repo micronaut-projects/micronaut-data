@@ -234,10 +234,10 @@ public interface TextSearchDialect {
 
     /**
      * @param boost The boost
-     * @return The boost as a SQL literal, without a fractional part when it is whole
+     * @return The boost as a plain SQL literal, without an exponent and without a fractional part when it is whole
      */
     static String factor(double boost) {
-        return boost == Math.rint(boost) ? String.valueOf((long) boost) : String.valueOf(boost);
+        return java.math.BigDecimal.valueOf(boost).stripTrailingZeros().toPlainString();
     }
 
     /**

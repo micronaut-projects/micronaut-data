@@ -6,6 +6,19 @@ import spock.lang.Specification
 
 class TextSearchDialectSpec extends Specification {
 
+    void "a boost renders as a plain SQL literal"() {
+        expect:
+        TextSearchDialect.factor(boost) == literal
+
+        where:
+        boost                | literal
+        2d                   | "2"
+        2.5d                 | "2.5"
+        0.0000001d           | "0.0000001"
+        1e20d                | "100000000000000000000"
+        Math.pow(2, 63)      | "9223372036854776000"
+    }
+
     void "the PostgreSQL index uses the entity language without a language column"() {
         given:
         def dialect = TextSearchDialect.forDialect(Dialect.POSTGRES)

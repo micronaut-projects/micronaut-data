@@ -337,6 +337,45 @@ ${methods}
         e.message.contains("A vector search cannot select the documents of a delete or an update")
     }
 
+    void "an entity with a @TenantId property is rejected at compile time"() {
+        when:
+        buildBeanDefinition('test.TenantArticleRepository' + BeanDefinitionVisitor.PROXY_SUFFIX, """
+package test;
+
+import io.micronaut.data.annotation.*;
+import io.micronaut.data.annotation.search.SearchField;
+import io.micronaut.data.annotation.search.Searchable;
+import io.micronaut.data.repository.CrudRepository;
+import io.micronaut.data.search.elasticsearch.annotation.ElasticsearchRepository;
+
+@MappedEntity("tenant_articles")
+@Searchable
+class TenantArticle {
+    @Id
+    private String id;
+    @SearchField
+    private String title;
+    @TenantId
+    private String tenancy;
+
+    public String getId() { return id; }
+    public void setId(String id) { this.id = id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+    public String getTenancy() { return tenancy; }
+    public void setTenancy(String tenancy) { this.tenancy = tenancy; }
+}
+
+@ElasticsearchRepository
+interface TenantArticleRepository extends CrudRepository<TenantArticle, String> {
+}
+""")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("Discriminator multi-tenancy is not supported by document search stores: entity test.TenantArticle has the @TenantId property tenancy")
+    }
+
     void "a colon in a @Query string value is a parameter reference unless escaped with a backslash"() {
         when:
         articleRepository("""

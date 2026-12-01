@@ -17,7 +17,7 @@ class SearchResultsSpec extends Specification {
         results.results() == [result]
         results.iterator().toList() == [result]
         results.toString() == "SearchResults[results=[" +
-                "SearchResult[entity=book, score=Score[value=0.25], similarity=null, highlights={}]]]"
+                "SearchResult[entity=book, score=Score[value=0.25], similarity=null, rawHighlights={}]]]"
     }
 
     void "search results expose total hits and max score"() {
@@ -30,7 +30,7 @@ class SearchResultsSpec extends Specification {
         SearchResults.of([low, high], 40).totalHits() == 40
         SearchResults.of([low, high]).maxScore() == new Score(0.9d)
         SearchResults.of([]).maxScore() == null
-        high.highlights() == [title: ["<b>b</b>"]]
+        high.rawHighlights() == [title: ["<b>b</b>"]]
         low.highlights().isEmpty()
     }
 
@@ -47,8 +47,8 @@ class SearchResultsSpec extends Specification {
         def result = new SearchResult("e", new Score(1d), [title: ['<script>alert("x")</script> & <em>coffee</em>\'s']])
 
         expect:
-        result.escapedHighlights() == [title: ['&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; <em>coffee</em>&#39;s']]
-        result.highlights().title[0].startsWith('<script>')
-        new SearchResult("e", new Score(1d)).escapedHighlights().isEmpty()
+        result.highlights() == [title: ['&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; <em>coffee</em>&#39;s']]
+        result.rawHighlights().title[0].startsWith('<script>')
+        new SearchResult("e", new Score(1d)).highlights().isEmpty()
     }
 }

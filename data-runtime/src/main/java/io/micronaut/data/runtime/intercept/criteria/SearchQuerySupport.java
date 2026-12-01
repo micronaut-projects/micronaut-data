@@ -300,7 +300,7 @@ public final class SearchQuerySupport {
         for (SearchResult<Object> hit : orEmpty(results).results()) {
             FusedHit fusedHit = new FusedHit(hit.entity());
             fusedHit.score = hit.score().value();
-            fusedHit.highlights = hit.highlights();
+            fusedHit.highlights = hit.rawHighlights();
             fused.add(fusedHit);
         }
         return page(fused, searchQuery, pageable);
@@ -372,7 +372,7 @@ public final class SearchQuerySupport {
                                                        @Nullable SearchResults<Object> highlighted) {
         Map<Object, Map<String, List<String>>> highlights = new HashMap<>();
         for (SearchResult<Object> hit : orEmpty(highlighted)) {
-            highlights.put(identity(persistentEntity, hit.entity()), hit.highlights());
+            highlights.put(identity(persistentEntity, hit.entity()), hit.rawHighlights());
         }
         List<SearchResult<Object>> results = new ArrayList<>(page.results().size());
         for (SearchResult<Object> hit : page.results()) {
@@ -478,7 +478,7 @@ public final class SearchQuerySupport {
         for (SearchResult<Object> hit : orEmpty(textResults)) {
             FusedHit fused = hits.computeIfAbsent(identity(persistentEntity, hit.entity()), key -> new FusedHit(hit.entity()));
             fused.score += searchQuery.getTextWeight() / (k + rank);
-            fused.highlights = hit.highlights();
+            fused.highlights = hit.rawHighlights();
             rank++;
         }
         rank = 1;
