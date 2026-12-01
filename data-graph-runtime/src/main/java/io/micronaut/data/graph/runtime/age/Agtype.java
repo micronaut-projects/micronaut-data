@@ -73,6 +73,8 @@ public final class Agtype {
     }
 
     private @Nullable Object value() {
+        // The text of a number is only that of this value, not of one before it
+        numberText = null;
         skipWhitespace();
         if (position >= text.length()) {
             throw error("Unexpected end of input");
@@ -113,11 +115,11 @@ public final class Agtype {
         return switch (type) {
             case "vertex" -> {
                 Map<?, ?> map = requireMap(value, type);
-                yield new GraphNode(require(map, "id"), List.of(String.valueOf(map.get("label"))), properties(map));
+                yield new GraphNode(require(map, "id"), List.of(label(map)), properties(map));
             }
             case "edge" -> {
                 Map<?, ?> map = requireMap(value, type);
-                yield new GraphEdge(require(map, "id"), String.valueOf(map.get("label")), require(map, "start_id"), require(map, "end_id"), properties(map));
+                yield new GraphEdge(require(map, "id"), label(map), require(map, "start_id"), require(map, "end_id"), properties(map));
             }
             case "path" -> {
                 if (!(value instanceof List<?> elements)) {
@@ -134,7 +136,8 @@ public final class Agtype {
                 }
                 yield new GraphPathValue(nodes, edges);
             }
-            case "numeric" -> value instanceof Number && numberText != null ? new BigDecimal(numberText) : value;
+            // NaN and the infinities are numeric values too, which a BigDecimal cannot hold
+            case "numeric" -> value instanceof Number && numberText != null ? decimal(numberText) : value;
             case "float" -> value instanceof Number n ? n.doubleValue() : value;
             case "integer" -> value instanceof Number n ? n.longValue() : value;
             default -> value;
@@ -154,6 +157,13 @@ public final class Agtype {
             throw error("Missing [" + key + "] in graph element");
         }
         return value;
+    }
+
+    private String label(Map<?, ?> element) {
+        if (require(element, "label") instanceof String label) {
+            return label;
+        }
+        throw error("The [label] of a graph element is not a string");
     }
 
     private static Map<String, Object> properties(Map<?, ?> element) {
@@ -298,11 +308,30 @@ public final class Agtype {
         }
         // Kept for a following ::numeric annotation, which must not go through a double
         numberText = number;
+        if (decimal) {
+            try {
+                return Double.valueOf(number);
+            } catch (NumberFormatException e) {
+                throw error("Malformed number");
+            }
+        }
         try {
-            return decimal ? (Object) Double.valueOf(number) : (Object) Long.valueOf(number);
+            return Long.valueOf(number);
         } catch (NumberFormatException e) {
             // Larger than a long: agtype integers are 64-bit, so this is a numeric literal
+            return decimal(number);
+        }
+    }
+
+    /**
+     * A number as a {@link BigDecimal}, which also checks its syntax: the error of a malformed number does not
+     * carry the text, which may be personal data.
+     */
+    private BigDecimal decimal(String number) {
+        try {
             return new BigDecimal(number);
+        } catch (NumberFormatException e) {
+            throw error("Malformed number");
         }
     }
 

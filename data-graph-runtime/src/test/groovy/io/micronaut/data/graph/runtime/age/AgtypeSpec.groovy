@@ -88,6 +88,25 @@ class AgtypeSpec extends Specification {
         '{"secret": "\\u00'                   | 'cut short'
         '{"secret": "\\uzzzz"}'               | 'Invalid unicode escape'
         '[' * 65 + ']' * 65                   | 'nests deeper than 64'
+        '[1, 1-2]'                            | 'Malformed number'
+        '[1, 1.2.3]'                          | 'Malformed number'
+        '[1, -]'                              | 'Malformed number'
+        '[1, 99999999999999999999-1]'         | 'Malformed number'
+        '{"id": 1, "properties": {"secret": 1}}::vertex' | 'Missing [label]'
+        '{"id": 1, "label": 2, "properties": {}}::vertex' | 'not a string'
+        '{"id": 1, "start_id": 2, "end_id": 3, "properties": {"secret": 1}}::edge' | 'Missing [label]'
+    }
+
+    void "a numeric annotation reads the text of its own number"() {
+        expect: "a NaN or infinite numeric is not the number before it"
+        Agtype.parse('[123, Infinity::numeric]') == [123L, Double.POSITIVE_INFINITY]
+        Agtype.parse('[123, -Infinity::numeric]') == [123L, Double.NEGATIVE_INFINITY]
+        Agtype.parse('[1.5, NaN::numeric]')[1].isNaN()
+        Agtype.parse('{"a": 7, "b": [1, 2]::numeric}') == [a: 7L, b: [1L, 2L]]
+
+        and: "a numeric keeps its digits"
+        Agtype.parse('[1, 0.1::numeric]') == [1L, new BigDecimal("0.1")]
+        Agtype.parse('123456789012345678901234567890') == new BigDecimal("123456789012345678901234567890")
     }
 
     void "parse values nested to the limit"() {
