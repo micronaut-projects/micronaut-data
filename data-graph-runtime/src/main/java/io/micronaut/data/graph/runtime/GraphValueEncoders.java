@@ -32,7 +32,6 @@ import java.util.ArrayList;
 import java.util.Currency;
 import java.util.Date;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -52,7 +51,7 @@ public final class GraphValueEncoders {
     private static final GraphValueEncoder<Object> AS_IS = (value, encoders) -> value;
     private static final GraphValueEncoder<Object> AS_STRING = (value, encoders) -> value.toString();
 
-    private final Map<Class<?>, GraphValueEncoder<Object>> encoders = new HashMap<>();
+    private final Map<Class<?>, GraphValueEncoder<Object>> encoders = new ConcurrentHashMap<>();
     private final Map<Class<?>, GraphValueEncoder<Object>> resolved = new ConcurrentHashMap<>();
 
     private GraphValueEncoders() {
@@ -78,6 +77,8 @@ public final class GraphValueEncoders {
         encoders.register(Enum.class, (value, e) -> value.name());
         encoders.register(Instant.class, (value, e) -> value.atOffset(ZoneOffset.UTC));
         encoders.register(java.sql.Date.class, (value, e) -> value.toLocalDate());
+        // A time of day has no instant: Time.toInstant() throws
+        encoders.register(java.sql.Time.class, (value, e) -> value.toLocalTime());
         encoders.register(Date.class, (value, e) -> value.toInstant().atOffset(ZoneOffset.UTC));
         encoders.register(Iterable.class, (value, e) -> {
             List<Object> list = new ArrayList<>();

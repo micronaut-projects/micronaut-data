@@ -72,6 +72,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Comparator;
@@ -164,10 +165,9 @@ public class SchemaGenerator {
                 continue;
             }
             PersistentEntity[] entities = findEntities(configuration, runtimeEntityRegistry);
-            SchemaContributions contributions = SchemaContributions.of(schemaContributors, new SchemaContext(configuration.getName(),
-                configuration.getDialect(), configuration.getDialectOptions().getVersion(), schemaGenerate, Arrays.asList(entities)));
+            SchemaContributions contributions = contributions(configuration, configuration.getDialectOptions().getVersion(), entities);
             if (!contributions.isEmpty()) {
-                createOrValidateSchema(beanLocator, configuration, contributions.tableEntities(), contributions);
+                createOrValidateSchema(beanLocator, configuration, entities, contributions);
             }
         }
     }
@@ -190,15 +190,25 @@ public class SchemaGenerator {
             .toArray(PersistentEntity[]::new);
     }
 
+    private SchemaContributions contributions(DataJdbcConfiguration configuration, @Nullable String dialectVersion, PersistentEntity[] entities) {
+        return SchemaContributions.of(schemaContributors, new SchemaContext(configuration.getName(), configuration.getDialect(),
+            dialectVersion, configuration.getSchemaGenerate(), Arrays.asList(entities)));
+    }
+
     private void createOrValidateSchema(BeanLocator beanLocator,
                                         DataJdbcConfiguration configuration,
-                                        PersistentEntity[] entities,
-                                        SchemaContributions contributions) {
+                                        PersistentEntity[] allEntities,
+                                        SchemaContributions configuredContributions) {
         String name = configuration.getName();
         try {
             DataSource dataSource = DelegatingDataSource.unwrapDataSource(beanLocator.getBean(DataSource.class, Qualifiers.byName(name)));
             try (Connection connection = dataSource.getConnection()) {
                 String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, name));
+                // The contributors see the version that was detected, as the tables do
+                SchemaContributions contributions = Objects.equals(dialectVersion, configuration.getDialectOptions().getVersion())
+                    ? configuredContributions
+                    : contributions(configuration, dialectVersion, allEntities);
+                PersistentEntity[] entities = contributions.tableEntities();
                 // An Oracle session keeps its current schema when the connection returns to the pool
                 String originalOracleSchema = configuration.getDialect() == Dialect.ORACLE ? connection.getSchema() : null;
                 try {
@@ -278,8 +288,9 @@ public class SchemaGenerator {
             if (DataSettings.QUERY_LOG.isDebugEnabled()) {
                 DataSettings.QUERY_LOG.debug("Executing {} statement: \n{}", kind, sql);
             }
-            try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                ps.executeUpdate();
+            // Not prepared, like the tables: a driver could take text in the DDL for bind markers
+            try (Statement jdbcStatement = connection.createStatement()) {
+                jdbcStatement.execute(sql);
             } catch (SQLException e) {
                 if (DataSettings.QUERY_LOG.isWarnEnabled()) {
                     // As for the tables, a failure is a warning and the generation carries on

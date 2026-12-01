@@ -53,6 +53,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -135,13 +136,22 @@ public class R2dbcSchemaGenerator {
                         .filter(i -> !i.hasAnnotation(JsonSubView.class))
                         .sorted(Comparator.comparing(i -> i.hasAnnotation(JsonView.class)))
                         .map(e -> runtimeEntityRegistry.getEntity(e.getBeanType())).toArray(PersistentEntity[]::new);
-                SchemaContributions contributions = resolvePlaceholders(placeholderResolver, SchemaContributions.of(schemaContributors,
-                    new SchemaContext(configuration.getName(), configuration.getDialect(), configuration.getDialectOptions().getVersion(), schemaGenerate, Arrays.asList(entities))));
-                PersistentEntity[] tableEntities = contributions.tableEntities();
-                if (!contributions.isEmpty()) {
+                String configuredVersion = configuration.getDialectOptions().getVersion();
+                SchemaContributions configuredContributions = contributions(placeholderResolver, configuration, configuredVersion, entities);
+                if (!configuredContributions.isEmpty()) {
                     Mono.from(configuration.getConnectionFactory().create()).flatMap(connection -> {
                         Dialect dialect = configuration.getDialect();
                         String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, configuration.getName()));
+                        SchemaContributions contributions;
+                        try {
+                            // The contributors see the version that was detected, as the tables do
+                            contributions = Objects.equals(dialectVersion, configuredVersion)
+                                ? configuredContributions
+                                : contributions(placeholderResolver, configuration, dialectVersion, entities);
+                        } catch (RuntimeException e) {
+                            return Mono.from(connection.close()).then(Mono.error(e));
+                        }
+                        PersistentEntity[] tableEntities = contributions.tableEntities();
                         SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
                         if (configuration.getSchemaGenerateNames() != null && !configuration.getSchemaGenerateNames().isEmpty()) {
                             Mono<Void> result = Mono.empty();
@@ -163,6 +173,14 @@ public class R2dbcSchemaGenerator {
                 }
             }
         }
+    }
+
+    private SchemaContributions contributions(PropertyPlaceholderResolver placeholderResolver,
+                                              DataR2dbcConfiguration configuration,
+                                              @Nullable String dialectVersion,
+                                              PersistentEntity[] entities) {
+        return resolvePlaceholders(placeholderResolver, SchemaContributions.of(schemaContributors, new SchemaContext(configuration.getName(),
+            configuration.getDialect(), dialectVersion, configuration.getSchemaGenerate(), Arrays.asList(entities))));
     }
 
     /**

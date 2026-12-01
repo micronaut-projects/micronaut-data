@@ -8,6 +8,7 @@ import io.micronaut.data.neo4j.features.Pet
 import io.micronaut.data.graph.model.criteria.GraphCriteria
 import io.micronaut.data.neo4j.features.PetRepository
 import io.micronaut.data.neo4j.features.PetSpecificationRepository
+import io.micronaut.data.neo4j.features.ReactivePetRepository
 import io.micronaut.data.repository.jpa.criteria.PredicateSpecification
 import io.micronaut.data.neo4j.features.Tag
 import io.micronaut.data.neo4j.operations.Neo4jRepositoryOperations
@@ -24,6 +25,9 @@ class Neo4jSchemalessSpec extends Specification implements TestPropertyProvider 
 
     @Inject
     PetSpecificationRepository petSpecificationRepository
+
+    @Inject
+    ReactivePetRepository reactivePetRepository
 
     @Inject
     Neo4jRepositoryOperations operations
@@ -315,5 +319,66 @@ class Neo4jSchemalessSpec extends Specification implements TestPropertyProvider 
         cats*.name == ["Tom"]
         cats[0].labels == ["Cat", "Cartoon"] as Set
         petRepository.findById("Spike").get().labels.isEmpty()
+    }
+
+    void "a dynamic label of another entity is rejected, so the node does not surface in its repository"() {
+        given:
+        def pet = new Pet("Tom")
+        pet.labels = ["Cat", label] as Set
+
+        when:
+        switch (write) {
+            case 'save' -> petRepository.save(pet)
+            case 'saveAll' -> petRepository.saveAll([new Pet("Spike"), pet])
+            case 'update' -> { petRepository.save(new Pet(pet.name)); petRepository.update(pet) }
+            case 'reactive save' -> reactivePetRepository.save(pet).block()
+            case 'reactive saveAll' -> reactivePetRepository.saveAll([new Pet("Spike"), pet]).collectList().block()
+            case 'reactive update' -> { petRepository.save(new Pet(pet.name)); reactivePetRepository.update(pet).block() }
+        }
+
+        then:
+        def e = thrown(io.micronaut.data.exceptions.DataAccessException)
+        e.message.endsWith("Label [$label] of [Pet] cannot be stored: it is a label of the @Node entity [$label], whose queries would find the node")
+        operations.executeQuery("MATCH (n) RETURN count(n) AS c", [:]).get(0).get(0) == (existing ? 1L : 0L)
+
+        where:
+        label    | existing | write
+        'Tag'    | false    | 'save'
+        'Kennel' | false    | 'saveAll'
+        'Tag'    | true     | 'update'
+        'Tag'    | false    | 'reactive save'
+        'Tag'    | false    | 'reactive saveAll'
+        'Tag'    | true     | 'reactive update'
+    }
+
+    void "an entity cannot be found by a null identifier"() {
+        when:
+        operations.findOne(Pet, null)
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message == "Cannot find [Pet] by a null identifier"
+    }
+
+    void "a dynamic relationship or attribute without a name is rejected"() {
+        given:
+        def pet = new Pet("Tom")
+        if (holder == 'attributes') {
+            pet.attributes.put(null, 'x')
+        } else {
+            pet.related.put(null, [new Pet("Spike")])
+        }
+
+        when:
+        petRepository.save(pet)
+
+        then:
+        def e = thrown(io.micronaut.data.exceptions.DataAccessException)
+        e.message.endsWith(message)
+
+        where:
+        holder          | message
+        'attributes'    | "Dynamic attribute of [Pet] cannot be stored: its name is null"
+        'relationships' | "Relationship type of [Pet] cannot be stored: its name is null"
     }
 }

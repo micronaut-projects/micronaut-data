@@ -55,10 +55,10 @@ public class GraphOperationsConfiguration {
     }
 
     /**
-     * @param maxPathDepth The maximum depth
+     * @param maxPathDepth The maximum depth, greater than zero
      */
     public void setMaxPathDepth(int maxPathDepth) {
-        this.maxPathDepth = maxPathDepth;
+        this.maxPathDepth = requirePositive(maxPathDepth, "max-path-depth");
     }
 
     /**
@@ -73,9 +73,16 @@ public class GraphOperationsConfiguration {
     }
 
     /**
-     * @param queryCacheSize The cache size
+     * @param queryCacheSize The cache size, greater than zero
      */
     public void setQueryCacheSize(int queryCacheSize) {
-        this.queryCacheSize = queryCacheSize;
+        this.queryCacheSize = requirePositive(queryCacheSize, "query-cache-size");
+    }
+
+    private static int requirePositive(int value, String name) {
+        if (value <= 0) {
+            throw new IllegalArgumentException(PREFIX + "." + name + " must be greater than zero, but was " + value);
+        }
+        return value;
     }
 }

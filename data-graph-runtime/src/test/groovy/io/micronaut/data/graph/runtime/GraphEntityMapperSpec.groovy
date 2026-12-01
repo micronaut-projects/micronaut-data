@@ -5,6 +5,9 @@ import io.micronaut.core.convert.ConversionService
 import io.micronaut.data.event.EntityEventListener
 import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.graph.runtime.entities.Actor
+import io.micronaut.data.graph.runtime.entities.Animal
+import io.micronaut.data.graph.runtime.entities.Creature
+import io.micronaut.data.graph.runtime.entities.Dog
 import io.micronaut.data.graph.runtime.entities.Director
 import io.micronaut.data.graph.runtime.entities.Gadget
 import io.micronaut.data.graph.runtime.entities.Person
@@ -104,6 +107,134 @@ class GraphEntityMapperSpec extends Specification {
 
         where:
         key << ['price', 'name']
+    }
+
+    void "an abstract entity is never chosen for a node"() {
+        expect:
+        mapper.findEntityByLabels(['Creature']) == Animal
+        mapper.findEntityByLabels(['Creature', 'Animal']) == Animal
+        mapper.findEntityByLabels(['Creature', 'Animal', 'Dog']) == Dog
+    }
+
+    @Unroll
+    void "a node labelled #labels requested as #requested.simpleName is read as #expected"() {
+        expect:
+        mapper.nodeEntityType(node(labels), requested) == expected
+
+        where:
+        labels                        | requested | expected
+        ['Dog', 'Animal', 'Creature'] | Animal    | Dog
+        ['Dog', 'Animal', 'Creature'] | Creature  | Dog
+        ['Animal', 'Creature']        | Creature  | Animal
+        ['Animal', 'Creature']        | Dog       | null
+        // Actor declares the label of Person, but is not a Person
+        ['Actor', 'Person']           | Person    | Person
+        ['Actor', 'Person']           | Object    | Actor
+        ['Alien']                     | Object    | null
+    }
+
+    void "a node of no entity is read as a map or rejected"() {
+        when:
+        mapper.readNodeAs(node(['Alien']), Runnable)
+
+        then:
+        def e = thrown(DataAccessException)
+        e.message == 'No @Node entity is mapped to labels [Alien]'
+
+        expect: 'a map is the properties of the node'
+        mapper.readNodeAs(node(['Alien']), Map) == [name: 'Keanu']
+    }
+
+    void "the entities of label sets are cached whatever the order of the labels, and the cache keeps answering once full"() {
+        given:
+        GraphEntityMapper fresh = new GraphEntityMapper(new TestEntityRegistry(), ConversionService.SHARED, Function.identity(), null)
+
+        when:
+        fresh.findEntityByLabels(['Person', 'Actor'])
+        fresh.findEntityByLabels(['Actor', 'Person'])
+
+        then:
+        fresh.entitiesByLabels.size() == 1
+
+        when: 'dynamic labels fill the cache'
+        (0..<1100).each { fresh.findEntityByLabels(['Person', "Extra$it".toString()]) }
+
+        then: 'the cached sets are still read from it, and the others are looked up'
+        fresh.entitiesByLabels.size() == 1024
+        fresh.findEntityByLabels(['Actor', 'Person']) == Actor
+        fresh.findEntityByLabels(['Person', 'Extra5000']) == Person
+        fresh.entitiesByLabels.size() == 1024
+
+        when: 'an entry of the full cache answers before any lookup'
+        fresh.entitiesByLabels.remove(Set.of('Person', 'Extra0'))
+        fresh.entitiesByLabels.put(Set.of('Cached'), Optional.of(Dog))
+
+        then:
+        fresh.findEntityByLabels(['Cached']) == Dog
+    }
+
+    void "a dynamic label of the entity's own types is stored"() {
+        given:
+        def animal = new Animal(name: 'Rex')
+        animal.labels = labels as Set
+
+        expect:
+        mapper.dynamicLabels(mapper.getEntity(Animal), animal) == expected
+
+        where:
+        labels                       | expected
+        ['Rescued']                  | ['Rescued']
+        // A subtype, and a label the entity declares
+        ['Dog', 'Creature']          | ['Dog']
+    }
+
+    @Unroll
+    void "a dynamic label #label of another entity is rejected"() {
+        given:
+        def animal = new Animal(name: 'Rex')
+        animal.labels = ['Rescued', label] as Set
+
+        when:
+        mapper.dynamicLabels(mapper.getEntity(Animal), animal)
+
+        then:
+        def e = thrown(DataAccessException)
+        e.message.startsWith("Label [$label] of [Animal] cannot be stored: it is a label of the @Node entity [")
+
+        where:
+        label << ['Person', 'Actor', 'Gadget']
+    }
+
+    void "a dynamic label of a subtype's sibling is rejected"() {
+        given:
+        def dog = new Dog(name: 'Rex')
+        dog.labels = ['Person'] as Set
+
+        when:
+        mapper.dynamicLabels(mapper.getEntity(Dog), dog)
+
+        then:
+        thrown(DataAccessException)
+    }
+
+    void "a schemaless property without a name is rejected"() {
+        given:
+        def gadget = new Gadget(name: 'Phone', price: 500)
+        gadget.attributes.put(null, 'black')
+
+        when:
+        mapper.writeProperties(mapper.getEntity(Gadget), gadget)
+
+        then:
+        def e = thrown(DataAccessException)
+        e.message == 'Dynamic attribute of [Gadget] cannot be stored: its name is null'
+
+        when:
+        mapper.checkDynamicAttributes(mapper.getEntity(Gadget), gadget)
+
+        then:
+        e = thrown(DataAccessException)
+        e.message == 'Dynamic attribute of [Gadget] cannot be stored: its name is null'
     }
 
     private static GraphNode node(List<String> labels) {

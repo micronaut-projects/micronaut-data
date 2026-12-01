@@ -73,7 +73,7 @@ class GraphValueDecoderSpec extends Specification {
         'a decimal from long'     | 4L                             | { it.decodeBigDecimal() }      | new BigDecimal("4")
         'binary data'             | [1, 2] as byte[]               | { it.decodeBinary() }          | [1, 2] as byte[]
         'binary data from Base64' | "AQI="                         | { it.decodeBinary() }          | [1, 2] as byte[]
-        'binary data from a list' | [1, 2, "x"]                    | { it.decodeBinary() }          | [1, 2, 0] as byte[]
+        'binary data from a list' | [1, 2, -1]                     | { it.decodeBinary() }          | [1, 2, -1] as byte[]
         'a native value'          | LocalDate.of(2024, 1, 2)       | { it.decodeNative() }          | LocalDate.of(2024, 1, 2)
         'an arbitrary value'      | [a: [1, [b: 2]], 3: "c"]       | { it.decodeArbitrary() }       | [a: [1, [b: 2]], "3": "c"]
         'null'                    | null                           | { it.decodeNull() }            | true
@@ -169,6 +169,7 @@ class GraphValueDecoderSpec extends Specification {
         'a list as a long'    | [1]           | { it.decodeLong() }                         | "Expected a long but found java.util.ArrayList"
         'text as a character' | "ab"          | { it.decodeChar() }                         | "Expected a single character but found [ab]"
         'a map as binary'     | [a: 1]        | { it.decodeBinary() }                       | "Expected binary data but found java.util.LinkedHashMap"
+        'text in binary'      | [1, "x"]      | { it.decodeBinary() }                       | "Expected a byte in binary data but found x"
         'a string as array'   | "x"           | { it.decodeArray(Argument.of(List)) }       | "Expected an array but found java.lang.String"
         'a string as object'  | "x"           | { it.decodeObject(Argument.of(Map)) }       | "Expected an object but found java.lang.String"
         'a consumed value'    | "x"           | { it.decodeString(); it.decodeString() }    | "No value to decode"

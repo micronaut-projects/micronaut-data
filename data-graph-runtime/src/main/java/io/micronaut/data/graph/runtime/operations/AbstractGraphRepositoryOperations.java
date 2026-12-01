@@ -23,6 +23,7 @@ import io.micronaut.core.beans.BeanIntrospector;
 import io.micronaut.core.beans.BeanProperty;
 import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.type.Argument;
+import io.micronaut.core.util.clhm.ConcurrentLinkedHashMap;
 import io.micronaut.data.annotation.Projection;
 import io.micronaut.data.event.EntityEventListener;
 import io.micronaut.data.exceptions.DataAccessException;
@@ -132,12 +133,24 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
     AsyncCapableRepository,
     ReactiveCapableRepository,
     AutoCloseable {
+    static final String RELATIONSHIP_TYPE = "Relationship type";
+    private static final int LIMIT_PATTERN_CACHE_SIZE = 256;
     private static final Pattern RETURN_CLAUSE = clause("RETURN");
     private static final Pattern ORDER_BY_CLAUSE = clause("ORDER\\s+BY");
     private static final Pattern SKIP_CLAUSE = clause("SKIP");
     private static final Pattern LIMIT_CLAUSE = clause("LIMIT");
+    // Not after SKIP or OFFSET: LIMIT 1 is a part of SKIP 5 LIMIT 1
+    private static final String NOT_AFTER_OFFSET = "(?<!\\b(?:SKIP|OFFSET) \\d{1,19}(?: ROWS)?)";
     private static final Pattern CRITERIA_DEPTH = Pattern.compile(Pattern.quote(PathQueryDefinition.CRITERIA_DEPTH_TOKEN) + "(\\d+)");
     // Asked for every row of a relationship finder
+    private static final ClassValue<Boolean> MAPPED_ENTITY = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return BeanIntrospector.SHARED.findIntrospection(type)
+                .map(introspection -> introspection.hasStereotype(io.micronaut.data.annotation.MappedEntity.class))
+                .orElse(false);
+        }
+    };
     private static final ClassValue<Boolean> RELATIONSHIP_ENTITY = new ClassValue<>() {
         @Override
         protected Boolean computeValue(Class<?> type) {
@@ -155,22 +168,24 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
 
     private final SynchronizedLazyValue<ExecutorAsyncOperations> asyncOperations = new SynchronizedLazyValue<>();
 
+    private final SynchronizedLazyValue<ExecutorReactiveOperations> reactiveOperations = new SynchronizedLazyValue<>();
+
     /**
      * Generated queries by key. Writes of entities with schemaless properties generate a query per set
      * of property names, which callers control, so the cache evicts its least recently used entries.
      */
-    private final Map<String, String> queryCache = Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
-            return size() > queryCacheSize;
-        }
-    });
-
-    private volatile int queryCacheSize = GraphOperationsConfiguration.DEFAULT_QUERY_CACHE_SIZE;
+    private final ConcurrentLinkedHashMap<String, String> queryCache = new ConcurrentLinkedHashMap.Builder<String, String>()
+        .maximumWeightedCapacity(GraphOperationsConfiguration.DEFAULT_QUERY_CACHE_SIZE)
+        .build();
 
     private volatile int maxPathDepth = GraphOperationsConfiguration.DEFAULT_MAX_PATH_DEPTH;
 
     private final GraphValueEncoders encoders = GraphValueEncoders.defaults();
+
+    // A limit comes from a method argument, so its patterns are bounded like the queries
+    private final ConcurrentLinkedHashMap<String, Pattern> limitPatterns = new ConcurrentLinkedHashMap.Builder<String, Pattern>()
+        .maximumWeightedCapacity(LIMIT_PATTERN_CACHE_SIZE)
+        .build();
 
     private final GraphSerde graphSerde;
 
@@ -201,7 +216,8 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
             registrar.register(encoders);
         }
         this.graphSerde = graphSerde;
-        this.mapper = new GraphEntityMapper(runtimeEntityRegistry, conversionService, this::encodeValue, graphSerde);
+        this.mapper = new GraphEntityMapper(runtimeEntityRegistry, conversionService, this::encodeValue, graphSerde,
+            (entity, instance) -> triggerPostLoad(instance, entity, AnnotationMetadata.EMPTY_METADATA));
         this.executorServiceResolver = new ExecutorServiceResolver(executorService);
         this.noCascade = new SyncCascadeOperations<>(conversionService, new RelationshipsWrittenByNode());
     }
@@ -214,7 +230,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
     @Inject
     public void setConfiguration(GraphOperationsConfiguration configuration) {
         this.maxPathDepth = configuration.getMaxPathDepth();
-        this.queryCacheSize = configuration.getQueryCacheSize();
+        this.queryCache.setCapacity(configuration.getQueryCacheSize());
     }
 
     /**
@@ -303,7 +319,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
 
     @Override
     public ReactiveRepositoryOperations reactive() {
-        return new ExecutorReactiveOperations(executorAsync(), conversionService);
+        return reactiveOperations.get(() -> new ExecutorReactiveOperations(executorAsync(), conversionService));
     }
 
     @Override
@@ -317,7 +333,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
     public @Nullable <T> T findOne(Class<T> type, Object id) {
         RuntimePersistentEntity<T> entity = getEntity(type);
         String query = findByIdQuery(entity);
-        Object encodedId = mapper.writeValue(entity.getIdentity(), id);
+        Object encodedId = encodedId(entity, id);
         return read(entity.getAnnotationMetadata(), session -> {
             List<GraphRecord> records = session.run(query, Map.of(CypherQueryBuilder.ID_PARAMETER, encodedId)).records();
             if (records.isEmpty()) {
@@ -325,6 +341,25 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
             }
             return readEntity(entity, records.get(0), entity.getAnnotationMetadata());
         });
+    }
+
+    /**
+     * Encodes the identifier to find an entity by.
+     *
+     * @param entity The entity
+     * @param id     The identifier
+     * @return The encoded identifier
+     * @throws IllegalArgumentException if the entity has no identity or the identifier is null
+     */
+    final Object encodedId(RuntimePersistentEntity<?> entity, @Nullable Object id) {
+        if (!entity.hasIdentity()) {
+            throw new IllegalArgumentException("Cannot find [" + entity.getSimpleName() + "] by identifier: it has no @Id property");
+        }
+        Object encodedId = id == null ? null : mapper.writeValue(entity.getIdentity(), id);
+        if (encodedId == null) {
+            throw new IllegalArgumentException("Cannot find [" + entity.getSimpleName() + "] by a null identifier");
+        }
+        return encodedId;
     }
 
     @Override
@@ -552,13 +587,21 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
     private boolean rendersLimit(StringBuilder query, Limit limit) {
         String masked = LiteralMasker.mask(query.toString());
         // A whole clause, as LIMIT 1 is a part of LIMIT 10 and of SKIP 5 LIMIT 1, after the final RETURN
-        Matcher clause = Pattern.compile("(?<!\\b(?:SKIP|OFFSET) \\d{1,19}(?: ROWS)?)" + Pattern.quote(limitClause(limit)) + "(?!\\w)").matcher(masked);
+        Matcher clause = limitClausePattern(limit).matcher(masked);
         int returnIndex = lastClause(masked, RETURN_CLAUSE, -1);
         int index = -1;
         while (clause.find()) {
             index = clause.start();
         }
         return index > returnIndex;
+    }
+
+    /**
+     * The pattern of a whole limit clause as the criteria runtime renders it, compiled once per limit.
+     */
+    private Pattern limitClausePattern(Limit limit) {
+        String clause = limitClause(limit);
+        return limitPatterns.computeIfAbsent(clause, c -> Pattern.compile(NOT_AFTER_OFFSET + Pattern.quote(c) + "(?!\\w)"));
     }
 
     /**
@@ -794,8 +837,8 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
         if (edge == null) {
             return null;
         }
-        GraphNode from = (GraphNode) record.get(CypherQueryBuilder.RELATIONSHIP_FROM);
-        GraphNode to = (GraphNode) record.get(CypherQueryBuilder.RELATIONSHIP_TO);
+        GraphNode from = record.get(CypherQueryBuilder.RELATIONSHIP_FROM) instanceof GraphNode node ? node : null;
+        GraphNode to = record.get(CypherQueryBuilder.RELATIONSHIP_TO) instanceof GraphNode node ? node : null;
         if (from == null || to == null) {
             throw new DataAccessException("A query returning relationships must also return their start and end nodes as columns f and t");
         }
@@ -804,9 +847,10 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
 
     private Object mapNode(GraphRecord record, GraphNode node, Class<?> resultType, AnnotationMetadata annotationMetadata) {
         if (resultType != Object.class && isEntity(resultType)) {
-            RuntimePersistentEntity<?> entity = getEntity(resultType);
-            if (node.labels().contains(GraphEntities.primaryLabel(entity))) {
-                return readEntity(entity, record, annotationMetadata);
+            // The most specific entity of the result type, with the relationships the row fetched
+            Class<?> entityType = mapper.nodeEntityType(node, resultType);
+            if (entityType != null) {
+                return readEntity(getEntity(entityType), node, record, annotationMetadata);
             }
         }
         return mapper.readNodeAs(node, resultType);
@@ -820,14 +864,16 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
         if (!(first instanceof GraphNode node)) {
             throw new DataAccessException("Expected a node for entity [" + entity.getName() + "], found: " + first);
         }
+        return readEntity(entity, node, record, annotationMetadata);
+    }
+
+    private <T> T readEntity(RuntimePersistentEntity<T> entity, GraphNode node, GraphRecord record, AnnotationMetadata annotationMetadata) {
         T instance = mapper.readNode(entity, node, record);
         return triggerPostLoad(instance, entity, annotationMetadata);
     }
 
     private static boolean isEntity(Class<?> type) {
-        return BeanIntrospector.SHARED.findIntrospection(type)
-            .map(introspection -> introspection.hasStereotype(io.micronaut.data.annotation.MappedEntity.class))
-            .orElse(false);
+        return MAPPED_ENTITY.get(type);
     }
 
     private <T> T readRelationshipEntity(RuntimePersistentEntity<T> entity, GraphEdge edge, @Nullable GraphNode to, AnnotationMetadata annotationMetadata) {
@@ -959,6 +1005,48 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
             }
             return count;
         }));
+    }
+
+    /**
+     * The value of a {@link io.micronaut.data.graph.annotation.DynamicRelationships} property after a write replaced
+     * its targets with the saved ones, in the types the property declares: a key that is not a string, such as an
+     * enum, a set or a single target.
+     *
+     * @param mapper   The mapper
+     * @param entity   The entity
+     * @param property The property
+     * @param original The value before the write
+     * @param written  The saved targets by relationship type
+     * @return The value
+     */
+    static Map<Object, @Nullable Object> dynamicRelationshipsValue(GraphEntityMapper mapper,
+                                                                  RuntimePersistentEntity<?> entity,
+                                                                  BeanProperty<?, Object> property,
+                                                                  Map<?, ?> original,
+                                                                  Map<String, List<Object>> written) {
+        Argument<?>[] typeParameters = property.asArgument().getTypeParameters();
+        Argument<?> keyType = typeParameters.length == 2 ? typeParameters[0] : Argument.OBJECT_ARGUMENT;
+        Argument<?> valueType = typeParameters.length == 2 ? typeParameters[1] : Argument.OBJECT_ARGUMENT;
+        Map<String, Object> keys = new LinkedHashMap<>();
+        for (Object key : original.keySet()) {
+            keys.put(mapper.schemalessName(key, RELATIONSHIP_TYPE, entity), key);
+        }
+        Map<Object, @Nullable Object> value = new LinkedHashMap<>();
+        written.forEach((type, targets) -> {
+            Object key = keys.getOrDefault(type, type);
+            Object before = original.get(key);
+            Object targetsValue;
+            if (!(before instanceof Iterable<?>) && !Iterable.class.isAssignableFrom(valueType.getType())) {
+                // A single target stays one
+                targetsValue = targets.isEmpty() ? null : targets.get(0);
+            } else if (valueType.getType().isInstance(targets) && valueType.getTypeParameters().length == 0) {
+                targetsValue = targets;
+            } else {
+                targetsValue = mapper.convert(targets, valueType);
+            }
+            value.put(keyType.getType().isInstance(key) ? key : mapper.convert(key, keyType), targetsValue);
+        });
+        return value;
     }
 
     static <B> B withProperty(BeanProperty<B, Object> property, B bean, @Nullable Object value) {
@@ -2191,7 +2279,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
             Map<String, List<Object>> written = new LinkedHashMap<>();
             boolean changed = false;
             for (Map.Entry<?, ?> entry : relationships.entrySet()) {
-                String type = String.valueOf(entry.getKey());
+                String type = mapper.schemalessName(entry.getKey(), RELATIONSHIP_TYPE, persistentEntity);
                 List<Object> savedTargets = new ArrayList<>();
                 for (Object target : dynamicTargets(entry.getValue())) {
                     if (target != null) {
@@ -2203,7 +2291,8 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
                 written.put(type, savedTargets);
             }
             if (changed) {
-                entity = withProperty((BeanProperty<T, Object>) (BeanProperty<?, ?>) property, entity, written);
+                entity = withProperty((BeanProperty<T, Object>) (BeanProperty<?, ?>) property, entity,
+                    dynamicRelationshipsValue(mapper, persistentEntity, property, relationships, written));
             }
         }
 

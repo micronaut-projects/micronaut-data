@@ -39,16 +39,20 @@ import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import io.micronaut.data.model.runtime.convert.AttributeConverter;
 import org.jspecify.annotations.Nullable;
 
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
@@ -62,15 +66,31 @@ public final class GraphEntityMapper {
 
     private static final int MAX_CACHED_LABEL_SETS = 1024;
 
+    private static final String DYNAMIC_ATTRIBUTE = "Dynamic attribute";
+
+    // Asked for every node read as a requested type
+    private static final ClassValue<Boolean> NODE_ENTITY = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return BeanIntrospector.SHARED.findIntrospection(type)
+                .map(introspection -> introspection.hasStereotype(Node.class))
+                .orElse(false);
+        }
+    };
+
     private final RuntimeEntityRegistry entityRegistry;
     private final ConversionService conversionService;
     private final Function<Object, Object> encoder;
 
     private final GraphSerde serde;
 
-    private final Map<List<String>, Optional<Class<?>>> entitiesByLabels = new ConcurrentHashMap<>();
+    private final BiFunction<RuntimePersistentEntity<Object>, Object, Object> postLoad;
+
+    private final Map<Set<String>, Optional<Class<?>>> entitiesByLabels = new ConcurrentHashMap<>();
 
     private final Map<String, Schemaless> schemaless = new ConcurrentHashMap<>();
+
+    private volatile @Nullable Map<String, List<Class<?>>> entitiesByDeclaredLabel;
 
     /**
      * @param entityRegistry    The entity registry
@@ -82,10 +102,27 @@ public final class GraphEntityMapper {
                              ConversionService conversionService,
                              Function<Object, Object> encoder,
                              GraphSerde serde) {
+        this(entityRegistry, conversionService, encoder, serde, (entity, instance) -> instance);
+    }
+
+    /**
+     * @param entityRegistry    The entity registry
+     * @param conversionService The conversion service
+     * @param encoder           Encodes a Java value into a value the database accepts
+     * @param serde             Reads entities with Micronaut Serialization
+     * @param postLoad          Triggers the post-load event of an entity read from a node by
+     *                          {@link #readNodeAs(GraphNode, Class)}, returning the possibly replaced instance
+     */
+    public GraphEntityMapper(RuntimeEntityRegistry entityRegistry,
+                             ConversionService conversionService,
+                             Function<Object, Object> encoder,
+                             GraphSerde serde,
+                             BiFunction<RuntimePersistentEntity<Object>, Object, Object> postLoad) {
         this.entityRegistry = entityRegistry;
         this.conversionService = conversionService;
         this.encoder = encoder;
         this.serde = serde;
+        this.postLoad = postLoad;
     }
 
     /**
@@ -154,8 +191,9 @@ public final class GraphEntityMapper {
         Map<String, List<Object>> relationships = new LinkedHashMap<>();
         if (row.get(CypherQueryBuilder.DYNAMIC_RELATIONSHIPS_COLUMN) instanceof Collection<?> collection) {
             for (Object item : collection) {
-                if (item instanceof Map<?, ?> map && map.get(CypherQueryBuilder.NODE_KEY) instanceof GraphNode target) {
-                    String type = String.valueOf(map.get(CypherQueryBuilder.DYNAMIC_TYPE_KEY));
+                if (item instanceof Map<?, ?> map && map.get(CypherQueryBuilder.NODE_KEY) instanceof GraphNode target
+                    && map.get(CypherQueryBuilder.DYNAMIC_TYPE_KEY) != null) {
+                    String type = map.get(CypherQueryBuilder.DYNAMIC_TYPE_KEY).toString();
                     relationships.computeIfAbsent(type, k -> new ArrayList<>()).add(readNodeAs(target, Object.class));
                 }
             }
@@ -196,10 +234,46 @@ public final class GraphEntityMapper {
         List<String> declared = GraphEntities.labels(entity);
         for (Object label : iterable) {
             if (label != null && !declared.contains(label.toString())) {
-                result.add(requireName(label.toString(), "Label", entity));
+                String name = requireName(label.toString(), "Label", entity);
+                requireOwnLabel(entity, name);
+                result.add(name);
             }
         }
         return result;
+    }
+
+    /**
+     * Rejects a dynamic label that another {@code @Node} entity declares: the node would carry the label of that
+     * entity, and its queries and repository would find it. The labels of the entity's own supertypes and subtypes
+     * are allowed.
+     */
+    private void requireOwnLabel(RuntimePersistentEntity<?> entity, String label) {
+        List<Class<?>> owners = entitiesByDeclaredLabel().get(label);
+        if (owners == null) {
+            return;
+        }
+        Class<?> type = entity.getIntrospection().getBeanType();
+        for (Class<?> owner : owners) {
+            if (!owner.isAssignableFrom(type) && !type.isAssignableFrom(owner)) {
+                throw new DataAccessException("Label [" + label + "] of [" + entity.getSimpleName() + "] cannot be stored: it is a label of the @Node entity ["
+                    + owner.getSimpleName() + "], whose queries would find the node");
+            }
+        }
+    }
+
+    private Map<String, List<Class<?>>> entitiesByDeclaredLabel() {
+        Map<String, List<Class<?>>> byLabel = entitiesByDeclaredLabel;
+        if (byLabel == null) {
+            byLabel = new HashMap<>();
+            for (BeanIntrospection<Object> introspection : BeanIntrospector.SHARED.findIntrospections(Node.class)) {
+                Class<Object> type = introspection.getBeanType();
+                for (String label : GraphEntities.labels(getEntity(type))) {
+                    byLabel.computeIfAbsent(label, k -> new ArrayList<>()).add(type);
+                }
+            }
+            entitiesByDeclaredLabel = byLabel;
+        }
+        return byLabel;
     }
 
     /**
@@ -217,6 +291,22 @@ public final class GraphEntityMapper {
         } catch (IllegalArgumentException e) {
             throw new DataAccessException(what + " [" + name + "] of [" + entity.getSimpleName() + "] cannot be stored: " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * The name of a key of a schemaless map, which becomes a property name or relationship type: a null key would be
+     * stored as {@code null}.
+     *
+     * @param key    The key
+     * @param what   What the key names, for the message
+     * @param entity The entity
+     * @return The name
+     */
+    public String schemalessName(@Nullable Object key, String what, RuntimePersistentEntity<?> entity) {
+        if (key == null) {
+            throw new DataAccessException(what + " of [" + entity.getSimpleName() + "] cannot be stored: its name is null");
+        }
+        return key instanceof CharSequence name ? name.toString() : (String) Objects.requireNonNull(convert(key, Argument.STRING));
     }
 
     private static boolean isSchemalessHolder(RuntimePersistentProperty<?> property) {
@@ -285,26 +375,45 @@ public final class GraphEntityMapper {
         if (requiredType == GraphNode.class) {
             return node;
         }
-        if (requiredType != Object.class && isNodeEntity(requiredType)) {
-            RuntimePersistentEntity<?> entity = getEntity(requiredType);
-            if (!node.labels().contains(GraphEntities.primaryLabel(entity))) {
-                Class<?> actual = findEntityByLabels(node.labels());
-                if (actual != null && requiredType.isAssignableFrom(actual)) {
-                    return readNode(getEntity(actual), node, null);
-                }
-                throw new DataAccessException("Node with labels " + node.labels() + " is not a " + requiredType.getSimpleName()
-                    + ". Restrict the relationships the query traverses, or declare the node type as Object.");
-            }
-            return readNode(entity, node, null);
+        Class<?> entityType = nodeEntityType(node, requiredType);
+        if (entityType == null && !isNodeEntity(requiredType)) {
+            // A type that is not an entity, such as that of a path without a node type, takes the entity of the labels
+            entityType = findEntityByLabels(node.labels());
         }
-        Class<?> entityType = findEntityByLabels(node.labels());
-        if (entityType == null) {
-            if (requiredType == Object.class || requiredType == Map.class) {
-                return node.properties();
-            }
-            throw new DataAccessException("No @Node entity is mapped to labels " + node.labels());
+        if (entityType != null) {
+            RuntimePersistentEntity<Object> entity = (RuntimePersistentEntity<Object>) getEntity(entityType);
+            return postLoad.apply(entity, readNode(entity, node, null));
         }
-        return readNode(getEntity(entityType), node, null);
+        if (requiredType == Object.class || requiredType == Map.class) {
+            return node.properties();
+        }
+        if (isNodeEntity(requiredType)) {
+            throw new DataAccessException("Node with labels " + node.labels() + " is not a " + requiredType.getSimpleName()
+                + ". Restrict the relationships the query traverses, or declare the node type as Object.");
+        }
+        throw new DataAccessException("No @Node entity is mapped to labels " + node.labels());
+    }
+
+    /**
+     * The entity to read a node as: the {@code @Node} entity its labels map to, when it is of the requested type,
+     * or else the requested entity when the node carries its primary label.
+     *
+     * @param node         The node
+     * @param requiredType The type requested, or Object
+     * @return The entity type, or null if the node maps to no entity of the requested type
+     */
+    public @Nullable Class<?> nodeEntityType(GraphNode node, Class<?> requiredType) {
+        Class<?> actual = findEntityByLabels(node.labels());
+        if (actual != null && requiredType.isAssignableFrom(actual)) {
+            // The most specific entity, such as a subtype of the one requested
+            return actual;
+        }
+        if (requiredType != Object.class && isNodeEntity(requiredType)
+            && !Modifier.isAbstract(requiredType.getModifiers())
+            && node.labels().contains(GraphEntities.primaryLabel(getEntity(requiredType)))) {
+            return requiredType;
+        }
+        return null;
     }
 
     /**
@@ -393,7 +502,7 @@ public final class GraphEntityMapper {
         if (attributesProperty != null && attributesProperty.get(instance) instanceof Map<?, ?> attributes) {
             attributes.forEach((name, value) -> {
                 // A null value is kept: it removes the property
-                String key = String.valueOf(name);
+                String key = schemalessName(name, DYNAMIC_ATTRIBUTE, entity);
                 // Stored as a node property, a key that names the identifier, a declared property or a
                 // relationship would be dropped or read back into the declared property
                 if (schemaless.declared().contains(key) || values.containsKey(key)) {
@@ -403,7 +512,7 @@ public final class GraphEntityMapper {
                     throw new DataAccessException("Dynamic attribute [" + key + "] of [" + entity.getSimpleName() + "] has a name reserved for locking a node during versioned writes");
                 }
                 // The key becomes a property name in the query text, so it must be one that can be quoted
-                values.put(requireName(key, "Dynamic attribute", entity), encode(value));
+                values.put(requireName(key, DYNAMIC_ATTRIBUTE, entity), encode(value));
             });
         }
     }
@@ -423,7 +532,7 @@ public final class GraphEntityMapper {
         BeanProperty<Object, Object> attributesProperty = schemaless.attributes();
         if (attributesProperty != null && attributesProperty.get(instance) instanceof Map<?, ?> attributes) {
             for (Object name : attributes.keySet()) {
-                String key = String.valueOf(name);
+                String key = schemalessName(name, DYNAMIC_ATTRIBUTE, entity);
                 // By stored name, or by property name when the columns are named by a naming strategy
                 RuntimePersistentProperty<T> property = entity.getPropertyByName(key);
                 boolean identity = entity.getIdentity() != null && entity.getIdentity().getName().equals(key);
@@ -566,9 +675,7 @@ public final class GraphEntityMapper {
     }
 
     private static boolean isNodeEntity(Class<?> type) {
-        return BeanIntrospector.SHARED.findIntrospection(type)
-            .map(introspection -> introspection.hasStereotype(Node.class))
-            .orElse(false);
+        return NODE_ENTITY.get(type);
     }
 
     /**
@@ -578,8 +685,13 @@ public final class GraphEntityMapper {
      * @param labels The labels of the node
      * @return The entity, or null if no entity declares any of the labels
      */
-    private @Nullable Class<?> findEntityByLabels(List<String> labels) {
-        List<String> key = List.copyOf(labels);
+    private @Nullable Class<?> findEntityByLabels(Collection<String> labels) {
+        // Labels have no order
+        Set<String> key = Set.copyOf(labels);
+        Optional<Class<?>> cached = entitiesByLabels.get(key);
+        if (cached != null) {
+            return cached.orElse(null);
+        }
         if (entitiesByLabels.size() >= MAX_CACHED_LABEL_SETS) {
             // Dynamic labels can produce many combinations: look the rest up without caching them
             return lookupEntity(key).orElse(null);
@@ -587,10 +699,14 @@ public final class GraphEntityMapper {
         return entitiesByLabels.computeIfAbsent(key, this::lookupEntity).orElse(null);
     }
 
-    private Optional<Class<?>> lookupEntity(List<String> labels) {
+    private Optional<Class<?>> lookupEntity(Set<String> labels) {
         LabelMatch best = null;
         for (BeanIntrospection<Object> introspection : BeanIntrospector.SHARED.findIntrospections(Node.class)) {
             Class<Object> type = introspection.getBeanType();
+            if (Modifier.isAbstract(type.getModifiers())) {
+                // A node is read as an entity that can be instantiated
+                continue;
+            }
             List<String> declared = GraphEntities.labels(getEntity(type));
             int common = 0;
             for (String label : declared) {

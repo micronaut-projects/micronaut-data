@@ -167,7 +167,7 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
         AnnotationMetadata annotationMetadata = entity.getAnnotationMetadata();
         return withSessionMono(annotationMetadata, session -> {
             String query = operations.findByIdQuery(entity);
-            Object encodedId = mapper.writeValue(entity.getIdentity(), id);
+            Object encodedId = operations.encodedId(entity, id);
             return session.stream(query, Map.of(CypherQueryBuilder.ID_PARAMETER, encodedId))
                 .next()
                 .map(row -> operations.readEntity(entity, row, annotationMetadata));
@@ -254,6 +254,11 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
     @Override
     public <R> Mono<Page<R>> findPage(PagedQuery<R> pagedQuery) {
         Pageable pageable = pagedQuery.getPageable();
+        if (pagedQuery instanceof PreparedQuery<?, ?> preparedQuery) {
+            // A finder with a Pageable: its own query reads the page, and the interceptor runs its count query
+            return findAll((PreparedQuery<Object, R>) preparedQuery).collectList()
+                .map(content -> Page.of(content, pageable, null));
+        }
         return findAll(pagedQuery).collectList().flatMap(content -> {
             if (pageable.requestTotal()) {
                 return count(pagedQuery).map(total -> Page.of(content, pageable, total));
@@ -894,7 +899,8 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
             }
             Object fromId = mapper.writeIdentity(persistentEntity, instance);
             Map<String, List<Object>> targetsByType = new LinkedHashMap<>();
-            relationships.forEach((type, value) -> targetsByType.put(String.valueOf(type), RelationshipTarget.relatedItems(value)));
+            relationships.forEach((type, value) -> targetsByType.put(mapper.schemalessName(type, AbstractGraphRepositoryOperations.RELATIONSHIP_TYPE, persistentEntity),
+                RelationshipTarget.relatedItems(value)));
             Map<String, List<Object>> written = new LinkedHashMap<>();
             return Flux.fromIterable(targetsByType.entrySet())
                 .concatMap(entry -> Flux.fromIterable(entry.getValue())
@@ -909,7 +915,8 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
                     if (!changed) {
                         return instance;
                     }
-                    return AbstractGraphRepositoryOperations.withProperty((BeanProperty<T, Object>) (BeanProperty<?, ?>) property, instance, written);
+                    return AbstractGraphRepositoryOperations.withProperty((BeanProperty<T, Object>) (BeanProperty<?, ?>) property, instance,
+                        AbstractGraphRepositoryOperations.dynamicRelationshipsValue(mapper, persistentEntity, property, relationships, written));
                 }));
         }
 
