@@ -282,9 +282,12 @@ public interface PersistentEntityCriteriaBuilder extends CriteriaBuilder {
      * @param query The query string expression
      * @param mode The match mode
      * @return a new predicate
+     * @throws UnsupportedOperationException When the criteria builder does not support full-text search
      * @since 5.3.0
      */
-    Predicate textMatch(Expression<?> field, Expression<String> query, MatchMode mode);
+    default Predicate textMatch(Expression<?> field, Expression<String> query, MatchMode mode) {
+        throw unsupportedTextSearch();
+    }
 
     /**
      * Full-text match of the query against several fields.
@@ -293,9 +296,12 @@ public interface PersistentEntityCriteriaBuilder extends CriteriaBuilder {
      * @param query The query string expression
      * @param mode The match mode
      * @return a new predicate
+     * @throws UnsupportedOperationException When the criteria builder does not support full-text search
      * @since 5.3.0
      */
-    Predicate textMatch(List<Expression<?>> fields, Expression<String> query, MatchMode mode);
+    default Predicate textMatch(List<Expression<?>> fields, Expression<String> query, MatchMode mode) {
+        throw unsupportedTextSearch();
+    }
 
     /**
      * Full-text match of the query against several fields with boosts and fuzziness.
@@ -323,9 +329,12 @@ public interface PersistentEntityCriteriaBuilder extends CriteriaBuilder {
      * @param query The query string expression
      * @param mode The match mode
      * @return the score expression
+     * @throws UnsupportedOperationException When the criteria builder does not support full-text search
      * @since 5.3.0
      */
-    Expression<Double> searchScore(List<Expression<?>> fields, Expression<String> query, MatchMode mode);
+    default Expression<Double> searchScore(List<Expression<?>> fields, Expression<String> query, MatchMode mode) {
+        throw unsupportedTextSearch();
+    }
 
     /**
      * The relevance score of a full-text match with boosts and fuzziness, usable in a selection or an order.
@@ -353,9 +362,12 @@ public interface PersistentEntityCriteriaBuilder extends CriteriaBuilder {
      * @param query The query string expression
      * @param mode The match mode
      * @return the highlight expression
+     * @throws UnsupportedOperationException When the criteria builder does not support full-text search
      * @since 5.3.0
      */
-    Expression<String> searchHighlight(Expression<?> field, Expression<String> query, MatchMode mode);
+    default Expression<String> searchHighlight(Expression<?> field, Expression<String> query, MatchMode mode) {
+        throw unsupportedTextSearch();
+    }
 
     /**
      * The highlighted fragment of a field, analysed with the options' language override when set.
@@ -365,6 +377,7 @@ public interface PersistentEntityCriteriaBuilder extends CriteriaBuilder {
      * @param mode The match mode
      * @param options The match options
      * @return the highlight expression
+     * @throws UnsupportedOperationException When the criteria builder does not support full-text search
      * @since 5.3.0
      */
     default Expression<String> searchHighlight(Expression<?> field, Expression<String> query, MatchMode mode, TextMatchOptions options) {
@@ -372,5 +385,14 @@ public interface PersistentEntityCriteriaBuilder extends CriteriaBuilder {
             throw new UnsupportedOperationException("Full-text search options are not supported by this criteria builder.");
         }
         return searchHighlight(field, query, mode);
+    }
+
+    /**
+     * The exception thrown by the default full-text search methods of a criteria builder that does not support them.
+     *
+     * @return the exception
+     */
+    private static UnsupportedOperationException unsupportedTextSearch() {
+        return new UnsupportedOperationException("Full-text search is not supported by this criteria builder.");
     }
 }

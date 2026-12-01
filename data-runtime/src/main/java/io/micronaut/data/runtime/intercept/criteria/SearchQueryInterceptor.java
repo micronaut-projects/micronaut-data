@@ -59,7 +59,7 @@ public class SearchQueryInterceptor extends AbstractSpecificationInterceptor<Obj
         SearchQuery searchQuery = SearchQuerySupport.findSearchQuery(context);
         Pageable pageable = getPageable(context);
         Class<Object> rootEntity = getRequiredRootEntity(context);
-        AbstractCriteriaBuilder cb = (AbstractCriteriaBuilder) criteriaBuilder;
+        AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
         if (!searchQuery.isHybrid()) {
             return SearchQuerySupport.orEmpty(findOne(methodKey, context, SearchQuerySupport.textQuery(cb, rootEntity, searchQuery, pageable), pageable));
         }
@@ -79,7 +79,10 @@ public class SearchQueryInterceptor extends AbstractSpecificationInterceptor<Obj
         // both queries are rendered, and the vector property checked, before either runs
         Supplier<SearchResults<Object>> text = prepareFindOne(methodKey, context, SearchQuerySupport.textQuery(cb, rootEntity, searchQuery, window, !highlightPage, null), window);
         Supplier<SearchResults<Object>> vector = prepareVectorSearch(methodKey, context, persistentEntity, searchQuery, window);
-        SearchResults<Object> fused = SearchQuerySupport.fuse(persistentEntity, text.get(), vector.get(), searchQuery, pageable);
+        // a ranking of weight 0 scores no hit, so it does not run unless it supplies the highlights
+        SearchResults<Object> textHits = SearchQuerySupport.runsTextRanking(persistentEntity, searchQuery, highlightPage) ? text.get() : null;
+        SearchResults<Object> vectorHits = SearchQuerySupport.runsVectorRanking(searchQuery) ? vector.get() : null;
+        SearchResults<Object> fused = SearchQuerySupport.fuse(persistentEntity, textHits, vectorHits, searchQuery, pageable);
         if (!highlightPage || fused.results().isEmpty()) {
             return fused;
         }
@@ -99,7 +102,7 @@ public class SearchQueryInterceptor extends AbstractSpecificationInterceptor<Obj
                                                                RuntimePersistentEntity<Object> persistentEntity,
                                                                SearchQuery searchQuery,
                                                                Pageable window) {
-        PersistentEntityCriteriaQuery<SearchResults> criteriaQuery = SearchQuerySupport.vectorQuery((AbstractCriteriaBuilder) criteriaBuilder, getRequiredRootEntity(context), searchQuery);
+        PersistentEntityCriteriaQuery<SearchResults> criteriaQuery = SearchQuerySupport.vectorQuery(SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations), getRequiredRootEntity(context), searchQuery);
         Pageable applied = applyPaginationAndSort(window, criteriaQuery, false);
         CriteriaRepositoryOperations criteriaOperations = getCriteriaRepositoryOperations(methodKey, context, applied);
         if (criteriaOperations instanceof AbstractPreparedQueryCriteriaRepositoryOperations preparedOperations) {

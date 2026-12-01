@@ -1,5 +1,6 @@
 package io.micronaut.data.processor.sql
 
+import io.micronaut.core.async.annotation.SingleResult
 import io.micronaut.data.intercept.annotation.DataMethod
 import io.micronaut.data.annotation.search.HybridSearchMethod
 import io.micronaut.data.intercept.annotation.DataMethodQuery
@@ -1254,5 +1255,77 @@ interface KeyDocRepository extends CrudRepository<KeyDoc, Long> {
         then:
         def e = thrown(RuntimeException)
         e.message.contains("its JSON key [first-name] is not made of letters, digits and underscores")
+    }
+
+    void "a property carries one @SearchField"() {
+        when:
+        buildRepository('test.TwiceRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.annotation.search.SearchField;
+import io.micronaut.data.annotation.search.SearchFieldType;
+import io.micronaut.data.annotation.search.Searchable;
+
+@MappedEntity
+@Searchable
+class Twice {
+    @Id
+    @GeneratedValue
+    private Long id;
+    @SearchField
+    @SearchField(type = SearchFieldType.KEYWORD)
+    private String title;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+}
+
+@JdbcRepository(dialect = Dialect.POSTGRES)
+interface TwiceRepository extends CrudRepository<Twice, Long> {
+    List<Twice> findByTitleSearch(String q);
+}
+""")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("not a repeatable annotation")
+    }
+
+    void "the reactive streams search methods emit a single result"() {
+        given:
+        def repository = buildRepository('test.StreamsArticleRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.repository.reactive.ReactiveStreamsSearchRepository;
+${ENTITY}
+@JdbcRepository(dialect = Dialect.POSTGRES)
+interface StreamsArticleRepository extends ReactiveStreamsSearchRepository<Article, Long> {
+}
+""")
+
+        expect:
+        [repository.getRequiredMethod("search", String),
+         repository.getRequiredMethod("search", String, Pageable),
+         repository.getRequiredMethod("search", io.micronaut.data.model.search.SearchQuery),
+         repository.getRequiredMethod("search", io.micronaut.data.model.search.SearchQuery, Pageable),
+         repository.getRequiredMethod("countHits", String)].every { it.hasAnnotation(SingleResult) }
+        repository.getRequiredMethod("search", String).stringValue(DataMethod, DataMethod.META_MEMBER_INTERCEPTOR).get() == "io.micronaut.data.intercept.reactive.FindOneReactiveInterceptor"
+    }
+
+    void "a coroutine SearchResults finder compiled through kapt stubs is scored like its blocking counterpart"() {
+        given: 'the Java stub kapt generates for a suspend fun returns Object and takes a Continuation'
+        def repository = articleRepository("""
+    Object searchByTitleSearch(String q, kotlin.coroutines.Continuation<? super SearchResults<Article>> continuation);
+    Object searchByBodySearch(String q, Pageable pageable, kotlin.coroutines.Continuation<? super SearchResults<Article>> continuation);
+""")
+        def unpaged = repository.getRequiredMethod("searchByTitleSearch", String, kotlin.coroutines.Continuation)
+        def paged = repository.getRequiredMethod("searchByBodySearch", String, Pageable, kotlin.coroutines.Continuation)
+
+        expect:
+        getQuery(unpaged).contains(' AS mn_score FROM ')
+        getQuery(unpaged).contains(' ORDER BY ts_rank_cd(')
+        getQuery(paged).contains(' AS mn_score FROM ')
+        paged.getAnnotation(DataMethod).isTrue(DataMethodQuery.META_MEMBER_SCORE_ORDER)
     }
 }
