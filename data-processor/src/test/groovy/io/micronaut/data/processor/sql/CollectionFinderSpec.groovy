@@ -6,7 +6,7 @@ import static io.micronaut.data.processor.visitors.TestUtils.getQuery
 
 class CollectionFinderSpec extends AbstractDataSpec {
 
-    void "test #methodName"() {
+    void "test #methodName on #dialect"() {
         given:
         def repository = buildRepository('test.MovieRepository', """
 import io.micronaut.data.jdbc.annotation.JdbcRepository;
@@ -14,7 +14,7 @@ import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.annotation.TypeDef;
 import io.micronaut.data.model.DataType;
 
-@JdbcRepository(dialect = Dialect.POSTGRES)
+@JdbcRepository(dialect = Dialect.$dialect)
 @io.micronaut.context.annotation.Executable
 interface MovieRepository extends CrudRepository<Movie, Long> {
     $method
@@ -42,9 +42,45 @@ class Movie {
         getQuery(executable) == query
 
         where:
-        methodName                   | method                                                                     | query
-        'findByTagsIsEmpty'          | 'java.util.List<Movie> findByTagsIsEmpty();'                                | 'SELECT movie_."id",movie_."title",movie_."tags" FROM "movie" movie_ WHERE ((movie_."tags" IS NULL OR cardinality(movie_."tags") = 0))'
-        'findByTagsIsNotEmpty'       | 'java.util.List<Movie> findByTagsIsNotEmpty();'                             | 'SELECT movie_."id",movie_."title",movie_."tags" FROM "movie" movie_ WHERE ((movie_."tags" IS NOT NULL AND cardinality(movie_."tags") > 0))'
+        [dialect, methodName, method, query] << [POSTGRES: '"', H2: '`'].collectMany { d, q -> [
+            [d, 'findByTagsIsEmpty', 'java.util.List<Movie> findByTagsIsEmpty();', 'SELECT movie_."id",movie_."title",movie_."tags" FROM "movie" movie_ WHERE ((movie_."tags" IS NULL OR cardinality(movie_."tags") = 0))'.replace('"', q)],
+            [d, 'findByTagsIsNotEmpty', 'java.util.List<Movie> findByTagsIsNotEmpty();', 'SELECT movie_."id",movie_."title",movie_."tags" FROM "movie" movie_ WHERE ((movie_."tags" IS NOT NULL AND cardinality(movie_."tags") > 0))'.replace('"', q)]
+        ] }
+    }
+
+    void "test IsEmpty on a collection is rejected on #dialect"() {
+        when:
+        buildRepository('test.MovieRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.annotation.TypeDef;
+import io.micronaut.data.model.DataType;
+
+@JdbcRepository(dialect = Dialect.$dialect)
+interface MovieRepository extends CrudRepository<Movie, Long> {
+    java.util.List<Movie> findByTagsIsEmpty();
+}
+
+@MappedEntity
+class Movie {
+    @Id
+    @GeneratedValue
+    private Long id;
+    @TypeDef(type = DataType.STRING_ARRAY)
+    private java.util.List<String> tags;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public java.util.List<String> getTags() { return tags; }
+    public void setTags(java.util.List<String> tags) { this.tags = tags; }
+}
+""")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("only supported for PostgreSQL and H2 arrays, not for the dialect $dialect")
+
+        where:
+        dialect << ['MYSQL', 'ORACLE', 'SQL_SERVER']
     }
 
     void "test #method on a collection that is not stored as an array is rejected"() {
@@ -80,7 +116,7 @@ class Movie {
 
         then:
         def e = thrown(RuntimeException)
-        e.message.contains("IsEmpty and IsNotEmpty on a collection are only supported for PostgreSQL arrays")
+        e.message.contains("IsEmpty and IsNotEmpty on a collection are only supported for PostgreSQL and H2 arrays")
         e.message.contains("[$property]")
         e.message.contains("JSON")
 

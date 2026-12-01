@@ -1075,6 +1075,26 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     }
 
     /**
+     * Translates a {@code LIKE} pattern into the regular expression the database matches with {@code =~}.
+     *
+     * @param pattern The pattern
+     * @param escape  The escape character
+     * @return The regular expression
+     */
+    protected String likeRegex(String pattern, char escape) {
+        return LikePatternConverter.toRegex(pattern, escape);
+    }
+
+    /**
+     * The converter that translates a {@code LIKE} pattern bound as a method argument, as {@link #likeRegex} does.
+     *
+     * @return The converter class name
+     */
+    protected String likePatternConverter() {
+        return LikePatternConverter.class.getName();
+    }
+
+    /**
      * Whether the database can search paths of any length.
      *
      * @return True if path queries may omit a maximum depth
@@ -2190,7 +2210,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
             out.append(" =~ ");
             Expression<String> pattern = likePredicate.getPattern();
             if (pattern instanceof LiteralExpression<?> literal) {
-                out.append(asLiteral(flags + LikePatternConverter.toRegex(String.valueOf(literal.getValue()), escape)));
+                out.append(asLiteral(flags + likeRegex(String.valueOf(literal.getValue()), escape)));
             } else if (pattern instanceof BindingParameter bindingParameter) {
                 int index = state.pushParameter(bindingParameter, BindingParameter.BindingContext.create()
                         .incomingMethodParameterProperty(bound)
@@ -2208,12 +2228,12 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         private QueryParameterBinding likeBinding(QueryParameterBinding binding, char escape) {
             if (binding.getValue() instanceof String pattern) {
                 // A runtime literal: the pattern is known, so bind the regular expression in its place
-                return new LikeParameterBinding(binding, LikePatternConverter.toRegex(pattern, escape), null);
+                return new LikeParameterBinding(binding, likeRegex(pattern, escape), null);
             }
             if (escape != LikePatternConverter.DEFAULT_ESCAPE) {
                 throw new UnsupportedOperationException("A LIKE pattern bound as a method argument uses the escape character '\\', not '" + escape + "'");
             }
-            return new LikeParameterBinding(binding, null, LikePatternConverter.class.getName());
+            return new LikeParameterBinding(binding, null, likePatternConverter());
         }
 
         /**

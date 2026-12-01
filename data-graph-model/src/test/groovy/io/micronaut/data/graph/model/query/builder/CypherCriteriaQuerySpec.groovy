@@ -150,7 +150,7 @@ class CypherCriteriaQuerySpec extends Specification {
 
         then: "the regular expression is bound in its place"
         result.query == "MATCH (n:Person) WHERE n.name =~ ('(?s)' + \$p0) RETURN n"
-        result.parameterBindings[0].value == '^K.e.*\\..*$'
+        result.parameterBindings[0].value == '^K.e(?>.*?\\.).*$'
         result.parameterBindings[0].converterClassName == null
 
         when: "the pattern is a method argument"
@@ -222,11 +222,48 @@ class CypherCriteriaQuerySpec extends Specification {
 
         expect:
         LikePatternConverter.toRegex('a%b_c', null) == '^a.*b.c$'
+        LikePatternConverter.toRegex('%a%%b_%c', null) == '^(?>.*?a)(?>.*?b.).*c$'
+        LikePatternConverter.toRegex('%%', null) == '^.*$'
+        LikePatternConverter.toPosixRegex('%a%%b_%c', null) == '^.*a.*b..*c$'
+        new PosixLikePatternConverter().convertToPersistedValue('a\\%%', null) == '^a%.*$'
         LikePatternConverter.toRegex('100!%', '!' as char) == '^100%$'
         LikePatternConverter.toRegex('(a.b)*[c]', null) == '^\\(a\\.b\\)\\*\\[c\\]$'
         new LikePatternConverter().convertToPersistedValue('\\_%', null) == '^_.*$'
         new LikePatternConverter().convertToPersistedValue(null, null) == null
         new LikePatternConverter().convertToEntityValue('^a$', null) == '^a$'
+    }
+
+    void "test LIKE #pattern on #value is #expected"() {
+        expect:
+        java.util.regex.Pattern.compile('(?s)' + LikePatternConverter.toRegex(pattern, null)).matcher(value).matches() == expected
+        java.util.regex.Pattern.compile('(?s)' + LikePatternConverter.toPosixRegex(pattern, null)).matcher(value).matches() == expected
+
+        where:
+        pattern     | value          | expected
+        'a%b'       | 'ab'           | true
+        'a%b'       | 'a\nb'         | true
+        '%ab%ab%'   | 'xabyab'       | true
+        '%ab%ab%'   | 'xaby'         | false
+        '%aa%aab'   | 'aaaab'        | true
+        '%a_c%c'    | 'abcabc'       | true
+        '%a%b'      | 'ab_b'         | true
+        '%a%b'      | 'abc'          | false
+        '_%'        | ''             | false
+        '%%'        | ''             | true
+    }
+
+    void "test a LIKE pattern with many wildcards does not backtrack"() {
+        given:
+        def regex = java.util.regex.Pattern.compile('(?s)' + LikePatternConverter.toRegex('%a%a%a%a%a%a%a%b', null))
+        def value = 'a' * 100_000
+
+        when:
+        long start = System.nanoTime()
+        boolean matches = regex.matcher(value).matches()
+
+        then:
+        !matches
+        System.nanoTime() - start < 5_000_000_000L
     }
 
     void "test the binding of a LIKE pattern delegates everything but its value and converter"() {

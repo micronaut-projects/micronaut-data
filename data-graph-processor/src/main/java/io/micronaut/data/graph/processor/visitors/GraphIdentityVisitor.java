@@ -20,6 +20,7 @@ import io.micronaut.data.annotation.AutoPopulated;
 import io.micronaut.data.annotation.GeneratedValue;
 import io.micronaut.data.annotation.Id;
 import io.micronaut.data.annotation.MappedProperty;
+import io.micronaut.data.annotation.TenantId;
 import io.micronaut.data.annotation.Transient;
 import io.micronaut.data.graph.annotation.DynamicAttributes;
 import io.micronaut.data.graph.annotation.Node;
@@ -37,6 +38,10 @@ import io.micronaut.inject.visitor.VisitorContext;
  * <p>Also rejects {@code @DynamicAttributes} on a relationship entity, whose attributes would be written but not read,
  * and a node property stored under the name that versioned writes lock the node with, which they would remove.</p>
  *
+ * <p>Also rejects a {@code @TenantId} property: saves, updates and deletes match a node by its identifier alone, so
+ * they would not be restricted to the tenant. Graphs are separated by tenant with the multi-tenancy modes
+ * {@code SCHEMA} and {@code DATASOURCE} instead.</p>
+ *
  * @author graemerocher
  * @since 5.3.0
  */
@@ -49,6 +54,10 @@ public final class GraphIdentityVisitor implements TypeElementVisitor<Object, Ob
             return;
         }
         for (PropertyElement property : element.getBeanProperties()) {
+            if (property.hasStereotype(TenantId.class)) {
+                context.fail("@TenantId is not supported on graph entities, as saves, updates and deletes are not restricted to the tenant: "
+                    + "use the multi-tenancy mode SCHEMA or DATASOURCE to keep a graph per tenant: " + property.getName(), property);
+            }
             if (element.hasStereotype(RelationshipProperties.class) && property.hasAnnotation(DynamicAttributes.class)) {
                 context.fail("@DynamicAttributes is not supported on a relationship entity: " + property.getName(), property);
             }

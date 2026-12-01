@@ -49,21 +49,6 @@ class Member {
 }
 '''
 
-    static final String CLUB = '''
-@Node
-class Club {
-    @Id
-    private String name;
-    @Relationship("MEMBERS")
-    private List<Member> members = new ArrayList<>();
-
-    public String getName() { return name; }
-    public void setName(String name) { this.name = name; }
-    public List<Member> getMembers() { return members; }
-    public void setMembers(List<Member> members) { this.members = members; }
-}
-'''
-
     @Shared
     BeanDefinition<?> repository
 
@@ -515,8 +500,7 @@ interface LimitRepository extends CrudRepository<Friend, String> {
         'List<GraphRelationship<Friend, Friend>> findRelationships(String a, String b, @PathLimit int limit);' | '@PathLimit does not apply to relationship finders'
     }
 
-    @Unroll
-    void "test path finders reject a tenant-mapped entity: #method"() {
+    void "test a graph entity cannot be tenant-mapped with TenantId"() {
         when:
         buildRepository('test.TenantRepository', """
 import io.micronaut.data.graph.model.*;
@@ -524,89 +508,14 @@ import io.micronaut.data.graph.model.*;
 $TENANT_MEMBER
 
 @TestGraphRepository
-interface TenantRepository extends io.micronaut.data.repository.GenericRepository<Member, String> {
-    $declaration
+interface TenantRepository extends io.micronaut.data.repository.CrudRepository<Member, String> {
 }
 """)
 
         then:
         def e = thrown(RuntimeException)
-        e.message.contains('Path and relationship finders do not support the @TenantId of entity [Member]')
-
-        where:
-        method              | declaration
-        'findRelationships' | 'List<GraphRelationship<Member, Member>> findRelationships();'
-        'countRelationships'| 'long countRelationships();'
-        'hasRelationship'   | 'boolean hasRelationship();'
-        'findShortestPath'  | 'Optional<GraphPath<Member>> findShortestPath(String from, String to);'
-    }
-
-    @Unroll
-    void "test path finders reject a tenant-mapped entity at the other end: #method"() {
-        when:
-        buildRepository('test.ClubRepository', """
-import io.micronaut.data.graph.model.*;
-
-$TENANT_MEMBER
-$CLUB
-
-@TestGraphRepository
-interface ClubRepository extends io.micronaut.data.repository.GenericRepository<Club, String> {
-    $declaration
-}
-""")
-
-        then:
-        def e = thrown(RuntimeException)
-        e.message.contains('Path and relationship finders do not support the @TenantId of entity [Member]')
-
-        where:
-        method                | declaration
-        'by a relationship'   | 'List<GraphRelationship<Club, Member>> findRelationshipsByMembers();'
-        'by its count'        | 'long countRelationshipsByMembers();'
-        'by its result'       | 'List<GraphRelationship<Club, Member>> findRelationships();'
-        'by To'               | 'Optional<GraphPath<Object>> findShortestPathToMember(String from, String to);'
-        'by a parameter'      | 'Optional<GraphPath<Object>> findShortestPath(Club from, Member to);'
-        'across the relationship' | '@PathLimit(3) boolean existsPathByMembers(String from, String to);'
-    }
-
-    void "test a finder at a tenant-mapped entity can opt out of the tenant with WithoutTenantId"() {
-        given:
-        def repository = buildRepository('test.ClubRepository', """
-import io.micronaut.data.annotation.WithoutTenantId;
-import io.micronaut.data.graph.model.*;
-
-$TENANT_MEMBER
-$CLUB
-
-@TestGraphRepository
-interface ClubRepository extends io.micronaut.data.repository.GenericRepository<Club, String> {
-    @WithoutTenantId
-    long countRelationshipsByMembers();
-}
-""")
-
-        expect:
-        getQuery(repository.executableMethods.find { it.methodName == 'countRelationshipsByMembers' }) == 'MATCH (s:Club)-[r:MEMBERS]->(e:Member) RETURN count(r) AS result'
-    }
-
-    void "test a tenant-mapped entity can opt out of the tenant with WithoutTenantId"() {
-        given:
-        def repository = buildRepository('test.TenantRepository', """
-import io.micronaut.data.annotation.WithoutTenantId;
-import io.micronaut.data.graph.model.*;
-
-$TENANT_MEMBER
-
-@TestGraphRepository
-interface TenantRepository extends io.micronaut.data.repository.GenericRepository<Member, String> {
-    @WithoutTenantId
-    long countRelationships();
-}
-""")
-
-        expect:
-        getQuery(repository.executableMethods.find { it.methodName == 'countRelationships' }) == 'MATCH (s:Member)-[r]->(e:Member) RETURN count(r) AS result'
+        e.message.contains('@TenantId is not supported on graph entities, as saves, updates and deletes are not restricted to the tenant')
+        e.message.contains('use the multi-tenancy mode SCHEMA or DATASOURCE')
     }
 
     @Unroll

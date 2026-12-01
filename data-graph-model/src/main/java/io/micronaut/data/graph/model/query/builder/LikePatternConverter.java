@@ -21,6 +21,9 @@ import io.micronaut.data.model.runtime.convert.AttributeConverter;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Translates a {@code LIKE} pattern into the regular expression Cypher matches with {@code =~}: {@code %} matches
  * any sequence of characters, {@code _} any single character, and everything else is matched literally. The escape
@@ -52,27 +55,74 @@ public final class LikePatternConverter implements AttributeConverter<String, St
     }
 
     /**
-     * Translates a {@code LIKE} pattern into an anchored regular expression.
+     * Translates a {@code LIKE} pattern into an anchored Java regular expression that matches in linear time. A pattern
+     * such as {@code %a%a%a%b} would otherwise become {@code .*a.*a.*a.*b}, which backtracks polynomially on a value
+     * that does not match. Each segment between two {@code %} is matched at its first occurrence, which is how
+     * {@code LIKE} matches anyway, so the regular expression commits to it with an atomic group.
      *
      * @param pattern The pattern
      * @param escape  The escape character, or null if the pattern has none
      * @return The regular expression
      */
     public static String toRegex(String pattern, @Nullable Character escape) {
-        StringBuilder regex = new StringBuilder(pattern.length() + 4).append('^');
+        return toRegex(pattern, escape, true);
+    }
+
+    /**
+     * Translates a {@code LIKE} pattern into an anchored regular expression for engines without atomic groups, such as
+     * that of PostgreSQL, which does not backtrack.
+     *
+     * @param pattern The pattern
+     * @param escape  The escape character, or null if the pattern has none
+     * @return The regular expression
+     */
+    public static String toPosixRegex(String pattern, @Nullable Character escape) {
+        return toRegex(pattern, escape, false);
+    }
+
+    private static String toRegex(String pattern, @Nullable Character escape, boolean atomic) {
+        List<String> segments = segments(pattern, escape);
+        StringBuilder regex = new StringBuilder(pattern.length() + 8).append('^').append(segments.get(0));
+        int last = segments.size() - 1;
+        for (int i = 1; i < last; i++) {
+            String segment = segments.get(i);
+            if (segment.isEmpty()) {
+                // Consecutive % match what one does
+                continue;
+            }
+            if (atomic) {
+                regex.append("(?>.*?").append(segment).append(')');
+            } else {
+                regex.append(".*").append(segment);
+            }
+        }
+        if (last > 0) {
+            regex.append(".*").append(segments.get(last));
+        }
+        return regex.append('$').toString();
+    }
+
+    /**
+     * The segments of a pattern between its unescaped {@code %}, as regular expressions.
+     */
+    private static List<String> segments(String pattern, @Nullable Character escape) {
+        List<String> segments = new ArrayList<>();
+        StringBuilder segment = new StringBuilder();
         for (int i = 0; i < pattern.length(); i++) {
             char c = pattern.charAt(i);
             if (escape != null && c == escape && i + 1 < pattern.length()) {
-                appendLiteral(regex, pattern.charAt(++i));
+                appendLiteral(segment, pattern.charAt(++i));
             } else if (c == '%') {
-                regex.append(".*");
+                segments.add(segment.toString());
+                segment.setLength(0);
             } else if (c == '_') {
-                regex.append('.');
+                segment.append('.');
             } else {
-                appendLiteral(regex, c);
+                appendLiteral(segment, c);
             }
         }
-        return regex.append('$').toString();
+        segments.add(segment.toString());
+        return segments;
     }
 
     private static void appendLiteral(StringBuilder regex, char c) {

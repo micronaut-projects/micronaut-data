@@ -195,6 +195,23 @@ public class AgeCypherQueryBuilder extends CypherQueryBuilder {
         return "(?si)";
     }
 
+    /**
+     * PostgreSQL has no atomic groups, and its regular expressions do not backtrack.
+     *
+     * @param pattern The pattern
+     * @param escape  The escape character
+     * @return The regular expression
+     */
+    @Override
+    protected String likeRegex(String pattern, char escape) {
+        return LikePatternConverter.toPosixRegex(pattern, escape);
+    }
+
+    @Override
+    protected String likePatternConverter() {
+        return PosixLikePatternConverter.class.getName();
+    }
+
     @Override
     public boolean supportsBatchedMerge() {
         return false;

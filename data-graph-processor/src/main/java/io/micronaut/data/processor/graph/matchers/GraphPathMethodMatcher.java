@@ -21,8 +21,6 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.naming.NameUtils;
 import io.micronaut.data.annotation.Query;
 import io.micronaut.data.annotation.RepositoryConfiguration;
-import io.micronaut.data.annotation.TenantId;
-import io.micronaut.data.annotation.WithoutTenantId;
 import io.micronaut.data.graph.annotation.Direction;
 import io.micronaut.data.graph.annotation.GraphRepository;
 import io.micronaut.data.graph.annotation.Node;
@@ -217,7 +215,6 @@ public final class GraphPathMethodMatcher implements MethodMatcher {
                                            PathQueryDefinition.Result result,
                                            Tokens tokens) {
         SourcePersistentEntity entity = matchContext.getRootEntity();
-        rejectTenantRestriction(matchContext, entity);
         ParameterElement[] allParameters = matchContext.getParameters();
         int maxDepth = methodPathLimit(matchContext, kind);
         Endpoints parameters = endpoints(matchContext, kind, maxDepth);
@@ -242,8 +239,6 @@ public final class GraphPathMethodMatcher implements MethodMatcher {
             ? resolveRelationshipEntityAssociations(matchContext, entity, tokens.relationships(), resultType)
             : resolveRelationships(entity, tokens.relationships());
         SourcePersistentEntity endEntity = resolveEndEntity(matchContext, entity, kind, tokens.end(), relationships, endpoints, resultType);
-        rejectTenantRestriction(matchContext, endEntity);
-        rejectTraversedTenantRestriction(matchContext, relationships);
         rejectBareDirection(matchContext);
         Direction direction = matchContext.getMethodElement().enumValue(PathDirection.class, Direction.class)
             .orElseGet(() -> resolveDirection(relationships));
@@ -275,34 +270,6 @@ public final class GraphPathMethodMatcher implements MethodMatcher {
             matchContext.getMethodElement().annotate(PathDirectionParameter.class, builder -> builder.value(index).member("outgoingIfUndirected", outgoingIfUndirected));
         }
         return methodMatchInfo;
-    }
-
-    /**
-     * A path may cross nodes of any tenant, which a condition on its endpoints would not prevent, so tenant-mapped
-     * entities need the query declared with {@code @Query} or the method opted out with {@code @WithoutTenantId}.
-     *
-     * @param matchContext The match context
-     * @param entity       The entity
-     */
-    private static void rejectTenantRestriction(MethodMatchContext matchContext, SourcePersistentEntity entity) {
-        boolean tenantMapped = entity.getPersistentProperties().stream()
-            .anyMatch(property -> property.getAnnotationMetadata().hasStereotype(TenantId.class));
-        if (tenantMapped && !matchContext.getMethodElement().hasAnnotation(WithoutTenantId.class)) {
-            throw new MatchFailedException("Path and relationship finders do not support the @TenantId of entity ["
-                + entity.getSimpleName() + "]: declare the query with @Query, or annotate the method with @WithoutTenantId");
-        }
-    }
-
-    /**
-     * The nodes at the far end of the relationships named after {@code By} are returned or crossed, whichever entity the
-     * end node of the finder is, so they need the same check.
-     */
-    private static void rejectTraversedTenantRestriction(MethodMatchContext matchContext, List<Association> relationships) {
-        for (Association association : relationships) {
-            if (GraphEntities.targetNodeEntity(association) instanceof SourcePersistentEntity target) {
-                rejectTenantRestriction(matchContext, target);
-            }
-        }
     }
 
     /**

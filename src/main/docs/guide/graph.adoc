@@ -28,3 +28,5 @@ Beyond the finder methods of every Micronaut Data repository, graph repositories
 * Path finders such as `findShortestPath`, `findAllShortestPaths`, `findAllPaths` and `existsPath`, returning api:data.graph.model.GraphPath[].
 * Relationship finders such as `findRelationships`, returning api:data.graph.model.GraphRelationship[].
 * Schemaless properties and labels, read and written alongside the declared ones.
+
+NOTE: Graph repositories keep tenants apart with the <<multitenancy, multi-tenancy>> modes `SCHEMA` and `DATASOURCE`, which give each tenant its own database or graph, as described for <<graphNeo4j, Neo4j>> and <<graphAge, Apache AGE>>. The `DISCRIMINATOR` mode is not supported: a graph entity with a `@TenantId` property fails at build time, as saves, updates and deletes match a node by its identifier and would not be restricted to the tenant.
