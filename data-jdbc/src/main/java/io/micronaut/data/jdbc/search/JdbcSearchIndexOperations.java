@@ -155,17 +155,38 @@ public class JdbcSearchIndexOperations implements SearchIndexOperations, SearchC
     }
 
     private boolean checkInDatabase(SearchCapability capability, String query) {
-        try (Connection connection = dataSource().getConnection();
+        Connection connection;
+        try {
+            connection = dataSource().getConnection();
+        } catch (SQLException e) {
+            // an unreachable database says nothing about the capability: fail rather than report it missing
+            throw new DataAccessException("Cannot check the search capability " + capability + ": " + e.getMessage(), e);
+        }
+        try (connection;
              PreparedStatement ps = connection.prepareStatement(query);
              ResultSet rs = ps.executeQuery()) {
             return rs.next() && rs.getLong(1) > 0;
         } catch (SQLException e) {
-            // a database whose dictionary view cannot be read, such as one without Oracle Text, lacks the capability
+            if (!isMissingObject(e)) {
+                throw new DataAccessException("Cannot check the search capability " + capability + ": " + e.getMessage(), e);
+            }
+            // a database whose dictionary view does not exist or cannot be read, such as one without Oracle Text,
+            // lacks the capability
             if (DataSettings.QUERY_LOG.isDebugEnabled()) {
                 DataSettings.QUERY_LOG.debug("Search capability {} is not available, its check failed: {}", capability, e.getMessage());
             }
             return false;
         }
+    }
+
+    /**
+     * Whether the check failed because the queried view does not exist or cannot be accessed: the SQL state
+     * class 42, syntax error or access rule violation, which covers ORA-00942 ({@code 42000}), an undefined
+     * table on PostgreSQL ({@code 42P01}) and an unknown table on H2 ({@code 42S02}).
+     */
+    private static boolean isMissingObject(SQLException e) {
+        String state = e.getSQLState();
+        return state != null && state.startsWith("42");
     }
 
     @Override

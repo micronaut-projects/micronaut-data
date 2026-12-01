@@ -96,6 +96,52 @@ class JdbcSearchCapabilitiesBeansSpec extends Specification {
         connections == 2
     }
 
+    void "a capability check that cannot reach the database fails instead of reporting the capability missing"() {
+        given:
+        def unreachable = [getConnection: { -> throw new java.sql.SQLTransientConnectionException("Connection is not available, request timed out", "08001") }] as DataSource
+        def locator = Stub(BeanLocator) {
+            getBean(DataSource, _) >> unreachable
+        }
+        def operations = new JdbcSearchIndexOperations(context.getBean(DataJdbcConfiguration, Qualifiers.byName("other")), locator,
+                context.getBean(RuntimeEntityRegistry))
+
+        when:
+        operations.getSearchCapabilities(Book)
+
+        then:
+        def e = thrown(io.micronaut.data.exceptions.DataAccessException)
+        e.message.contains("Cannot check the search capability HIGHLIGHT")
+
+        when: "the database is reachable again, the failure was not remembered as a missing capability"
+        def dataSource = io.micronaut.data.connection.jdbc.advice.DelegatingDataSource.unwrapDataSource(context.getBean(DataSource, Qualifiers.byName("other")))
+        int connections = 0
+        def counting = [getConnection: { -> connections++; dataSource.getConnection() }] as DataSource
+        def reachable = new JdbcSearchIndexOperations(context.getBean(DataJdbcConfiguration, Qualifiers.byName("other")),
+                Stub(BeanLocator) { getBean(DataSource, _) >> counting }, context.getBean(RuntimeEntityRegistry))
+        reachable.getSearchCapabilities(Book)
+
+        then:
+        connections == 1
+    }
+
+    void "a capability check whose query fails for another reason than a missing view fails"() {
+        given:
+        def failing = [getConnection: { ->
+            [prepareStatement: { String sql -> throw new java.sql.SQLException("I/O error", "08006") }, close: { -> }] as java.sql.Connection
+        }] as DataSource
+        def locator = Stub(BeanLocator) {
+            getBean(DataSource, _) >> failing
+        }
+        def operations = new JdbcSearchIndexOperations(context.getBean(DataJdbcConfiguration, Qualifiers.byName("other")), locator,
+                context.getBean(RuntimeEntityRegistry))
+
+        when:
+        operations.getSearchCapabilities(Book)
+
+        then:
+        thrown(io.micronaut.data.exceptions.DataAccessException)
+    }
+
     void "a disabled datasource reports no capabilities and never reaches its database"() {
         given:
         def configuration = new DataJdbcConfiguration("disabled")
