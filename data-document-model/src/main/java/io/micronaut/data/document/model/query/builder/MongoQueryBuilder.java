@@ -199,8 +199,8 @@ public final class MongoQueryBuilder implements QueryBuilder {
         // Resolved ahead of the first stages: ordering by a vector or hybrid score registers the
         // $vectorSearch or $rankFusion stage the pipeline starts with
         SortStages sortStages = prepareSort(selectQueryDefinition.order(), queryState);
-        if (pipeline.isEmpty() && predicateObj.isEmpty() && addFieldsObj.isEmpty() && group.isEmpty() && projectionObj.isEmpty()
-            && sortStages == null && isPureSearchCount(annotationMetadata, selectQueryDefinition, queryState, countObj)) {
+        if (isPureSearchCount(annotationMetadata, selectQueryDefinition, queryState, countObj, sortStages, pipeline,
+            List.of(predicateObj, addFieldsObj, group, projectionObj))) {
             // $searchMeta counts the hits in the search index instead of streaming every matched document into a $count
             Map<String, Object> searchMeta = new LinkedHashMap<>(buildSearchStage(queryState));
             searchMeta.put("count", Map.of("type", "total"));
@@ -241,8 +241,10 @@ public final class MongoQueryBuilder implements QueryBuilder {
      * vector or hybrid score, window or custom stage, so the count of the search index is the count of the query.
      */
     private static boolean isPureSearchCount(AnnotationMetadata annotationMetadata, SelectQueryDefinition selectQueryDefinition,
-                                             QueryState queryState, Map<String, Object> countObj) {
+                                             QueryState queryState, Map<String, Object> countObj, @Nullable SortStages sortStages,
+                                             List<Map<String, Object>> pipeline, List<Map<String, Object>> otherStages) {
         return countObj.size() == 1 && countObj.get(COUNT_STAGE) != null
+            && pipeline.isEmpty() && sortStages == null && otherStages.stream().allMatch(Map::isEmpty)
             && queryState.searchOperator != null
             && queryState.vectorSearch == null && queryState.hybrid == null
             && queryState.searchScoreFields.isEmpty() && queryState.highlights.isEmpty()
@@ -260,14 +262,13 @@ public final class MongoQueryBuilder implements QueryBuilder {
         }
         pipeline.add(MongoSearchStages.rankFusionStage(buildSearchStage(queryState), Objects.requireNonNull(queryState.vectorSearch), hybrid));
         // a hit of one ranking whose weight is zero scores nothing and is not a hit
-        if (queryState.hybridScoreFields.isEmpty()) {
-            // the score is only ordered by, so it is tested in a field of its own
-            pipeline.add(Map.of(ADD_FIELDS, Map.of(MongoSearchStages.FUSED_SCORE_FIELD, MongoSearchStages.FUSED_SCORE)));
-            pipeline.add(Map.of(MATCH, Map.of(MongoSearchStages.FUSED_SCORE_FIELD, Map.of("$gt", 0))));
+        // when the score is only ordered by, it is tested in a field of its own
+        boolean temporary = queryState.hybridScoreFields.isEmpty();
+        Collection<String> scoreFields = temporary ? List.of(MongoSearchStages.FUSED_SCORE_FIELD) : queryState.hybridScoreFields;
+        pipeline.add(Map.of(ADD_FIELDS, MongoSearchStages.scoreFields(scoreFields, MongoSearchStages.FUSED_SCORE)));
+        pipeline.add(Map.of(MATCH, Map.of(scoreFields.iterator().next(), Map.of("$gt", 0))));
+        if (temporary) {
             pipeline.add(Map.of("$unset", List.of(MongoSearchStages.FUSED_SCORE_FIELD)));
-        } else {
-            pipeline.add(Map.of(ADD_FIELDS, MongoSearchStages.scoreFields(queryState.hybridScoreFields, MongoSearchStages.FUSED_SCORE)));
-            pipeline.add(Map.of(MATCH, Map.of(queryState.hybridScoreFields.iterator().next(), Map.of("$gt", 0))));
         }
     }
 
@@ -1803,7 +1804,8 @@ public final class MongoQueryBuilder implements QueryBuilder {
             BindingParameter converted = context -> TextSearchSupport.withConverter(bindingParameter.bind(context), converter);
             int index = queryState.pushParameter(converted, newBindingContext(null));
             Map<String, Object> text = new LinkedHashMap<>();
-            text.put("$search", Map.of(QUERY_PARAMETER_PLACEHOLDER, index));
+            // the $search field of the $text operator, spelt like the aggregation stage
+            text.put(SEARCH_STAGE, Map.of(QUERY_PARAMETER_PLACEHOLDER, index));
             text.put("$language", options.language() != null ? options.language() : TextSearchSupport.resolveLanguage(persistentEntity));
             query.put(TEXT, text);
         }
