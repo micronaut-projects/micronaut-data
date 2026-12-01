@@ -19,6 +19,7 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.graph.model.query.builder.LiteralMasker;
 import io.micronaut.data.graph.model.query.builder.OracleGraphQueryBuilder;
+import io.micronaut.data.graph.runtime.GraphValueEncoders;
 import io.micronaut.data.model.Limit;
 import io.micronaut.data.model.Sort;
 import io.micronaut.data.model.query.builder.sql.Dialect;
@@ -34,8 +35,11 @@ import io.micronaut.data.runtime.operations.internal.sql.SqlStoredQuery;
 import io.micronaut.data.runtime.query.internal.DelegateStoredQuery;
 import org.jspecify.annotations.Nullable;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
@@ -126,20 +130,87 @@ public final class OracleGraphSql {
         while (iterator.hasNext()) {
             Sort.Order order = iterator.next();
             RuntimePersistentProperty<?> property = sortProperty(entity, order.getProperty());
-            String expression = "\"n" + OracleGraphQueryBuilder.SEPARATOR + property.getPersistedName() + "\"";
-            if (query.indexOf(expression) < 0) {
+            String expression = sortColumn(query, property);
+            if (expression == null) {
                 // A projection only exposes the columns it selects
-                throw new DataAccessException("Cannot apply the sort " + sort.getOrderBy() + " to the query [" + query + "]: it does not return " + expression);
+                throw new DataAccessException("Cannot apply the sort " + sort.getOrderBy() + " to the query [" + query + "]: it does not return "
+                    + quote("n" + OracleGraphQueryBuilder.SEPARATOR + property.getPersistedName()) + " or " + quote(property.getName()));
             }
             if (order.isIgnoreCase()) {
                 expression = "LOWER(" + expression + ")";
             }
             orderBy.append(expression).append(order.isAscending() ? " ASC" : " DESC");
+            switch (order.getNullOrdering()) {
+                case FIRST -> orderBy.append(" NULLS FIRST");
+                case LAST -> orderBy.append(" NULLS LAST");
+                default -> {
+                    // The default of the database: nulls sort as the highest value
+                }
+            }
             if (iterator.hasNext()) {
                 orderBy.append(", ");
             }
         }
         query.append(orderBy);
+    }
+
+    /**
+     * The column a query returns a property in: the column of the node for a query of nodes, or the alias that a
+     * scalar or DTO projection selects the property as.
+     */
+    private static @Nullable String sortColumn(StringBuilder query, RuntimePersistentProperty<?> property) {
+        String nodeColumn = quote("n" + OracleGraphQueryBuilder.SEPARATOR + property.getPersistedName());
+        if (query.indexOf(nodeColumn) >= 0) {
+            return nodeColumn;
+        }
+        String alias = quote(property.getName());
+        return query.indexOf(" AS " + alias) >= 0 ? alias : null;
+    }
+
+    private static String quote(String name) {
+        return '"' + name.replace("\"", "\"\"") + '"';
+    }
+
+    /**
+     * Checks the nodes a returning write is given: a node, or an iterable of nodes, of the root entity. Other
+     * parameters, such as a list of identifiers, are left alone.
+     *
+     * @param preparedQuery The prepared write
+     * @param entity        The root entity
+     * @param check         Checks a node beyond its relationships, such as its schemaless properties
+     */
+    public static void checkWrite(PreparedQuery<?, ?> preparedQuery, RuntimePersistentEntity<?> entity, Consumer<Object> check) {
+        if (preparedQuery.getOperationType() == StoredQuery.OperationType.DELETE_RETURNING) {
+            return;
+        }
+        Class<?> rootEntity = preparedQuery.getRootEntity();
+        for (Object parameter : preparedQuery.getParameterArray()) {
+            if (rootEntity.isInstance(parameter)) {
+                checkNode(entity, parameter, check);
+            } else if (parameter instanceof Iterable<?> values) {
+                for (Object value : values) {
+                    if (rootEntity.isInstance(value)) {
+                        checkNode(entity, value, check);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void checkNode(RuntimePersistentEntity<?> entity, Object node, Consumer<Object> check) {
+        OracleGraphQueryBuilder.checkVertexWrite(entity, node);
+        check.accept(node);
+    }
+
+    /**
+     * Binds decimals as numbers. The shared encoders bind them as strings, which Oracle converts with the decimal
+     * separator of the session (ORA-01722 where it is a comma) and which keeps an index on the column from being used.
+     *
+     * @param encoders The encoders of the Oracle operations
+     */
+    public static void registerEncoders(GraphValueEncoders encoders) {
+        encoders.register(BigDecimal.class, (value, e) -> value);
+        encoders.register(BigInteger.class, (value, e) -> new BigDecimal(value));
     }
 
     private static RuntimePersistentProperty<?> sortProperty(RuntimePersistentEntity<?> entity, String name) {

@@ -171,14 +171,14 @@ public final class OraclePropertyGraphSchema {
 
     /**
      * The graphs are created with {@code ALLOW MIXED PROPERTY TYPES}, which Oracle Database 23.4 introduced: a
-     * dialect version below it, when one is configured, fails here rather than at the first query of a graph that
-     * could not be created.
+     * dialect version below it, configured or detected from the database, fails here rather than at the first query
+     * of a graph that could not be created.
      */
     private static void requireMixedPropertyTypes(SqlQueryBuilder builder) {
         String version = builder.getDialectVersion();
         if (version != null && !builder.isDialectVersionAtLeast(MIXED_PROPERTY_TYPES_VERSION)) {
             throw new IllegalStateException("Oracle property graph schema generation needs Oracle Database " + MIXED_PROPERTY_TYPES_VERSION
-                + " or later, which introduced ALLOW MIXED PROPERTY TYPES, but the dialect version is configured as [" + version + "]");
+                + " or later, which introduced ALLOW MIXED PROPERTY TYPES, but the database version (configured or detected) is [" + version + "]");
         }
     }
 
@@ -246,12 +246,11 @@ public final class OraclePropertyGraphSchema {
                 + "] has no @RelationshipId property: its table is an edge table keyed by the relationship identifier");
         }
         String targetColumn = singleColumn(relationshipEntity, targetNode);
-        Set<String> columnNames = table.columns().stream().map(SqlColumnMapping::getName).collect(Collectors.toSet());
-        table.primaryKeyColumns().forEach(column -> columnNames.add(column.getName()));
-        String ownerColumn = referenceColumnName(relationshipEntity, NameUtils.decapitalize(owner.getSimpleName()));
-        if (columnNames.contains(ownerColumn)) {
-            ownerColumn = referenceColumnName(relationshipEntity, "owner");
-        }
+        Set<String> columnNames = new HashSet<>();
+        table.columns().forEach(column -> columnNames.add(columnKey(column.getName())));
+        table.primaryKeyColumns().forEach(column -> columnNames.add(columnKey(column.getName())));
+        String ownerColumn = uniqueColumn(relationshipEntity.getNamingStrategy(), columnNames,
+            NameUtils.decapitalize(owner.getSimpleName()) + "Id", "ownerId", "sourceId");
         List<SqlColumnMapping> columns = new ArrayList<>(table.columns());
         columns.add(identityColumn(owner).asReference(ownerColumn));
         List<String> properties = new ArrayList<>();
@@ -277,10 +276,10 @@ public final class OraclePropertyGraphSchema {
         SqlTableMapping ownerTable = mainTable(owner);
         String tableName = OraclePropertyGraphMapping.nodeEdgeTableName(owner, association);
         String ownerColumn = referenceColumnName(owner, NameUtils.decapitalize(owner.getSimpleName()));
-        String targetColumn = namingStrategy.mappedName(association.getName() + "Id");
-        if (targetColumn.equals(ownerColumn)) {
-            targetColumn = namingStrategy.mappedName("targetId");
-        }
+        Set<String> columnNames = new HashSet<>();
+        columnNames.add(columnKey(ownerColumn));
+        // A relationship named after its owner, such as Target.target, would name both columns alike
+        String targetColumn = uniqueColumn(namingStrategy, columnNames, association.getName() + "Id", "targetId", "destinationId");
         List<SqlColumnMapping> keys = List.of(
             identityColumn(owner).asReference(ownerColumn),
             identityColumn(target).asReference(targetColumn)
@@ -297,7 +296,8 @@ public final class OraclePropertyGraphSchema {
                              List<String> properties,
                              boolean relationshipEntity) {
         // A relationship pointing at its owner is stored as an edge from the target to the owner
-        boolean incoming = GraphEntities.direction(association) == Direction.INCOMING;
+        Direction direction = GraphEntities.direction(association);
+        boolean incoming = direction == Direction.INCOMING;
         return new Edge(
             table,
             keys.keyColumns(),
@@ -309,12 +309,42 @@ public final class OraclePropertyGraphSchema {
             properties,
             owner.getName() + "." + association.getName(),
             relationshipEntity,
-            incoming
+            incoming,
+            direction == Direction.UNDIRECTED
         );
     }
 
     private static String referenceColumnName(PersistentEntity entity, String name) {
         return entity.getNamingStrategy().mappedName(name + "Id");
+    }
+
+    /**
+     * The first of the names, mapped by the naming strategy, that names no column of the table yet. Oracle stores the
+     * quoted names of the generated columns in upper case, so names differing in case only are the same column.
+     *
+     * @param namingStrategy The naming strategy of the table
+     * @param columnNames    The columns of the table, as {@link #columnKey(String)} returns them, to which the name is added
+     * @param names          The names to try, in order; the last is numbered if all are taken
+     * @return The column name
+     */
+    private static String uniqueColumn(NamingStrategy namingStrategy, Set<String> columnNames, String... names) {
+        for (String name : names) {
+            String column = namingStrategy.mappedName(name);
+            if (columnNames.add(columnKey(column))) {
+                return column;
+            }
+        }
+        String last = names[names.length - 1];
+        for (int i = 2; ; i++) {
+            String column = namingStrategy.mappedName(last.substring(0, last.length() - 2) + i + "Id");
+            if (columnNames.add(columnKey(column))) {
+                return column;
+            }
+        }
+    }
+
+    private static String columnKey(String column) {
+        return column.toUpperCase(Locale.ENGLISH);
     }
 
     private static SqlTableMapping mainTable(PersistentEntity entity) {
@@ -367,9 +397,11 @@ public final class OraclePropertyGraphSchema {
         Map<String, Set<PersistentEntity>> graphs = new LinkedHashMap<>();
         Collection<BeanDefinition<Object>> repositories = beanContext.getBeanDefinitions(Qualifiers.byStereotype(repositoryStereotype));
         for (BeanDefinition<?> repository : repositories) {
-            String dataSource = repository.stringValue(Repository.class).orElse("default");
-            String graph = repository.stringValue(PropertyGraph.class).orElse(null);
-            PersistentEntity root = graph != null && dataSource.equals(dataSourceName) ? rootVertex(repository, vertices) : null;
+            // @Repository("") is the default data source, as for the repository operations
+            String dataSource = repository.stringValue(Repository.class).filter(name -> !name.isBlank()).orElse("default");
+            // The query builder of the repository queries the graph named "graph" without a name
+            String graph = repository.stringValue(PropertyGraph.class).filter(name -> !name.isBlank()).orElse("graph");
+            PersistentEntity root = dataSource.equals(dataSourceName) ? rootVertex(repository, vertices) : null;
             if (root != null) {
                 reachable(root, vertices, graphs.computeIfAbsent(graph, name -> new LinkedHashSet<>()));
             }
@@ -552,10 +584,11 @@ public final class OraclePropertyGraphSchema {
                         List<String> properties,
                         String declaredBy,
                         boolean relationshipEntity,
-                        boolean incoming) {
+                        boolean incoming,
+                        boolean undirected) {
 
         private OraclePropertyGraphMapping.EdgeTable edgeTable() {
-            return new OraclePropertyGraphMapping.EdgeTable(tableName(table), label, source, destination, declaredBy, relationshipEntity, incoming);
+            return new OraclePropertyGraphMapping.EdgeTable(tableName(table), label, source, destination, declaredBy, relationshipEntity, incoming, undirected);
         }
     }
 }

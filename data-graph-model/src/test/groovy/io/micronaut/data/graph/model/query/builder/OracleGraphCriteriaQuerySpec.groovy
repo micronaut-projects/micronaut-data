@@ -9,6 +9,7 @@ import io.micronaut.data.graph.annotation.PropertyGraph
 import io.micronaut.data.graph.model.query.PathQueryDefinition
 import io.micronaut.data.graph.model.criteria.GraphCriteria
 import io.micronaut.data.graph.model.query.builder.entities.Chimera
+import io.micronaut.data.graph.model.query.builder.entities.Note
 import io.micronaut.data.graph.model.query.builder.entities.Person
 import io.micronaut.data.graph.model.query.builder.entities.Pet
 import io.micronaut.data.model.jpa.criteria.PersistentEntityCriteriaBuilder
@@ -47,9 +48,9 @@ class OracleGraphCriteriaQuerySpec extends Specification {
         where:
         description | definition | query
         'where' | { q, r -> q.where(cb.and(cb.equal(r.get("name"), "a"), cb.greaterThan(r.get("age"), 3))) } | '''SELECT * FROM GRAPH_TABLE (g MATCH (n IS Person) WHERE (n.name = ? AND n.age > ?) COLUMNS (n.id AS "n__ID_", n.id AS "n__id", 'Person' AS "n__LABEL_", n.name AS "n__name", n.age AS "n__age", n.active AS "n__active", n.status AS "n__status", n.tags AS "n__tags"))'''
-        'or' | { q, r -> q.where(cb.or(cb.isNull(r.get("name")), cb.not(cb.isTrue(r.get("active"))))) } | '''SELECT * FROM GRAPH_TABLE (g MATCH (n IS Person) WHERE (n.name IS NULL OR NOT (n.active = TRUE)) COLUMNS (n.id AS "n__ID_", n.id AS "n__id", 'Person' AS "n__LABEL_", n.name AS "n__name", n.age AS "n__age", n.active AS "n__active", n.status AS "n__status", n.tags AS "n__tags"))'''
+        'or' | { q, r -> q.where(cb.or(cb.isNull(r.get("name")), cb.not(cb.isTrue(r.get("active"))))) } | '''SELECT * FROM GRAPH_TABLE (g MATCH (n IS Person) WHERE (n.name IS NULL OR NOT (n.active = 1)) COLUMNS (n.id AS "n__ID_", n.id AS "n__id", 'Person' AS "n__LABEL_", n.name AS "n__name", n.age AS "n__age", n.active AS "n__active", n.status AS "n__status", n.tags AS "n__tags"))'''
         'inList' | { q, r -> q.where(r.get("name").in("a", "b")) } | '''SELECT * FROM GRAPH_TABLE (g MATCH (n IS Person) WHERE (n.name IN (?, ?)) COLUMNS (n.id AS "n__ID_", n.id AS "n__id", 'Person' AS "n__LABEL_", n.name AS "n__name", n.age AS "n__age", n.active AS "n__active", n.status AS "n__status", n.tags AS "n__tags"))'''
-        'between' | { q, r -> q.where(cb.between(r.get("age"), 1, 9)) } | '''SELECT * FROM GRAPH_TABLE (g MATCH (n IS Person) WHERE ((n.age >= ? AND n.age <= ?)) COLUMNS (n.id AS "n__ID_", n.id AS "n__id", 'Person' AS "n__LABEL_", n.name AS "n__name", n.age AS "n__age", n.active AS "n__active", n.status AS "n__status", n.tags AS "n__tags"))'''
+        'between' | { q, r -> q.where(cb.between(r.get("age"), 1, 9)) } | '''SELECT * FROM GRAPH_TABLE (g MATCH (n IS Person) WHERE ((n.age BETWEEN ? AND ?)) COLUMNS (n.id AS "n__ID_", n.id AS "n__id", 'Person' AS "n__LABEL_", n.name AS "n__name", n.age AS "n__age", n.active AS "n__active", n.status AS "n__status", n.tags AS "n__tags"))'''
         'join' | { q, r -> q.where(cb.equal(r.join("movies").get("title"), "Matrix")) } | '''SELECT * FROM GRAPH_TABLE (g MATCH (n IS Person) COLUMNS (n.id AS "n__ID_", n.id AS "n__id", 'Person' AS "n__LABEL_", n.name AS "n__name", n.age AS "n__age", n.active AS "n__active", n.status AS "n__status", n.tags AS "n__tags")) WHERE "n__ID_" IN (SELECT "f0" FROM GRAPH_TABLE (g MATCH (n IS Person), (n) -[IS ACTED_IN]-> (a0 IS Movie) WHERE (a0.title = ?) COLUMNS (n.id AS "f0")))'''
         'order' | { q, r -> q.orderBy(new DefaultOrder(r.get("name"), true, true), cb.desc(r.get("age"))) } | '''SELECT * FROM GRAPH_TABLE (g MATCH (n IS Person) COLUMNS (n.id AS "n__ID_", n.id AS "n__id", 'Person' AS "n__LABEL_", n.name AS "n__name", n.age AS "n__age", n.active AS "n__active", n.status AS "n__status", n.tags AS "n__tags")) ORDER BY LOWER("n__name") ASC, "n__age" DESC'''
         'distinctProj' | { q, r -> q.select(r.get("name")).distinct(true) } | '''SELECT DISTINCT "c0" AS "name" FROM GRAPH_TABLE (g MATCH (n IS Person) COLUMNS (n.name AS "c0"))'''
@@ -83,6 +84,74 @@ class OracleGraphCriteriaQuerySpec extends Specification {
         'cast selection' | { q, r -> q.select(r.get("age").cast(String)) } | '''SELECT "c0" AS "result" FROM GRAPH_TABLE (g MATCH (n IS Person) COLUMNS (CAST(n.age AS VARCHAR2(4000)) AS "c0"))'''
         'cast character selection' | { q, r -> q.select(r.get("name").cast(Character)) } | '''SELECT "c0" AS "result" FROM GRAPH_TABLE (g MATCH (n IS Person) COLUMNS (CAST(n.name AS CHAR(1)) AS "c0"))'''
         'current timestamp selection' | { q, r -> q.select(cb.currentTimestamp()) } | '''SELECT "c0" AS "result" FROM GRAPH_TABLE (g MATCH (n IS Person) COLUMNS (CURRENT_TIMESTAMP AS "c0"))'''
+    }
+
+    void "test the where clause of #description"() {
+        expect:
+        select(builder(), definition).find(/WHERE \((.*)\) COLUMNS/) { all, clause -> clause } == where
+
+        where:
+        description              | definition                                                                                                   | where
+        'isTrue'                 | { q, r -> q.where(cb.isTrue(r.get("active"))) }                                                              | 'n.active = 1'
+        'isFalse'                | { q, r -> q.where(cb.isFalse(r.get("active"))) }                                                             | 'n.active = 0'
+        'empty in'               | { q, r -> q.where(r.get("name").in([])) }                                                                    | '1 = 0'
+        'not empty in'           | { q, r -> q.where(cb.not(r.get("name").in([]))) }                                                            | 'NOT (1 = 0)'
+        'between'                | { q, r -> q.where(cb.between(r.get("age"), 1, 9)) }                                                          | '(n.age BETWEEN ? AND ?)'
+        'not between'            | { q, r -> q.where(cb.not(cb.between(r.get("age"), 1, 9))) }                                                  | 'NOT ((n.age BETWEEN ? AND ?))'
+        'diff'                   | { q, r -> q.where(cb.greaterThan(cb.diff(r.get("age"), 1), 3)) }                                             | '(n.age - ?) > ?'
+        'notLike'                | { q, r -> q.where(cb.notLike(r.get("name"), "a%")) }                                                         | 'NOT (n.name LIKE ?)'
+        'like escape'            | { q, r -> q.where(cb.like(r.get("name"), "a!%%", '!' as char)) }                                             | "n.name LIKE ? ESCAPE ?"
+        'ilike'                  | { q, r -> q.where(cb.ilike(r.get("name"), "A%")) }                                                           | 'LOWER(n.name) LIKE LOWER(?)'
+        'startsWith'             | { q, r -> q.where(cb.startsWithString(r.get("name"), cb.literal("a_"))) }                                     | "n.name LIKE REPLACE(REPLACE(REPLACE(?, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' ESCAPE '\\'"
+        'startsWithIgnoreCase'   | { q, r -> q.where(cb.startsWithStringIgnoreCase(r.get("name"), cb.literal("a_"))) }                           | "LOWER(n.name) LIKE LOWER(REPLACE(REPLACE(REPLACE(?, '\\', '\\\\'), '%', '\\%'), '_', '\\_')) || '%' ESCAPE '\\'"
+    }
+
+    void "test dates and timestamps are typed literals: #value"() {
+        expect:
+        OracleSqlFragments.literal(value) == literal
+
+        where:
+        value                                                                   | literal
+        LocalDate.of(2024, 1, 2)                                                | "DATE '2024-01-02'"
+        LocalDateTime.of(2024, 1, 2, 3, 4, 5, 6)                                | "TIMESTAMP '2024-01-02 03:04:05.000000006'"
+        OffsetDateTime.of(2024, 1, 2, 3, 4, 5, 0, java.time.ZoneOffset.ofHours(2)) | "TIMESTAMP '2024-01-02 03:04:05.000000000 +02:00'"
+        Instant.parse("2024-01-02T03:04:05Z")                                   | "TIMESTAMP '2024-01-02 03:04:05.000000000 +00:00'"
+        "it's"                                                                  | "'it''s'"
+    }
+
+    void "test orders with a null precedence"() {
+        expect:
+        select(builder(), { q, r -> q.orderBy(new DefaultOrder(r.get("name"), true, false, jakarta.persistence.criteria.Nulls.LAST), new DefaultOrder(r.get("age"), false, true, jakarta.persistence.criteria.Nulls.FIRST)) })
+            .endsWith(' ORDER BY "n__name" ASC NULLS LAST, LOWER("n__age") DESC NULLS FIRST')
+    }
+
+    void "test a distinct projection sorts on what it selects"() {
+        expect:
+        select(builder(), { q, r -> q.select(r.get("name")).distinct(true).orderBy(cb.desc(r.get("name"))) }) == '''SELECT DISTINCT "c0" AS "name" FROM GRAPH_TABLE (g MATCH (n IS Person) COLUMNS (n.name AS "c0")) ORDER BY "c0" DESC'''
+
+        when:
+        select(builder(), { q, r -> q.select(r.get("name")).distinct(true).orderBy(cb.desc(r.get("age"))) })
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.startsWith("Cannot sort a distinct projection on an expression it does not select")
+    }
+
+    void "test a function name is written only when it is an identifier"() {
+        expect:
+        select(builder(), { q, r -> q.select(cb.function("SYS.DBMS_LOB.GETLENGTH", Integer, r.get("name"))) }).startsWith('SELECT "c0" AS "result" FROM GRAPH_TABLE (g MATCH (n IS Person) COLUMNS (SYS.DBMS_LOB.GETLENGTH(n.name) AS "c0"')
+
+        when:
+        select(builder(), { q, r -> q.select(cb.function("NVL(n.name, 'x') AS \"c0\", LOWER", String, r.get("name"))) })
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.startsWith("Function name [NVL(n.name, 'x') AS \"c0\", LOWER] is not a plain identifier")
+    }
+
+    void "test a read returns the version of a node"() {
+        expect:
+        builder().buildFindByIdQuery(registry.getEntity(Note)) == '''SELECT * FROM GRAPH_TABLE (g MATCH (n IS Note) WHERE n.code = ? COLUMNS (n.code AS "n__ID_", n.code AS "n__code", 'Note' AS "n__LABEL_", n.version AS "n__version", n.text AS "n__text"))'''
     }
 
     void "test parameters are bound in the order of their placeholders: #description"() {

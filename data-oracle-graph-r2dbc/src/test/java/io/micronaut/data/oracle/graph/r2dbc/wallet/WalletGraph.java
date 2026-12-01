@@ -40,6 +40,8 @@ public interface WalletGraph extends ReactorCrudRepository<Wallet, Long> {
 
     Mono<String> updateReturningOwner(@Id Long id, String owner);
 
+    Mono<String> updateByIdInReturningOwner(List<Long> id, String owner);
+
     Mono<Wallet> deleteReturning(Wallet wallet);
 
     Mono<String> deleteReturningOwner(Wallet wallet);

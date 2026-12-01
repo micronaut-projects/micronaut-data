@@ -27,6 +27,7 @@ import io.micronaut.data.graph.model.query.builder.OracleGraphQueryBuilder;
 import io.micronaut.data.graph.runtime.GraphResult;
 import io.micronaut.data.graph.runtime.GraphSession;
 import io.micronaut.data.graph.runtime.GraphValueEncoderRegistrar;
+import io.micronaut.data.graph.runtime.GraphValueEncoders;
 import io.micronaut.data.graph.runtime.serde.GraphSerde;
 import io.micronaut.data.graph.runtime.operations.AbstractGraphRepositoryOperations;
 import io.micronaut.data.graph.runtime.oracle.OracleGraphRows;
@@ -115,6 +116,11 @@ final class DefaultOracleGraphRepositoryOperations extends AbstractGraphReposito
     }
 
     @Override
+    protected void registerEncoders(GraphValueEncoders encoders) {
+        OracleGraphSql.registerEncoders(encoders);
+    }
+
+    @Override
     public <E, R> StoredQuery<E, R> decorate(MethodInvocationContext<?, ?> context, StoredQuery<E, R> storedQuery) {
         StoredQuery<E, R> write = OracleGraphSql.decorateWrite(storedQuery, getEntity(storedQuery.getRootEntity()), getConversionService());
         return write != null ? write : super.decorate(context, storedQuery);
@@ -199,12 +205,15 @@ final class DefaultOracleGraphRepositoryOperations extends AbstractGraphReposito
     /**
      * Reads a column of a row. Temporal columns are read as JDBC temporal values rather than through
      * {@link ResultSet#getObject(int)}, which the Oracle driver answers with its own {@code oracle.sql.TIMESTAMP}
-     * types that the conversion service cannot convert to the temporal type of the entity property.
+     * types that the conversion service cannot convert to the temporal type of the entity property. Large objects
+     * are read while the result set is open, as their locators do not outlive the statement and connection.
      */
     private static @Nullable Object readValue(ResultSet resultSet, int index, int type) throws SQLException {
         return switch (type) {
             case Types.DATE, Types.TIMESTAMP, ORACLE_TIMESTAMP_WITH_LOCAL_TIME_ZONE -> resultSet.getTimestamp(index);
             case Types.TIMESTAMP_WITH_TIMEZONE, ORACLE_TIMESTAMP_WITH_TIME_ZONE -> resultSet.getObject(index, OffsetDateTime.class);
+            case Types.CLOB, Types.NCLOB -> resultSet.getString(index);
+            case Types.BLOB -> resultSet.getBytes(index);
             default -> resultSet.getObject(index);
         };
     }
@@ -291,17 +300,14 @@ final class DefaultOracleGraphRepositoryOperations extends AbstractGraphReposito
         if (!(preparedQuery instanceof SqlPreparedQuery<?, ?>)) {
             return super.execute(preparedQuery);
         }
-        if (preparedQuery.getOperationType() != StoredQuery.OperationType.DELETE_RETURNING) {
-            for (Object parameter : preparedQuery.getParameterArray()) {
-                if (preparedQuery.getRootEntity().isInstance(parameter)) {
-                    OracleGraphQueryBuilder.checkVertexWrite(getEntity(preparedQuery.getRootEntity()), parameter);
-                } else if (parameter instanceof Iterable<?> values) {
-                    // A collection of nodes, or of values such as identifiers
-                    checkVertexWrites(preparedQuery.getRootEntity(), values);
-                }
-            }
-        }
+        checkReturningWrite(preparedQuery);
         return jdbcOperations.execute(preparedQuery);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void checkReturningWrite(PreparedQuery<?, ?> preparedQuery) {
+        Class rootEntity = preparedQuery.getRootEntity();
+        OracleGraphSql.checkWrite(preparedQuery, getEntity(rootEntity), node -> checkDynamicAttributes(rootEntity, List.of(node)));
     }
 
     @Override

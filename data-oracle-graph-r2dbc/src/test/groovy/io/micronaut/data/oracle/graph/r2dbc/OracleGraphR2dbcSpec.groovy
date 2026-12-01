@@ -3,6 +3,8 @@ package io.micronaut.data.oracle.graph.r2dbc
 import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.graph.annotation.GraphRepository
 import io.micronaut.data.oracle.graph.r2dbc.annotation.OracleGraphR2dbcRepository
+import io.micronaut.data.oracle.graph.r2dbc.wallet.Memo
+import io.micronaut.data.oracle.graph.r2dbc.wallet.MemoGraph
 import io.micronaut.data.oracle.graph.r2dbc.wallet.Vault
 import io.micronaut.data.oracle.graph.r2dbc.wallet.VaultGraph
 import io.micronaut.data.oracle.graph.r2dbc.wallet.Wallet
@@ -33,6 +35,9 @@ class OracleGraphR2dbcSpec extends Specification {
     VaultGraph vaultGraph
 
     @Inject
+    MemoGraph memoGraph
+
+    @Inject
     WalletService walletService
 
     @Inject
@@ -57,9 +62,14 @@ class OracleGraphR2dbcSpec extends Specification {
                 "DROP PROPERTY GRAPH IF EXISTS vault_graph",
                 "DROP TABLE IF EXISTS vaults",
                 "CREATE TABLE vaults (id NUMBER PRIMARY KEY, name VARCHAR2(100))",
-                "CREATE PROPERTY GRAPH vault_graph VERTEX TABLES (vaults KEY (id) LABEL Vault PROPERTIES (id, name))")
+                "CREATE PROPERTY GRAPH vault_graph VERTEX TABLES (vaults KEY (id) LABEL Vault PROPERTIES (id, name))",
+                "DROP PROPERTY GRAPH IF EXISTS memo_graph",
+                "DROP TABLE IF EXISTS memos",
+                "CREATE TABLE memos (id NUMBER PRIMARY KEY, title VARCHAR2(100), body CLOB, attachment BLOB)",
+                "CREATE PROPERTY GRAPH memo_graph VERTEX TABLES (memos KEY (id) LABEL Memo PROPERTIES (id, title, body, attachment))")
             created = true
         }
+        sql("DELETE FROM memos")
         sql("DELETE FROM vaults", "INSERT INTO vaults VALUES (1, 'Main')",
             "DELETE FROM payments", "DELETE FROM wallets",
             "INSERT INTO wallets VALUES (1, 'Alice', TIMESTAMP '2024-01-15 09:30:00', TIMESTAMP '2024-02-01 12:00:00')",
@@ -161,6 +171,30 @@ class OracleGraphR2dbcSpec extends Specification {
         walletGraph.updateReturningOwner(new Wallet(2L, "Bob Jones", [])).block() == "Bob Jones"
         walletGraph.updateReturningOwner(2L, "Bob Brown").block() == "Bob Brown"
         walletGraph.findById(2L).block().owner() == "Bob Brown"
+
+        and: "a collection of identifiers is not checked as a collection of nodes"
+        walletGraph.updateByIdInReturningOwner([2L], "Bob Wu").block() == "Bob Wu"
+        walletGraph.findById(2L).block().owner() == "Bob Wu"
+    }
+
+    void "large objects are read in full while the row is open"() {
+        given:
+        memoGraph.save(new Memo(1L, "Minutes", "x" * 5000, [1, 2, 3] as byte[])).block()
+
+        when:
+        def memo = memoGraph.findById(1L).block()
+
+        then:
+        memo.body() == "x" * 5000
+        memo.attachment() == [1, 2, 3] as byte[]
+    }
+
+    void "the columns of the rows, rather than the text of the query, tell path steps apart"() {
+        given:
+        memoGraph.save(new Memo(1L, "Minutes", "Notes", [7] as byte[])).block()
+
+        expect:
+        memoGraph.findAllNotMarked().map { it.title() }.collectList().block() == ["Minutes"]
     }
 
     void "delete returning runs as SQL through R2DBC"() {

@@ -17,7 +17,6 @@ package io.micronaut.data.graph.model.query.builder;
 
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.Introspected;
-import io.micronaut.core.reflect.ReflectionUtils;
 import io.micronaut.data.annotation.Join;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.graph.annotation.Direction;
@@ -36,7 +35,6 @@ import io.micronaut.data.model.Association;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.PersistentProperty;
-import io.micronaut.data.model.jpa.criteria.ExpressionType;
 import io.micronaut.data.model.jpa.criteria.IExpression;
 import io.micronaut.data.model.jpa.criteria.IPredicate;
 import io.micronaut.data.model.jpa.criteria.ISelection;
@@ -48,7 +46,6 @@ import io.micronaut.data.model.jpa.criteria.impl.IParameterExpression;
 import io.micronaut.data.model.jpa.criteria.impl.SelectionVisitor;
 import io.micronaut.data.model.jpa.criteria.impl.expression.BinaryExpression;
 import io.micronaut.data.model.jpa.criteria.impl.expression.CastExpression;
-import io.micronaut.data.model.jpa.criteria.impl.expression.ClassExpressionType;
 import io.micronaut.data.model.jpa.criteria.impl.expression.CurrentTemporalExpression;
 import io.micronaut.data.model.jpa.criteria.impl.expression.FunctionExpression;
 import io.micronaut.data.model.jpa.criteria.impl.expression.IdExpression;
@@ -73,19 +70,12 @@ import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
 import io.micronaut.data.model.query.impl.AdvancedPredicateVisitor;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.runtime.RuntimePersistentProperty;
-import io.micronaut.data.model.schema.sql.SqlColumnMapping;
-import io.micronaut.data.model.schema.sql.SqlDbType;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Selection;
 import org.jspecify.annotations.Nullable;
 
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
@@ -96,6 +86,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import static io.micronaut.data.graph.model.query.builder.OracleSqlFragments.alias;
+import static io.micronaut.data.graph.model.query.builder.OracleSqlFragments.castType;
+import static io.micronaut.data.graph.model.query.builder.OracleSqlFragments.functionName;
+import static io.micronaut.data.graph.model.query.builder.OracleSqlFragments.jsonPath;
+import static io.micronaut.data.graph.model.query.builder.OracleSqlFragments.jsonReturning;
+import static io.micronaut.data.graph.model.query.builder.OracleSqlFragments.literal;
+
 /**
  * Builds queries for Oracle property graphs, which are defined over tables with {@code CREATE PROPERTY GRAPH}.
  * Queries are compiled to SQL/PGQ {@code GRAPH_TABLE} queries, the property graph queries of the SQL standard.
@@ -103,7 +100,7 @@ import java.util.Set;
  *
  * <p>Every returned column is aliased {@code "<variable>__<property>"} so that the runtime can rebuild the nodes,
  * with {@code ID_} and {@code LABEL_} holding the identifier and label of a node. Writes are SQL on the vertex
- * tables, and relationships are written to their edge tables with a JDBC repository.</p>
+ * tables, and relationships are written to their edge tables with SQL, through a JDBC or R2DBC repository.</p>
  *
  * @author graemerocher
  * @since 5.3.0
@@ -162,8 +159,10 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
     private static final String LOWER = "LOWER(";
     private static final String AND = " AND ";
     private static final String IS_LABELED = " IS LABELED ";
+    private static final String EDGE_TABLE_WRITES = "with SQL, for example through a JDBC or R2DBC repository of the edge table";
     private static final String READ_ONLY = "Oracle property graphs are views over tables: nodes are written to their vertex tables with SQL, "
-        + "and relationships to their edge tables with a JDBC repository";
+        + "and relationships to their edge tables " + EDGE_TABLE_WRITES;
+    private static final String ESCAPE = "\\";
 
     /**
      * Builds the SQL that writes the vertex tables of nodes, as Micronaut Data JDBC does.
@@ -176,7 +175,7 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
      * @param repositoryMetadata The annotation metadata of the repository
      */
     public OracleGraphQueryBuilder(AnnotationMetadata repositoryMetadata) {
-        this.graph = graphName(repositoryMetadata.stringValue(PropertyGraph.class).filter(s -> !s.isEmpty()).orElse("graph"));
+        this.graph = graphName(repositoryMetadata.stringValue(PropertyGraph.class).filter(s -> !s.isBlank()).orElse("graph"));
     }
 
     @Override
@@ -263,11 +262,11 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
             }
             if (GraphEntities.isSingleRelationship(property)) {
                 throw new DataAccessException("Cannot write [" + entity.getName() + "] with its relationship [" + property.getName() + "] set, it would be lost: "
-                    + "write the relationship to its edge table with a JDBC repository and clear the property");
+                    + "write the relationship to its edge table " + EDGE_TABLE_WRITES + ", and clear the property");
             }
             if (!isEmptyRelationships(value)) {
                 throw new DataAccessException("Cannot write [" + entity.getName() + "] with its relationships [" + property.getName() + "] not empty, they would be lost: "
-                    + "write the relationships to their edge table with a JDBC repository and leave the collection empty");
+                    + "write the relationships to their edge table " + EDGE_TABLE_WRITES + ", and leave the collection empty");
             }
         }
     }
@@ -401,6 +400,9 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
             query.parameters.addAll(columnParameters);
         }
         boolean distinct = definition.isDistinct() || (selectionRenderer.entity && !query.patterns.isEmpty());
+        if (distinct) {
+            requireSelectedOrders(query);
+        }
         String text = query.render(distinct);
         if (definition.offset() > 0 || definition.limit() > 0) {
             text += buildLimitAndOffset(definition.limit(), Math.max(definition.offset(), 0));
@@ -469,10 +471,12 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
                 orderBy.append(", ");
             }
             boolean ignoreCase = order instanceof DefaultOrder<?> defaultOrder && defaultOrder.isIgnoreCase();
-            String direction = order.isAscending() ? " ASC" : " DESC";
+            String direction = (order.isAscending() ? " ASC" : " DESC") + nullPrecedence(order);
             if (order.getExpression() instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> path
                 && isRelationship(path.getPropertyPath())) {
-                orderBy.append(relationshipSort(query, path, order.isAscending(), ignoreCase, sorts++)).append(direction);
+                String sort = relationshipSort(query, path, order.isAscending(), ignoreCase, sorts++);
+                query.orderExpressions.add(sort);
+                orderBy.append(sort).append(direction);
                 continue;
             }
             StringBuilder expression = new StringBuilder();
@@ -484,9 +488,41 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
                 }
             }.appendExpression(order.getExpression());
             String ref = query.ref(expression.toString());
+            query.orderExpressions.add(ref);
             orderBy.append(ignoreCase ? LOWER + ref + ")" : ref).append(direction);
         }
         query.orderBy = orderBy.toString();
+    }
+
+    private static String nullPrecedence(Order order) {
+        if (order instanceof DefaultOrder<?> defaultOrder && defaultOrder.getNullPrecedence() != null) {
+            return switch (defaultOrder.getNullPrecedence()) {
+                case FIRST -> " NULLS FIRST";
+                case LAST -> " NULLS LAST";
+                case NONE -> "";
+            };
+        }
+        return "";
+    }
+
+    /**
+     * Oracle sorts the rows of SELECT DISTINCT by the expressions it selects only (ORA-01791), so a distinct projection
+     * sorted on anything else is rejected when the query is built. A distinct query for nodes selects every column.
+     */
+    private static void requireSelectedOrders(Query query) {
+        if (query.select.isEmpty()) {
+            return;
+        }
+        for (String expression : query.orderExpressions) {
+            boolean selected = false;
+            for (String item : query.select) {
+                selected |= item.startsWith(expression + " AS ");
+            }
+            if (!selected) {
+                throw new IllegalArgumentException("Cannot sort a distinct projection on an expression it does not select: "
+                    + "Oracle sorts the rows of SELECT DISTINCT by the selected expressions only. Select what the query is sorted on, or sort on a selected property");
+            }
+        }
     }
 
     /**
@@ -615,6 +651,9 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
             if (GraphEntities.isRelationshipEntity(associated)) {
                 if (associated.getIdentity() != null) {
                     identities.putIfAbsent(GraphEntities.relationshipType(relationship), associated.getIdentity());
+                }
+                if (associated.hasVersion()) {
+                    properties.putIfAbsent(GraphEntities.propertyName(associated.getVersion()), associated.getVersion());
                 }
                 for (PersistentProperty property : associated.getPersistentProperties()) {
                     if (!(property instanceof Association)) {
@@ -854,92 +893,6 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
     }
 
     /**
-     * The JSON path of a top-level key as a string literal. The key is quoted, so a dot reads a key
-     * with a dot in its name rather than a nested object, and a space or an apostrophe is not path
-     * syntax. A double quote or a backslash would need a JSON escape inside a string literal, so such a
-     * name is rejected.
-     *
-     * @param name The key
-     * @return The path literal
-     */
-    private static String jsonPath(String name) {
-        if (name.indexOf('"') >= 0 || name.indexOf('\\') >= 0) {
-            throw new IllegalArgumentException("Schemaless property [" + name + "] cannot be read from an Oracle property graph: "
-                + "its name holds a double quote or a backslash, which a JSON path would need to escape");
-        }
-        return "'$.\"" + name.replace("'", "''") + "\"'";
-    }
-
-    /**
-     * The RETURNING clause that reads a JSON value as the SQL type of the expression, so numbers
-     * compare as numbers rather than as strings. Other types are read as the default string.
-     *
-     * @param type The type of the expression
-     * @return The clause, or an empty string
-     */
-    private static String jsonReturning(@Nullable Class<?> type) {
-        if (type == null) {
-            return "";
-        }
-        Class<?> wrapper = ReflectionUtils.getWrapperType(type);
-        if (Number.class.isAssignableFrom(wrapper)) {
-            return " RETURNING NUMBER";
-        }
-        if (wrapper == Boolean.class) {
-            return " RETURNING BOOLEAN";
-        }
-        if (wrapper == LocalDate.class) {
-            return " RETURNING DATE";
-        }
-        if (wrapper == LocalDateTime.class) {
-            return " RETURNING TIMESTAMP";
-        }
-        if (wrapper == OffsetDateTime.class || wrapper == ZonedDateTime.class || wrapper == Instant.class) {
-            return " RETURNING TIMESTAMP WITH TIME ZONE";
-        }
-        return "";
-    }
-
-    /**
-     * The Oracle type of a CAST, as Micronaut Data JDBC writes it.
-     */
-    private static String castType(@Nullable ExpressionType<?> type) {
-        if (!(type instanceof ClassExpressionType<?> classType)) {
-            throw new IllegalArgumentException("CAST needs a Java type: " + type);
-        }
-        DataType dataType = DataType.forType(ReflectionUtils.getWrapperType(classType.getJavaType()));
-        return switch (dataType) {
-            // Oracle needs the length of a string
-            case STRING -> "VARCHAR2(4000)";
-            case CHARACTER -> "CHAR(1)";
-            case BIGDECIMAL, BOOLEAN, BYTE, DATE, DOUBLE, DURATION, FLOAT, INTEGER, LONG, PERIOD, SHORT, TIME, TIMESTAMP, UUID ->
-                new SqlColumnMapping("cast", dataType, SqlDbType.BLOB).getSqlType(Dialect.ORACLE).trim();
-            // CAST has no large object, JSON or array target
-            default -> throw new IllegalArgumentException("CAST has no Oracle type for " + classType.getJavaType().getName());
-        };
-    }
-
-    private static String alias(String name) {
-        return "\"" + name.replace("\"", "\"\"") + "\"";
-    }
-
-    private static String literal(@Nullable Object value) {
-        if (value == null) {
-            return "NULL";
-        }
-        if (value instanceof Number) {
-            return value.toString();
-        }
-        if (value instanceof Boolean b) {
-            return b ? "TRUE" : "FALSE";
-        }
-        if (value instanceof Enum<?> e) {
-            return "'" + e.name().replace("'", "''") + "'";
-        }
-        return "'" + value.toString().replace("'", "''") + "'";
-    }
-
-    /**
      * A parameter of a query.
      *
      * @param parameter    The parameter
@@ -969,6 +922,10 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
          * The relationships of the root node that must be absent.
          */
         final List<Association> absent = new ArrayList<>();
+        /**
+         * The expressions the rows are sorted on, outside GRAPH_TABLE.
+         */
+        final List<String> orderExpressions = new ArrayList<>();
         /**
          * Starts the names of the columns added by {@link #ref(String)}, which differ between a query and its subqueries.
          */
@@ -1075,6 +1032,7 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
                 column(property(variable, identity), variable + SEPARATOR + GraphEntities.propertyName(identity));
             }
             column(literal(GraphEntities.primaryLabel(nodeEntity)), variable + SEPARATOR + LABEL_COLUMN);
+            versionColumn(variable, nodeEntity);
             for (PersistentProperty property : nodeEntity.getPersistentProperties()) {
                 if (property.getAnnotationMetadata().hasAnnotation(DynamicRelationships.class)) {
                     throw new UnsupportedOperationException("Dynamic relationships are not supported for Oracle property graphs: " + nodeEntity.getName());
@@ -1104,10 +1062,22 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
             if (identity != null) {
                 column(property(variable, identity), variable + SEPARATOR + ID_COLUMN);
             }
+            versionColumn(variable, relationshipEntity);
             for (PersistentProperty property : relationshipEntity.getPersistentProperties()) {
                 if (!(property instanceof Association)) {
                     column(property(variable, property), variable + SEPARATOR + GraphEntities.propertyName(property));
                 }
+            }
+        }
+
+        /**
+         * The persistent properties leave out the {@code @Version} property, which a read needs for the optimistic
+         * locking of the next write.
+         */
+        private void versionColumn(String variable, PersistentEntity graphEntity) {
+            if (graphEntity.hasVersion()) {
+                PersistentProperty version = graphEntity.getVersion();
+                column(property(variable, version), variable + SEPARATOR + GraphEntities.propertyName(version));
             }
         }
 
@@ -1334,6 +1304,7 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
                 case CONCAT -> " || ";
                 case PROD -> " * ";
                 case QUOT -> " / ";
+                case DIFF -> " - ";
                 default -> throw new UnsupportedOperationException("Unsupported binary expression: " + binaryExpression.getType());
             });
             appendExpression(binaryExpression.getRight(), bound);
@@ -1367,7 +1338,7 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
 
         @Override
         public void visit(FunctionExpression<?> functionExpression) {
-            out.append(functionExpression.getName()).append('(');
+            out.append(functionName(functionExpression.getName())).append('(');
             Iterator<Expression<?>> iterator = functionExpression.getExpressions().iterator();
             while (iterator.hasNext()) {
                 appendExpression(iterator.next(), bound);
@@ -1519,6 +1490,11 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
 
         @Override
         public void visitIn(Expression<?> expression, Collection<?> values, boolean negated) {
+            if (values.isEmpty()) {
+                // IN () is not SQL: nothing is in an empty list
+                out.append(negated ? "1 = 1" : "1 = 0");
+                return;
+            }
             io.micronaut.data.model.PersistentPropertyPath path = propertyPathOf(expression);
             appendExpression(expression);
             out.append(negated ? " NOT IN (" : " IN (");
@@ -1555,6 +1531,10 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
             }
         }
 
+        /**
+         * Matches the start, end or middle of a string. The value is a string rather than a pattern, as it is for the
+         * STARTS WITH, ENDS WITH and CONTAINS of Cypher, so its wildcards and escape character are escaped.
+         */
         private void like(Expression<?> left, Expression<?> right, boolean ignoreCase, String prefix, String suffix) {
             io.micronaut.data.model.PersistentPropertyPath path = propertyPathOf(left);
             if (ignoreCase) {
@@ -1568,11 +1548,14 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
             if (ignoreCase) {
                 out.append(LOWER);
             }
+            out.append("REPLACE(REPLACE(REPLACE(");
             appendExpression(right, path);
+            out.append(", '").append(ESCAPE).append("', '").append(ESCAPE).append(ESCAPE).append("'), '%', '")
+                .append(ESCAPE).append("%'), '_', '").append(ESCAPE).append("_')");
             if (ignoreCase) {
                 out.append(')');
             }
-            out.append(suffix);
+            out.append(suffix).append(" ESCAPE '").append(ESCAPE).append('\'');
         }
 
         @Override
@@ -1639,13 +1622,23 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
 
         @Override
         public void visitInBetween(Expression<?> value, Expression<?> from, Expression<?> to, boolean negated) {
+            io.micronaut.data.model.PersistentPropertyPath path = propertyPathOf(value);
+            if (path == null) {
+                path = propertyPathOf(from);
+            }
+            if (path == null) {
+                path = propertyPathOf(to);
+            }
+            // The value is rendered once, so a parameter is bound once
             if (negated) {
                 out.append("NOT ");
             }
             out.append('(');
-            comparison(value, " >= ", from, false);
+            appendExpression(value, path);
+            out.append(" BETWEEN ");
+            appendExpression(from, path);
             out.append(AND);
-            comparison(value, " <= ", to, false);
+            appendExpression(to, path);
             out.append(')');
         }
 
@@ -1700,13 +1693,24 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
         @Override
         public void visitIsTrue(Expression<?> expression) {
             appendExpression(expression);
-            out.append(" = TRUE");
+            out.append(booleanTest(expression, true));
         }
 
         @Override
         public void visitIsFalse(Expression<?> expression) {
             appendExpression(expression);
-            out.append(" = FALSE");
+            out.append(booleanTest(expression, false));
+        }
+
+        /**
+         * Schema generation stores a boolean property as NUMBER(1), which Micronaut Data JDBC compares with 1 and 0 on
+         * an Oracle database of an unknown version. A schemaless property is read from JSON as a BOOLEAN.
+         */
+        private static String booleanTest(Expression<?> expression, boolean value) {
+            if (expression instanceof DynamicPropertyExpression<?, ?>) {
+                return value ? " = TRUE" : " = FALSE";
+            }
+            return value ? " = 1" : " = 0";
         }
 
         @Override
@@ -1729,12 +1733,28 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
 
         @Override
         public void visit(LikePredicate likePredicate) {
+            io.micronaut.data.model.PersistentPropertyPath path = propertyPathOf(likePredicate.getExpression());
+            boolean ignoreCase = likePredicate.isCaseInsensitive();
             if (likePredicate.isNegated()) {
-                out.append("NOT ");
+                out.append("NOT (");
             }
-            appendExpression(likePredicate.getExpression());
-            out.append(" LIKE ");
-            appendExpression(likePredicate.getPattern(), propertyPathOf(likePredicate.getExpression()));
+            if (ignoreCase) {
+                out.append(LOWER);
+            }
+            appendExpression(likePredicate.getExpression(), path);
+            out.append(ignoreCase ? ") LIKE " + LOWER : " LIKE ");
+            appendExpression(likePredicate.getPattern(), path);
+            if (ignoreCase) {
+                out.append(')');
+            }
+            Expression<Character> escapeChar = likePredicate.getEscapeChar();
+            if (escapeChar != null) {
+                out.append(" ESCAPE ");
+                appendExpression(escapeChar);
+            }
+            if (likePredicate.isNegated()) {
+                out.append(')');
+            }
         }
 
         @Override

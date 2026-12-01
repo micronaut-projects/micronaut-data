@@ -57,6 +57,11 @@ public final class OracleGraphRows {
      */
     private static final Set<String> HIDDEN_ATTRIBUTES = ConcurrentHashMap.newKeySet();
     private static final Pattern NOT_IN = Pattern.compile("(?i)\\bNOT\\s+IN\\s*\\(\\s*$");
+    private static final Pattern IN = Pattern.compile("(?i)\\bIN\\s*\\(\\s*$");
+    /**
+     * The most expressions Oracle accepts in a list (ORA-01795).
+     */
+    private static final int MAX_LIST_SIZE = 1000;
 
     private OracleGraphRows() {
     }
@@ -83,14 +88,14 @@ public final class OracleGraphRows {
                 if (!values.hasNext()) {
                     throw new IllegalStateException("The query has more parameters than values: " + query);
                 }
-                appendParameter(sb, flattened, values.next());
+                appendParameter(sb, flattened, values.next(), closesList(masked, i + 1));
                 i++;
             } else if (nameEnd > 0) {
                 String name = masked.substring(i + 1, nameEnd);
                 if (!parameters.containsKey(name)) {
                     throw new IllegalStateException("The query has the parameter $" + name + " without a value: " + query);
                 }
-                appendParameter(sb, flattened, parameters.get(name));
+                appendParameter(sb, flattened, parameters.get(name), closesList(masked, nameEnd));
                 i = nameEnd;
             } else {
                 sb.append(query.charAt(i));
@@ -119,21 +124,48 @@ public final class OracleGraphRows {
         return Character.isLetterOrDigit(c) || c == '_' || c == '$';
     }
 
-    private static void appendParameter(StringBuilder sb, List<Object> flattened, @Nullable Object value) {
+    /**
+     * Whether a parameter is the last item of a list: the next character that is not a space closes it.
+     */
+    private static boolean closesList(String masked, int from) {
+        int i = from;
+        while (i < masked.length() && Character.isWhitespace(masked.charAt(i))) {
+            i++;
+        }
+        return i < masked.length() && masked.charAt(i) == ')';
+    }
+
+    private static void appendParameter(StringBuilder sb, List<Object> flattened, @Nullable Object value, boolean closesList) {
         if (!(value instanceof Collection<?> collection)) {
             sb.append('?');
             flattened.add(value);
         } else if (collection.isEmpty()) {
-            if (NOT_IN.matcher(sb).find()) {
-                // NOT IN (NULL) is never true, where a NOT IN of nothing should match every row
-                throw new IllegalArgumentException("An empty collection cannot be bound to NOT IN on Oracle property graphs: " + sb);
-            }
-            sb.append("NULL");
+            appendEmpty(sb, closesList);
+        } else if (collection.size() > MAX_LIST_SIZE) {
+            throw new IllegalArgumentException("A collection of " + collection.size() + " values cannot be bound to an Oracle property graph query: "
+                + "Oracle accepts at most " + MAX_LIST_SIZE + " expressions in a list (ORA-01795)");
         } else {
             for (int j = 0; j < collection.size(); j++) {
                 sb.append(j == 0 ? "?" : ", ?");
             }
             flattened.addAll(collection);
+        }
+    }
+
+    /**
+     * An empty collection is a list with nothing in it. {@code x IN (NULL)} is unknown rather than false, so the
+     * NOT of a compiled {@code NOT (x IN (?))} would drop every row: the sole item of an IN list is closed with a
+     * false condition, which makes the test false and its negation true.
+     */
+    private static void appendEmpty(StringBuilder sb, boolean closesList) {
+        if (NOT_IN.matcher(sb).find()) {
+            // NOT IN (NULL) is never true, where a NOT IN of nothing should match every row; the expression before
+            // NOT IN is not known here, so it cannot be rewritten
+            throw new IllegalArgumentException("An empty collection cannot be bound to NOT IN on Oracle property graphs, write NOT (x IN (...)) instead: " + sb);
+        }
+        sb.append("NULL");
+        if (closesList && IN.matcher(sb.substring(0, sb.length() - "NULL".length())).find()) {
+            sb.append(") AND (1 = 0");
         }
     }
 
@@ -202,10 +234,12 @@ public final class OracleGraphRows {
             }
         }
         for (Map<String, @Nullable Object> fields : groups.values()) {
-            if (fields.get(OracleGraphQueryBuilder.FORWARD_COLUMN) instanceof Number forward && forward.intValue() == 0) {
+            GraphNode start = nodes.get("s");
+            GraphNode end = nodes.get("t");
+            if (fields.get(OracleGraphQueryBuilder.FORWARD_COLUMN) instanceof Number forward && forward.intValue() == 0
+                && start != null && end != null) {
                 // An undirected edge matched from its destination: s and t stand for the source and destination below
-                GraphNode start = nodes.get("s");
-                nodes.put("s", nodes.get("t"));
+                nodes.put("s", end);
                 nodes.put("t", start);
             }
         }

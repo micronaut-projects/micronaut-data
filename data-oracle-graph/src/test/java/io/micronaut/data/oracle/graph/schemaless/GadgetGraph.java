@@ -10,4 +10,8 @@ import java.util.List;
 public interface GadgetGraph extends CrudRepository<Gadget, String>, JpaSpecificationExecutor<Gadget> {
 
     List<Gadget> findByPriceGreaterThanOrderByName(int price);
+
+    Gadget insertReturning(Gadget gadget);
+
+    Gadget updateReturning(Gadget gadget);
 }
