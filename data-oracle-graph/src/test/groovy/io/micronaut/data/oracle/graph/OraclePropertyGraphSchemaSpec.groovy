@@ -127,7 +127,7 @@ class OraclePropertyGraphSchemaSpec extends Specification {
         then:
         def e = thrown(IllegalStateException)
         e.message.contains("needs Oracle Database 23.4 or later")
-        e.message.contains("[23.3.0]")
+        e.message.contains("the database version (configured or detected) is [23.3.0]")
     }
 
     private void sql(String... statements) {

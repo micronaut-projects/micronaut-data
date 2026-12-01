@@ -158,7 +158,8 @@ public final class OraclePropertyGraphMapping {
      */
     public static EdgeTable edgeTable(PersistentEntity owner, Association association, PersistentEntity target, String table, boolean relationshipEntity) {
         // A relationship pointing at its owner is stored as an edge from the target to the owner
-        boolean incoming = GraphEntities.direction(association) == Direction.INCOMING;
+        Direction direction = GraphEntities.direction(association);
+        boolean incoming = direction == Direction.INCOMING;
         return new EdgeTable(
             table,
             GraphEntities.relationshipType(association),
@@ -166,7 +167,8 @@ public final class OraclePropertyGraphMapping {
             incoming ? owner : target,
             owner.getName() + "." + association.getName(),
             relationshipEntity,
-            incoming
+            incoming,
+            direction == Direction.UNDIRECTED
         );
     }
 
@@ -197,18 +199,17 @@ public final class OraclePropertyGraphMapping {
     private static <E> boolean isNew(List<E> merged, Function<E, EdgeTable> edgeTable, EdgeTable edge) {
         for (E existingEdge : merged) {
             EdgeTable existing = edgeTable.apply(existingEdge);
-            boolean sameEnds = existing.label().equals(edge.label())
-                && existing.source().getName().equals(edge.source().getName())
-                && existing.destination().getName().equals(edge.destination().getName());
+            boolean sameRelationship = existing.label().equals(edge.label())
+                && (sameEnds(existing, edge, false) || (existing.undirected() && edge.undirected() && sameEnds(existing, edge, true)));
             if (existing.table().equals(edge.table())) {
                 // Nothing in a row says which of the two relationships it belongs to
-                if (!sameEnds) {
+                if (!sameRelationship) {
                     throw new IllegalStateException("Relationships [" + existing.declaredBy() + "] and [" + edge.declaredBy() + "] both map to the edge table "
                         + edge.table() + ", which can only hold one relationship type between one pair of nodes: use a relationship entity for each of them");
                 }
                 return false;
             }
-            if (sameEnds) {
+            if (sameRelationship) {
                 if (existing.relationshipEntity() && edge.relationshipEntity()) {
                     throw new IllegalStateException("Relationships [" + existing.declaredBy() + "] and [" + edge.declaredBy() + "] are the two sides of one relationship with the edge tables "
                         + existing.table() + " and " + edge.table() + ": declare the relationship entity on one side only");
@@ -217,6 +218,17 @@ public final class OraclePropertyGraphMapping {
             }
         }
         return true;
+    }
+
+    /**
+     * Whether two edges join the same nodes. The two sides of an undirected relationship, declared on both of its
+     * nodes, leave from either: their edges are matched in both directions, so one edge table holds both.
+     */
+    private static boolean sameEnds(EdgeTable existing, EdgeTable edge, boolean reversed) {
+        PersistentEntity source = reversed ? edge.destination() : edge.source();
+        PersistentEntity destination = reversed ? edge.source() : edge.destination();
+        return existing.source().getName().equals(source.getName())
+            && existing.destination().getName().equals(destination.getName());
     }
 
     /**
@@ -287,6 +299,7 @@ public final class OraclePropertyGraphMapping {
      * @param declaredBy         The relationship, as the owner and property name
      * @param relationshipEntity Whether the table is that of a relationship entity
      * @param incoming           Whether the relationship points at the node declaring it
+     * @param undirected         Whether the relationship is matched in either direction
      */
     public record EdgeTable(String table,
                             String label,
@@ -294,6 +307,7 @@ public final class OraclePropertyGraphMapping {
                             PersistentEntity destination,
                             String declaredBy,
                             boolean relationshipEntity,
-                            boolean incoming) {
+                            boolean incoming,
+                            boolean undirected) {
     }
 }
