@@ -62,6 +62,10 @@ final class MongoSearchStages {
      */
     static final Map<String, Object> FUSED_SCORE = Map.of(META, "score");
     /**
+     * The temporary field holding the fused score of a hybrid search that orders by the score without selecting it.
+     */
+    static final String FUSED_SCORE_FIELD = "__micronaut_fused_score";
+    /**
      * The most {@code numCandidates}, and so the largest {@code limit}, MongoDB accepts in a {@code $vectorSearch}.
      */
     static final int MAX_VECTOR_CANDIDATES = 10000;
@@ -90,7 +94,8 @@ final class MongoSearchStages {
      */
     static Map<String, Object> vectorSearchStage(Map<String, Object> stage, int limit) {
         Map<String, Object> vectorSearch = new LinkedHashMap<>(stage);
-        vectorSearch.put("numCandidates", Math.min(MAX_VECTOR_CANDIDATES, Math.max(limit * 10, DEFAULT_VECTOR_CANDIDATES)));
+        // ten times the limit as a long, which cannot overflow
+        vectorSearch.put("numCandidates", (int) Math.min(MAX_VECTOR_CANDIDATES, Math.max(limit * 10L, DEFAULT_VECTOR_CANDIDATES)));
         vectorSearch.put(LIMIT, limit);
         return vectorSearch;
     }
@@ -273,6 +278,14 @@ final class MongoSearchStages {
      */
     record RankFusion(double textWeight, double vectorWeight, int candidates) {
 
+        RankFusion {
+            if (candidates < 1 || candidates > MAX_VECTOR_CANDIDATES) {
+                // the $vectorSearch pipeline is limited to the candidates, which cannot exceed its numCandidates
+                throw new IllegalArgumentException("A MongoDB hybrid search fuses between 1 and " + MAX_VECTOR_CANDIDATES
+                    + " candidates of each ranking, got: " + candidates);
+            }
+        }
+
         /**
          * @param textWeight The literal weight of the text ranking
          * @param vectorWeight The literal weight of the vector ranking
@@ -280,7 +293,10 @@ final class MongoSearchStages {
          * @return The fusion of a {@code mn_hybrid_score} function's literal arguments
          */
         static RankFusion of(Expression<?> textWeight, Expression<?> vectorWeight, Expression<?> candidates) {
-            return new RankFusion(literalNumber(textWeight).doubleValue(), literalNumber(vectorWeight).doubleValue(), literalNumber(candidates).intValue());
+            // clamped rather than narrowed, so a long out of the int range is rejected instead of wrapping around
+            long window = literalNumber(candidates).longValue();
+            int clamped = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, window));
+            return new RankFusion(literalNumber(textWeight).doubleValue(), literalNumber(vectorWeight).doubleValue(), clamped);
         }
 
         private static Number literalNumber(Expression<?> expression) {

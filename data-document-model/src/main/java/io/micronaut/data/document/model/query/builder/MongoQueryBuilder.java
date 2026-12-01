@@ -149,6 +149,8 @@ public final class MongoQueryBuilder implements QueryBuilder {
     private static final String DEFAULT_VECTOR_INDEX = "vector";
     private static final int DEFAULT_VECTOR_LIMIT = 100;
     private static final String ADD_FIELDS = "$addFields";
+    private static final String COUNT_STAGE = "$count";
+    private static final String PROJECT_STAGE = "$project";
     private static final String MATCH = "$match";
     private static final String EXPR = "$expr";
     private static final String TEXT = "$text";
@@ -194,6 +196,18 @@ public final class MongoQueryBuilder implements QueryBuilder {
                 pipeline.add(0, Map.of(MATCH, Map.of(TEXT, text)));
             }
         }
+        // Resolved ahead of the first stages: ordering by a vector or hybrid score registers the
+        // $vectorSearch or $rankFusion stage the pipeline starts with
+        SortStages sortStages = prepareSort(selectQueryDefinition.order(), queryState);
+        if (pipeline.isEmpty() && predicateObj.isEmpty() && addFieldsObj.isEmpty() && group.isEmpty() && projectionObj.isEmpty()
+            && sortStages == null && isPureSearchCount(annotationMetadata, selectQueryDefinition, queryState, countObj)) {
+            // $searchMeta counts the hits in the search index instead of streaming every matched document into a $count
+            Map<String, Object> searchMeta = new LinkedHashMap<>(buildSearchStage(queryState));
+            searchMeta.put("count", Map.of("type", "total"));
+            pipeline.add(Map.of("$searchMeta", searchMeta));
+            pipeline.add(Map.of(PROJECT_STAGE, Map.of(String.valueOf(countObj.get(COUNT_STAGE)), "$count.total")));
+            return QueryResult.of(render(pipeline, predicateObj), queryState.getParameterBindings());
+        }
         MongoSearchStages.RankFusion hybrid = queryState.hybrid;
         if (hybrid != null) {
             appendRankFusionStages(queryState, hybrid, pipeline);
@@ -216,10 +230,24 @@ public final class MongoQueryBuilder implements QueryBuilder {
             pipeline.add(countObj);
         }
         // Order should be before project as it can remove fields that are needed for ordering
-        appendSort(annotationMetadata, selectQueryDefinition.order(), queryState, pipeline);
+        appendSort(annotationMetadata, sortStages, pipeline);
         appendProjection(annotationMetadata, projectionObj, pipeline);
         appendSkipAndLimit(selectQueryDefinition, pipeline);
         return QueryResult.of(render(pipeline, predicateObj), queryState.getParameterBindings());
+    }
+
+    /**
+     * Whether the query only counts the hits of a search predicate: no other condition, no score threshold,
+     * vector or hybrid score, window or custom stage, so the count of the search index is the count of the query.
+     */
+    private static boolean isPureSearchCount(AnnotationMetadata annotationMetadata, SelectQueryDefinition selectQueryDefinition,
+                                             QueryState queryState, Map<String, Object> countObj) {
+        return countObj.size() == 1 && countObj.get(COUNT_STAGE) != null
+            && queryState.searchOperator != null
+            && queryState.vectorSearch == null && queryState.hybrid == null
+            && queryState.searchScoreFields.isEmpty() && queryState.highlights.isEmpty()
+            && selectQueryDefinition.offset() <= 0 && selectQueryDefinition.limit() == -1
+            && !annotationMetadata.hasAnnotation(MongoAnnotations.SORT) && !annotationMetadata.hasAnnotation(MongoAnnotations.PROJECTION);
     }
 
     /** Adds the {@code $rankFusion} stage of a hybrid search and the fused score it ranks by. */
@@ -227,10 +255,20 @@ public final class MongoQueryBuilder implements QueryBuilder {
         if (!pipeline.isEmpty()) {
             throw new UnsupportedOperationException("MongoDB $rankFusion must be the first stage of the aggregation, so a hybrid search cannot be combined with joins.");
         }
+        if (queryState.searchOperator == null) {
+            throw new UnsupportedOperationException("A MongoDB hybrid score fuses the ranking of a search predicate: the query needs a text match on the searched fields.");
+        }
         pipeline.add(MongoSearchStages.rankFusionStage(buildSearchStage(queryState), Objects.requireNonNull(queryState.vectorSearch), hybrid));
-        pipeline.add(Map.of(ADD_FIELDS, MongoSearchStages.scoreFields(queryState.hybridScoreFields, MongoSearchStages.FUSED_SCORE)));
         // a hit of one ranking whose weight is zero scores nothing and is not a hit
-        pipeline.add(Map.of(MATCH, Map.of(queryState.hybridScoreFields.iterator().next(), Map.of("$gt", 0))));
+        if (queryState.hybridScoreFields.isEmpty()) {
+            // the score is only ordered by, so it is tested in a field of its own
+            pipeline.add(Map.of(ADD_FIELDS, Map.of(MongoSearchStages.FUSED_SCORE_FIELD, MongoSearchStages.FUSED_SCORE)));
+            pipeline.add(Map.of(MATCH, Map.of(MongoSearchStages.FUSED_SCORE_FIELD, Map.of("$gt", 0))));
+            pipeline.add(Map.of("$unset", List.of(MongoSearchStages.FUSED_SCORE_FIELD)));
+        } else {
+            pipeline.add(Map.of(ADD_FIELDS, MongoSearchStages.scoreFields(queryState.hybridScoreFields, MongoSearchStages.FUSED_SCORE)));
+            pipeline.add(Map.of(MATCH, Map.of(queryState.hybridScoreFields.iterator().next(), Map.of("$gt", 0))));
+        }
     }
 
     /** Adds the {@code $vectorSearch} stage of a vector predicate or ordering, sized for the query's window, with its distance as a field. */
@@ -244,12 +282,13 @@ public final class MongoQueryBuilder implements QueryBuilder {
         if (!pipeline.isEmpty()) {
             throw new UnsupportedOperationException("MongoDB $vectorSearch must be the first stage of the aggregation, so a vector predicate cannot be combined with joins.");
         }
-        int limit = selectQueryDefinition.limit() > 0 ? selectQueryDefinition.limit() + Math.max(selectQueryDefinition.offset(), 0) : DEFAULT_VECTOR_LIMIT;
+        // a long, so a large offset cannot wrap around to a small limit
+        long limit = selectQueryDefinition.limit() > 0 ? (long) selectQueryDefinition.limit() + Math.max(selectQueryDefinition.offset(), 0) : DEFAULT_VECTOR_LIMIT;
         if (limit > MongoSearchStages.MAX_VECTOR_CANDIDATES) {
             // the limit cannot exceed numCandidates, which MongoDB caps at 10000
             throw new UnsupportedOperationException("A MongoDB vector search returns at most " + MongoSearchStages.MAX_VECTOR_CANDIDATES + " neighbours; the query asks for " + limit);
         }
-        pipeline.add(Map.of(VECTOR_SEARCH_STAGE, MongoSearchStages.vectorSearchStage(queryState.vectorSearch, limit)));
+        pipeline.add(Map.of(VECTOR_SEARCH_STAGE, MongoSearchStages.vectorSearchStage(queryState.vectorSearch, (int) limit)));
         if (!queryState.vectorScoreFields.isEmpty()) {
             // The distance is only available as metadata of the $vectorSearch stage
             pipeline.add(Map.of(ADD_FIELDS, MongoSearchStages.scoreFields(queryState.vectorScoreFields, MongoSearchStages.vectorDistance(queryState.getEntity()))));
@@ -264,6 +303,11 @@ public final class MongoQueryBuilder implements QueryBuilder {
         if (queryState.searchOperator != null) {
             throw new UnsupportedOperationException("A MongoDB Search predicate cannot select the documents of " + operation
                 + ": $search is an aggregation stage and a filter cannot hold it. Find the entities first and delete or update them by id.");
+        }
+        if (queryState.vectorSearch != null) {
+            // the filter would test a distance field only the $vectorSearch stage adds
+            throw new UnsupportedOperationException("A MongoDB vector predicate cannot select the documents of " + operation
+                + ": $vectorSearch is an aggregation stage and a filter cannot hold it. Find the entities first and delete or update them by id.");
         }
     }
 
@@ -293,17 +337,13 @@ public final class MongoQueryBuilder implements QueryBuilder {
      * Adds the {@code $sort} stage, with the computed fields and null ranks it sorts on defined before it
      * and removed after it, or the repository's custom sort.
      */
-    private void appendSort(AnnotationMetadata annotationMetadata, List<Order> orders, QueryState queryState, List<Map<String, Object>> pipeline) {
-        if (orders.isEmpty()) {
+    private void appendSort(AnnotationMetadata annotationMetadata, @Nullable SortStages stages, List<Map<String, Object>> pipeline) {
+        if (stages == null) {
             String customSort = annotationMetadata.stringValue(MongoAnnotations.SORT).orElse(null);
             if (customSort != null) {
                 pipeline.add(Map.of("$sort", new MongoPipelineJson.RawJsonValue(customSort)));
             }
             return;
-        }
-        SortStages stages = new SortStages();
-        for (Order order : orders) {
-            appendOrder(order, stages, queryState);
         }
         if (!stages.computedFields.isEmpty() && !stages.nullRanksOverComputedFields) {
             // Nothing ranks a computed field, so one stage can define them all
@@ -323,6 +363,22 @@ public final class MongoQueryBuilder implements QueryBuilder {
         if (!temporaryFields.isEmpty()) {
             pipeline.add(Map.of("$unset", temporaryFields));
         }
+    }
+
+    /**
+     * Resolves the orders into the fields and the document of the {@code $sort} stage.
+     *
+     * @return The sort, or {@code null} when the query has no orders
+     */
+    private @Nullable SortStages prepareSort(List<Order> orders, QueryState queryState) {
+        if (orders.isEmpty()) {
+            return null;
+        }
+        SortStages stages = new SortStages();
+        for (Order order : orders) {
+            appendOrder(order, stages, queryState);
+        }
+        return stages;
     }
 
     /** Adds one order to the sort: a property, or a computed field, with its null rank when one is asked for. */
@@ -349,11 +405,11 @@ public final class MongoQueryBuilder implements QueryBuilder {
     /** Adds the {@code $project} stage of the projection, or the repository's custom projection. */
     private static void appendProjection(AnnotationMetadata annotationMetadata, Map<String, Object> projectionObj, List<Map<String, Object>> pipeline) {
         if (!projectionObj.isEmpty()) {
-            pipeline.add(Map.of("$project", projectionObj));
+            pipeline.add(Map.of(PROJECT_STAGE, projectionObj));
         } else {
             String customProjection = annotationMetadata.stringValue(MongoAnnotations.PROJECTION).orElse(null);
             if (customProjection != null) {
-                pipeline.add(Map.of("$project", new MongoPipelineJson.RawJsonValue(customProjection)));
+                pipeline.add(Map.of(PROJECT_STAGE, new MongoPipelineJson.RawJsonValue(customProjection)));
             }
         }
     }
@@ -1058,10 +1114,11 @@ public final class MongoQueryBuilder implements QueryBuilder {
     }
 
     /**
-     * MongoDB {@code $text} matches whole stemmed words over the whole text index, scores without
-     * query-time boosts and returns no highlights. MongoDB Search ({@code $search}), used for an
-     * entity with a {@code @MongoSearchIndex}, supports everything but query-time boosts and a
-     * per-document language.
+     * The same capabilities the runtime {@code MongoSearchCapabilities} reports. MongoDB {@code $text}
+     * matches whole stemmed words or a phrase over the whole text index, scores without query-time boosts
+     * or a score threshold, returns no highlights and has no vector or hybrid search; it takes a query-time
+     * language. MongoDB Search ({@code $search}), used for an entity with a {@code @MongoSearchIndex},
+     * supports everything but a query-time language, as its analyzer is fixed per index.
      *
      * @param entity     The entity
      * @param capability The capability
@@ -1070,12 +1127,10 @@ public final class MongoQueryBuilder implements QueryBuilder {
     @Override
     public boolean supportsSearchCapability(PersistentEntity entity, SearchCapability capability) {
         if (usesSearchIndex(entity)) {
-            return capability != SearchCapability.BOOST && capability != SearchCapability.LANGUAGE_OVERRIDE;
+            return capability != SearchCapability.LANGUAGE_OVERRIDE;
         }
-        return switch (capability) {
-            case PREFIX, FUZZY, FIELD_SCOPE, BOOST, HIGHLIGHT -> false;
-            default -> true;
-        };
+        // the capabilities MongoSearchCapabilities reports for a $text entity
+        return capability == SearchCapability.PHRASE || capability == SearchCapability.LANGUAGE_OVERRIDE;
     }
 
     @Override
@@ -2024,13 +2079,13 @@ public final class MongoQueryBuilder implements QueryBuilder {
                 case COUNT -> {
                     // before adding support for count distinct in https://github.com/micronaut-projects/micronaut-data/issues/2695
                     // it was producing the same query as this, same as count basically
-                    countObj.put("$count", "result");
+                    countObj.put(COUNT_STAGE, "result");
                 }
                 case COUNT_DISTINCT -> {
                     if (expression instanceof PersistentEntityRoot) {
                         // before adding support for count distinct in https://github.com/micronaut-projects/micronaut-data/issues/2695
                         // it was producing the same query as this, same as count basically
-                        countObj.put("$count", "result");
+                        countObj.put(COUNT_STAGE, "result");
                     } else if (expression instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?>) {
                         throw new UnsupportedOperationException("Count distinct against property is not supported by Micronaut Data MongoDB.");
                     } else {
