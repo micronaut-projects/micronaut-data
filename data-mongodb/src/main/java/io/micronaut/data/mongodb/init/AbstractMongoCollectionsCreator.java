@@ -77,6 +77,8 @@ public class AbstractMongoCollectionsCreator<Dtbs> {
     // CommandNotFound, CommandNotSupported, SearchNotEnabled, "only allowed on MongoDB Atlas" and the unrecognized
     // $listSearchIndexes stage of a server before 6.0.7: a deployment without MongoDB Search
     private static final Set<Integer> SEARCH_UNAVAILABLE_CODES = Set.of(59, 115, 31082, 6047401, 40324);
+    // IndexAlreadyExists: a search index of that name was created between the check and the creation
+    private static final int INDEX_ALREADY_EXISTS = 68;
     // the languages MongoDB Search has a lucene.<language> analyzer for
     private static final Set<String> LANGUAGE_ANALYZERS = Set.of("arabic", "armenian", "basque", "bengali", "brazilian", "bulgarian",
         "catalan", "chinese", "cjk", "czech", "danish", "dutch", "english", "finnish", "french", "galician", "german", "greek", "hindi",
@@ -195,6 +197,11 @@ public class AbstractMongoCollectionsCreator<Dtbs> {
             }
             databaseOperations.createSearchIndex(database, collection, searchIndex);
         } catch (MongoCommandException e) {
+            if (isIndexAlreadyExists(e)) {
+                // another instance starting at the same time created it after the check
+                LOG.debug("Search index: {} on collection: {} was created concurrently", searchIndex.name(), collection);
+                return;
+            }
             if (!SEARCH_UNAVAILABLE_CODES.contains(e.getErrorCode())) {
                 // an invalid definition, such as an unknown analyzer, must not leave the application without its index
                 throw e;
@@ -224,6 +231,10 @@ public class AbstractMongoCollectionsCreator<Dtbs> {
             }
             databaseOperations.createVectorIndex(database, collection, vectorIndex);
         } catch (MongoCommandException e) {
+            if (isIndexAlreadyExists(e)) {
+                LOG.debug("Vector search index: {} on collection: {} was created concurrently", vectorIndex.name(), collection);
+                return;
+            }
             if (!SEARCH_UNAVAILABLE_CODES.contains(e.getErrorCode())) {
                 // an invalid definition, such as a dimension Atlas rejects, must not leave the application without its index
                 throw e;
@@ -381,6 +392,14 @@ public class AbstractMongoCollectionsCreator<Dtbs> {
     static boolean isTextIndex(Document index) {
         Object key = index.get("key");
         return key instanceof Document keyDocument && keyDocument.containsKey("_fts");
+    }
+
+    /**
+     * @param e The failure of a search index creation
+     * @return Whether the index exists, created by another instance after this one checked
+     */
+    static boolean isIndexAlreadyExists(MongoCommandException e) {
+        return e.getErrorCode() == INDEX_ALREADY_EXISTS;
     }
 
     private static String persistedFieldName(PersistentProperty property) {

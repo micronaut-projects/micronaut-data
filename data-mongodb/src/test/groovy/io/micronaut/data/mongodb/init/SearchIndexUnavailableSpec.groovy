@@ -52,6 +52,34 @@ class SearchIndexUnavailableSpec extends Specification {
         e.errorCode == 8
     }
 
+    void "a search index another instance created after the check is taken as created"() {
+        given:
+        def creator = new AbstractMongoCollectionsCreator<Object>()
+        def operations = Mock(AbstractMongoCollectionsCreator.DatabaseOperations)
+
+        when:
+        creator.createSearchIndex(operations, "db", "book", DEFINITION)
+
+        then: "68 is IndexAlreadyExists"
+        1 * operations.listSearchIndexNames("db", "book") >> Set.of()
+        1 * operations.createSearchIndex("db", "book", DEFINITION) >> { throw commandException(68) }
+        noExceptionThrown()
+    }
+
+    void "a vector index another instance created after the check is taken as created"() {
+        given:
+        def creator = new AbstractMongoCollectionsCreator<Object>()
+        def operations = Mock(AbstractMongoCollectionsCreator.DatabaseOperations)
+
+        when:
+        creator.createVectorIndex(operations, "db", "article", VECTOR)
+
+        then:
+        1 * operations.findSearchIndex("db", "article", "vector") >> null
+        1 * operations.createVectorIndex("db", "article", VECTOR) >> { throw commandException(68) }
+        noExceptionThrown()
+    }
+
     private static final AbstractMongoCollectionsCreator.VectorIndexDefinition VECTOR =
             new AbstractMongoCollectionsCreator.VectorIndexDefinition("vector", "cosine", [embedding: 3])
 

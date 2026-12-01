@@ -42,22 +42,25 @@ final class MongoPipelineJson {
 
     private static void appendMap(StringBuilder sb, Map<String, Object> map) {
         sb.append("{");
-        for (Iterator<Map.Entry<String, Object>> iterator = map.entrySet().iterator(); iterator.hasNext(); ) {
-            Map.Entry<String, Object> e = iterator.next();
-            String key = e.getKey();
+        boolean first = true;
+        for (Map.Entry<String, Object> e : map.entrySet()) {
             Object value = e.getValue();
-            if (!skipValue(value)) {
-                if (shouldEscapeKey(key)) {
-                    sb.append("'").append(key).append("'");
-                } else {
-                    sb.append(key);
-                }
-                sb.append(":");
-                append(sb, value);
-                if (iterator.hasNext()) {
-                    sb.append(",");
-                }
+            if (skipValue(value)) {
+                continue;
             }
+            if (!first) {
+                // written ahead of an entry, so a last entry that is left out leaves no dangling comma
+                sb.append(",");
+            }
+            first = false;
+            String key = e.getKey();
+            if (shouldEscapeKey(key)) {
+                appendString(sb, key);
+            } else {
+                sb.append(key);
+            }
+            sb.append(":");
+            append(sb, value);
         }
         sb.append("}");
     }
@@ -104,10 +107,37 @@ final class MongoPipelineJson {
 
     private static void appendString(StringBuilder sb, String value) {
         // The string is single-quoted, a backslash starts an escape sequence in the JSON parsed by MongoDB
-        sb.append('\'').append(value.replace("\\", "\\\\").replace("'", "\\'")).append('\'');
+        sb.append('\'');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '\\' -> sb.append("\\\\");
+                case '\'' -> sb.append("\\'");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                case '\t' -> sb.append("\\t");
+                case '\b' -> sb.append("\\b");
+                case '\f' -> sb.append("\\f");
+                default -> {
+                    if (c < 0x20) {
+                        sb.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+                }
+            }
+        }
+        sb.append('\'');
     }
 
+    /**
+     * A key is written bare when the JSON MongoDB parses reads it as a name: letters, digits, {@code $} and
+     * {@code _}, and not empty or starting with a digit, which would be read as a number.
+     */
     private static boolean shouldEscapeKey(String s) {
+        if (s.isEmpty() || Character.isDigit(s.charAt(0))) {
+            return true;
+        }
         for (char c : s.toCharArray()) {
             if (!Character.isAlphabetic(c) && !Character.isDigit(c) && c != '$' && c != '_') {
                 return true;

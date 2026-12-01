@@ -218,7 +218,8 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
 
     private List<Bson> parseAggregation(String query, boolean isCount) {
         List<Bson> pipeline = BsonArray.parse(query).stream().<Bson>map(BsonValue::asDocument).toList();
-        if (isCount && pipeline.stream().noneMatch(p -> p.toBsonDocument().containsKey("$count"))) {
+        // a $searchMeta stage counts the hits of a search itself
+        if (isCount && pipeline.stream().noneMatch(p -> p.toBsonDocument().containsKey("$count") || p.toBsonDocument().containsKey("$searchMeta"))) {
             // We can probably remove sorting projection etc. or allow a user to specify a custom count pipeline
             List<Bson> countPipeline = new ArrayList<>(pipeline);
             countPipeline.add(BsonDocument.parse("{ $count: \"totalCount\" }"));

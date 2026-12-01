@@ -94,8 +94,9 @@ ${methods}
         expect:
         search.startsWith('[{$search:{index:\'articles_search\',compound:{must:[{$mn_qp:0,$mn_search:\'ANY\',$mn_paths:[\'title\',\'body\'],$mn_boosts:{title:10}}]}}},{$addFields:{mn_score:{$meta:\'searchScore\'}}},')
         search.contains('$sort')
+        and: "a pure count reads the count of the search index instead of counting every matched document"
         TestUtils.getQuery(repository.getRequiredMethod("countHits", String)) ==
-                '[{$search:{index:\'articles_search\',compound:{must:[{$mn_qp:0,$mn_search:\'ANY\',$mn_paths:[\'title\',\'body\'],$mn_boosts:{title:10}}]}}},{$count:\'result\'}]'
+                '[{$searchMeta:{index:\'articles_search\',compound:{must:[{$mn_qp:0,$mn_search:\'ANY\',$mn_paths:[\'title\',\'body\'],$mn_boosts:{title:10}}]},count:{type:\'total\'}}},{$project:{result:\'$count.total\'}}]'
 
         and: "a minimum score restricts on the added score field"
         TestUtils.getQuery(repository.getRequiredMethod("searchBySearch", String, io.micronaut.data.model.vector.search.Score)).startsWith(
@@ -201,5 +202,20 @@ interface NoteRepository extends CrudRepository<Note, String>, SearchRepository<
 
         where:
         method << ["long deleteByTitleSearch(String q)", "long updateByTitleSearch(String q, String author)"]
+    }
+
+    void "a delete or an update selected by a vector predicate is rejected at compile time"() {
+        when:
+        articleRepository("""
+    ${method};
+""")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("A MongoDB vector predicate cannot select the documents of")
+
+        where:
+        method << ["long deleteByEmbeddingNear(io.micronaut.data.model.vector.Vector vector, Double maxDistance)",
+                   "long updateByEmbeddingNear(io.micronaut.data.model.vector.Vector vector, Double maxDistance, String author)"]
     }
 }

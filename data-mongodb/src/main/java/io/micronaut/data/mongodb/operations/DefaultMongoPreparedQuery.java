@@ -258,7 +258,10 @@ final class DefaultMongoPreparedQuery<E, R> extends DefaultBindableParametersPre
             // The criteria query builder bakes the limit into the pipeline from the very same
             // parameter we are about to apply, so drop its stages rather than paginating twice
             removeTrailingPaginationStages(pipeline);
-            sizeVectorSearch(pipeline, (int) queryLimit.offset() + queryLimit.maxResults());
+            // a saturated long, so a large offset cannot wrap around to a page the vector search seems to hold
+            long offset = Math.max(queryLimit.offset(), 0);
+            int maxResults = Math.max(queryLimit.maxResults(), 0);
+            sizeVectorSearch(pipeline, offset > Long.MAX_VALUE - maxResults ? Long.MAX_VALUE : offset + maxResults);
         }
         if (sort.isSorted()) {
             int existingSortIndex = -1;
@@ -311,7 +314,7 @@ final class DefaultMongoPreparedQuery<E, R> extends DefaultBindableParametersPre
      * @param pipeline The pipeline
      * @param required The hits the page needs
      */
-    private static void sizeVectorSearch(List<Bson> pipeline, int required) {
+    static void sizeVectorSearch(List<Bson> pipeline, long required) {
         if (pipeline.isEmpty() || required <= 0) {
             return;
         }
@@ -332,8 +335,8 @@ final class DefaultMongoPreparedQuery<E, R> extends DefaultBindableParametersPre
         }
         // the stage belongs to the stored query's cached pipeline, so size a copy for this invocation only
         BsonDocument sized = vectorSearch.clone();
-        sized.put("limit", new BsonInt32(required));
-        sized.put("numCandidates", new BsonInt32(Math.min(MAX_VECTOR_CANDIDATES, Math.max(required * 10, DEFAULT_VECTOR_CANDIDATES))));
+        sized.put("limit", new BsonInt32((int) required));
+        sized.put("numCandidates", new BsonInt32((int) Math.min(MAX_VECTOR_CANDIDATES, Math.max(required * 10, DEFAULT_VECTOR_CANDIDATES))));
         pipeline.set(0, new BsonDocument(VECTOR_SEARCH_STAGE, sized));
     }
 
