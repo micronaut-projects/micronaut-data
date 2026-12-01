@@ -1,0 +1,62 @@
+Graph repositories support the finder methods described in <<querying, Writing Queries>>: criteria such as `GreaterThan`, `In`, `Between`, `StartsWith`, `Contains` and `IgnoreCase`, ordering, paging, counts, existence checks, projections and DTOs.
+
+snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="finders", languages="java,kotlin,groovy,python"]
+
+The finders are compiled to Cypher. For example `findByReleasedGreaterThanOrderByReleased` becomes:
+
+[source,cypher]
+----
+MATCH (n:Movie) WHERE n.released > $p0 RETURN n ORDER BY n.released ASC
+----
+
+snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="find", indent="0", languages="java,kotlin,groovy,python"]
+
+Projections return single properties or DTOs:
+
+snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="projection", languages="java,kotlin,groovy,python"]
+
+snippet::example.MovieSummary[project-base="doc-examples/neo4j-example", source="main", tags="dto", languages="java,kotlin,groovy,python"]
+
+DTOs are read with Micronaut Serialization and must be annotated with `@Serdeable`. A repository method that returns a DTO without it fails to compile.
+
+NOTE: Cypher has no `LIKE` operator, so `Like` is compiled to an anchored regular expression: a pattern known at build time is translated by the processor, and one passed as a method argument is translated when it is bound, with `\` as the escape character. SQL/PGQ supports `LIKE` natively.
+
+Repositories may return `Optional`, nullable types, lists, streams and pages, and Reactor, RxJava and Kotlin coroutine types. Reactive and coroutine methods run the blocking driver on an I/O executor.
+
+== Criteria specifications
+
+Queries built at runtime with the JPA Criteria API run on graph repositories that extend `JpaSpecificationExecutor`, or one of its reactive variants:
+
+snippet::example.MovieSpecificationRepository[project-base="doc-examples/neo4j-example", source="main", tags="repository", languages="java,kotlin,groovy,python"]
+
+<1> The repository gets the `findOne`, `findAll`, `count`, `exists`, `updateAll` and `deleteAll` methods of `JpaSpecificationExecutor`. Python declares the ones it uses.
+
+A specification builds a predicate on the root node. Paths through a ann:data.graph.annotation.Relationship[] property match the related nodes:
+
+snippet::example.MovieSpecifications[project-base="doc-examples/neo4j-example", source="main", tags="specifications", languages="java,kotlin,groovy,python"]
+
+<1> Movies released after a year.
+<2> Movies with a `DIRECTED` relationship from a person with the name.
+
+snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", source="test", tags="useSpecifications", languages="java,kotlin,groovy,python"]
+
+<1> Find the movies that match a specification.
+<2> Count them.
+
+Specifications are rendered by the same query builder as finders, so they support the same operators, including `like`.
+
+=== Graph criteria
+
+api:data.graph.model.criteria.GraphCriteria[] adds criteria that reach the graph. `related` holds when the root node has a relationship of the property, `relatedTo` when it has one to the node with a given identifier, `connected` when a chain of relationships no longer than a depth reaches that node, and `dynamic` reads a schemaless property, see <<graphSchemaless>>:
+
+snippet::example.MovieSpecifications[project-base="doc-examples/neo4j-example", source="main", tags="graphCriteria", languages="java,kotlin,groovy,python"]
+
+<1> Movies with at least one `ACTED_IN` relationship.
+<2> Movies within two relationships of the movie with the title, over relationships of any type. The identifier of the target node is passed through `literal`, so it is bound as a parameter. Relationships of any type can reach nodes of any entity, so passing the entity class instead of a relationship property names the entity of the far node: its label and identifier select it. Pass a relationship property name to follow only relationships of that property.
+
+snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", source="test", tags="useGraphCriteria", languages="java,kotlin,groovy,python"]
+
+<1> The three movies of the sample have a cast.
+<2> `The Matrix` and `The Matrix Reloaded` share an actor with `Speed`.
+
+The predicates render as patterns in the `WHERE` clause, so a node is matched once however many relationships satisfy them, and they combine with the other criteria through `and`, `or` and `not`. A `connected` depth above `micronaut.data.graph.max-path-depth` is rejected with an `IllegalArgumentException` before the query runs, as a path depth passed as an argument is, see <<graphPaths>>. Apache AGE cannot test a chain of relationships in a criterion, and Oracle property graphs support only `dynamic`.
