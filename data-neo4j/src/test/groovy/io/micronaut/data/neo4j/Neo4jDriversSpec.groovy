@@ -12,6 +12,7 @@ import io.micronaut.data.neo4j.features.TagService
 import io.micronaut.data.neo4j.operations.Neo4jReactorRepositoryOperations
 import io.micronaut.data.neo4j.operations.Neo4jRepositoryOperations
 import io.micronaut.data.neo4j.session.Neo4jConnectionOperations
+import io.micronaut.data.neo4j.session.Neo4jGraphConfiguration
 import io.micronaut.data.neo4j.session.Neo4jSessionConfigurer
 import io.micronaut.data.neo4j.transaction.Neo4jReactorTransactionOperations
 import io.micronaut.data.neo4j.transaction.Neo4jTransactionOperations
@@ -104,6 +105,31 @@ class Neo4jDriversSpec extends Specification {
             e = e.cause
         }
         return e
+    }
+
+    void "the configuration binds the databases, bookmarks and index creation"() {
+        given:
+        def context = ApplicationContext.run([
+            'neo4j.uri'                                  : EmbeddedNeo4j.boltUri(),
+            'micronaut.data.neo4j.drivers.other.uri'     : EmbeddedNeo4j.boltUri(),
+            'micronaut.data.neo4j.database'              : 'neo4j',
+            'micronaut.data.neo4j.databases.other'       : 'system',
+            'micronaut.data.neo4j.bookmarks'             : false,
+            'micronaut.data.neo4j.create-indexes'        : true
+        ])
+        def configuration = context.getBean(Neo4jGraphConfiguration)
+
+        expect:
+        configuration.databaseOf('default') == 'neo4j'
+        configuration.databaseOf('other') == 'system'
+        configuration.databaseOf('unknown') == null
+        !configuration.bookmarks
+        configuration.createIndexes
+        context.getBean(Neo4jSessionConfigurer, Qualifiers.byName("default")).sessionConfig().database().get() == 'neo4j'
+        context.getBean(Neo4jSessionConfigurer, Qualifiers.byName("other")).sessionConfig().database().get() == 'system'
+
+        cleanup:
+        context?.close()
     }
 
     void "sessions of a driver share a bookmark manager unless disabled"() {

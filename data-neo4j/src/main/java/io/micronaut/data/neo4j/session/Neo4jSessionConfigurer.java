@@ -18,7 +18,6 @@ package io.micronaut.data.neo4j.session;
 import io.micronaut.context.annotation.EachBean;
 import io.micronaut.context.annotation.Parameter;
 import io.micronaut.core.annotation.Internal;
-import io.micronaut.core.value.PropertyResolver;
 import io.micronaut.data.runtime.multitenancy.SchemaTenantResolver;
 import org.jspecify.annotations.Nullable;
 import org.neo4j.driver.BookmarkManager;
@@ -47,14 +46,12 @@ public final class Neo4jSessionConfigurer {
     private final @Nullable SchemaTenantResolver tenantResolver;
 
     Neo4jSessionConfigurer(@Parameter Neo4jDriverRegistration registration,
-                           PropertyResolver properties,
+                           Neo4jGraphConfiguration configuration,
                            @Nullable SchemaTenantResolver tenantResolver) {
         this.name = registration.name();
         Driver driver = registration.driver();
-        String key = "default".equals(this.name) ? "micronaut.data.neo4j.database" : "micronaut.data.neo4j.databases." + this.name;
-        this.database = properties.get(key, String.class).filter(value -> !value.isBlank()).orElse(null);
-        boolean bookmarks = properties.get("micronaut.data.neo4j.bookmarks", Boolean.class).orElse(true);
-        this.bookmarkManager = bookmarks ? driver.executableQueryBookmarkManager() : null;
+        this.database = configuration.databaseOf(this.name);
+        this.bookmarkManager = configuration.isBookmarks() ? driver.executableQueryBookmarkManager() : null;
         this.tenantResolver = tenantResolver;
     }
 

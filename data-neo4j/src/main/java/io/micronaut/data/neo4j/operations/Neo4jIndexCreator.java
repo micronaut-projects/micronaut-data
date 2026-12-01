@@ -16,13 +16,12 @@
 package io.micronaut.data.neo4j.operations;
 
 import io.micronaut.context.BeanContext;
-import io.micronaut.context.annotation.Requires;
 import io.micronaut.context.event.ApplicationEventListener;
 import io.micronaut.context.event.StartupEvent;
 import io.micronaut.core.annotation.Internal;
-import io.micronaut.core.util.StringUtils;
 import io.micronaut.data.graph.runtime.GraphRepositoryEntities;
 import io.micronaut.data.neo4j.annotation.Neo4jRepository;
+import io.micronaut.data.neo4j.session.Neo4jGraphConfiguration;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import jakarta.inject.Singleton;
 
@@ -37,20 +36,22 @@ import java.util.Set;
  * @since 5.3.0
  */
 @Singleton
-@Requires(property = Neo4jIndexCreator.CREATE_INDEXES, value = StringUtils.TRUE)
 @Internal
 final class Neo4jIndexCreator implements ApplicationEventListener<StartupEvent> {
 
-    static final String CREATE_INDEXES = "micronaut.data.neo4j.create-indexes";
-
     private final BeanContext beanContext;
+    private final Neo4jGraphConfiguration configuration;
 
-    Neo4jIndexCreator(BeanContext beanContext) {
+    Neo4jIndexCreator(BeanContext beanContext, Neo4jGraphConfiguration configuration) {
         this.beanContext = beanContext;
+        this.configuration = configuration;
     }
 
     @Override
     public void onApplicationEvent(StartupEvent event) {
+        if (!configuration.isCreateIndexes()) {
+            return;
+        }
         for (Map.Entry<String, Set<Class<?>>> entry : GraphRepositoryEntities.byDataSource(beanContext, Neo4jRepository.class).entrySet()) {
             // Repositories of a driver that is not configured are skipped, as they cannot run either
             beanContext.findBean(Neo4jRepositoryOperations.class, Qualifiers.byName(entry.getKey()))
