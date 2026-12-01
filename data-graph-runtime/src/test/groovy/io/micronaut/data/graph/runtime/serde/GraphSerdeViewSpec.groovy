@@ -6,6 +6,9 @@ import io.micronaut.data.graph.model.query.builder.CypherQueryBuilder
 import io.micronaut.data.graph.runtime.GraphEdge
 import io.micronaut.data.graph.runtime.GraphEntityMapper
 import io.micronaut.data.graph.runtime.GraphNode
+import io.micronaut.data.graph.runtime.GraphPathValue
+import io.micronaut.data.graph.runtime.entities.Animal
+import io.micronaut.data.graph.runtime.entities.Dog
 import io.micronaut.data.graph.runtime.GraphRecord
 import io.micronaut.data.graph.runtime.entities.Crate
 import io.micronaut.data.graph.runtime.entities.Item
@@ -95,6 +98,40 @@ class GraphSerdeViewSpec extends Specification {
         then:
         crate.name == 'big'
         crate.items == null
+    }
+
+    void "the nodes of paths and relationships are read as the most specific entity and loaded like the root"() {
+        given:
+        List<Object> loaded = []
+        GraphEntityMapper loading = new GraphEntityMapper(entities, ConversionService.SHARED, Function.identity(), serde,
+            { entity, instance -> loaded << entity.simpleName; instance })
+        def rex = new GraphNode('1', ['Dog', 'Animal', 'Creature'], [name: 'Rex'])
+        def tom = new GraphNode('2', ['Animal', 'Creature'], [name: 'Tom'])
+        def edge = new GraphEdge('3', 'KNOWS', '1', '2', [:])
+
+        when:
+        def path = loading.readPath(new GraphPathValue([rex, tom], [edge]), Animal)
+
+        then:
+        path.nodes()*.getClass() == [Dog, Animal]
+        path.relationships()[0].from().is(path.nodes()[0])
+        loaded == ['Dog', 'Animal']
+
+        when:
+        loaded.clear()
+        def relationship = loading.readRelationship(edge, rex, tom, Animal, Object)
+
+        then:
+        relationship.from() instanceof Dog
+        relationship.to() instanceof Animal
+        loaded == ['Dog', 'Animal']
+
+        when: 'a node of a subtype is read when its supertype is requested'
+        loaded.clear()
+
+        then:
+        loading.readNodeAs(rex, Animal) instanceof Dog
+        loaded == ['Dog']
     }
 
     private static GraphNode node(String label, Map<String, Object> properties) {

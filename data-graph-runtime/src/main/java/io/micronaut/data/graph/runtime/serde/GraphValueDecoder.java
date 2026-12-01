@@ -308,7 +308,10 @@ public final class GraphValueDecoder extends LimitingStream implements Decoder {
             case List<?> list -> {
                 byte[] bytes = new byte[list.size()];
                 for (int i = 0; i < bytes.length; i++) {
-                    bytes[i] = list.get(i) instanceof Number number ? number.byteValue() : 0;
+                    if (!(list.get(i) instanceof Number number)) {
+                        throw createDeserializationException(EXPECTED + "a byte in binary data but found " + list.get(i), value);
+                    }
+                    bytes[i] = number.byteValue();
                 }
                 yield bytes;
             }
