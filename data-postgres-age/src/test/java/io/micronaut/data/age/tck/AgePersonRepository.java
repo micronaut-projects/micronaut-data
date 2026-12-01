@@ -9,4 +9,6 @@ import java.util.List;
 @AgeRepository
 public interface AgePersonRepository extends PersonQueryRepository {
     List<Person> findByNameIlike(String pattern);
+
+    List<Person> findByNameLike(String pattern);
 }

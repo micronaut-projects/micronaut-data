@@ -81,6 +81,16 @@ class AgeGraphRepositorySpec extends AbstractGraphRepositorySpec {
         personRepository.findByNameIlike("e%")*.name == ["Eric"]
     }
 
+    void "a bound LIKE pattern is converted to the regular expressions of PostgreSQL"() {
+        given:
+        ["Eric", "Rick", "Brian"].each { personRepository.save(new Person(it, 1970)) }
+
+        expect: "the atomic groups of a Java pattern would fail on PostgreSQL"
+        personRepository.findByNameLike("%ri%")*.name.sort() == ["Brian", "Eric"]
+        personRepository.findByNameLike("_ric")*.name == ["Eric"]
+        personRepository.findByNameLike("%c_")*.name == ["Rick"]
+    }
+
     void "a relationship entity without an identifier is written, read and written again"() {
         given:
         def ensemble = new Ensemble("Quartet", [new Seat(1, new Section("first violin"))])

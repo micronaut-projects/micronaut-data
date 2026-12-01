@@ -211,14 +211,15 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
                                                 @Nullable ExecutorService executorService,
                                                 List<GraphValueEncoderRegistrar> encoderRegistrars,
                                                 GraphSerde graphSerde) {
-        super(dateTimeProvider, runtimeEntityRegistry, conversionService, attributeConverterRegistry);
+        // Entities compiled without the graph processor are checked when they are first used
+        super(dateTimeProvider, GraphEntityRegistry.of(runtimeEntityRegistry), conversionService, attributeConverterRegistry);
         this.queryBuilder = queryBuilder;
         registerEncoders(encoders);
         for (GraphValueEncoderRegistrar registrar : encoderRegistrars) {
             registrar.register(encoders);
         }
         this.graphSerde = graphSerde;
-        this.mapper = new GraphEntityMapper(runtimeEntityRegistry, conversionService, this::encodeValue, graphSerde,
+        this.mapper = new GraphEntityMapper(this.runtimeEntityRegistry, conversionService, this::encodeValue, graphSerde,
             (entity, instance) -> triggerPostLoad(instance, entity, AnnotationMetadata.EMPTY_METADATA));
         this.executorServiceResolver = new ExecutorServiceResolver(executorService);
         this.noCascade = new SyncCascadeOperations<>(conversionService, new RelationshipsWrittenByNode());
