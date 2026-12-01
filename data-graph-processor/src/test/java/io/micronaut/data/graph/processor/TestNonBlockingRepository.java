@@ -1,8 +1,10 @@
 package io.micronaut.data.graph.processor;
 
+import io.micronaut.context.annotation.AliasFor;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.RepositoryConfiguration;
 import io.micronaut.data.graph.annotation.GraphRepository;
+import io.micronaut.data.graph.annotation.PropertyGraph;
 import io.micronaut.data.graph.model.query.builder.OracleGraphQueryBuilder;
 
 import java.lang.annotation.Retention;
@@ -20,5 +22,6 @@ import java.lang.annotation.RetentionPolicy;
 @Repository
 @GraphRepository(nonBlocking = true)
 public @interface TestNonBlockingRepository {
+    @AliasFor(annotation = PropertyGraph.class, member = "value")
     String graph();
 }

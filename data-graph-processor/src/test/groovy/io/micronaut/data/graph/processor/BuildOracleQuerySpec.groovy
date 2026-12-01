@@ -165,14 +165,14 @@ interface OutsideRepository extends GenericRepository<Movie, String> {
         'count'                                    | 0     | 'SELECT COUNT(*) AS "result" FROM GRAPH_TABLE (movies MATCH (n IS Movie) COLUMNS (n.title AS "c0"))'
         'findByReleasedGreaterThanOrderByReleased' | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.released > ?) COLUMNS ($COLUMNS)) ORDER BY \"n__released\" ASC"
         'findByTitleAndReleased'                   | 2     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.title = ? AND n.released = ?) COLUMNS ($COLUMNS))"
-        'findByReleasedBetween'                    | 2     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE ((n.released >= ? AND n.released <= ?)) COLUMNS ($COLUMNS))"
+        'findByReleasedBetween'                    | 2     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE ((n.released BETWEEN ? AND ?)) COLUMNS ($COLUMNS))"
         'findByReleasedIn'                         | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.released IN (?)) COLUMNS ($COLUMNS))"
         'findByReleasedNotIn'                      | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (NOT (n.released IN (?))) COLUMNS ($COLUMNS))"
         'findByDescriptionIsNull'                  | 0     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.tagline IS NULL) COLUMNS ($COLUMNS))"
         'findByTitleOrDescription'                 | 2     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.title = ? OR n.tagline = ?) COLUMNS ($COLUMNS))"
-        'findByTitleStartsWithIgnoreCase'          | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (LOWER(n.title) LIKE LOWER(?) || '%') COLUMNS ($COLUMNS))"
-        'findByTitleContains'                      | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.title LIKE '%' || ? || '%') COLUMNS ($COLUMNS))"
-        'findByTitleEndsWith'                      | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.title LIKE '%' || ?) COLUMNS ($COLUMNS))"
+        'findByTitleStartsWithIgnoreCase'          | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (LOWER(n.title) LIKE LOWER(REPLACE(REPLACE(REPLACE(?, '\\', '\\\\'), '%', '\\%'), '_', '\\_')) || '%' ESCAPE '\\') COLUMNS ($COLUMNS))"
+        'findByTitleContains'                      | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.title LIKE '%' || REPLACE(REPLACE(REPLACE(?, '\\', '\\\\'), '%', '\\%'), '_', '\\_') || '%' ESCAPE '\\') COLUMNS ($COLUMNS))"
+        'findByTitleEndsWith'                      | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.title LIKE '%' || REPLACE(REPLACE(REPLACE(?, '\\', '\\\\'), '%', '\\%'), '_', '\\_') ESCAPE '\\') COLUMNS ($COLUMNS))"
         'countByReleasedLessThan'                  | 1     | 'SELECT COUNT(*) AS "result" FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.released < ?) COLUMNS (n.title AS "c0"))'
         'existsByTitle'                            | 1     | 'SELECT TRUE AS "result" FROM GRAPH_TABLE (movies MATCH (n IS Movie) WHERE (n.title = ?) COLUMNS (n.title AS "c0")) FETCH NEXT 1 ROWS ONLY'
         'findByDirectorsName'                      | 1     | "SELECT * FROM GRAPH_TABLE (movies MATCH (n IS Movie) COLUMNS ($COLUMNS)) WHERE \"n__ID_\" IN (SELECT \"f0\" FROM GRAPH_TABLE (movies MATCH (n IS Movie), (n) <-[IS DIRECTED]- (a0 IS Person) WHERE (a0.name = ?) COLUMNS (n.title AS \"f0\")))"
@@ -467,6 +467,23 @@ interface HostileGraphRepository extends GenericRepository<Movie, String> {
         then:
         def e = thrown(RuntimeException)
         e.message.contains('is not a plain identifier')
+    }
+
+    void "test a repository without the name of its property graph is rejected"() {
+        when:
+        buildRepository('test.UnnamedGraphRepository', """
+$MOVIES
+
+@TestOracleRepository
+@PropertyGraph("")
+interface UnnamedGraphRepository extends GenericRepository<Movie, String> {
+    long countByReleasedLessThan(int year);
+}
+""")
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains('does not name its property graph')
     }
 
     void "test a node without an identifier is rejected"() {
