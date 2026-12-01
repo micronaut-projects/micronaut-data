@@ -87,38 +87,52 @@ final class DefaultNeo4jReactorTransactionOperations extends AbstractReactorTran
     @Override
     protected Publisher<Void> commitTransaction(ConnectionStatus<Neo4jReactiveConnection> connectionStatus,
                                                 TransactionDefinition transactionDefinition) {
-        Neo4jReactiveConnection connection = connectionStatus.getConnection();
-        ReactiveTransaction transaction = connection.getTransaction();
-        if (transaction == null) {
-            return Mono.empty();
-        }
-        if (LOG.isDebugEnabled()) {
-            LOG.debug("Committing reactive Neo4j transaction for definition: {}", transactionDefinition);
-        }
-        // Whatever continues after the commit on this connection no longer runs in the transaction
-        connection.setTransaction(null);
-        return transaction.commit();
+        return Mono.defer(() -> {
+            ReactiveTransaction transaction = takeTransaction(connectionStatus);
+            if (transaction == null) {
+                return Mono.empty();
+            }
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Committing reactive Neo4j transaction for definition: {}", transactionDefinition);
+            }
+            return Mono.from(transaction.<Void>commit());
+        });
     }
 
     @Override
     protected Publisher<Void> rollbackTransaction(ConnectionStatus<Neo4jReactiveConnection> connectionStatus,
                                                   TransactionDefinition transactionDefinition) {
-        Neo4jReactiveConnection connection = connectionStatus.getConnection();
-        ReactiveTransaction transaction = connection.getTransaction();
-        if (transaction == null) {
-            return Mono.empty();
-        }
-        if (LOG.isDebugEnabled()) {
-            LOG.debug("Rolling back reactive Neo4j transaction for definition: {}", transactionDefinition);
-        }
-        connection.setTransaction(null);
-        return transaction.rollback();
+        return Mono.defer(() -> {
+            ReactiveTransaction transaction = takeTransaction(connectionStatus);
+            if (transaction == null) {
+                return Mono.empty();
+            }
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("Rolling back reactive Neo4j transaction for definition: {}", transactionDefinition);
+            }
+            return Mono.from(transaction.<Void>rollback());
+        });
     }
 
     @Override
     protected Publisher<Void> doCancel(DefaultReactiveTransactionStatus<Neo4jReactiveConnection> status) {
-        // A subscriber that cancelled did not see the work through, so it must not become durable
-        return Mono.from(rollbackTransaction(status.getConnectionStatus(), status.getTransactionDefinition()))
+        // A subscriber that cancelled did not see the work through, so it must not become durable. Nobody is left to
+        // receive an error of the rollback: it is logged, and closing the session afterwards ends the transaction anyway
+        return Mono.defer(() -> Mono.from(rollbackTransaction(status.getConnectionStatus(), status.getTransactionDefinition())))
+            .onErrorResume(error -> {
+                if (LOG.isWarnEnabled()) {
+                    LOG.warn("Error rolling back the cancelled reactive Neo4j transaction: {}", error.getMessage(), error);
+                }
+                return Mono.empty();
+            })
             .doFinally(signal -> markCompleted(status));
+    }
+
+    /**
+     * Removes the transaction from the connection, so that whatever continues on the connection after the commit or
+     * the rollback no longer runs in it.
+     */
+    private static @Nullable ReactiveTransaction takeTransaction(ConnectionStatus<Neo4jReactiveConnection> connectionStatus) {
+        return connectionStatus.getConnection().takeTransaction();
     }
 }

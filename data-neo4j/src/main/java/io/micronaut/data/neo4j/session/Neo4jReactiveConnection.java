@@ -62,6 +62,16 @@ public final class Neo4jReactiveConnection {
     }
 
     /**
+     * Ends the association of the connection with its transaction, atomically.
+     *
+     * @return The transaction that was open in the session, or null
+     * @since 5.3.0
+     */
+    public @Nullable ReactiveTransaction takeTransaction() {
+        return transaction.getAndSet(null);
+    }
+
+    /**
      * @return The transaction if one is open, otherwise the session for auto-commit queries
      */
     public ReactiveQueryRunner getQueryRunner() {
