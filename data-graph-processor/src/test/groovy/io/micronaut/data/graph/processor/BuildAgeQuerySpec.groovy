@@ -186,6 +186,16 @@ interface AccountRepository extends CrudRepository<Account, Long> {
         'findByNameStartsWith'      | 'MATCH (n:Friend) WHERE n.name STARTS WITH $p0 RETURN n'
     }
 
+    void "test a path query whose only argument is its direction takes no parameter map"() {
+        given: "the direction is replaced at runtime, so the statement has no parameter for AGE to read"
+        String query = getQuery(findMethod(friends, 'countRelationshipsByFriends'))
+
+        expect:
+        query == 'SELECT * FROM ag_catalog.cypher(\'$__graph\', $$ MATCH (s:Friend)$__pathLeft[r:FRIENDS]$__pathRight(e:Friend) RETURN count(r) AS result $$) AS ("result" ag_catalog.agtype)'
+        !AgeStatements.takesParameters(query)
+        AgeStatements.takesParameters(getQuery(findMethod(friends, 'existsPathByFriends')))
+    }
+
     @Unroll
     void "test AGE movie query for #method"() {
         expect: "the Cypher of the Neo4j spec, with the single label of each node, wrapped in the SQL that runs it"
