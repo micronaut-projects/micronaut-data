@@ -20,7 +20,7 @@ import io.micronaut.context.annotation.AliasFor;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.RepositoryConfiguration;
 import io.micronaut.data.search.document.query.DocumentSearchQueryBuilder;
-import io.micronaut.data.search.document.runtime.DocumentSearchRepositoryOperations;
+import io.micronaut.data.search.elasticsearch.operations.ElasticsearchRepositoryOperations;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
@@ -35,7 +35,7 @@ import java.lang.annotation.Target;
  */
 @RepositoryConfiguration(
     queryBuilder = DocumentSearchQueryBuilder.class,
-    operations = DocumentSearchRepositoryOperations.class,
+    operations = ElasticsearchRepositoryOperations.class,
     implicitQueries = false,
     namedParameters = false
 )

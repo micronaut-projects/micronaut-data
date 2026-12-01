@@ -281,6 +281,20 @@ class FakeClientTransportSpec extends Specification {
         driver = driver(kind)
     }
 
+    @Unroll("#kind get without source")
+    void "a found document without a _source reads as an empty document"() {
+        given: "an index whose mapping disables _source"
+        driver.fake.answer(GetRequest, '{"_index":"books","_id":"1","_version":2,"found":true}')
+
+        expect:
+        driver.get("books", "1") == [:]
+        driver.getHit("books", "1").source == [:]
+
+        where:
+        kind << KINDS
+        driver = driver(kind)
+    }
+
     @Unroll("#kind get")
     void "get and getHit read a found document"() {
         given:
@@ -394,19 +408,140 @@ class FakeClientTransportSpec extends Specification {
         driver = driver(kind)
     }
 
-    @Unroll("#kind bulk item error")
-    void "a body key the transport cannot forward fails instead of being dropped"() {
+    @Unroll("#kind search API keys")
+    void "every key of the search API is forwarded, a single sort entry and a null sort value included"() {
+        given:
+        driver.fake.answer(SearchRequest, SEARCH_RESPONSE)
+
         when:
-        driver.search("books", '{"query":{"match_all":{}},"aggs":{"authors":{"terms":{"field":"author"}}}}')
+        driver.search("books", '''{"query":{"match_all":{}},"_source":["title"],"aggs":{"authors":{"terms":{"field":"author"}}},
+            "post_filter":{"term":{"author":"Ann"}},"timeout":"2s","track_total_hits":false,
+            "sort":{"title":{"order":"asc"}},"search_after":[null,"k1"]}''')
+
+        then:
+        SearchRequest request = driver.fake.requests[0] as SearchRequest
+        request.index() == ["books"]
+        request.source().filter().includes() == ["title"]
+        request.aggregations().keySet() == ["authors"] as Set
+        request.postFilter().isTerm()
+        request.timeout() == "2s"
+        !request.trackTotalHits().enabled()
+        request.sort().size() == 1
+        request.sort()[0].field().field() == "title"
+        request.searchAfter().size() == 2
+        request.searchAfter()[0].isNull()
+        request.searchAfter()[1]._get() == "k1"
+
+        where:
+        kind << KINDS
+        driver = driver(kind)
+    }
+
+    @Unroll("#kind search hit limit")
+    void "a numeric track_total_hits caps the counted hits"() {
+        given:
+        driver.fake.answer(SearchRequest, SEARCH_RESPONSE)
+
+        when:
+        driver.search("books", '{"query":{"match_all":{}},"track_total_hits":100}')
+
+        then:
+        (driver.fake.requests[0] as SearchRequest).trackTotalHits().count() == 100
+
+        where:
+        kind << KINDS
+        driver = driver(kind)
+    }
+
+    @Unroll("#kind unknown key")
+    void "a key the search API does not know fails instead of being dropped"() {
+        when:
+        driver.search("books", '{"query":{"match_all":{}},"not_a_search_key":1}')
 
         then:
         DataAccessException e = thrown()
-        e.message.contains("'aggs'")
+        e.message.contains("not a valid OpenSearch search request")
         driver.fake.requests.isEmpty()
 
         where:
         kind << KINDS
         driver = driver(kind)
+    }
+
+    @Unroll("#kind bulk update")
+    void "bulkUpdate replaces the source of unversioned documents with a script and writes versioned ones at their version"() {
+        given:
+        driver.fake.answer(BulkRequest, '''{"took":3,"errors":true,"items":[
+            {"update":{"_index":"books","_id":"1","status":200,"result":"updated"}},
+            {"update":{"_index":"books","_id":"2","status":404,"error":{"type":"document_missing_exception","reason":"[2]: document missing"}}},
+            {"index":{"_index":"books","_id":"3","status":200,"result":"updated"}}]}''')
+
+        when:
+        def ids = driver.bulkUpdate("books", [new BulkDocument("1", [title: "Kotlin"], null, false), new BulkDocument("2", [title: "Scala"], null, false),
+                                             new BulkDocument("3", [title: "Java"], 5L, false)], Refresh.NONE)
+
+        then: "a missing document is not created"
+        ids == ["1", null, "3"]
+        BulkRequest request = driver.fake.requests[0] as BulkRequest
+        request.operations()[0].isUpdate()
+        request.operations()[0].update().id() == "1"
+        def data = json(driver.fake.jsonpMapper(), request.operations()[0].update()._serializables().toList()[1])
+        data.contains('"source":"ctx._source = params.doc"')
+        data.contains('"params":{"doc":{"title":"Kotlin"}}')
+        !data.contains("upsert")
+        request.operations()[2].isIndex()
+        request.operations()[2].index().version() == 5L
+        request.operations()[2].index().versionType() == VersionType.External
+
+        where:
+        kind << KINDS
+        driver = driver(kind)
+    }
+
+    @Unroll("#kind bulk delete")
+    void "bulkDelete deletes at the read versions in one request and reports the missing documents"() {
+        given:
+        driver.fake.answer(BulkRequest, '''{"took":3,"errors":false,"items":[
+            {"delete":{"_index":"books","_id":"1","status":200,"result":"deleted"}},
+            {"delete":{"_index":"books","_id":"2","status":404,"result":"not_found"}}]}''')
+
+        when:
+        def deleted = driver.bulkDelete("books", [new SearchTransport.BulkDelete("1", 3L), new SearchTransport.BulkDelete("2", null)], Refresh.NONE)
+
+        then:
+        deleted == [true, false]
+        BulkRequest request = driver.fake.requests[0] as BulkRequest
+        request.operations()*.isDelete() == [true, true]
+        request.operations()[0].delete().version() == 3L
+        request.operations()[0].delete().versionType() == VersionType.ExternalGte
+
+        where:
+        kind << KINDS
+        driver = driver(kind)
+    }
+
+    @Unroll("#kind delete by query failure")
+    void "a delete by query that stopped at a failure is a DataAccessException, not a smaller count"() {
+        given:
+        driver.fake.answer(DeleteByQueryRequest, '{"took":5,"timed_out":false,"total":3,"deleted":1,"batches":1,"version_conflicts":1,"noops":0,"retries":{"bulk":0,"search":0},"throttled_millis":0,"requests_per_second":-1.0,"throttled_until_millis":0,"failures":[{"index":"books","id":"2","cause":{"type":"version_conflict_engine_exception","reason":"version conflict, current version [2]"},"status":409}]}')
+
+        when:
+        driver.deleteByQuery("books", '{"query":{"match_all":{}}}', Refresh.NONE)
+
+        then:
+        DataAccessException e = thrown()
+        e.message.contains("failed on 1 documents (1 version conflicts) after deleting 1")
+
+        where:
+        kind << KINDS
+        driver = driver(kind)
+    }
+
+    void "the k-NN settings are nested, so declared index settings merge with them, and only vector indexes get them"() {
+        expect:
+        OpenSearchRequests.KNN_SETTINGS == [index: [knn: true]]
+        new OpenSearchSearchTransport(new OpenSearchClient(new FakeOpenSearchTransport())).indexSettings() == [:]
+        new OpenSearchSearchTransport(new OpenSearchClient(new FakeOpenSearchTransport())).vectorIndexSettings() == [index: [knn: true]]
     }
 
     void "a failed bulk item is a DataAccessException"() {
@@ -577,7 +712,7 @@ class FakeClientTransportSpec extends Specification {
         new BigDecimal("2") | 2.0d
         true                | true
         false               | false
-        null                | "null"
+        null                | null
         new StringBuilder("x") | "x"
     }
 
@@ -746,6 +881,14 @@ class FakeClientTransportSpec extends Specification {
 
     static final List<String> KINDS = ["blocking", "async"]
 
+    static String json(org.opensearch.client.json.JsonpMapper mapper, Object serializable) {
+        def writer = new StringWriter()
+        def generator = mapper.jsonProvider().createGenerator(writer)
+        ((org.opensearch.client.json.JsonpSerializable) serializable).serialize(generator, mapper)
+        generator.close()
+        return writer.toString()
+    }
+
     static Driver driver(String kind) {
         kind == "blocking" ? sync() : async()
     }
@@ -781,6 +924,10 @@ class FakeClientTransportSpec extends Specification {
 
         abstract List<String> bulkIndex(String index, List<BulkDocument> documents, Refresh refresh)
 
+        abstract List<String> bulkUpdate(String index, List<BulkDocument> documents, Refresh refresh)
+
+        abstract List<Boolean> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, Refresh refresh)
+
         abstract boolean delete(String index, String id, Refresh refresh)
 
         abstract long deleteByQuery(String index, String body, Refresh refresh)
@@ -802,6 +949,10 @@ class FakeClientTransportSpec extends Specification {
         SearchHit getHit(String index, String id) { transport.getHit(index, id) }
 
         List<String> bulkIndex(String index, List<BulkDocument> documents, Refresh refresh) { transport.bulkIndex(index, documents, refresh) }
+
+        List<String> bulkUpdate(String index, List<BulkDocument> documents, Refresh refresh) { transport.bulkUpdate(index, documents, refresh) }
+
+        List<Boolean> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, Refresh refresh) { transport.bulkDelete(index, documents, refresh) }
 
         boolean delete(String index, String id, Refresh refresh) { transport.delete(index, id, refresh) }
 
@@ -826,6 +977,10 @@ class FakeClientTransportSpec extends Specification {
         SearchHit getHit(String index, String id) { await(transport.getHit(index, id)).orElse(null) }
 
         List<String> bulkIndex(String index, List<BulkDocument> documents, Refresh refresh) { await(transport.bulkIndex(index, documents, refresh)) }
+
+        List<String> bulkUpdate(String index, List<BulkDocument> documents, Refresh refresh) { await(transport.bulkUpdate(index, documents, refresh)) }
+
+        List<Boolean> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, Refresh refresh) { await(transport.bulkDelete(index, documents, refresh)) }
 
         boolean delete(String index, String id, Refresh refresh) { await(transport.delete(index, id, refresh)) }
 

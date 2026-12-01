@@ -15,42 +15,47 @@
  */
 package io.micronaut.data.search.opensearch.transport;
 
-import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.annotation.TypeHint;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
+import io.micronaut.data.search.document.runtime.AsyncSearchTransport;
 import io.micronaut.data.search.document.runtime.SearchTransport;
-import jakarta.inject.Named;
-import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 import org.opensearch.client.json.JsonData;
 import org.opensearch.client.json.JsonpMapper;
+import org.opensearch.client.opensearch.OpenSearchAsyncClient;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.OpType;
 import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.Refresh;
 import org.opensearch.client.opensearch._types.mapping.TypeMapping;
+import org.opensearch.client.opensearch.core.SearchRequest;
 import org.opensearch.client.opensearch.indices.IndexSettings;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
+import org.opensearch.client.opensearch.core.BulkRequest;
+import org.opensearch.client.opensearch.core.BulkResponse;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
 /**
- * {@link SearchTransport} over the OpenSearch Java client provided by {@code micronaut-opensearch}.
+ * {@link SearchTransport} over the OpenSearch Java client provided by {@code micronaut-opensearch}, created
+ * by the {@link io.micronaut.data.search.opensearch.operations.OpenSearchRepositoryOperations} of each client.
  * The JSON bodies are parsed with the client's own mapper into typed requests.
  *
  * @since 5.3.0
  */
 @Internal
-@Singleton
-@Named("default")
-@Requires(beans = OpenSearchClient.class)
+// JsonData.to finds the deserializer of each parsed clause type through its public static _DESERIALIZER field, by reflection
+@TypeHint(value = {SearchRequest.class, Query.class, IndexSettings.class, TypeMapping.class},
+    accessType = TypeHint.AccessType.ALL_PUBLIC_FIELDS)
 public final class OpenSearchSearchTransport implements SearchTransport {
 
     private final OpenSearchClient client;
     private final JsonpMapper mapper;
+    private final OpenSearchAsyncSearchTransport async;
 
     /**
      * @param client The client
@@ -58,6 +63,13 @@ public final class OpenSearchSearchTransport implements SearchTransport {
     public OpenSearchSearchTransport(OpenSearchClient client) {
         this.client = client;
         this.mapper = client._transport().jsonpMapper();
+        // the async client over the transport of the blocking one, so both talk to the same cluster
+        this.async = new OpenSearchAsyncSearchTransport(new OpenSearchAsyncClient(client._transport(), client._transportOptions()));
+    }
+
+    @Override
+    public AsyncSearchTransport async() {
+        return async;
     }
 
     @Override
@@ -98,7 +110,7 @@ public final class OpenSearchSearchTransport implements SearchTransport {
     public SearchHit getHit(String index, String id) {
         try {
             var response = client.get(g -> g.index(index).id(id), Map.class);
-            return response.found() ? new SearchHit(id, null, (Map<String, Object>) response.source(), Map.of(), response.version(), List.of()) : null;
+            return response.found() ? new SearchHit(id, null, OpenSearchRequests.source(response.source()), Map.of(), response.version(), List.of()) : null;
         } catch (IOException | OpenSearchException e) {
             throw new DataAccessException("OpenSearch get failed: " + e.getMessage(), e);
         }
@@ -108,6 +120,24 @@ public final class OpenSearchSearchTransport implements SearchTransport {
     public List<String> bulkIndex(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
         try {
             return OpenSearchRequests.bulkIds(client.bulk(OpenSearchRequests.bulkRequest(index, documents, refresh)));
+        } catch (IOException | RuntimeException e) {
+            throw OpenSearchRequests.conflictOrFailure(e, null, "bulk");
+        }
+    }
+
+    @Override
+    public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return OpenSearchRequests.updatedIds(bulk(OpenSearchRequests.bulkUpdateRequest(index, documents, refresh)));
+    }
+
+    @Override
+    public List<Boolean> bulkDelete(String index, List<BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return OpenSearchRequests.deleted(bulk(OpenSearchRequests.bulkDeleteRequest(index, documents, refresh)));
+    }
+
+    private BulkResponse bulk(BulkRequest request) {
+        try {
+            return client.bulk(request);
         } catch (IOException | RuntimeException e) {
             throw OpenSearchRequests.conflictOrFailure(e, null, "bulk");
         }
@@ -129,7 +159,7 @@ public final class OpenSearchSearchTransport implements SearchTransport {
     public Map<String, Object> get(String index, String id) {
         try {
             var response = client.get(g -> g.index(index).id(id), Map.class);
-            return response.found() ? (Map<String, Object>) response.source() : null;
+            return response.found() ? OpenSearchRequests.source(response.source()) : null;
         } catch (IOException | OpenSearchException e) {
             throw new DataAccessException("OpenSearch get failed: " + e.getMessage(), e);
         }
@@ -158,8 +188,7 @@ public final class OpenSearchSearchTransport implements SearchTransport {
         try {
             Query query = query(parse(body));
             // delete_by_query only accepts true or false, not wait_for
-            Long deleted = client.deleteByQuery(d -> d.index(index).query(query).refresh(OpenSearchRequests.deleteByQueryRefresh(refresh))).deleted();
-            return deleted == null ? 0 : deleted;
+            return OpenSearchRequests.deletedByQuery(client.deleteByQuery(d -> d.index(index).query(query).refresh(OpenSearchRequests.deleteByQueryRefresh(refresh))));
         } catch (IOException | OpenSearchException e) {
             throw new DataAccessException("OpenSearch delete by query failed: " + e.getMessage(), e);
         }
@@ -172,7 +201,7 @@ public final class OpenSearchSearchTransport implements SearchTransport {
     }
 
     @Override
-    public Map<String, Object> indexSettings() {
+    public Map<String, Object> vectorIndexSettings() {
         return OpenSearchRequests.KNN_SETTINGS;
     }
 

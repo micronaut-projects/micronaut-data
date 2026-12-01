@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The small client-facing SPI the document search runtime needs. Elasticsearch and OpenSearch each
@@ -32,6 +33,17 @@ import java.util.Map;
  */
 @Experimental
 public interface SearchTransport {
+
+    /**
+     * The Painless script of a bulk update that replaces the source of a stored document with the
+     * {@value #REPLACE_SOURCE_PARAMETER} parameter; the update API rejects it for a missing document.
+     */
+    String REPLACE_SOURCE_SCRIPT = "ctx._source = params.doc";
+
+    /**
+     * The parameter of {@link #REPLACE_SOURCE_SCRIPT} holding the new source.
+     */
+    String REPLACE_SOURCE_PARAMETER = "doc";
 
     /**
      * Runs a search.
@@ -109,6 +121,67 @@ public interface SearchTransport {
             }
         }
         return ids;
+    }
+
+    /**
+     * Replaces the source of several existing documents in one request, as the updates of entities do: a document
+     * with a version is written with that external version, so a newer stored document rejects it, and one without a
+     * version replaces the stored document only if there is one, as an update does not create a document. The
+     * default sends one request per document, reading a document without a version first, and stops at the first
+     * failure; the store transports send one bulk request that replaces each source atomically.
+     *
+     * @param index The index name
+     * @param documents The documents, in order
+     * @param refresh The refresh policy
+     * @return The id of each replaced document, in the same order, {@code null} for one the store does not hold
+     * @throws BulkIndexException When the store rejected some of the documents and wrote the others
+     * @throws io.micronaut.data.exceptions.OptimisticLockException When a rejected document conflicted with the
+     * stored version; its cause is the {@link BulkIndexException} holding the ids of the written documents
+     */
+    default List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<@Nullable String> ids = new java.util.ArrayList<>(documents.size());
+        for (BulkDocument document : documents) {
+            String id = Objects.requireNonNull(document.id(), "id");
+            try {
+                if (document.version() == null && getHit(index, id) == null) {
+                    ids.add(null);
+                } else {
+                    ids.add(index(index, id, document.source(), document.version(), refresh));
+                }
+            } catch (RuntimeException e) {
+                throw BulkResponses.stopped(ids, documents.size(), e);
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * Deletes several documents in one request, each checked against its version like
+     * {@link #delete(String, String, Long, DocumentSearchConfiguration.Refresh)}. The default sends one request per
+     * document and stops at the first failure.
+     *
+     * @param index The index name
+     * @param documents The documents to delete, in order
+     * @param refresh The refresh policy
+     * @return Whether each document was deleted, in the same order; {@code false} for one the store does not hold
+     * @throws BulkIndexException When the store rejected some of the deletes and ran the others; its ids are the
+     * ids of the deleted documents, {@code null} for the others
+     * @throws io.micronaut.data.exceptions.OptimisticLockException When a stored document was newer than the
+     * version of its delete; its cause is the {@link BulkIndexException}
+     */
+    default List<Boolean> bulkDelete(String index, List<BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<Boolean> deleted = new java.util.ArrayList<>(documents.size());
+        List<@Nullable String> ids = new java.util.ArrayList<>(documents.size());
+        for (BulkDelete document : documents) {
+            try {
+                boolean removed = delete(index, document.id(), document.version(), refresh);
+                deleted.add(removed);
+                ids.add(removed ? document.id() : null);
+            } catch (RuntimeException e) {
+                throw BulkResponses.stopped(ids, documents.size(), e);
+            }
+        }
+        return deleted;
     }
 
     /**
@@ -233,6 +306,16 @@ public interface SearchTransport {
     }
 
     /**
+     * Index settings the index of an entity with a vector property needs on top of {@link #indexSettings()}, in
+     * nested form so declared settings merge with them, empty by default.
+     *
+     * @return The settings
+     */
+    default Map<String, Object> vectorIndexSettings() {
+        return Map.of();
+    }
+
+    /**
      * Creates an index.
      *
      * @param index The index
@@ -255,6 +338,18 @@ public interface SearchTransport {
      * @since 5.3.0
      */
     void refresh(String index);
+
+    /**
+     * The non-blocking transport over the same cluster, which the reactive and async repositories use. A store
+     * without one returns {@code null}; its reactive repositories then use the {@link AsyncSearchTransport}
+     * bean of the same name, if any, or run this transport on the IO executor.
+     *
+     * @return The async transport, or {@code null}
+     */
+    @Nullable
+    default AsyncSearchTransport async() {
+        return null;
+    }
 
     /**
      * A document of a bulk request.
@@ -284,6 +379,15 @@ public interface SearchTransport {
         public BulkDocument(@Nullable String id, Map<String, Object> source) {
             this(id, source, null);
         }
+    }
+
+    /**
+     * A document of a bulk delete.
+     *
+     * @param id The document id
+     * @param version The version the entity was read at, or {@code null} for an unconditional delete
+     */
+    record BulkDelete(String id, @Nullable Long version) {
     }
 
     /**

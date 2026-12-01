@@ -15,8 +15,6 @@
  */
 package io.micronaut.data.search.document.runtime;
 
-import io.micronaut.context.annotation.EachBean;
-import io.micronaut.context.annotation.Parameter;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.Page;
@@ -48,14 +46,13 @@ import java.util.function.Supplier;
 
 /**
  * Non-blocking repository operations over an {@link AsyncSearchTransport}, backing the reactive and
- * async repositories of the {@link SearchTransport} with the same name. Results are emitted on the
+ * async repositories of a {@link SearchTransport} that has an async peer. Results are emitted on the
  * thread that completes the transport's stage, the HTTP client's I/O thread for the store transports;
  * there is no scheduler hop, so code that blocks must move to another scheduler first.
  *
  * @since 5.3.0
  */
 @Internal
-@EachBean(AsyncSearchTransport.class)
 public final class DefaultDocumentSearchReactiveRepositoryOperations extends AbstractDocumentSearchRepositoryOperations
     implements ReactorReactiveRepositoryOperations {
 
@@ -70,7 +67,7 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
      * @param conversionService The conversion service
      * @param attributeConverterRegistry The attribute converter registry
      */
-    DefaultDocumentSearchReactiveRepositoryOperations(@Parameter AsyncSearchTransport transport,
+    DefaultDocumentSearchReactiveRepositoryOperations(AsyncSearchTransport transport,
                                                       JsonMapper jsonMapper,
                                                       DocumentSearchConfiguration configuration,
                                                       DateTimeProvider<Object> dateTimeProvider,
@@ -191,7 +188,7 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
     public <T> Flux<T> persistAll(InsertBatchOperation<T> operation) {
         return Flux.defer(() -> {
             // built per subscription, so listeners run on subscribe and a retry starts from fresh state
-            PersistBatch<T> batch = persistBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()), replacesExisting(operation.getAnnotationMetadata()));
+            WriteBatch<T> batch = persistBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()), replacesExisting(operation.getAnnotationMetadata()));
             List<List<SearchTransport.BulkDocument>> requests = batch.requests();
             // the requests go in sequence, each written entity getting its id and events when its request returns
             return Flux.range(0, requests.size())
@@ -216,8 +213,21 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
     @Override
     public <T> Flux<T> updateAll(UpdateBatchOperation<T> operation) {
         return Flux.defer(() -> {
-            RuntimePersistentEntity<T> entity = runtimeEntityRegistry.getEntity(operation.getRootEntity());
-            return Flux.fromIterable(operation).concatMap(value -> updateOne(value, entity));
+            // built per subscription, so listeners run on subscribe and a retry starts from fresh state
+            WriteBatch<T> batch = updateBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()));
+            List<List<SearchTransport.BulkDocument>> requests = batch.requests();
+            // one bulk request, refreshed once, per bulk-size entities rather than one request per entity
+            return Flux.range(0, requests.size())
+                .concatMap(i -> call(() -> transport.bulkUpdate(batch.index(), requests.get(i), configuration.getRefresh()))
+                    .doOnNext(ids -> batch.written(i, ids))
+                    // a bulk request is not atomic: the updated entities still get their events
+                    .doOnError(e -> {
+                        BulkIndexException partial = BulkResponses.partialFailure(e);
+                        if (partial != null) {
+                            batch.written(i, partial.getIds());
+                        }
+                    }))
+                .thenMany(Flux.defer(() -> Flux.fromIterable(batch.results())));
         });
     }
 
@@ -248,13 +258,21 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
 
     @Override
     public <T> Mono<Number> deleteAll(DeleteBatchOperation<T> operation) {
-        return Flux.defer(() -> {
-            RuntimePersistentEntity<T> entity = runtimeEntityRegistry.getEntity(operation.getRootEntity());
-            return Flux.fromIterable(operation).concatMap(value -> deleteOne(value, entity));
-        })
-            .filter(deleted -> deleted)
-            .count()
-            .map(count -> (Number) count);
+        return Mono.defer(() -> {
+            DeleteBatch<T> batch = deleteBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()));
+            List<List<SearchTransport.BulkDelete>> requests = batch.requests();
+            return Flux.range(0, requests.size())
+                .concatMap(i -> call(() -> transport.bulkDelete(batch.index(), requests.get(i), configuration.getRefresh()))
+                    .doOnNext(deleted -> batch.removed(i, deleted))
+                    // a bulk request is not atomic: the deleted entities still get their events
+                    .doOnError(e -> {
+                        BulkIndexException partial = BulkResponses.partialFailure(e);
+                        if (partial != null) {
+                            batch.removedIds(i, partial.getIds());
+                        }
+                    }))
+                .then(Mono.fromSupplier(() -> (Number) batch.deleted()));
+        });
     }
 
     // ---------- helpers
@@ -286,6 +304,13 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
             Long version = updateVersion(current, entity);
             Map<String, Object> document = toDocument(current, entity);
             String documentId = documentId(current, entity);
+            if (version == null) {
+                // an update does not create a document the store does not hold
+                return call(() -> transport.bulkUpdate(indexName(entity), List.of(new SearchTransport.BulkDocument(documentId, document, null, false)),
+                    configuration.getRefresh()))
+                    .map(ids -> ids.get(0) == null ? current : postUpdate(current, entity));
+            }
+            // the external version rejects a write over a newer document
             return call(() -> transport.index(indexName(entity), documentId, document, version, configuration.getRefresh()))
                 .map(ignored -> postUpdate(current, entity));
         });
@@ -295,14 +320,14 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
         return Mono.defer(() -> {
             // the version as read: the pre-remove event increments it
             Long version = deleteVersion(value, entity);
-            String id = preRemove(value, entity);
-            if (id == null) {
+            Removal<T> removal = preRemove(value, entity);
+            if (removal == null) {
                 return Mono.just(false);
             }
-            return call(() -> transport.delete(indexName(entity), id, version, configuration.getRefresh()))
+            return call(() -> transport.delete(indexName(entity), removal.id(), version, configuration.getRefresh()))
                 .doOnNext(deleted -> {
                     if (deleted) {
-                        postRemove(value, entity);
+                        postRemove(removal.entity(), entity);
                     }
                 });
         });

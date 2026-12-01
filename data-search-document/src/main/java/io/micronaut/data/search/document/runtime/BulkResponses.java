@@ -53,14 +53,66 @@ public final class BulkResponses {
      * the {@link BulkIndexException}
      */
     public static <I> List<String> ids(String store, List<I> items, Function<I, @Nullable String> error, Function<I, String> id, ToIntFunction<I> status) {
+        return (List<String>) (List<?>) read(store, items, error, id, status, false);
+    }
+
+    /**
+     * Collects the ids of the documents a bulk update replaced, {@code null} for one the store does not hold
+     * (HTTP 404), which an update does not create; any other rejected item fails like {@link #ids}.
+     *
+     * @param store The store name, for the error message
+     * @param items The response items, in request order
+     * @param error Reads an item's error reason, {@code null} when it succeeded
+     * @param id Reads an item's document id
+     * @param status Reads an item's HTTP status; a 409 is a version conflict, a 404 a missing document
+     * @param <I> The item type of the client library
+     * @return The ids of the updated documents, in request order
+     * @throws BulkIndexException When the store rejected some of the items
+     * @throws OptimisticLockException When a rejected item conflicted with the stored document, caused by
+     * the {@link BulkIndexException}
+     */
+    public static <I> List<@Nullable String> updatedIds(String store, List<I> items, Function<I, @Nullable String> error, Function<I, String> id, ToIntFunction<I> status) {
+        return read(store, items, error, id, status, true);
+    }
+
+    /**
+     * Reads which documents a bulk delete removed: {@code false} for one the store did not hold. A rejected item
+     * fails like {@link #ids}, the {@link BulkIndexException} carrying the id of each removed document and
+     * {@code null} for the others.
+     *
+     * @param store The store name, for the error message
+     * @param items The response items, in request order
+     * @param error Reads an item's error reason, {@code null} when it succeeded
+     * @param id Reads an item's document id
+     * @param status Reads an item's HTTP status; a 409 is a version conflict, a 404 a missing document
+     * @param <I> The item type of the client library
+     * @return Whether each document was removed, in request order
+     * @throws BulkIndexException When the store rejected some of the items
+     * @throws OptimisticLockException When a rejected item conflicted with the stored document
+     */
+    public static <I> List<Boolean> deleted(String store, List<I> items, Function<I, @Nullable String> error, Function<I, String> id, ToIntFunction<I> status) {
+        List<@Nullable String> removed = read(store, items, error, id, status, true);
+        List<Boolean> deleted = new ArrayList<>(removed.size());
+        for (String removedId : removed) {
+            deleted.add(removedId != null);
+        }
+        return deleted;
+    }
+
+    private static <I> List<@Nullable String> read(String store, List<I> items, Function<I, @Nullable String> error, Function<I, String> id,
+                                                   ToIntFunction<I> status, boolean missingAllowed) {
         List<@Nullable String> ids = new ArrayList<>(items.size());
         List<String> failures = new ArrayList<>();
         boolean conflict = false;
         for (int i = 0; i < items.size(); i++) {
             I item = items.get(i);
             String reason = error.apply(item);
-            if (reason != null) {
-                if (status.applyAsInt(item) == 409) {
+            int itemStatus = status.applyAsInt(item);
+            if (missingAllowed && itemStatus == 404) {
+                // an update or delete of a document the store does not hold changes nothing
+                ids.add(null);
+            } else if (reason != null) {
+                if (itemStatus == 409) {
                     conflict = true;
                 }
                 failures.add("item " + i + " (id " + id.apply(item) + "): " + reason);
@@ -75,19 +127,19 @@ public final class BulkResponses {
             BulkIndexException failure = new BulkIndexException(message, ids);
             throw conflict ? new OptimisticLockException(message, failure) : failure;
         }
-        return (List<String>) (List<?>) ids;
+        return ids;
     }
 
     /**
      * The failure of a bulk index sent as one write per document, which stops at the first failure. A
      * version conflict stays an {@link OptimisticLockException}, caused by the {@link BulkIndexException}.
      *
-     * @param written The ids of the documents written before the failure
+     * @param written The ids of the documents written before the failure, {@code null} for one that was not
      * @param total The number of documents of the request
      * @param cause The failure
      * @return The exception
      */
-    static DataAccessException stopped(List<String> written, int total, Throwable cause) {
+    static DataAccessException stopped(List<? extends @Nullable String> written, int total, Throwable cause) {
         List<@Nullable String> ids = new ArrayList<>(written);
         while (ids.size() < total) {
             ids.add(null);

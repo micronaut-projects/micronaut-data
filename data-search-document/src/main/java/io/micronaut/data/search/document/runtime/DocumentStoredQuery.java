@@ -58,9 +58,17 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
 
     private static final String LIKE_WITH_ESCAPE = "like:";
     private static final String IGNORE_CASE = "_ignore_case";
+    private static final String MATCH_ALL = "match_all";
+    private static final String MATCH_NONE = "match_none";
+    private static final Set<String> COMPARISON_CLAUSES = Set.of("term", "range");
+    private static final List<String> BOUND_KEYS = List.of("value", "gt", "gte", "lt", "lte");
 
     private final Map<String, Object> body;
     private final boolean countProjection;
+    @Nullable
+    private final String unsupported;
+    @Nullable
+    private final String projection;
     private final JsonMapper jsonMapper;
 
     /**
@@ -78,9 +86,15 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
         try {
             Map<String, Object> parsed = Objects.requireNonNull(jsonMapper.readValue(storedQuery.getQuery(), Argument.mapOf(String.class, Object.class)), "query body");
             this.countProjection = Boolean.TRUE.equals(parsed.remove(DocumentSearchQueryBuilder.COUNT_MARKER));
+            this.unsupported = parsed.remove(DocumentSearchQueryBuilder.UNSUPPORTED_MARKER) instanceof String reason ? reason : null;
+            this.projection = parsed.remove(DocumentSearchQueryBuilder.PROJECTION_MARKER) instanceof String path ? path : null;
             this.body = parsed;
         } catch (IOException e) {
             throw new IllegalStateException("Cannot parse the search query of " + storedQuery.getName() + ": " + storedQuery.getQuery(), e);
+        }
+        if (unsupported != null) {
+            // the query builder records an unsupported selection rather than failing the compilation of the repository
+            throw new UnsupportedOperationException(unsupported + ": " + storedQuery.getName());
         }
     }
 
@@ -95,6 +109,15 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
     @Override
     public boolean isCount() {
         return countProjection || super.isCount() || (isRawQuery() && Number.class.isAssignableFrom(ReflectionUtils.getWrapperType(getResultType())));
+    }
+
+    /**
+     * @return The path of the one property the query selects, such as {@code code} for the Jakarta Data query
+     * {@code SELECT code}, or {@code null} when it selects the entity, a DTO or a count
+     */
+    @Nullable
+    public String getProjection() {
+        return projection;
     }
 
     /**
@@ -198,7 +221,8 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 copy.put(String.valueOf(entry.getKey()), replace(entry.getValue(), values, named));
             }
-            return copy;
+            rejectNullComparison(copy);
+            return constantComparison(copy);
         }
         if (node instanceof Collection<?> collection && !named.isEmpty()) {
             List<Object> copy = new ArrayList<>(collection.size());
@@ -221,12 +245,68 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 copy.put(String.valueOf(entry.getKey()), replace(entry.getValue(), values));
             }
-            return copy;
+            rejectNullComparison(copy);
+            return constantComparison(copy);
         }
         if (node instanceof Collection<?> collection) {
             return replaceItems(collection, values);
         }
         return node;
+    }
+
+    /**
+     * Rejects a {@code term} or {@code range} clause whose bound value is {@code null}: the stores reject the
+     * request with a parse error, and a comparison with null matches nothing in SQL, so the caller is told to
+     * use an {@code IsNull} or {@code IsNotNull} predicate instead.
+     */
+    private void rejectNullComparison(Map<String, Object> clause) {
+        if (clause.size() != 1 || isRawQuery()) {
+            // a @Query body in the store's own DSL is the caller's request, sent as written
+            return;
+        }
+        Map.Entry<String, Object> entry = clause.entrySet().iterator().next();
+        if (!COMPARISON_CLAUSES.contains(entry.getKey()) || !(entry.getValue() instanceof Map<?, ?> fields)) {
+            return;
+        }
+        for (Map.Entry<?, ?> field : fields.entrySet()) {
+            if (isNullBound(field.getValue())) {
+                throw new IllegalArgumentException("Query " + getName() + " compares the field " + field.getKey()
+                    + " with a null value, which document search stores cannot compare; use an IsNull or IsNotNull predicate");
+            }
+        }
+    }
+
+    /**
+     * Resolves a comparison of two values, such as the {@code 1 = 2} an unmatchable restriction renders, which the
+     * query DSL cannot express: it matches every document when the bound values are equal and none otherwise.
+     */
+    private static Map<String, Object> constantComparison(Map<String, Object> clause) {
+        if (clause.size() == 1 && clause.get(DocumentSearchQueryBuilder.CONSTANT_EQUALS_MARKER) instanceof List<?> operands && operands.size() == 2) {
+            return sameValue(operands.get(0), operands.get(1)) ? Map.of(MATCH_ALL, Map.of()) : Map.of(MATCH_NONE, Map.of());
+        }
+        return clause;
+    }
+
+    private static boolean sameValue(@Nullable Object left, @Nullable Object right) {
+        if (left instanceof Number l && right instanceof Number r) {
+            return new java.math.BigDecimal(l.toString()).compareTo(new java.math.BigDecimal(r.toString())) == 0;
+        }
+        return Objects.equals(left, right);
+    }
+
+    private static boolean isNullBound(@Nullable Object value) {
+        if (value == null) {
+            return true;
+        }
+        if (value instanceof Map<?, ?> options) {
+            // {"value": v, "case_insensitive": true} of a term, or the bounds of a range
+            for (String key : BOUND_KEYS) {
+                if (options.containsKey(key) && options.get(key) == null) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -242,6 +322,9 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
         if (DocumentSearchQueryBuilder.COSINE_SIMILARITY_HINT.equals(hint)) {
             return value instanceof Number distance ? 1d - distance.doubleValue() : value;
         }
+        if (DocumentSearchQueryBuilder.ID_HINT.equals(hint)) {
+            return idValue(value);
+        }
         if (hint == null) {
             return value;
         }
@@ -255,6 +338,22 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
             }
         }
         return wildcard(value, kind);
+    }
+
+    /**
+     * A document id in the string form the {@code ids} query requires, so a numeric id binds as {@code "42"}
+     * rather than {@code 42}; a collection of ids, bound to an In predicate, becomes a list of strings.
+     */
+    @Nullable
+    private static Object idValue(@Nullable Object value) {
+        if (value instanceof Collection<?> ids) {
+            List<Object> strings = new ArrayList<>(ids.size());
+            for (Object id : ids) {
+                strings.add(id == null ? null : id.toString());
+            }
+            return strings;
+        }
+        return value == null ? null : value.toString();
     }
 
     /**

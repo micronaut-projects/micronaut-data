@@ -121,12 +121,36 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
     public static final String COUNT_MARKER = "$mn_count";
 
     /**
+     * Carries why the selection of a query cannot be run by a document store, such as an attribute or an
+     * aggregate projection; the runtime rejects the query with it when the method is invoked. It is not a
+     * compile-time error, so the other methods of a repository that declares such a query keep working.
+     */
+    public static final String UNSUPPORTED_MARKER = "$mn_unsupported";
+
+    /**
+     * Marks a query that selects one attribute, such as the Jakarta Data query {@code SELECT code}: its value is the
+     * property path, which the runtime reads from the source of each hit instead of reading the entity.
+     */
+    public static final String PROJECTION_MARKER = "$mn_projection";
+
+    /**
+     * Compares two values rather than a field, such as the {@code 1 = 2} that an unmatchable restriction renders: the
+     * runtime replaces it by {@code match_all} or {@code match_none} once the values are bound.
+     */
+    public static final String CONSTANT_EQUALS_MARKER = "$mn_constant_equals";
+
+    /**
+     * The hint turning a bound document id into the string form the {@code ids} query requires.
+     */
+    public static final String ID_HINT = "id";
+
+    /**
      * The largest {@code k} and {@code num_candidates} of a {@code knn} query that Elasticsearch accepts.
      */
     public static final int MAX_KNN_CANDIDATES = 10_000;
 
     // the k of a knn query compiled without a limit; at runtime it grows to the window of hits the
-    // request returns, for an unpaged query the max-results ceiling, up to MAX_KNN_CANDIDATES
+    // request returns, for an unpaged query the vector-max-results ceiling, up to MAX_KNN_CANDIDATES
     private static final int DEFAULT_K = 10;
     private static final int DEFAULT_NUM_CANDIDATES = 100;
 
@@ -160,7 +184,7 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
     @Override
     public QueryResult buildSelect(AnnotationMetadata annotationMetadata, SelectQueryDefinition definition) {
         PersistentEntity entity = definition.persistentEntity();
-        rejectTenantId(entity);
+        rejectUnsupportedEntity(entity);
         Bindings bindings = new Bindings();
         Map<String, Object> body = new LinkedHashMap<>();
         DocumentPredicateVisitor visitor = new DocumentPredicateVisitor(entity, bindings, definition.limit());
@@ -168,6 +192,13 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
         if (definition.selection() instanceof UnaryExpression<?> unary && unary.getType() == UnaryExpressionType.COUNT) {
             // a COUNT projection, such as the Jakarta Data query SELECT count(this), runs as a count request
             body.put(COUNT_MARKER, true);
+        }
+        if (definition.selection() instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> projected) {
+            body.put(PROJECTION_MARKER, projected.getPropertyPath().getPath());
+        }
+        String unsupported = unsupportedSelection(definition);
+        if (unsupported != null) {
+            body.put(UNSUPPORTED_MARKER, unsupported);
         }
         if (visitor.minScore != null) {
             body.put("min_score", visitor.minScore);
@@ -192,7 +223,7 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
     @Override
     public QueryResult buildUpdate(AnnotationMetadata annotationMetadata, UpdateQueryDefinition definition) {
         // Entity updates re-index the whole document at runtime; the query only identifies the documents
-        rejectTenantId(definition.persistentEntity());
+        rejectUnsupportedEntity(definition.persistentEntity());
         Bindings bindings = new Bindings();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put(QUERY, buildQuery(definition.predicate(), definition.persistentEntity(), bindings));
@@ -201,7 +232,7 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
 
     @Override
     public QueryResult buildDelete(AnnotationMetadata annotationMetadata, DeleteQueryDefinition definition) {
-        rejectTenantId(definition.persistentEntity());
+        rejectUnsupportedEntity(definition.persistentEntity());
         Bindings bindings = new Bindings();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put(QUERY, buildQuery(definition.predicate(), definition.persistentEntity(), bindings));
@@ -209,17 +240,54 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
     }
 
     /**
+     * Why a selection cannot be run by a document store: a hit is a whole document, so the query can return the
+     * entity, one of its attributes, a DTO built from the document or a count, but not an aggregate or a function.
+     *
+     * @param definition The query definition
+     * @return The reason, or {@code null} when the selection is supported
+     */
+    @Nullable
+    private static String unsupportedSelection(SelectQueryDefinition definition) {
+        Selection<?> selection = definition.selection();
+        if (selection instanceof UnaryExpression<?> unary && unary.getType() != UnaryExpressionType.COUNT) {
+            return unsupportedFunction(unary);
+        }
+        if (selection instanceof CompoundSelection<?> compound) {
+            for (Selection<?> item : compound.getCompoundSelectionItems()) {
+                Selection<?> unwrapped = item instanceof AliasedSelection<?> aliased ? aliased.getSelection() : item;
+                if (unwrapped instanceof UnaryExpression<?> unary) {
+                    return unsupportedFunction(unary);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String unsupportedFunction(UnaryExpression<?> unary) {
+        return "Selecting " + unary.getType() + "(...) is not supported by document search stores; only the entity, a DTO of its properties or COUNT can be selected";
+    }
+
+    /**
      * Rejects an entity with a {@link TenantId} property: saving, updating and deleting an entity
      * address its document by id alone, so the tenant restriction that the queries carry would not
-     * apply to them and a tenant could overwrite or delete the document of another.
+     * apply to them and a tenant could overwrite or delete the document of another. Also rejects a timestamp
+     * {@code @Version}, which the external versions of the stores cannot check.
      */
-    private static void rejectTenantId(PersistentEntity entity) {
+    private static void rejectUnsupportedEntity(PersistentEntity entity) {
         for (PersistentProperty property : entity.getPersistentProperties()) {
             if (property.getAnnotationMetadata().hasStereotype(TenantId.class)) {
                 throw new UnsupportedOperationException("Discriminator multi-tenancy is not supported by document search stores: entity "
                     + entity.getName() + " has the @TenantId property " + property.getName()
                     + ", but its documents are saved, updated and deleted by id without the tenant restriction");
             }
+        }
+        PersistentProperty version = entity.hasVersion() ? entity.getVersion() : null;
+        if (version != null && !version.getDataType().isNumeric()) {
+            // a write is accepted when its external version is above the stored one, which the current time always is
+            throw new UnsupportedOperationException("A timestamp @Version is not supported by document search stores: entity "
+                + entity.getName() + " has the @Version property " + version.getName() + " of type " + version.getTypeName()
+                + ", but the stores check a version as an external version number, which a write at the current time always passes;"
+                + " declare a numeric @Version");
         }
     }
 
@@ -531,7 +599,10 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
                 }
             }
             List<Map<String, Object>> knn = must.stream().filter(DocumentSearchQueryBuilder::isKnn).toList();
-            if (knn.size() == 1 && must.size() > 1) {
+            // a knn query alone keeps the conditions an inner conjunction moved into its filter as scoring
+            // clauses too once a minimum score is known, as in (A AND knn) AND score >= :min
+            boolean filteredKnnWithMinScore = knn.size() == 1 && minScore != null && !filterClauses(knn.get(0)).isEmpty();
+            if (knn.size() == 1 && (must.size() > 1 || filteredKnnWithMinScore)) {
                 List<Map<String, Object>> filters = new ArrayList<>(must);
                 filters.remove(knn.get(0));
                 result = knnConjunction(knn.get(0), filters);
@@ -617,11 +688,16 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
 
         @Override
         public void visitIdEquals(Expression<?> expression) {
-            result = Map.of("ids", Map.of("values", List.of(requireValue(value(expression, null), expression))));
+            result = Map.of("ids", Map.of("values", List.of(requireValue(idValue(expression), expression))));
         }
 
         @Override
         public void visitEquals(Expression<?> leftExpression, Expression<?> rightExpression, boolean ignoreCase) {
+            if (isConstant(leftExpression) && isConstant(rightExpression)) {
+                // two values, such as the 1 = 2 of an unmatchable restriction, compared when they are bound
+                result = Map.of(CONSTANT_EQUALS_MARKER, List.of(value(leftExpression, null), value(rightExpression, null)));
+                return;
+            }
             if (fold(leftExpression) != PainlessScripts.Fold.NONE || fold(rightExpression) != PainlessScripts.Fold.NONE) {
                 result = caseFoldedComparison(leftExpression, "==", rightExpression);
                 return;
@@ -631,11 +707,12 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
                 return;
             }
             PersistentPropertyPath propertyPath = requireProperty(leftExpression).getPropertyPath();
-            if (isIdentity(propertyPath)) {
+            if (isIdentity(propertyPath) && !ignoreCase) {
                 visitIdEquals(rightExpression);
                 return;
             }
             if (ignoreCase) {
+                // an ids query has no case folding, so an id compared ignoring case is matched as the keyword of the source
                 result = Map.of(TERM, Map.of(keywordPath(propertyPath), Map.of(VALUE, value(rightExpression, propertyPath), "case_insensitive", true)));
                 return;
             }
@@ -766,11 +843,16 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
         @Override
         public void visitIn(Expression<?> expression, Collection<?> values, boolean negated) {
             PersistentPropertyPath propertyPath = requireProperty(expression).getPropertyPath();
+            boolean identity = isIdentity(propertyPath);
             List<Object> rendered = new ArrayList<>(values.size());
             for (Object value : values) {
-                rendered.add(value instanceof Expression<?> e ? value(e, propertyPath) : value);
+                if (identity) {
+                    rendered.add(value instanceof Expression<?> e ? idValue(e) : String.valueOf(value));
+                } else {
+                    rendered.add(value instanceof Expression<?> e ? value(e, propertyPath) : value);
+                }
             }
-            result = isIdentity(propertyPath)
+            result = identity
                 ? Map.of("ids", Map.of("values", rendered))
                 : Map.of("terms", Map.of(keywordPath(propertyPath), rendered));
             if (negated) {
@@ -856,9 +938,15 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
         private Map<String, Object> caseFoldedComparison(Expression<?> leftExpression, String operator, Expression<?> rightExpression) {
             PersistentPropertyPath propertyPath = requireProperty(unfold(leftExpression)).getPropertyPath();
             String field = keywordPath(propertyPath);
-            Object value = value(unfold(rightExpression), propertyPath);
             PainlessScripts.Fold fold = fold(leftExpression);
             PainlessScripts.Fold valueFold = fold(rightExpression);
+            if (unfold(rightExpression) instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> right) {
+                // two properties of the document, such as LOWER(title) = LOWER(author)
+                String rightField = keywordPath(right.getPropertyPath());
+                return negatable(PainlessScripts.caseFoldedCompareFields(field, fold, operator, rightField, valueFold),
+                    PainlessScripts.caseFoldedCompareFields(field, fold, PainlessScripts.negate(operator), rightField, valueFold));
+            }
+            Object value = value(unfold(rightExpression), propertyPath);
             return negatable(PainlessScripts.caseFoldedCompare(field, fold, operator, value, valueFold),
                 PainlessScripts.caseFoldedCompare(field, fold, PainlessScripts.negate(operator), value, valueFold));
         }
@@ -927,6 +1015,19 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
             return literal(expression);
         }
 
+        /**
+         * The value of a document id: the {@code ids} query takes the ids as JSON strings, so a numeric id literal
+         * is written as its string form and a bound one is converted when it is bound.
+         */
+        @Nullable
+        private Object idValue(Expression<?> expression) {
+            if (expression instanceof BindingParameter parameter) {
+                return bindings.placeholder(parameter, null, ID_HINT);
+            }
+            Object literal = literal(expression);
+            return literal == null ? null : String.valueOf(literal);
+        }
+
         /** A literal that the query cannot express as null, such as an id or a pattern. */
         private static Object requireValue(@Nullable Object value, Expression<?> expression) {
             if (value == null) {
@@ -941,6 +1042,11 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
                 return literal.getValue();
             }
             throw new UnsupportedOperationException("Expression " + expression + " is not supported by document search stores");
+        }
+
+        /** A value rather than a property of the document: a bound parameter or a literal. */
+        private static boolean isConstant(Expression<?> expression) {
+            return expression instanceof BindingParameter || expression instanceof LiteralExpression<?>;
         }
 
         private boolean isIdentity(PersistentPropertyPath propertyPath) {

@@ -24,13 +24,14 @@ import co.elastic.clients.elasticsearch._types.VersionType;
 import co.elastic.clients.elasticsearch.core.IndexRequest;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
+import co.elastic.clients.elasticsearch.core.DeleteByQueryResponse;
 import co.elastic.clients.elasticsearch.core.DeleteRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.bulk.BulkOperation;
 import co.elastic.clients.elasticsearch.core.bulk.BulkResponseItem;
 import co.elastic.clients.elasticsearch.core.search.Hit;
+import co.elastic.clients.json.JsonData;
 import co.elastic.clients.transport.TransportException;
-import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.exceptions.OptimisticLockException;
@@ -39,8 +40,6 @@ import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
 import io.micronaut.data.search.document.runtime.AsyncSearchTransport;
 import io.micronaut.data.search.document.runtime.BulkResponses;
 import io.micronaut.data.search.document.runtime.SearchTransport;
-import jakarta.inject.Named;
-import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 
 import java.io.StringReader;
@@ -53,17 +52,17 @@ import java.util.concurrent.CompletionStage;
 
 /**
  * The non-blocking {@link AsyncSearchTransport} over the {@link ElasticsearchAsyncClient}, which
- * completes on the HTTP client's threads.
+ * completes on the HTTP client's threads. It is the {@link SearchTransport#async()} peer of an
+ * {@link ElasticsearchSearchTransport}, over the same Elasticsearch transport.
  *
  * @since 5.3.0
  */
 @Internal
-@Singleton
-@Named("default")
-@Requires(beans = ElasticsearchAsyncClient.class)
 public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTransport {
 
     private static final boolean REST_CLIENT_PRESENT = ClassUtils.isPresent("org.elasticsearch.client.ResponseException", ElasticsearchAsyncSearchTransport.class.getClassLoader());
+    // the low-level client of the rest5 transport, a dependency of the Java client that an application on the RestClient may exclude
+    private static final boolean REST5_CLIENT_PRESENT = ClassUtils.isPresent("co.elastic.clients.transport.rest5_client.low_level.ResponseException", ElasticsearchAsyncSearchTransport.class.getClassLoader());
 
     private final ElasticsearchAsyncClient client;
 
@@ -144,6 +143,18 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
         return new DataAccessException("Elasticsearch " + operation + " failed: " + cause.getMessage(), cause);
     }
 
+    /**
+     * The source of a document the store found, empty when the store returned none, as for an index whose
+     * mapping disables {@code _source}; a source the document has is copied as the store returned it.
+     *
+     * @param source The source of the response
+     * @return The document
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> source(@Nullable Map<?, ?> source) {
+        return source == null ? Map.of() : (Map<String, Object>) source;
+    }
+
     static List<Object> sortValues(List<FieldValue> sort) {
         if (sort == null || sort.isEmpty()) {
             return List.of();
@@ -159,7 +170,7 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     public CompletionStage<Optional<SearchTransport.SearchHit>> getHit(String index, String id) {
         return client.get(g -> g.index(index).id(id), Map.class)
             .thenApply(response -> response.found()
-                ? Optional.of(new SearchTransport.SearchHit(id, null, (Map<String, Object>) response.source(), Map.of(), response.version(), List.of()))
+                ? Optional.of(new SearchTransport.SearchHit(id, null, source(response.source()), Map.of(), response.version(), List.of()))
                 : Optional.empty());
     }
 
@@ -186,7 +197,56 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     }
 
     static List<String> bulkIds(BulkResponse response) {
-        return BulkResponses.ids("Elasticsearch", response.items(), item -> item.error() == null ? null : item.error().reason(), BulkResponseItem::id, BulkResponseItem::status);
+        return BulkResponses.ids("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+    }
+
+    @Override
+    public CompletionStage<List<@Nullable String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return client.bulk(bulkUpdateRequest(index, documents, refresh)).thenApply(ElasticsearchAsyncSearchTransport::updatedIds);
+    }
+
+    @Override
+    public CompletionStage<List<Boolean>> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return client.bulk(bulkDeleteRequest(index, documents, refresh)).thenApply(ElasticsearchAsyncSearchTransport::deleted);
+    }
+
+    /**
+     * The bulk request of an update: a versioned document is indexed with its external version; an unversioned one
+     * is an update whose script replaces the whole source, so the store rejects it when it holds no such document
+     * rather than creating one, as an index request would.
+     */
+    static BulkRequest bulkUpdateRequest(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<BulkOperation> operations = documents.stream().map(document -> document.version() != null
+            ? indexOperation(document)
+            : BulkOperation.of(op -> op.update(u -> u.id(document.id()).action(a -> a.script(s -> s
+                .source(source -> source.scriptString(SearchTransport.REPLACE_SOURCE_SCRIPT))
+                .params(SearchTransport.REPLACE_SOURCE_PARAMETER, JsonData.of(document.source()))))))).toList();
+        return BulkRequest.of(b -> b.index(index).operations(operations).refresh(refresh(refresh)));
+    }
+
+    /** The bulk request of a delete: each document checked against its version with {@code external_gte}. */
+    static BulkRequest bulkDeleteRequest(String index, List<SearchTransport.BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<BulkOperation> operations = documents.stream().map(document -> BulkOperation.of(op -> op.delete(d -> {
+            d.id(document.id());
+            if (document.version() != null) {
+                d.version(document.version()).versionType(VersionType.ExternalGte);
+            }
+            return d;
+        }))).toList();
+        return BulkRequest.of(b -> b.index(index).operations(operations).refresh(refresh(refresh)));
+    }
+
+    static List<@Nullable String> updatedIds(BulkResponse response) {
+        return BulkResponses.updatedIds("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+    }
+
+    static List<Boolean> deleted(BulkResponse response) {
+        return BulkResponses.deleted("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+    }
+
+    @Nullable
+    private static String errorReason(BulkResponseItem item) {
+        return item.error() == null ? null : item.error().reason();
     }
 
     @Override
@@ -215,8 +275,9 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
         if (failure instanceof TransportException e) {
             return e.statusCode();
         }
-        if (failure instanceof co.elastic.clients.transport.rest5_client.low_level.ResponseException e) {
-            return e.getResponse().getStatusCode();
+        int rest5Status = REST5_CLIENT_PRESENT ? Rest5ClientStatus.status(failure) : 0;
+        if (rest5Status > 0) {
+            return rest5Status;
         }
         return REST_CLIENT_PRESENT ? RestClientStatus.status(failure) : 0;
     }
@@ -224,7 +285,7 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     @Override
     public CompletionStage<Optional<Map<String, Object>>> get(String index, String id) {
         return client.get(g -> g.index(index).id(id), Map.class)
-            .thenApply(response -> response.found() ? Optional.of((Map<String, Object>) response.source()) : Optional.empty());
+            .thenApply(response -> response.found() ? Optional.of(source(response.source())) : Optional.empty());
     }
 
     @Override
@@ -258,7 +319,21 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     @Override
     public CompletionStage<Long> deleteByQuery(String index, String body, DocumentSearchConfiguration.Refresh refresh) {
         return client.deleteByQuery(d -> d.index(index).withJson(new StringReader(body)).refresh(refresh != DocumentSearchConfiguration.Refresh.NONE))
-            .thenApply(response -> response.deleted() == null ? 0L : response.deleted());
+            .thenApply(ElasticsearchAsyncSearchTransport::deletedByQuery);
+    }
+
+    /**
+     * The documents a delete by query removed. The request stops at its first version conflict or other failure and
+     * leaves the documents it has not reached, so a response with failures is an error rather than a smaller count.
+     */
+    static long deletedByQuery(DeleteByQueryResponse response) {
+        if (!response.failures().isEmpty()) {
+            long conflicts = response.versionConflicts() == null ? 0 : response.versionConflicts();
+            throw new DataAccessException("Elasticsearch delete by query failed on " + response.failures().size() + " documents ("
+                + conflicts + " version conflicts) after deleting " + (response.deleted() == null ? 0 : response.deleted())
+                + ": " + response.failures().get(0).cause().reason());
+        }
+        return response.deleted() == null ? 0L : response.deleted();
     }
 
     static Refresh refresh(DocumentSearchConfiguration.Refresh refresh) {
@@ -277,6 +352,17 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
 
         static int status(Throwable failure) {
             return failure instanceof org.elasticsearch.client.ResponseException e ? e.getResponse().getStatusLine().getStatusCode() : 0;
+        }
+    }
+
+    /**
+     * Reads the exception of the low-level client of the rest5 transport, in its own class so that client is
+     * loaded only when present.
+     */
+    private static final class Rest5ClientStatus {
+
+        static int status(Throwable failure) {
+            return failure instanceof co.elastic.clients.transport.rest5_client.low_level.ResponseException e ? e.getResponse().getStatusCode() : 0;
         }
     }
 }

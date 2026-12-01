@@ -45,6 +45,11 @@ public class DocumentSearchConfiguration {
     public static final int DEFAULT_MAX_RESULTS = 10_000;
 
     /**
+     * The default of {@link #getVectorMaxResults()}.
+     */
+    public static final int DEFAULT_VECTOR_MAX_RESULTS = 100;
+
+    /**
      * The default number of documents of one bulk request.
      */
     public static final int DEFAULT_BULK_SIZE = 1000;
@@ -55,6 +60,7 @@ public class DocumentSearchConfiguration {
     private boolean createIndexes = true;
     private SchemaGenerate schemaGenerate = SchemaGenerate.CREATE;
     private int maxResults = DEFAULT_MAX_RESULTS;
+    private int vectorMaxResults = DEFAULT_VECTOR_MAX_RESULTS;
     private boolean uniqueResultOnFindOne;
     private int bulkSize = DEFAULT_BULK_SIZE;
 
@@ -135,6 +141,26 @@ public class DocumentSearchConfiguration {
             throw new IllegalArgumentException("micronaut.data.search.max-results must be positive, got " + maxResults);
         }
         this.maxResults = maxResults;
+    }
+
+    /**
+     * @return The most nearest neighbours a vector search without a {@code Pageable} or limit returns, the {@code k} of
+     * its {@code knn} query, {@value #DEFAULT_VECTOR_MAX_RESULTS} by default and at most {@link #getMaxResults()}.
+     * Every neighbour costs a graph search and the transfer of its vector, so it is far lower than the max-results
+     * ceiling of the other queries
+     */
+    public int getVectorMaxResults() {
+        return vectorMaxResults;
+    }
+
+    /**
+     * @param vectorMaxResults The most nearest neighbours an unpaged vector search returns, at least 1
+     */
+    public void setVectorMaxResults(int vectorMaxResults) {
+        if (vectorMaxResults < 1) {
+            throw new IllegalArgumentException("micronaut.data.search.vector-max-results must be positive, got " + vectorMaxResults);
+        }
+        this.vectorMaxResults = vectorMaxResults;
     }
 
     /**

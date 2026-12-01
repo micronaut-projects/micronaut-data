@@ -12,7 +12,9 @@ import java.util.Map;
  */
 public final class OpenSearchConfigurer implements ApplicationContextConfigurer {
 
-    private static final OpenSearchContainer<?> OPENSEARCH = new OpenSearchContainer<>(DockerImageName.parse("opensearchproject/opensearch:3.2.0"));
+    // the disk watermarks would block index creation on a nearly full Docker disk, which the TCK does not fill
+    private static final OpenSearchContainer<?> OPENSEARCH = new OpenSearchContainer<>(DockerImageName.parse("opensearchproject/opensearch:3.2.0"))
+        .withEnv("cluster.routing.allocation.disk.threshold_enabled", "false");
 
     @Override
     public void configure(ApplicationContextBuilder builder) {

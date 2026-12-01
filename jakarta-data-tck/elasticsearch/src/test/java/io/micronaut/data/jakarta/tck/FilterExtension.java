@@ -1,13 +1,11 @@
 package io.micronaut.data.jakarta.tck;
 
-import ee.jakarta.tck.data.standalone.entity.ConstraintTests;
 import ee.jakarta.tck.data.standalone.entity.EntityTests;
 import ee.jakarta.tck.data.standalone.entity.ExpressionTests;
 import ee.jakarta.tck.data.standalone.entity.JakartaEventBuiltInRepositoryTest;
 import ee.jakarta.tck.data.standalone.entity.JakartaEventCustomRepositoryTest;
 import ee.jakarta.tck.data.standalone.entity.JakartaQueryTests;
 import ee.jakarta.tck.data.standalone.entity.JakartaQueryUpdateTests;
-import ee.jakarta.tck.data.standalone.entity.RestrictionTests;
 import ee.jakarta.tck.data.standalone.entity.SortByExpressionTests;
 import ee.jakarta.tck.data.standalone.persistence.stateful.StatefulPersistenceEntityTests;
 import ee.jakarta.tck.data.standalone.persistence.stateless.NativeQueryTests;
@@ -26,7 +24,8 @@ import java.util.Set;
  */
 public class FilterExtension implements ExecutionCondition {
 
-    private static final String PROJECTION = "Selecting individual attributes is not supported by document search stores";
+    // one selected attribute is read from the source of each hit, but several are not mapped by position onto a record
+    private static final String PROJECTION = "Selecting several attributes into a record or an array is not supported by document search stores";
 
     private static final Map<Class<?>, String> DISABLED_CLASSES = Map.of(
         StatefulPersistenceEntityTests.class, "Micronaut Data does not implement Jakarta Data stateful repositories",
@@ -43,55 +42,25 @@ public class FilterExtension implements ExecutionCondition {
 
     private static final Map<Class<?>, Map<String, String>> DISABLED_METHODS = Map.of(
         EntityTests.class, methods(PROJECTION, Set.of(
-            "testCommonInterfaceQueries",
             "testFindEntitySelectAsRecordReturnList",
-            "testLiteralInteger",
-            "testPartialQuerySelectAndOrderBy",
-            "testQueryWithNot",
-            "testQueryWithNull",
-            "testQueryWithParenthesis",
-            "testLiteralTrue",
             "testQueryWithSelectReturnsOptionalOfRecord",
             "testQueryWithSelectReturnsPageOfRecord",
-            "testQueryWithoutSelectReturnsArrayOfRecord",
-            "testQueryWithoutSelectReturnsListOfRecord",
             "testQueryWithoutSelectReturnsRecordWithSelect",
             "testQueryWithoutSelectReturnsStreamOfRecordWithSelect",
-            "testRecordComponentsChooseAttributeReturnArray",
-            "testRecordComponentsChooseAttributeReturnList",
-            "testRecordComponentsChooseAttributeReturnOne",
-            "testRecordComponentsChooseAttributeReturnOptional",
-            "testRecordComponentsChooseAttributeReturnPage",
-            "testRecordComponentsChooseAttributeReturnStream",
             "testReturnArrayOfRecordThatSelectsAttributes",
             "testReturnOptionalOfRecordThatSelectsAttributes",
             "testReturnPageOfRecordThatSelectsAttributes",
             "testReturnRecordThatSelectsAttributesFindEntity",
             "testReturnStreamOfRecordThatSelectsAttributesFindEntity",
-            "testSelectEntityAttributeAsArrayOfLong",
-            "testSelectEntityAttributeAsListOfLong",
-            "testSelectEntityAttributeAsOne",
-            "testSelectEntityAttributeAsOptional",
-            "testSelectEntityAttributeAsPage",
-            "testSelectEntityAttributeAsStreamOfLong",
             "testSelectEntityAttributesAsArrayOfRecord",
             "testSelectEntityAttributesAsListOfRecord",
             "testSelectEntityAttributesAsOptionalOfRecord",
             "testSelectEntityAttributesAsPageOfRecord"
         ), Map.of(
             "testUpdateQueryWithWhereClause", "Update queries are not supported by document search stores",
-            "testUpdateQueryWithoutWhereClause", "Update queries are not supported by document search stores",
-            // the cursor of these pages holds the sort values of a relational keyset, not the search_after values
-            "testCursoredPageOf7FromCursor", "Cursors from other stores are not supported",
-            "testFirstCursoredPageOf8AndNextPages", "Cursors from other stores are not supported"
+            "testUpdateQueryWithoutWhereClause", "Update queries are not supported by document search stores"
         )),
-        JakartaQueryTests.class, methods(PROJECTION, Set.of(
-            "shouldReturnIdUsingIdFunctionOrderById",
-            "shouldReturnName",
-            "shouldReturnNameAndQuantity"
-        ), Map.of()),
-        ConstraintTests.class, methods(PROJECTION, Set.of("testAtMostConstraint"), Map.of()),
-        RestrictionTests.class, Map.of("testUnmatchable", "A restriction between two parameters is not supported by document search stores")
+        JakartaQueryTests.class, methods(PROJECTION, Set.of("shouldReturnNameAndQuantity"), Map.of())
     );
 
     private static Map<String, String> methods(String reason, Set<String> names, Map<String, String> others) {

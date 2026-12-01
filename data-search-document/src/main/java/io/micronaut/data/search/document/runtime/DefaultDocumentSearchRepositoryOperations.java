@@ -17,8 +17,6 @@ package io.micronaut.data.search.document.runtime;
 
 import io.micronaut.aop.MethodInvocationContext;
 import io.micronaut.context.BeanContext;
-import io.micronaut.context.annotation.EachBean;
-import io.micronaut.context.annotation.Parameter;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.type.Argument;
 import io.micronaut.data.exceptions.DataAccessException;
@@ -57,7 +55,6 @@ import java.io.IOException;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -68,15 +65,23 @@ import java.util.stream.Stream;
 /**
  * Repository operations over a {@link SearchTransport}. Entities are converted to and from documents
  * with the Micronaut {@link JsonMapper}, so Serde annotations control the document shape. Reactive
- * and async repositories use the {@link AsyncSearchTransport} of the same name when the store
- * provides one, and run this blocking transport on the IO executor otherwise.
+ * and async repositories use the {@link AsyncSearchTransport} of the transport, {@link SearchTransport#async()},
+ * or else the {@code AsyncSearchTransport} bean of the same name, and run this blocking transport on the IO
+ * executor when there is neither.
+ *
+ * <p>Each store module declares the bean of its own operations type, a subclass created for each transport of
+ * that store, so the repositories of two stores with the same name, such as {@code default}, find their own
+ * operations.</p>
  *
  * @since 5.3.0
  */
 @Internal
-@EachBean(SearchTransport.class)
-public final class DefaultDocumentSearchRepositoryOperations extends AbstractDocumentSearchRepositoryOperations
+public abstract class DefaultDocumentSearchRepositoryOperations extends AbstractDocumentSearchRepositoryOperations
     implements DocumentSearchRepositoryOperations, SearchQueryExecutor, MethodContextAwareStoredQueryDecorator, ReactiveCapableRepository, AsyncCapableRepository {
+
+    private static final String DEFAULT_NAME = "default";
+    // the name an @EachBean parameter gets from a primary bean without a name
+    private static final String PRIMARY_NAME = "Primary";
 
     private final String name;
     private final SearchTransport transport;
@@ -97,8 +102,8 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
      * @param beanContext The bean context, to find the async transport of the same name
      * @param executorService The IO executor for the blocking fallback of reactive repositories
      */
-    DefaultDocumentSearchRepositoryOperations(@Parameter @Nullable String name,
-                                              @Parameter SearchTransport transport,
+    protected DefaultDocumentSearchRepositoryOperations(@Nullable String name,
+                                              SearchTransport transport,
                                               JsonMapper jsonMapper,
                                               DocumentSearchConfiguration configuration,
                                               DateTimeProvider<Object> dateTimeProvider,
@@ -108,7 +113,8 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
                                               BeanContext beanContext,
                                               @Named("io") @Nullable ExecutorService executorService) {
         super(jsonMapper, configuration, dateTimeProvider, runtimeEntityRegistry, conversionService, attributeConverterRegistry);
-        this.name = name == null ? "default" : name;
+        // the transport of an unqualified or a primary client serves the repositories without a name
+        this.name = name == null || PRIMARY_NAME.equalsIgnoreCase(name) ? DEFAULT_NAME : name;
         this.transport = transport;
         this.beanContext = beanContext;
         this.executorServiceResolver = new ExecutorServiceResolver(executorService);
@@ -148,11 +154,23 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
     }
 
     private ReactiveRepositoryOperations createReactive() {
-        Optional<DefaultDocumentSearchReactiveRepositoryOperations> nonBlocking =
-            beanContext.findBean(DefaultDocumentSearchReactiveRepositoryOperations.class, Qualifiers.byName(name));
-        return nonBlocking.isPresent()
-            ? nonBlocking.get()
+        // the transport's own async peer talks to the same cluster; a bean of the same name serves a custom store
+        AsyncSearchTransport asyncTransport = transport.async();
+        if (asyncTransport == null) {
+            asyncTransport = beanContext.findBean(AsyncSearchTransport.class, Qualifiers.byName(name)).orElse(null);
+        }
+        return asyncTransport != null
+            ? new DefaultDocumentSearchReactiveRepositoryOperations(asyncTransport, jsonMapper, configuration, dateTimeProvider,
+                runtimeEntityRegistry, conversionService, attributeConverterRegistry)
             : new ExecutorReactiveOperations(this, executorServiceResolver.get(), conversionService);
+    }
+
+    /**
+     * @return The name of the transport, {@code default} for an unqualified one, which the repositories of the store
+     * select with their annotation value
+     */
+    public final String getName() {
+        return name;
     }
 
     @Override
@@ -292,7 +310,7 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
 
     @Override
     public <T> Iterable<T> persistAll(InsertBatchOperation<T> operation) {
-        PersistBatch<T> batch = persistBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()), replacesExisting(operation.getAnnotationMetadata()));
+        WriteBatch<T> batch = persistBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()), replacesExisting(operation.getAnnotationMetadata()));
         List<List<SearchTransport.BulkDocument>> requests = batch.requests();
         for (int i = 0; i < requests.size(); i++) {
             List<String> ids;
@@ -319,12 +337,24 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
 
     @Override
     public <T> Iterable<T> updateAll(UpdateBatchOperation<T> operation) {
-        RuntimePersistentEntity<T> entity = runtimeEntityRegistry.getEntity(operation.getRootEntity());
-        List<T> updated = new ArrayList<>();
-        for (T value : operation) {
-            updated.add(updateOne(value, entity));
+        WriteBatch<T> batch = updateBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()));
+        List<List<SearchTransport.BulkDocument>> requests = batch.requests();
+        // one bulk request, refreshed once, per bulk-size entities rather than one request per entity
+        for (int i = 0; i < requests.size(); i++) {
+            List<String> ids;
+            try {
+                ids = transport.bulkUpdate(batch.index(), requests.get(i), configuration.getRefresh());
+            } catch (DataAccessException e) {
+                BulkIndexException partial = BulkResponses.partialFailure(e);
+                if (partial != null) {
+                    // a bulk request is not atomic: the updated entities still get their events
+                    batch.written(i, partial.getIds());
+                }
+                throw e;
+            }
+            batch.written(i, ids);
         }
-        return updated;
+        return batch.results();
     }
 
     @Override
@@ -357,14 +387,23 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
 
     @Override
     public <T> Optional<Number> deleteAll(DeleteBatchOperation<T> operation) {
-        RuntimePersistentEntity<T> entity = runtimeEntityRegistry.getEntity(operation.getRootEntity());
-        int deleted = 0;
-        for (T value : operation) {
-            if (deleteOne(value, entity)) {
-                deleted++;
+        DeleteBatch<T> batch = deleteBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()));
+        List<List<SearchTransport.BulkDelete>> requests = batch.requests();
+        for (int i = 0; i < requests.size(); i++) {
+            List<Boolean> deleted;
+            try {
+                deleted = transport.bulkDelete(batch.index(), requests.get(i), configuration.getRefresh());
+            } catch (DataAccessException e) {
+                BulkIndexException partial = BulkResponses.partialFailure(e);
+                if (partial != null) {
+                    // a bulk request is not atomic: the deleted entities still get their events
+                    batch.removedIds(i, partial.getIds());
+                }
+                throw e;
             }
+            batch.removed(i, deleted);
         }
-        return Optional.of(deleted);
+        return Optional.of(batch.deleted());
     }
 
     // ---------- helpers
@@ -389,20 +428,28 @@ public final class DefaultDocumentSearchRepositoryOperations extends AbstractDoc
             return value;
         }
         Long version = updateVersion(current, entity);
-        transport.index(indexName(entity), documentId(current, entity), toDocument(current, entity), version, configuration.getRefresh());
+        String id = documentId(current, entity);
+        if (version != null) {
+            // the external version rejects a write over a newer document
+            transport.index(indexName(entity), id, toDocument(current, entity), version, configuration.getRefresh());
+        } else if (transport.bulkUpdate(indexName(entity), List.of(new SearchTransport.BulkDocument(id, toDocument(current, entity), null, false)),
+            configuration.getRefresh()).get(0) == null) {
+            // an update does not create a document the store does not hold
+            return current;
+        }
         return postUpdate(current, entity);
     }
 
     private <T> boolean deleteOne(T value, RuntimePersistentEntity<T> entity) {
         // the version as read: the pre-remove event increments it
         Long version = deleteVersion(value, entity);
-        String id = preRemove(value, entity);
-        if (id == null) {
+        Removal<T> removal = preRemove(value, entity);
+        if (removal == null) {
             return false;
         }
-        boolean deleted = transport.delete(indexName(entity), id, version, configuration.getRefresh());
+        boolean deleted = transport.delete(indexName(entity), removal.id(), version, configuration.getRefresh());
         if (deleted) {
-            postRemove(value, entity);
+            postRemove(removal.entity(), entity);
         }
         return deleted;
     }

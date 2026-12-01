@@ -4,6 +4,8 @@ plugins {
 
 dependencies {
     annotationProcessor mn.micronaut.inject.java
+    // generates the configuration reference of micronaut.data.search
+    annotationProcessor libs.micronaut.docs
 
     api projects.micronautDataModel
     api projects.micronautDataRuntime

@@ -15,11 +15,10 @@
  */
 package io.micronaut.data.search.elasticsearch.memory;
 
-import io.micronaut.context.annotation.Replaces;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
 import io.micronaut.data.search.document.runtime.SearchTransport;
-import io.micronaut.data.search.elasticsearch.transport.ElasticsearchSearchTransport;
+import io.micronaut.data.search.elasticsearch.transport.ElasticsearchStoreTransport;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
@@ -36,9 +35,8 @@ import java.util.Map;
  */
 @Singleton
 @Named("default")
-@Replaces(ElasticsearchSearchTransport.class)
 @Requires(property = "spec.name", value = "DocumentSearchOperationsSpec")
-public class InMemorySearchTransport implements SearchTransport {
+public class InMemorySearchTransport implements ElasticsearchStoreTransport {
 
     final Map<String, Map<String, Map<String, Object>>> indexes = new LinkedHashMap<>();
     final Map<String, String> createdIndexes = new LinkedHashMap<>();
@@ -46,6 +44,8 @@ public class InMemorySearchTransport implements SearchTransport {
     final List<DocumentSearchConfiguration.Refresh> refreshes = new ArrayList<>();
     final List<String> refreshed = new ArrayList<>();
     final List<Integer> bulkSizes = new ArrayList<>();
+    final List<Integer> bulkUpdateSizes = new ArrayList<>();
+    final List<Integer> bulkDeleteSizes = new ArrayList<>();
     /**
      * When set, the next index creation fails with it, after creating the index when {@link #createRacing} is set.
      */
@@ -62,6 +62,8 @@ public class InMemorySearchTransport implements SearchTransport {
         bodies.clear();
         refreshes.clear();
         bulkSizes.clear();
+        bulkUpdateSizes.clear();
+        bulkDeleteSizes.clear();
         createFailure = null;
         createRacing = false;
         generated = 0;
@@ -100,7 +102,19 @@ public class InMemorySearchTransport implements SearchTransport {
     @Override
     public List<String> bulkIndex(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
         bulkSizes.add(documents.size());
-        return SearchTransport.super.bulkIndex(index, documents, refresh);
+        return ElasticsearchStoreTransport.super.bulkIndex(index, documents, refresh);
+    }
+
+    @Override
+    public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        bulkUpdateSizes.add(documents.size());
+        return ElasticsearchStoreTransport.super.bulkUpdate(index, documents, refresh);
+    }
+
+    @Override
+    public List<Boolean> bulkDelete(String index, List<BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        bulkDeleteSizes.add(documents.size());
+        return ElasticsearchStoreTransport.super.bulkDelete(index, documents, refresh);
     }
 
     @Override

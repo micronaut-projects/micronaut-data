@@ -125,6 +125,72 @@ public interface AsyncSearchTransport {
     }
 
     /**
+     * The non-blocking form of {@link SearchTransport#bulkUpdate(String, List, DocumentSearchConfiguration.Refresh)};
+     * the default sends one request per document in sequence and stops at the first failure.
+     *
+     * @param index The index name
+     * @param documents The documents, in order
+     * @param refresh The refresh policy
+     * @return The id of each replaced document, {@code null} for one the store does not hold
+     */
+    default CompletionStage<List<@Nullable String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<@Nullable String> ids = new ArrayList<>(documents.size());
+        CompletionStage<List<@Nullable String>> written = CompletableFuture.completedFuture(ids);
+        for (SearchTransport.BulkDocument document : documents) {
+            String id = java.util.Objects.requireNonNull(document.id(), "id");
+            written = written.thenCompose(list -> {
+                CompletionStage<@Nullable String> one = document.version() != null
+                    ? index(index, id, document.source(), document.version(), refresh)
+                    : getHit(index, id).thenCompose(hit -> hit.isEmpty()
+                        ? CompletableFuture.<@Nullable String>completedFuture(null)
+                        : index(index, id, document.source(), null, refresh));
+                return one.thenApply(updated -> {
+                    list.add(updated);
+                    return list;
+                });
+            });
+        }
+        return stopOnFailure(written, ids, documents.size());
+    }
+
+    /**
+     * The non-blocking form of {@link SearchTransport#bulkDelete(String, List, DocumentSearchConfiguration.Refresh)};
+     * the default sends one request per document in sequence and stops at the first failure.
+     *
+     * @param index The index name
+     * @param documents The documents to delete, in order
+     * @param refresh The refresh policy
+     * @return Whether each document was deleted
+     */
+    default CompletionStage<List<Boolean>> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        List<@Nullable String> ids = new ArrayList<>(documents.size());
+        CompletionStage<List<@Nullable String>> removed = CompletableFuture.completedFuture(ids);
+        for (SearchTransport.BulkDelete document : documents) {
+            removed = removed.thenCompose(list -> delete(index, document.id(), document.version(), refresh).thenApply(deleted -> {
+                list.add(deleted ? document.id() : null);
+                return list;
+            }));
+        }
+        return stopOnFailure(removed, ids, documents.size()).thenApply(list -> {
+            List<Boolean> deleted = new ArrayList<>(list.size());
+            for (String id : list) {
+                deleted.add(id != null);
+            }
+            return deleted;
+        });
+    }
+
+    private static CompletionStage<List<@Nullable String>> stopOnFailure(CompletionStage<List<@Nullable String>> requests, List<@Nullable String> ids, int total) {
+        return requests.handle((list, failure) -> {
+            if (failure != null) {
+                Throwable cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
+                throw new CompletionException(BulkResponses.stopped(ids, total, cause));
+            }
+            return list;
+        });
+    }
+
+    /**
      * Indexes a new document, failing when a document with the same id exists. The default replaces
      * like {@link #index(String, String, Map, DocumentSearchConfiguration.Refresh)}; the store
      * transports override it with a create-only write, which fails with the exception of

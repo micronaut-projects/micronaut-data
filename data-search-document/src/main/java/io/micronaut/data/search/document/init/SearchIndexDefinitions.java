@@ -71,8 +71,8 @@ public final class SearchIndexDefinitions {
     }
 
     /**
-     * The index body of an entity: the search field mappings, the vector field mappings and the
-     * index settings of the store.
+     * The index body of an entity: the search field mappings, the vector field mappings and the index settings of
+     * the store, with its vector settings for an entity with a vector property.
      *
      * @param entity The entity
      * @param transport The transport creating the index, for store-specific vector mappings and settings
@@ -111,6 +111,11 @@ public final class SearchIndexDefinitions {
         Map<String, Object> settings = new LinkedHashMap<>();
         if (transport != null) {
             settings.putAll(transport.indexSettings());
+            if (hasVectors(entity)) {
+                // the settings of vector search, such as the k-NN plugin of OpenSearch, which an index without
+                // vectors does not need and a cluster without the plugin rejects
+                deepMerge(settings, transport.vectorIndexSettings());
+            }
         }
         entity.getAnnotationMetadata().stringValue(SearchIndexSettings.class)
             .filter(json -> !json.isBlank())
@@ -189,6 +194,15 @@ public final class SearchIndexDefinitions {
      */
     public static int vectorDimensions(PersistentProperty property) {
         return property.getAnnotationMetadata().intValue("jakarta.persistence.Column", "length").orElse(-1);
+    }
+
+    private static boolean hasVectors(PersistentEntity entity) {
+        for (PersistentProperty property : entity.getPersistentProperties()) {
+            if (property.isAssignable(Vector.class)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void addVectorMappings(PersistentEntity entity, SearchTransport transport, Map<String, Object> properties) {

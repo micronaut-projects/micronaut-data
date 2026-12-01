@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.search.elasticsearch.transport;
 
+import co.elastic.clients.elasticsearch.ElasticsearchAsyncClient;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch.core.BulkResponse;
 import co.elastic.clients.elasticsearch.core.BulkRequest;
@@ -25,14 +26,12 @@ import co.elastic.clients.elasticsearch.core.CountRequest;
 import co.elastic.clients.elasticsearch.core.DeleteByQueryRequest;
 import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.indices.CreateIndexRequest;
-import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.annotation.TypeHint;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
+import io.micronaut.data.search.document.runtime.AsyncSearchTransport;
 import io.micronaut.data.search.document.runtime.SearchTransport;
-import jakarta.inject.Named;
-import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -41,26 +40,32 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * {@link SearchTransport} over the Elasticsearch Java client provided by {@code micronaut-elasticsearch}.
+ * {@link SearchTransport} over the Elasticsearch Java client provided by {@code micronaut-elasticsearch}, created
+ * by the {@link io.micronaut.data.search.elasticsearch.operations.ElasticsearchRepositoryOperations} of each client.
  *
  * @since 5.3.0
  */
 @Internal
-@Singleton
-@Named("default")
 // withJson finds each request's deserializer through its public static _DESERIALIZER field, by reflection
 @TypeHint(value = {SearchRequest.class, CountRequest.class, DeleteByQueryRequest.class, CreateIndexRequest.class},
     accessType = TypeHint.AccessType.ALL_PUBLIC_FIELDS)
-@Requires(beans = ElasticsearchClient.class)
 public final class ElasticsearchSearchTransport implements SearchTransport {
 
     private final ElasticsearchClient client;
+    private final ElasticsearchAsyncSearchTransport async;
 
     /**
      * @param client The client
      */
     public ElasticsearchSearchTransport(ElasticsearchClient client) {
         this.client = client;
+        // the async client over the transport of the blocking one, so both talk to the same cluster
+        this.async = new ElasticsearchAsyncSearchTransport(new ElasticsearchAsyncClient(client._transport(), client._transportOptions()));
+    }
+
+    @Override
+    public AsyncSearchTransport async() {
+        return async;
     }
 
     @Override
@@ -103,6 +108,24 @@ public final class ElasticsearchSearchTransport implements SearchTransport {
     }
 
     @Override
+    public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return ElasticsearchAsyncSearchTransport.updatedIds(bulk(ElasticsearchAsyncSearchTransport.bulkUpdateRequest(index, documents, refresh)));
+    }
+
+    @Override
+    public List<Boolean> bulkDelete(String index, List<BulkDelete> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return ElasticsearchAsyncSearchTransport.deleted(bulk(ElasticsearchAsyncSearchTransport.bulkDeleteRequest(index, documents, refresh)));
+    }
+
+    private BulkResponse bulk(BulkRequest request) {
+        try {
+            return client.bulk(request);
+        } catch (IOException | RuntimeException e) {
+            throw ElasticsearchAsyncSearchTransport.conflictOrFailure(e, null, "bulk");
+        }
+    }
+
+    @Override
     public String create(String index, @Nullable String id, Map<String, Object> source, DocumentSearchConfiguration.Refresh refresh) {
         try {
             return client.index(i -> i.index(index).id(id).opType(OpType.Create).document(source).refresh(refresh(refresh))).id();
@@ -118,7 +141,7 @@ public final class ElasticsearchSearchTransport implements SearchTransport {
     public Map<String, Object> get(String index, String id) {
         try {
             var response = client.get(g -> g.index(index).id(id), Map.class);
-            return response.found() ? (Map<String, Object>) response.source() : null;
+            return response.found() ? ElasticsearchAsyncSearchTransport.source(response.source()) : null;
         } catch (IOException | ElasticsearchException e) {
             throw new DataAccessException("Elasticsearch get failed: " + e.getMessage(), e);
         }
@@ -145,8 +168,7 @@ public final class ElasticsearchSearchTransport implements SearchTransport {
     @Override
     public long deleteByQuery(String index, String body, DocumentSearchConfiguration.Refresh refresh) {
         try {
-            Long deleted = client.deleteByQuery(d -> d.index(index).withJson(new StringReader(body)).refresh(refresh != DocumentSearchConfiguration.Refresh.NONE)).deleted();
-            return deleted == null ? 0 : deleted;
+            return ElasticsearchAsyncSearchTransport.deletedByQuery(client.deleteByQuery(d -> d.index(index).withJson(new StringReader(body)).refresh(refresh != DocumentSearchConfiguration.Refresh.NONE)));
         } catch (IOException | ElasticsearchException e) {
             throw new DataAccessException("Elasticsearch delete by query failed: " + e.getMessage(), e);
         }
@@ -214,7 +236,7 @@ public final class ElasticsearchSearchTransport implements SearchTransport {
     public SearchHit getHit(String index, String id) {
         try {
             var response = client.get(g -> g.index(index).id(id), Map.class);
-            return response.found() ? new SearchHit(id, null, (Map<String, Object>) response.source(), Map.of(), response.version(), List.of()) : null;
+            return response.found() ? new SearchHit(id, null, ElasticsearchAsyncSearchTransport.source(response.source()), Map.of(), response.version(), List.of()) : null;
         } catch (IOException | ElasticsearchException e) {
             throw new DataAccessException("Elasticsearch get failed: " + e.getMessage(), e);
         }
