@@ -19,4 +19,5 @@
  * @author graemerocher
  * @since 5.3.0
  */
+@org.jspecify.annotations.NullMarked
 package io.micronaut.data.age.r2dbc.annotation;

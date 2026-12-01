@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 /**
- * Repository operations shared by graph database modules.
+ * Serialization support for graph repositories: reads and writes graph entities and their properties with Micronaut Serialization.
  *
  * @author graemerocher
  * @since 5.3.0
  */
+@org.jspecify.annotations.NullMarked
 package io.micronaut.data.graph.runtime.serde;

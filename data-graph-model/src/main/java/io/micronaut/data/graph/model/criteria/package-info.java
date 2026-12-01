@@ -21,7 +21,5 @@
  * @author graemerocher
  * @since 5.3.0
  */
-@Configuration
+@org.jspecify.annotations.NullMarked
 package io.micronaut.data.graph.model.criteria;
-
-import io.micronaut.context.annotation.Configuration;
