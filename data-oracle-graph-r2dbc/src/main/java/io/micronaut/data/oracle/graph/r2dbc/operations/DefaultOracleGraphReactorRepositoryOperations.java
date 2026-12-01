@@ -26,6 +26,7 @@ import io.micronaut.data.graph.runtime.GraphResult;
 import io.micronaut.data.graph.runtime.ReactiveGraphSession;
 import io.micronaut.data.graph.runtime.operations.AbstractReactiveGraphRepositoryOperations;
 import io.micronaut.data.graph.runtime.oracle.OracleGraphRows;
+import io.micronaut.data.graph.runtime.oracle.OracleGraphSql;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.runtime.DeleteBatchOperation;
 import io.micronaut.data.model.runtime.DeleteOperation;
@@ -36,7 +37,6 @@ import io.micronaut.data.model.runtime.InsertOperation;
 import io.micronaut.data.model.runtime.PagedQuery;
 import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
-import io.micronaut.data.model.runtime.StoredQuery;
 import io.micronaut.data.model.runtime.UpdateBatchOperation;
 import io.micronaut.data.model.runtime.UpdateOperation;
 import io.micronaut.data.operations.reactive.ReactorReactiveRepositoryOperations;
@@ -47,17 +47,21 @@ import io.r2dbc.spi.R2dbcException;
 import io.r2dbc.spi.Row;
 import io.r2dbc.spi.RowMetadata;
 import io.r2dbc.spi.Statement;
+import io.r2dbc.spi.Type;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.nio.ByteBuffer;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
@@ -119,6 +123,13 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
 
     @Override
     public <R> Mono<Page<R>> findPage(PagedQuery<R> pagedQuery) {
+        if (pagedQuery instanceof PreparedQuery<?, ?> preparedQuery) {
+            // A finder with a Pageable, compiled to a graph query: its own query reads the page, and the interceptor
+            // runs its count query
+            @SuppressWarnings("unchecked")
+            PreparedQuery<Object, R> query = (PreparedQuery<Object, R>) preparedQuery;
+            return findAll(query).collectList().map(content -> Page.of(content, pagedQuery.getPageable(), null));
+        }
         return Mono.error(new UnsupportedOperationException(DECLARE_METHOD));
     }
 
@@ -164,8 +175,16 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
     private void checkVertexWrites(Class<?> rootEntity, Iterable<?> nodes) {
         RuntimePersistentEntity<?> entity = operations.getEntity(rootEntity);
         for (Object node : nodes) {
-            OracleGraphQueryBuilder.checkVertexWrite(entity, node);
+            if (rootEntity.isInstance(node)) {
+                OracleGraphQueryBuilder.checkVertexWrite(entity, node);
+            }
         }
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void checkReturningWrite(PreparedQuery<?, ?> preparedQuery) {
+        Class rootEntity = preparedQuery.getRootEntity();
+        OracleGraphSql.checkWrite(preparedQuery, operations.getEntity(rootEntity), node -> checkDynamicAttributes(rootEntity, List.of(node)));
     }
 
     @Override
@@ -195,15 +214,7 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
             return super.execute(preparedQuery);
         }
         return Flux.defer(() -> {
-            if (preparedQuery.getOperationType() != StoredQuery.OperationType.DELETE_RETURNING) {
-                for (Object parameter : preparedQuery.getParameterArray()) {
-                    if (preparedQuery.getRootEntity().isInstance(parameter)) {
-                        OracleGraphQueryBuilder.checkVertexWrite(operations.getEntity(preparedQuery.getRootEntity()), parameter);
-                    } else if (parameter instanceof Iterable<?> nodes) {
-                        checkVertexWrites(preparedQuery.getRootEntity(), nodes);
-                    }
-                }
-            }
+            checkReturningWrite(preparedQuery);
             return r2dbcOperations.execute(preparedQuery);
         });
     }
@@ -225,7 +236,11 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
      */
     private record Session(Connection connection) implements ReactiveGraphSession {
 
-        private static final String PATH_MATCH_ALIAS = '"' + OracleGraphQueryBuilder.PATH_MATCH_COLUMN + '"';
+        /**
+         * The names of the types of the large object columns, whose values the driver returns as publishers that
+         * must be read while the row is open.
+         */
+        private static final Set<String> LOB_TYPES = Set.of("BLOB", "CLOB", "NCLOB");
 
         @Override
         public Flux<GraphRecord> stream(String query, Map<String, Object> parameters) {
@@ -248,12 +263,15 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
                 Statement statement = connection.createStatement(expanded.query());
                 bind(statement, expanded.parameters());
                 Flux<Columns> rows = Flux.from(statement.execute()).concatMap(result -> result.map(Session::read));
-                if (expanded.query().contains(PATH_MATCH_ALIAS)) {
-                    // A path is made of the rows of its steps
-                    return rows.collectList().flatMapIterable(Session::decodePaths);
-                }
-                AtomicInteger rowIndex = new AtomicInteger();
-                return rows.map(row -> OracleGraphRows.decodeRow(row.names(), row.values(), rowIndex.getAndIncrement()));
+                return rows.switchOnFirst((first, all) -> {
+                    Columns firstRow = first.get();
+                    if (firstRow != null && firstRow.names().contains(OracleGraphQueryBuilder.PATH_MATCH_COLUMN)) {
+                        // A path is made of the rows of its steps, which the columns of the rows tell apart
+                        return all.collectList().flatMapIterable(Session::decodePaths);
+                    }
+                    AtomicInteger rowIndex = new AtomicInteger();
+                    return all.map(row -> OracleGraphRows.decodeRow(row.names(), row.values(), rowIndex.getAndIncrement()));
+                });
             });
         }
 
@@ -275,11 +293,33 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
             List<@Nullable Object> values = new ArrayList<>();
             List<? extends ColumnMetadata> columnMetadatas = metadata.getColumnMetadatas();
             for (int i = 0; i < columnMetadatas.size(); i++) {
-                String name = columnMetadatas.get(i).getName();
+                ColumnMetadata column = columnMetadatas.get(i);
+                String name = column.getName();
                 names.add(name);
-                values.add(OracleGraphRows.isJsonText(name) ? row.get(i, String.class) : normalize(row.get(i)));
+                values.add(OracleGraphRows.isJsonText(name) ? row.get(i, String.class) : readValue(row, i, column.getType()));
             }
             return new Columns(names, values);
+        }
+
+        /**
+         * Reads a column of a row. Large objects are read in full while the row is open, as JDBC reads them, rather
+         * than as the publishers of {@code io.r2dbc.spi.Blob} and {@code io.r2dbc.spi.Clob}.
+         */
+        private static @Nullable Object readValue(Row row, int index, Type type) {
+            String typeName = type.getName().toUpperCase(Locale.ENGLISH);
+            if (!LOB_TYPES.contains(typeName)) {
+                return normalize(row.get(index));
+            }
+            if (typeName.equals("BLOB")) {
+                ByteBuffer buffer = row.get(index, ByteBuffer.class);
+                if (buffer == null) {
+                    return null;
+                }
+                byte[] bytes = new byte[buffer.remaining()];
+                buffer.get(bytes);
+                return bytes;
+            }
+            return row.get(index, String.class);
         }
 
         private static List<GraphRecord> decodePaths(List<Columns> rows) {

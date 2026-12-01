@@ -25,6 +25,7 @@ import io.micronaut.data.connection.reactive.ReactorConnectionOperations;
 import io.micronaut.data.graph.model.query.builder.OracleGraphQueryBuilder;
 import io.micronaut.data.graph.runtime.GraphSession;
 import io.micronaut.data.graph.runtime.GraphValueEncoderRegistrar;
+import io.micronaut.data.graph.runtime.GraphValueEncoders;
 import io.micronaut.data.graph.runtime.operations.AbstractGraphRepositoryOperations;
 import io.micronaut.data.graph.runtime.oracle.OracleGraphSql;
 import io.micronaut.data.graph.runtime.serde.GraphSerde;
@@ -78,6 +79,11 @@ final class DefaultOracleGraphR2dbcRepositoryOperations extends AbstractGraphRep
             throw new IllegalStateException("The R2DBC repository operations do not support Reactor: " + r2dbcOperations);
         }
         this.reactiveOperations = new DefaultOracleGraphReactorRepositoryOperations(this, connectionOperations, reactor);
+    }
+
+    @Override
+    protected void registerEncoders(GraphValueEncoders encoders) {
+        OracleGraphSql.registerEncoders(encoders);
     }
 
     @Override

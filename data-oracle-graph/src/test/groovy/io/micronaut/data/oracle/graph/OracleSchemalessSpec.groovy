@@ -111,6 +111,31 @@ class OracleSchemalessSpec extends Specification {
         gadgetGraph.count() == 0
     }
 
+    void "a schemaless property named like a column is rejected by the writes that return what they write"() {
+        given:
+        gadgetGraph.save(new Gadget("Phone", 500))
+        def phone = new Gadget("Phone", 600)
+        phone.set("price", 1)
+        def tablet = new Gadget("Tablet", 300)
+        tablet.set("price", 1)
+
+        when:
+        gadgetGraph.updateReturning(phone)
+
+        then:
+        def updateError = thrown(DataAccessException)
+        updateError.message == "Dynamic attribute [price] of [Gadget] has the name of a declared property"
+        gadgetGraph.findById("Phone").get().price == 500
+
+        when:
+        gadgetGraph.insertReturning(tablet)
+
+        then:
+        def insertError = thrown(DataAccessException)
+        insertError.message == "Dynamic attribute [price] of [Gadget] has the name of a declared property"
+        gadgetGraph.count() == 1
+    }
+
     private static PredicateSpecification<Gadget> where(Closure<?> predicate) {
         return predicate as PredicateSpecification<Gadget>
     }

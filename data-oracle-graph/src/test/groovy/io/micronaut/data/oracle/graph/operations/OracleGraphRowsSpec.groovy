@@ -16,12 +16,49 @@ class OracleGraphRowsSpec extends Specification {
         expanded.query() == "SELECT * FROM t WHERE a IN (?, ?, ?) AND b = ? AND c = '?'"
         expanded.parameters() == [1, 2, 3, "x"]
 
-        when:
+        when: "the sole item of an IN list is an empty collection"
         expanded = OracleGraphRows.expand("SELECT * FROM t WHERE a IN (?)", [p0: []])
 
-        then:
-        expanded.query() == "SELECT * FROM t WHERE a IN (NULL)"
+        then: "the test is false rather than unknown, so its negation holds"
+        expanded.query() == "SELECT * FROM t WHERE a IN (NULL) AND (1 = 0)"
         expanded.parameters() == []
+
+        when:
+        expanded = OracleGraphRows.expand("SELECT * FROM t WHERE NOT (a IN (\$ids)) AND b = \$b", [ids: [], b: "x"])
+
+        then:
+        expanded.query() == "SELECT * FROM t WHERE NOT (a IN (NULL) AND (1 = 0)) AND b = ?"
+        expanded.parameters() == ["x"]
+
+        when: "an empty collection that is not the sole item of an IN list"
+        expanded = OracleGraphRows.expand("SELECT * FROM t WHERE a IN (?, 1) OR JSON_ARRAY(?) IS NOT NULL", [p0: [], p1: []])
+
+        then:
+        expanded.query() == "SELECT * FROM t WHERE a IN (NULL, 1) OR JSON_ARRAY(NULL) IS NOT NULL"
+    }
+
+    void "a collection with more values than an Oracle list holds is rejected"() {
+        when:
+        OracleGraphRows.expand("SELECT * FROM t WHERE a IN (?)", [p0: (1..1001).toList()])
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains("ORA-01795")
+
+        expect:
+        OracleGraphRows.expand("SELECT * FROM t WHERE a IN (?)", [p0: (1..1000).toList()]).parameters().size() == 1000
+    }
+
+    void "an undirected relationship without both ends keeps the end it has"() {
+        when:
+        def records = OracleGraphRows.decode(
+            ["s__ID_", "s__LABEL_", "s__name", "r__TYPE_", "r__FORWARD_"],
+            [[2, "Account", "Bob", "TRANSFERS", 0]]
+        )
+
+        then:
+        ((GraphNode) records[0].get("f")).properties().name == "Bob"
+        records[0].get("r") instanceof GraphEdge
     }
 
     void "bind named parameters by occurrence"() {
