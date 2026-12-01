@@ -15,7 +15,6 @@
  */
 package io.micronaut.data.model.vector.search;
 
-import org.jspecify.annotations.Nullable;
 import io.micronaut.core.annotation.Experimental;
 
 import java.util.List;
