@@ -26,6 +26,7 @@ import io.micronaut.data.model.vector.Vector
 import io.micronaut.data.model.vector.search.Score
 import io.micronaut.data.model.vector.search.SearchResult
 import io.micronaut.data.model.vector.search.SearchResults
+import io.micronaut.data.operations.CriteriaRepositoryOperations
 import io.micronaut.data.operations.RepositoryOperations
 import io.micronaut.data.operations.async.AsyncCapableRepository
 import io.micronaut.data.operations.async.AsyncRepositoryOperations
@@ -39,6 +40,7 @@ import io.micronaut.data.runtime.intercept.criteria.reactive.SearchQueryReactive
 import io.micronaut.data.runtime.query.PreparedQueryResolver
 import io.micronaut.inject.ExecutableMethod
 import io.micronaut.inject.annotation.MutableAnnotationMetadata
+import jakarta.persistence.criteria.CriteriaBuilder
 import reactor.core.publisher.Mono
 import spock.lang.Specification
 
@@ -64,24 +66,170 @@ class SearchQueryInterceptorSpec extends Specification {
     Closure<Object> onRender = { String query -> null }
     Closure<Object> onExecute = { String query -> SearchResults.of(List.of()) }
 
-    TestOperations operations = Stub(TestOperations) {
-        getApplicationContext() >> Stub(ApplicationContext) {
-            getBean(RuntimeCriteriaBuilder) >> new RuntimeCriteriaBuilder(registry)
+    boolean nativeFusion = false
+    List<Throwable> nativeFailures = []
+    TestOperations operations = stubOperations(TestOperations)
+
+    private <T extends TestOperations> T stubOperations(Class<T> operationsType) {
+        return Stub(operationsType) {
+            getApplicationContext() >> Stub(ApplicationContext) {
+                getBean(RuntimeCriteriaBuilder) >> new RuntimeCriteriaBuilder(registry)
+            }
+            getConversionService() >> ConversionService.SHARED
+            getEntity(_) >> { Class type -> new RuntimePersistentEntity<Object>(type) }
+            resolveQuery(_, _, _) >> { MethodInvocationContext context, StoredQuery storedQuery, pageable ->
+                renderedQueries << storedQuery.query
+                onRender.call(storedQuery.query)
+                return Stub(PreparedQuery) { getQuery() >> storedQuery.query }
+            }
+            findOne(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> execute(preparedQuery) }
+            reactive() >> Stub(ReactiveRepositoryOperations) {
+                findOne(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> executeReactive(preparedQuery) }
+            }
+            async() >> Stub(AsyncRepositoryOperations) {
+                findOne(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> executeAsync(preparedQuery) }
+            }
+            if (NativeHybridSearch.isAssignableFrom(operationsType)) {
+                supportsNativeHybridSearch(_, _) >> { nativeFusion }
+                nativeHybridSearchUnavailable(_) >> { Throwable failure -> nativeFailures << failure; true }
+            }
         }
-        getConversionService() >> ConversionService.SHARED
-        getEntity(_) >> { Class type -> new RuntimePersistentEntity<Object>(type) }
-        resolveQuery(_, _, _) >> { MethodInvocationContext context, StoredQuery storedQuery, pageable ->
-            renderedQueries << storedQuery.query
-            onRender.call(storedQuery.query)
-            return Stub(PreparedQuery) { getQuery() >> storedQuery.query }
+    }
+
+    void "a #variant hybrid search falls back to fusing in memory when the native query fails to render"() {
+        given:
+        operations = stubOperations(NativeTestOperations)
+        nativeFusion = true
+        def failure = new UnsupportedOperationException("no native fusion")
+        onRender = { String query -> if (renderedQueries.size() == 1) { throw failure } }
+
+        when:
+        def results = search(variant, SearchQuery.builder("coffee").vector("embedding", QUERY_VECTOR).build(), Pageable.from(0, 10))
+
+        then:
+        results.results().isEmpty()
+        nativeFailures.size() == 1
+        nativeFailures[0].is(failure) || nativeFailures[0].cause.is(failure)
+        executedQueries.size() == 2
+        executedQueries[1].contains(VECTOR_OPERATOR)
+
+        where:
+        variant << Variant.values()
+    }
+
+    void "a #variant hybrid search is fused in memory when the native query cannot carry #feature"() {
+        given:
+        operations = stubOperations(NativeTestOperations)
+        nativeFusion = true
+
+        when:
+        search(variant, searchQuery, Pageable.from(0, 10))
+
+        then: 'the text and the vector ranking run, never the natively fused query'
+        executedQueries.size() == 2
+        nativeFailures.isEmpty()
+
+        where:
+        [variant, feature, searchQuery] << [Variant.values(), [
+                ['its rank constant', SearchQuery.builder("coffee").vector("embedding", QUERY_VECTOR).rankConstant(10).build()],
+                ['its highlights', SearchQuery.builder("coffee").vector("embedding", QUERY_VECTOR).highlight("title").build()],
+        ]].combinations().collect { [it[0], it[1][0], it[1][1]] }
+    }
+
+    void "a #variant search whose operations use another criteria builder is reported as unsupported"() {
+        given:
+        operations = Stub(CriteriaTestOperations) {
+            getCriteriaBuilder() >> Stub(CriteriaBuilder)
+            getEntity(_) >> { Class type -> new RuntimePersistentEntity<Object>(type) }
+            getConversionService() >> ConversionService.SHARED
         }
-        findOne(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> execute(preparedQuery) }
-        reactive() >> Stub(ReactiveRepositoryOperations) {
-            findOne(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> executeReactive(preparedQuery) }
+
+        when:
+        search(variant, SearchQuery.of("coffee"))
+
+        then:
+        def e = thrown(UnsupportedOperationException)
+        e.message.contains("search(SearchQuery) is not supported by")
+
+        where:
+        variant << Variant.values()
+    }
+
+    void "a #variant text search breaks equal scores by the identity"() {
+        when:
+        search(variant, SearchQuery.of("coffee"), Pageable.from(0, 10))
+
+        then:
+        executedQueries.size() == 1
+        executedQueries[0].contains(' DESC,search_vector_article_."id" ASC')
+
+        where:
+        variant << Variant.values()
+    }
+
+    void "a #variant hybrid search does not run the ranking of weight 0"() {
+        given:
+        def text = ["A", "B"].collect { article((long) it.charAt(0), it) }
+        def vector = ["C", "B"].collect { article((long) it.charAt(0), it) }
+        onExecute = { String query -> query.contains(VECTOR_OPERATOR) ? window(query, vector) : window(query, text) }
+
+        when:
+        def results = search(variant, weight(SearchQuery.builder("coffee").vector("embedding", QUERY_VECTOR)).build(), Pageable.from(0, 10))
+
+        then:
+        executedQueries.size() == 1
+        executedQueries[0].contains(VECTOR_OPERATOR) == vectorRuns
+        results.results()*.entity()*.title == titles
+        results.totalHits() == 2
+
+        where:
+        [variant, weights] << [Variant.values(), [
+                [{ it.textWeight(0) }, true, ["C", "B"]],
+                [{ it.vectorWeight(0) }, false, ["A", "B"]],
+        ]].combinations()
+        weight = weights[0]
+        vectorRuns = weights[1]
+        titles = weights[2]
+    }
+
+    void "a #variant hybrid search of weight 0 still highlights its page"() {
+        given:
+        def text = [article(1L, "A")]
+        onExecute = { String query ->
+            if (query.contains('ts_headline')) {
+                return SearchResults.of([new SearchResult<Object>(text[0], new Score(1d), [title: ["<em>A</em>"]])])
+            }
+            return window(query, text)
         }
-        async() >> Stub(AsyncRepositoryOperations) {
-            findOne(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> executeAsync(preparedQuery) }
-        }
+
+        when:
+        def results = search(variant, SearchQuery.builder("coffee").vector("embedding", QUERY_VECTOR).textWeight(0).highlight("title").build(), Pageable.from(0, 1))
+
+        then: 'the vector ranking and the highlights of the page run, the text window does not'
+        executedQueries.size() == 2
+        executedQueries[0].contains(VECTOR_OPERATOR)
+        executedQueries[1].contains('ts_headline')
+        results.results()[0].highlights() == [title: ["<em>A</em>"]]
+
+        where:
+        variant << Variant.values()
+    }
+
+    void "a #variant hybrid search highlighting the declared fields of an entity without highlightable fields runs no highlight query"() {
+        given:
+        def text = [article(1L, "A")]
+        onExecute = { String query -> window(query, text) }
+
+        when:
+        def results = search(variant, SearchQuery.builder("coffee").vector("embedding", QUERY_VECTOR).highlight().build(), Pageable.from(0, 1))
+
+        then:
+        executedQueries.size() == 2
+        executedQueries.every { !it.contains('ts_headline') }
+        results.results()*.entity()*.title == ["A"]
+
+        where:
+        variant << Variant.values()
     }
 
     void "a #variant hybrid search queries the text and the vector ranking"() {
@@ -364,5 +512,11 @@ class SearchQueryInterceptorSpec extends Specification {
     }
 
     interface TestOperations extends RepositoryOperations, PreparedQueryResolver, ReactiveCapableRepository, AsyncCapableRepository {
+    }
+
+    interface NativeTestOperations extends TestOperations, NativeHybridSearch {
+    }
+
+    interface CriteriaTestOperations extends TestOperations, CriteriaRepositoryOperations {
     }
 }

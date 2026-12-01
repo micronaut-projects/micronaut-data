@@ -68,13 +68,13 @@ public class SearchQueryAsyncInterceptor extends AbstractAsyncSpecificationInter
         SearchQuery searchQuery = SearchQuerySupport.findSearchQuery(context);
         Pageable pageable = getPageable(context);
         Class<Object> rootEntity = getRequiredRootEntity(context);
-        AbstractCriteriaBuilder cb = (AbstractCriteriaBuilder) criteriaBuilder;
+        AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
         if (!searchQuery.isHybrid()) {
             return findOne(methodKey, context, SearchQuerySupport.textQuery(cb, rootEntity, searchQuery, pageable), pageable);
         }
         RuntimePersistentEntity<Object> persistentEntity = operations.getEntity(rootEntity);
         if (SearchQuerySupport.fusesNatively(operations, searchQuery, persistentEntity)) {
-            return findOne(methodKey, context, SearchQuerySupport.hybridQuery(cb, rootEntity, searchQuery, pageable), Pageable.UNPAGED)
+            return findNativelyFused(methodKey, context, cb, rootEntity, searchQuery, pageable)
                 .thenApply(fused -> SearchQuerySupport.pageHybrid(fused, searchQuery, pageable))
                 .exceptionallyCompose(e -> SearchQuerySupport.nativeFusionUnavailable(operations, e)
                     ? fuseInMemory(methodKey, context, searchQuery, pageable, persistentEntity)
@@ -83,12 +83,29 @@ public class SearchQueryAsyncInterceptor extends AbstractAsyncSpecificationInter
         return fuseInMemory(methodKey, context, searchQuery, pageable, persistentEntity);
     }
 
+    /**
+     * Runs the natively fused query; a failure to build or render it completes the future exceptionally
+     * too, so it falls back to fusing in memory like a failure while it runs.
+     */
+    private CompletableFuture<SearchResults<Object>> findNativelyFused(RepositoryMethodKey methodKey,
+                                                                       MethodInvocationContext<Object, Object> context,
+                                                                       AbstractCriteriaBuilder cb,
+                                                                       Class<Object> rootEntity,
+                                                                       SearchQuery searchQuery,
+                                                                       Pageable pageable) {
+        try {
+            return findOne(methodKey, context, SearchQuerySupport.hybridQuery(cb, rootEntity, searchQuery, pageable), Pageable.UNPAGED);
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
     private CompletableFuture<SearchResults<Object>> fuseInMemory(RepositoryMethodKey methodKey,
                                                                   MethodInvocationContext<Object, Object> context,
                                                                   SearchQuery searchQuery,
                                                                   Pageable pageable,
                                                                   RuntimePersistentEntity<Object> persistentEntity) {
-        AbstractCriteriaBuilder cb = (AbstractCriteriaBuilder) criteriaBuilder;
+        AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
         Class<Object> rootEntity = getRequiredRootEntity(context);
         Pageable window = SearchQuerySupport.hybridWindow(searchQuery, pageable);
         boolean highlightPage = SearchQuerySupport.highlightsPageOnly(persistentEntity, searchQuery, pageable);
@@ -96,7 +113,11 @@ public class SearchQueryAsyncInterceptor extends AbstractAsyncSpecificationInter
         Supplier<CompletableFuture<SearchResults<Object>>> text = prepareFindOne(methodKey, context, SearchQuerySupport.textQuery(cb, rootEntity, searchQuery, window, !highlightPage, null), window);
         Supplier<CompletableFuture<SearchResults<Object>>> vector = prepareVectorSearch(methodKey, context, persistentEntity, searchQuery, window);
         // one ranking after the other: in a transaction both share one connection, which cannot run two statements at once
-        CompletableFuture<SearchResults<Object>> fused = text.get().thenCompose(t -> vector.get()
+        // a ranking of weight 0 scores no hit, so it does not run unless it supplies the highlights
+        boolean runsText = SearchQuerySupport.runsTextRanking(persistentEntity, searchQuery, highlightPage);
+        boolean runsVector = SearchQuerySupport.runsVectorRanking(searchQuery);
+        CompletableFuture<SearchResults<Object>> textHits = runsText ? text.get() : CompletableFuture.completedFuture(null);
+        CompletableFuture<SearchResults<Object>> fused = textHits.thenCompose(t -> (runsVector ? vector.get() : CompletableFuture.<SearchResults<Object>>completedFuture(null))
             .thenApply(v -> SearchQuerySupport.fuse(persistentEntity, t, v, searchQuery, pageable)));
         if (!highlightPage) {
             return fused;
@@ -123,7 +144,7 @@ public class SearchQueryAsyncInterceptor extends AbstractAsyncSpecificationInter
                                                                                   RuntimePersistentEntity<Object> persistentEntity,
                                                                                   SearchQuery searchQuery,
                                                                                   Pageable window) {
-        PersistentEntityCriteriaQuery<SearchResults> criteriaQuery = SearchQuerySupport.vectorQuery((AbstractCriteriaBuilder) criteriaBuilder, getRequiredRootEntity(context), searchQuery);
+        PersistentEntityCriteriaQuery<SearchResults> criteriaQuery = SearchQuerySupport.vectorQuery(SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations), getRequiredRootEntity(context), searchQuery);
         Pageable applied = applyPaginationAndSort(window, criteriaQuery, false);
         AsyncCriteriaRepositoryOperations criteriaOperations = getAsyncCriteriaRepositoryOperations(methodKey, context, applied);
         if (criteriaOperations instanceof AbstractPreparedQueryCriteriaRepositoryOperations preparedOperations) {

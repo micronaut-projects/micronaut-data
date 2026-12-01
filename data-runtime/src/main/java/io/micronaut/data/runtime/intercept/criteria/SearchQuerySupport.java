@@ -40,8 +40,10 @@ import io.micronaut.data.model.vector.Vector;
 import io.micronaut.data.model.vector.search.Score;
 import io.micronaut.data.model.vector.search.SearchResult;
 import io.micronaut.data.model.vector.search.SearchResults;
+import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.ParameterExpression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Selection;
@@ -77,6 +79,23 @@ public final class SearchQuerySupport {
     }
 
     /**
+     * The criteria builder that renders the queries of {@code search(SearchQuery)}.
+     *
+     * @param criteriaBuilder The criteria builder of the repository operations
+     * @param operations The repository operations, named by the exception
+     * @return The criteria builder
+     * @throws UnsupportedOperationException When the operations use another criteria builder, such as
+     * the one of a JPA provider, which cannot render a full-text search
+     */
+    public static AbstractCriteriaBuilder criteriaBuilder(CriteriaBuilder criteriaBuilder, Object operations) {
+        if (criteriaBuilder instanceof AbstractCriteriaBuilder abstractCriteriaBuilder) {
+            return abstractCriteriaBuilder;
+        }
+        throw new UnsupportedOperationException("search(SearchQuery) is not supported by " + operations.getClass().getSimpleName()
+            + ": its criteria builder " + criteriaBuilder.getClass().getName() + " cannot render a full-text search");
+    }
+
+    /**
      * Finds the {@link SearchQuery} argument, or builds it from the search string and the vector of a
      * derived hybrid finder such as {@code hybridSearchByTitleSearchAndEmbeddingNear(String, Vector)}.
      *
@@ -84,18 +103,32 @@ public final class SearchQuerySupport {
      * @return The query
      */
     public static SearchQuery findSearchQuery(MethodInvocationContext<?, ?> context) {
-        String text = null;
-        Vector vector = null;
-        AnnotationValue<HybridSearchMethod> hybrid = context.getAnnotation(HybridSearchMethod.class);
-        String queryParameter = hybrid == null ? null : hybrid.stringValue("queryParameter").orElse(null);
-        boolean byName = queryParameter != null && !queryParameter.isEmpty();
         Object[] values = context.getParameterValues();
-        io.micronaut.core.type.Argument<?>[] arguments = byName ? context.getArguments() : io.micronaut.core.type.Argument.ZERO_ARGUMENTS;
-        for (int i = 0; i < values.length; i++) {
-            Object value = values[i];
+        for (Object value : values) {
             if (value instanceof SearchQuery searchQuery) {
                 return searchQuery;
             }
+        }
+        AnnotationValue<HybridSearchMethod> hybrid = context.getAnnotation(HybridSearchMethod.class);
+        if (hybrid == null) {
+            throw new IllegalArgumentException("The search query may not be null.");
+        }
+        return hybridSearchQuery(context, hybrid, values);
+    }
+
+    /**
+     * Builds the query of a derived hybrid finder from its search string and its query vector.
+     */
+    private static SearchQuery hybridSearchQuery(MethodInvocationContext<?, ?> context,
+                                                 AnnotationValue<HybridSearchMethod> hybrid,
+                                                 Object[] values) {
+        String text = null;
+        Vector vector = null;
+        String queryParameter = hybrid.stringValue("queryParameter").orElse(null);
+        boolean byName = queryParameter != null && !queryParameter.isEmpty();
+        io.micronaut.core.type.Argument<?>[] arguments = byName ? context.getArguments() : io.micronaut.core.type.Argument.ZERO_ARGUMENTS;
+        for (int i = 0; i < values.length; i++) {
+            Object value = values[i];
             // the search string is the parameter the matcher named, or the first String when it named none
             boolean isQuery = byName ? arguments[i].getName().equals(queryParameter) : value instanceof String;
             if (isQuery && value instanceof String string && text == null) {
@@ -103,9 +136,6 @@ public final class SearchQuerySupport {
             } else if (value instanceof Vector v && vector == null) {
                 vector = v;
             }
-        }
-        if (hybrid == null) {
-            throw new IllegalArgumentException("The search query may not be null.");
         }
         if (text == null || vector == null) {
             throw new IllegalArgumentException("A hybrid search finder needs the search string and the query vector");
@@ -186,9 +216,25 @@ public final class SearchQuerySupport {
         }
         criteriaQuery.multiselect(selections);
         if (!pageable.getSort().isSorted()) {
-            criteriaQuery.orderBy(cb.desc(score));
+            criteriaQuery.orderBy(scoreOrder(cb, root, score));
         }
         return criteriaQuery;
+    }
+
+    /**
+     * The relevance order of a text query: the score, best first, and then the identity, so hits of equal
+     * score neither repeat nor go missing across offset pages.
+     */
+    private static List<Order> scoreOrder(AbstractCriteriaBuilder cb, PersistentEntityRoot<Object> root, Expression<Double> score) {
+        PersistentEntity persistentEntity = root.getPersistentEntity();
+        if (persistentEntity.hasCompositeIdentity()) {
+            return List.of(cb.desc(score));
+        }
+        PersistentProperty identity = persistentEntity.getIdentity();
+        if (identity == null || identity instanceof Embedded) {
+            return List.of(cb.desc(score));
+        }
+        return List.of(cb.desc(score), cb.asc(root.get(identity.getName())));
     }
 
     /**
@@ -221,7 +267,9 @@ public final class SearchQuerySupport {
      * Builds the one query of a hybrid search a store fuses itself: the text match restricts, and the
      * {@link TextSearchSupport#HYBRID_SCORE_FUNCTION} of the text score, the vector score, the weights
      * and the candidate window is projected as the score and orders the hits. The result holds the whole
-     * fused window; {@link #pageHybrid} cuts the page.
+     * fused window; {@link #pageHybrid} cuts the page. The query carries neither the rank constant nor
+     * highlights, so {@link #fusesNatively} only sends it for a query with the default rank constant and
+     * no highlights.
      *
      * @param cb The criteria builder
      * @param rootEntity The entity
@@ -266,6 +314,10 @@ public final class SearchQuerySupport {
     }
 
     /**
+     * Whether the operations fuse a hybrid query themselves. The natively fused query of {@link #hybridQuery}
+     * carries neither a rank constant nor highlights, so a query with another rank constant than
+     * {@value SearchQuery#DEFAULT_RANK_CONSTANT}, or with highlights, is always fused in memory.
+     *
      * @param operations The repository operations
      * @param searchQuery The query
      * @param persistentEntity The searched entity
@@ -273,7 +325,53 @@ public final class SearchQuerySupport {
      */
     public static boolean fusesNatively(Object operations, SearchQuery searchQuery, RuntimePersistentEntity<?> persistentEntity) {
         return operations instanceof NativeHybridSearch nativeHybridSearch
+            && searchQuery.getRankConstant() == SearchQuery.DEFAULT_RANK_CONSTANT
+            && !requestsHighlights(persistentEntity, searchQuery)
             && nativeHybridSearch.supportsNativeHybridSearch(searchQuery, persistentEntity);
+    }
+
+    /**
+     * @param persistentEntity The searched entity
+     * @param searchQuery The query
+     * @return Whether the query highlights at least one field: a field it names, or a highlightable search
+     * field when it highlights the declared fields
+     */
+    public static boolean requestsHighlights(PersistentEntity persistentEntity, SearchQuery searchQuery) {
+        if (!searchQuery.getHighlightFields().isEmpty()) {
+            return true;
+        }
+        if (searchQuery.isHighlightingDeclaredFields()) {
+            for (PersistentProperty property : TextSearchSupport.searchFields(persistentEntity)) {
+                if (TextSearchSupport.isHighlightable(property)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether an in-memory fused hybrid search runs its text ranking. A text weight of {@code 0} scores
+     * no text hit, so the ranking only runs when it also supplies the highlights of the window.
+     *
+     * @param persistentEntity The searched entity
+     * @param searchQuery The hybrid query
+     * @param highlightPage Whether the page is highlighted by a query of its own, {@link #highlightsPageOnly}
+     * @return Whether the text query runs
+     */
+    public static boolean runsTextRanking(PersistentEntity persistentEntity, SearchQuery searchQuery, boolean highlightPage) {
+        return searchQuery.getTextWeight() != 0 || !highlightPage && requestsHighlights(persistentEntity, searchQuery);
+    }
+
+    /**
+     * Whether an in-memory fused hybrid search runs its vector ranking: a vector weight of {@code 0} scores
+     * no vector hit.
+     *
+     * @param searchQuery The hybrid query
+     * @return Whether the vector query runs
+     */
+    public static boolean runsVectorRanking(SearchQuery searchQuery) {
+        return searchQuery.getVectorWeight() != 0;
     }
 
     /**
@@ -328,7 +426,7 @@ public final class SearchQuerySupport {
     /**
      * Whether the highlights of a hybrid search are computed for the hits of the page only, by a third
      * query restricted to their identifiers, rather than for every hit of the text window: the query
-     * highlights, the page holds at most {@value #MAX_HIGHLIGHT_PAGE} hits, and the entity has a single
+     * highlights at least one field, the page holds at most {@value #MAX_HIGHLIGHT_PAGE} hits, and the entity has a single
      * identifier the hits can be restricted to.
      *
      * @param persistentEntity The entity
@@ -337,8 +435,8 @@ public final class SearchQuerySupport {
      * @return Whether the window is fetched without highlights and the page highlighted afterwards
      */
     public static boolean highlightsPageOnly(RuntimePersistentEntity<Object> persistentEntity, SearchQuery searchQuery, Pageable pageable) {
-        boolean highlights = !searchQuery.getHighlightFields().isEmpty() || searchQuery.isHighlightingDeclaredFields();
-        if (!highlights || pageable.isUnpaged() || pageable.getSize() > MAX_HIGHLIGHT_PAGE) {
+        if (!requestsHighlights(persistentEntity, searchQuery) || pageable.isUnpaged() || pageable.getSize() > MAX_HIGHLIGHT_PAGE
+            || persistentEntity.hasCompositeIdentity()) {
             return false;
         }
         RuntimePersistentProperty<Object> identity = persistentEntity.getIdentity();

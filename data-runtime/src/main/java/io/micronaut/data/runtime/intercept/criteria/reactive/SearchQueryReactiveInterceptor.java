@@ -64,13 +64,14 @@ public class SearchQueryReactiveInterceptor extends AbstractReactiveSpecificatio
         SearchQuery searchQuery = SearchQuerySupport.findSearchQuery(context);
         Pageable pageable = getPageable(context);
         Class<Object> rootEntity = getRequiredRootEntity(context);
-        AbstractCriteriaBuilder cb = (AbstractCriteriaBuilder) criteriaBuilder;
+        AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
         if (!searchQuery.isHybrid()) {
             return findOne(methodKey, context, SearchQuerySupport.textQuery(cb, rootEntity, searchQuery, pageable), pageable);
         }
         Mono<SearchResults<Object>> inMemory = Mono.defer(() -> fuseInMemory(methodKey, context, searchQuery, pageable));
         if (SearchQuerySupport.fusesNatively(operations, searchQuery, operations.getEntity(rootEntity))) {
-            return findOne(methodKey, context, SearchQuerySupport.hybridQuery(cb, rootEntity, searchQuery, pageable), Pageable.UNPAGED)
+            // deferred, so a failure to build or render the fused query falls back like a failure while it runs
+            return Mono.defer(() -> findOne(methodKey, context, SearchQuerySupport.hybridQuery(cb, rootEntity, searchQuery, pageable), Pageable.UNPAGED))
                 .map(fused -> SearchQuerySupport.pageHybrid(fused, searchQuery, pageable))
                 .onErrorResume(e -> SearchQuerySupport.nativeFusionUnavailable(operations, e), e -> inMemory);
         }
@@ -81,7 +82,7 @@ public class SearchQueryReactiveInterceptor extends AbstractReactiveSpecificatio
                                                      MethodInvocationContext<Object, Object> context,
                                                      SearchQuery searchQuery,
                                                      Pageable pageable) {
-        AbstractCriteriaBuilder cb = (AbstractCriteriaBuilder) criteriaBuilder;
+        AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
         Class<Object> rootEntity = getRequiredRootEntity(context);
         Pageable window = SearchQuerySupport.hybridWindow(searchQuery, pageable);
         RuntimePersistentEntity<Object> persistentEntity = operations.getEntity(rootEntity);
@@ -90,7 +91,10 @@ public class SearchQueryReactiveInterceptor extends AbstractReactiveSpecificatio
         Mono<SearchResults<Object>> text = prepareFindOne(methodKey, context, SearchQuerySupport.textQuery(cb, rootEntity, searchQuery, window, !highlightPage, null), window);
         Mono<SearchResults<Object>> vector = prepareVectorSearch(methodKey, context, persistentEntity, searchQuery, window);
         // one ranking after the other: in a transaction both share one connection, which cannot run two statements at once
-        Mono<SearchResults<Object>> fused = text.flatMap(t -> vector.map(v -> SearchQuerySupport.fuse(persistentEntity, t, v, searchQuery, pageable)));
+        // a ranking of weight 0 scores no hit, so it does not run unless it supplies the highlights
+        Mono<SearchResults<Object>> textHits = SearchQuerySupport.runsTextRanking(persistentEntity, searchQuery, highlightPage) ? text : Mono.just(SearchQuerySupport.orEmpty(null));
+        Mono<SearchResults<Object>> vectorHits = SearchQuerySupport.runsVectorRanking(searchQuery) ? vector : Mono.just(SearchQuerySupport.orEmpty(null));
+        Mono<SearchResults<Object>> fused = textHits.flatMap(t -> vectorHits.map(v -> SearchQuerySupport.fuse(persistentEntity, t, v, searchQuery, pageable)));
         if (!highlightPage) {
             return fused;
         }
@@ -116,7 +120,7 @@ public class SearchQueryReactiveInterceptor extends AbstractReactiveSpecificatio
                                                             RuntimePersistentEntity<Object> persistentEntity,
                                                             SearchQuery searchQuery,
                                                             Pageable window) {
-        PersistentEntityCriteriaQuery<SearchResults> criteriaQuery = SearchQuerySupport.vectorQuery((AbstractCriteriaBuilder) criteriaBuilder, getRequiredRootEntity(context), searchQuery);
+        PersistentEntityCriteriaQuery<SearchResults> criteriaQuery = SearchQuerySupport.vectorQuery(SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations), getRequiredRootEntity(context), searchQuery);
         Pageable applied = applyPaginationAndSort(window, criteriaQuery, false);
         ReactiveCriteriaRepositoryOperations criteriaOperations = getReactiveCriteriaOperations(methodKey, context, applied);
         if (criteriaOperations instanceof AbstractPreparedQueryCriteriaRepositoryOperations preparedOperations) {
