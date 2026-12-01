@@ -23,14 +23,19 @@ import io.micronaut.data.neo4j.session.Neo4jDriverRegistration;
 import io.micronaut.data.neo4j.session.Neo4jReactiveConnection;
 import io.micronaut.data.neo4j.session.Neo4jReactorConnectionOperations;
 import io.micronaut.transaction.TransactionDefinition;
+import io.micronaut.transaction.reactive.ReactiveTransactionStatus;
 import io.micronaut.transaction.exceptions.TransactionUsageException;
 import io.micronaut.transaction.support.AbstractReactorTransactionOperations;
+import org.jspecify.annotations.Nullable;
 import org.neo4j.driver.TransactionConfig;
 import org.neo4j.driver.reactivestreams.ReactiveTransaction;
 import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+
+import java.util.function.Function;
 
 /**
  * Begins, commits and rolls back transactions of the driver's reactive sessions.
@@ -47,6 +52,19 @@ final class DefaultNeo4jReactorTransactionOperations extends AbstractReactorTran
 
     DefaultNeo4jReactorTransactionOperations(@Parameter Neo4jReactorConnectionOperations connectionOperations) {
         super(connectionOperations);
+    }
+
+    @Override
+    public <T> Mono<T> withTransactionMono(TransactionDefinition definition,
+                                           Function<ReactiveTransactionStatus<Neo4jReactiveConnection>, Mono<T>> handler) {
+        return super.withTransactionMono(Neo4jReadOnlyTransactions.withReadOnlyConnection(definition), handler);
+    }
+
+    @Override
+    protected <T> Flux<T> withTransactionFlux(@Nullable ReactiveTransactionStatus<Neo4jReactiveConnection> transactionStatus,
+                                              TransactionDefinition definition,
+                                              TransactionalCallback<Neo4jReactiveConnection, T> handler) {
+        return super.withTransactionFlux(transactionStatus, Neo4jReadOnlyTransactions.withReadOnlyConnection(definition), handler);
     }
 
     @Override

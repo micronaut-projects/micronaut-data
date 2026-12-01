@@ -7,6 +7,7 @@ import io.micronaut.data.connection.ConnectionDefinition
 import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.neo4j.features.BookmarkRecorder
 import io.micronaut.data.neo4j.features.OtherDriverTagRepository
+import io.micronaut.data.neo4j.features.ReactiveTagRepository
 import io.micronaut.data.neo4j.features.Tag
 import io.micronaut.data.neo4j.features.TagRepository
 import io.micronaut.data.neo4j.features.TagService
@@ -20,6 +21,7 @@ import io.micronaut.data.neo4j.transaction.Neo4jReactorTransactionOperations
 import io.micronaut.data.neo4j.transaction.Neo4jTransactionOperations
 import io.micronaut.data.runtime.multitenancy.SchemaTenantResolver
 import io.micronaut.inject.qualifiers.Qualifiers
+import io.micronaut.transaction.TransactionDefinition
 import org.neo4j.driver.AccessMode
 import spock.lang.Specification
 
@@ -272,6 +274,50 @@ class Neo4jDriversSpec extends Specification {
         sessions.configuredDatabaseSessionConfig().defaultAccessMode() == AccessMode.WRITE
 
         cleanup:
+        context?.close()
+    }
+
+    void "reads and read-only transactions open their sessions in read access mode"() {
+        given:
+        def context = ApplicationContext.run(['neo4j.uri': EmbeddedNeo4j.boltUri(), 'spec.name': 'Neo4jDriversSpec'])
+        def recorder = context.getBean(BookmarkRecorder)
+        def tags = context.getBean(TagRepository)
+        def reactiveTags = context.getBean(ReactiveTagRepository)
+        def transactions = context.getBean(Neo4jTransactionOperations)
+        def reactiveTransactions = context.getBean(Neo4jReactorTransactionOperations)
+        tags.deleteAll()
+
+        when: "a node is written, then read without a transaction"
+        recorder.reset()
+        def saved = tags.save(new Tag("routed"))
+        def writeModes = recorder.sessions*.accessMode()
+        recorder.reset()
+        def found = tags.findById(saved.id)
+
+        then:
+        writeModes == [AccessMode.WRITE]
+        recorder.sessions*.accessMode() == [AccessMode.READ]
+        found.present
+
+        when: "it is read in a read-only transaction and in a reactive read-only transaction"
+        recorder.reset()
+        def count = transactions.executeRead { status -> tags.count() }
+        def reactiveCount = reactiveTransactions.withTransactionMono(TransactionDefinition.READ_ONLY, status -> reactiveTags.count()).block()
+
+        then:
+        count == 1
+        reactiveCount == 1
+        recorder.sessions*.accessMode() == [AccessMode.READ, AccessMode.READ]
+
+        when: "a read-write transaction reads"
+        recorder.reset()
+        transactions.executeWrite { status -> tags.count() }
+
+        then:
+        recorder.sessions*.accessMode() == [AccessMode.WRITE]
+
+        cleanup:
+        tags?.deleteAll()
         context?.close()
     }
 }

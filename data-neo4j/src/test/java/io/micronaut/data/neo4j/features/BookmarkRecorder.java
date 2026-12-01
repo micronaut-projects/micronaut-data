@@ -5,6 +5,7 @@ import io.micronaut.context.event.BeanCreatedEvent;
 import io.micronaut.context.event.BeanCreatedEventListener;
 import io.micronaut.data.neo4j.session.Neo4jDriverRegistration;
 import jakarta.inject.Singleton;
+import org.neo4j.driver.AccessMode;
 import org.neo4j.driver.Bookmark;
 import org.neo4j.driver.BookmarkManager;
 import org.neo4j.driver.Driver;
@@ -41,7 +42,7 @@ public class BookmarkRecorder implements BeanCreatedEventListener<Neo4jDriverReg
             if (method.getName().equals("session") && args != null) {
                 for (Object arg : args) {
                     if (arg instanceof SessionConfig config) {
-                        sessions.add(new OpenedSession(Thread.currentThread().getName(), config.bookmarkManager().orElse(null)));
+                        sessions.add(new OpenedSession(Thread.currentThread().getName(), config.bookmarkManager().orElse(null), config.defaultAccessMode()));
                     }
                 }
             }
@@ -96,8 +97,9 @@ public class BookmarkRecorder implements BeanCreatedEventListener<Neo4jDriverReg
      *
      * @param thread          The thread that opened it
      * @param bookmarkManager The bookmark manager of its configuration
+     * @param accessMode      The access mode of its configuration
      */
-    public record OpenedSession(String thread, BookmarkManager bookmarkManager) {
+    public record OpenedSession(String thread, BookmarkManager bookmarkManager, AccessMode accessMode) {
     }
 
     private final class RecordingBookmarkManager implements BookmarkManager {

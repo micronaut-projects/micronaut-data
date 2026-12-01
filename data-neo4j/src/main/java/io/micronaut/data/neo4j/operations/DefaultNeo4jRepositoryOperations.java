@@ -118,12 +118,13 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
 
     @Override
     protected <R> R read(AnnotationMetadata annotationMetadata, Function<GraphSession, R> work) {
-        return run(annotationMetadata, work);
+        // A session opened for a read alone is read-only, so that a cluster routes it to a reader
+        return run(ConnectionDefinition.READ_ONLY, annotationMetadata, work);
     }
 
     @Override
     protected <R> R write(AnnotationMetadata annotationMetadata, Function<GraphSession, R> work) {
-        return run(annotationMetadata, work);
+        return run(ConnectionDefinition.DEFAULT, annotationMetadata, work);
     }
 
     @Override
@@ -132,11 +133,11 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
         return transactionOperations.execute(GraphWriteTransaction.of(annotationMetadata), status -> work.apply(session(status.getConnection())));
     }
 
-    private <R> R run(AnnotationMetadata annotationMetadata, Function<GraphSession, R> work) {
+    private <R> R run(ConnectionDefinition definition, AnnotationMetadata annotationMetadata, Function<GraphSession, R> work) {
         return connectionOperations.findConnectionStatus()
             .map(status -> work.apply(session(status.getConnection())))
             .orElseGet(() -> connectionOperations.execute(
-                ConnectionDefinition.DEFAULT.withAnnotationMetadata(annotationMetadata),
+                definition.withAnnotationMetadata(annotationMetadata),
                 status -> work.apply(session(status.getConnection()))
             ));
     }
