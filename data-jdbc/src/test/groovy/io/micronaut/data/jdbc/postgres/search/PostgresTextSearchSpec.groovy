@@ -105,7 +105,9 @@ class PostgresTextSearchSpec extends AbstractTextSearchSpec implements PostgresT
 
     void "FUZZY is reported only while the pg_trgm extension is installed"() {
         given: "the capabilities of a new bean, as a bean remembers an extension it found"
-        def operations = new JdbcSearchIndexOperations(context.getBean(DataJdbcConfiguration, Qualifiers.byName("default")), context, context.getBean(RuntimeEntityRegistry))
+        long now = 0
+        def operations = new JdbcSearchIndexOperations(context.getBean(DataJdbcConfiguration, Qualifiers.byName("default")), context, context.getBean(RuntimeEntityRegistry),
+                { -> now } as java.util.function.LongSupplier)
         def trigramIndexes = sqlList("SELECT indexdef FROM pg_indexes WHERE indexdef LIKE '%gin_trgm_ops%'")
         def entityType = newBook("Title", "Description", "Author", 1).getClass()
 
@@ -116,8 +118,14 @@ class PostgresTextSearchSpec extends AbstractTextSearchSpec implements PostgresT
         !operations.supports(entityType, SearchCapability.FUZZY)
         operations.getSearchCapabilities(entityType) == capabilities() - SearchCapability.FUZZY
 
-        when: "it is installed again, a missing extension having been checked again"
+        when: "it is installed again"
         sqlExecute("CREATE EXTENSION pg_trgm")
+
+        then: "the missing extension is remembered until the recheck interval has passed"
+        !operations.supports(entityType, SearchCapability.FUZZY)
+
+        when:
+        now += java.util.concurrent.TimeUnit.SECONDS.toNanos(JdbcSearchIndexOperations.MISSING_CAPABILITY_RECHECK_SECONDS)
 
         then:
         operations.supports(entityType, SearchCapability.FUZZY)

@@ -1,7 +1,14 @@
 package io.micronaut.data.jdbc.search
 
 import io.micronaut.context.ApplicationContext
+import io.micronaut.context.BeanLocator
 import io.micronaut.context.exceptions.NonUniqueBeanException
+import io.micronaut.data.jdbc.config.DataJdbcConfiguration
+import io.micronaut.data.model.runtime.RuntimeEntityRegistry
+
+import javax.sql.DataSource
+import java.util.concurrent.TimeUnit
+import java.util.function.LongSupplier
 import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.model.query.builder.sql.TextSearchDialect
 import io.micronaut.data.model.search.SearchCapability
@@ -58,5 +65,55 @@ class JdbcSearchCapabilitiesBeansSpec extends Specification {
         // the H2 database behind the Oracle dialect has no CTX_USER_INDEXES, so the highlight policy is not found
         context.getBean(SearchCapabilities, Qualifiers.byName("other")).getSearchCapabilities(Book) == TextSearchDialect.forDialect(Dialect.ORACLE).capabilities() - SearchCapability.HIGHLIGHT
         context.getBean(SearchCapabilities, Qualifiers.byName("default")).getSearchCapabilities(Book).isEmpty()
+    }
+
+    void "a missing capability is not checked on the database again until the recheck interval has passed"() {
+        given: "the Oracle dialect over H2, whose highlight policy check fails"
+        def dataSource = io.micronaut.data.connection.jdbc.advice.DelegatingDataSource.unwrapDataSource(context.getBean(DataSource, Qualifiers.byName("other")))
+        int connections = 0
+        def counting = [getConnection: { -> connections++; dataSource.getConnection() }] as DataSource
+        def locator = Stub(BeanLocator) {
+            getBean(DataSource, _) >> counting
+        }
+        long now = 0
+        def operations = new JdbcSearchIndexOperations(context.getBean(DataJdbcConfiguration, Qualifiers.byName("other")), locator,
+                context.getBean(RuntimeEntityRegistry), { -> now } as LongSupplier)
+
+        when:
+        def first = operations.getSearchCapabilities(Book)
+        def second = operations.getSearchCapabilities(Book)
+
+        then: "the second call answers from the cache"
+        !first.contains(SearchCapability.HIGHLIGHT)
+        second == first
+        connections == 1
+
+        when: "the interval passes"
+        now += TimeUnit.SECONDS.toNanos(JdbcSearchIndexOperations.MISSING_CAPABILITY_RECHECK_SECONDS)
+        operations.getSearchCapabilities(Book)
+
+        then:
+        connections == 2
+    }
+
+    void "a disabled datasource reports no capabilities and never reaches its database"() {
+        given:
+        def configuration = new DataJdbcConfiguration("disabled")
+        configuration.setDialect(Dialect.ORACLE)
+        configuration.setEnabled(false)
+        def locator = Mock(BeanLocator)
+        def operations = new JdbcSearchIndexOperations(configuration, locator, context.getBean(RuntimeEntityRegistry))
+
+        when:
+        def capabilities = operations.getSearchCapabilities(Book)
+        def exists = operations.exists(Book)
+        operations.create(Book)
+        operations.sync(Book)
+        operations.drop(Book)
+
+        then:
+        capabilities.isEmpty()
+        !exists
+        0 * locator._
     }
 }

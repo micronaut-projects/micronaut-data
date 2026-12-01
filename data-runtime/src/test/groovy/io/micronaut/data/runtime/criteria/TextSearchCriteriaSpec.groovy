@@ -66,6 +66,40 @@ class TextSearchCriteriaSpec extends Specification {
         result.query.contains('(CONTAINS(search_article_."TITLE",?,2) > 0 OR CONTAINS(search_article_."BODY",?,3) > 0)')
     }
 
+    void "the score of an unnamed Oracle match reads its own label, not that of a negated match on the same field"() {
+        when:
+        def query = cb.createQuery(SearchResults)
+        def root = query.from(SearchArticle)
+        def excluded = cb.parameter(String, null, "tea")
+        def searched = cb.parameter(String, null, "coffee")
+        query.where(cb.and(cb.not(cb.textMatch(root.get("title"), excluded, MatchMode.ANY)),
+                cb.textMatch(root.get("title"), searched, MatchMode.ANY)))
+        def score = cb.searchScore([root.get("title")] as List<Expression<?>>, searched, MatchMode.ANY)
+        query.multiselect(root, score.alias(TextSearchSupport.SCORE_ALIAS))
+        query.orderBy(cb.desc(score))
+        def result = ((PersistentEntityCriteriaQueryBuilder) query).build(AnnotationMetadata.EMPTY_METADATA, new SqlQueryBuilder(Dialect.ORACLE))
+
+        then: "the score, rendered before the matches, keeps its label for the match with the same parameter"
+        result.query == 'SELECT search_article_."ID",search_article_."TITLE",search_article_."BODY",SCORE(1) AS mn_score FROM "ARTICLE" search_article_' +
+                ' WHERE (NOT(CONTAINS(search_article_."TITLE",?,2) > 0) AND CONTAINS(search_article_."TITLE",?,1) > 0) ORDER BY SCORE(1) DESC'
+    }
+
+    void "PostgreSQL renders the search fields in declaration order, the order of the GIN index expression"() {
+        when: "a search names the fields in another order than the entity declares them"
+        def query = cb.createQuery(SearchResults)
+        def root = query.from(SearchArticle)
+        def parameter = cb.parameter(String, null, "coffee")
+        List<Expression<?>> reordered = [root.get("body"), root.get("title")]
+        query.where(cb.textMatch(reordered, parameter, MatchMode.ANY))
+        query.multiselect(root, cb.searchScore(reordered, parameter, MatchMode.ANY).alias(TextSearchSupport.SCORE_ALIAS))
+        def result = ((PersistentEntityCriteriaQueryBuilder) query).build(AnnotationMetadata.EMPTY_METADATA, new SqlQueryBuilder(Dialect.POSTGRES))
+        def indexed = 'ts_delete(setweight(to_tsvector(\'english\',coalesce(search_article_."title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || to_tsvector(\'english\',coalesce(search_article_."body",\'\')),\'mn_gap\')'
+
+        then: "the vector is the indexed one, title first, in the predicate and the score"
+        result.query.contains('WHERE (' + indexed + ' @@ to_tsquery(\'english\',?))')
+        result.query.contains('ts_rank_cd(' + indexed + ',to_tsquery(\'english\',?)) AS mn_score')
+    }
+
     void "PostgreSQL highlights with ts_headline"() {
         when:
         def result = build(Dialect.POSTGRES)
@@ -144,7 +178,7 @@ class TextSearchCriteriaSpec extends Specification {
         def entityLanguage = postgresQuery(SearchQuery.of("bakers"))
 
         then:
-        entityLanguage.contains("WHERE (to_tsvector(mn_regconfig(coalesce(search_language_article_.\"lang\",'english')),search_language_article_.\"title\") @@ to_tsquery('english',?))")
+        entityLanguage.contains("WHERE (to_tsvector(mn_regconfig(coalesce(nullif(search_language_article_.\"lang\",''),'english')),search_language_article_.\"title\") @@ to_tsquery('english',?))")
 
         when: "an override analyses the rows with the configuration of the query terms"
         def overridden = postgresQuery(SearchQuery.builder("bakers").language("simple").build())

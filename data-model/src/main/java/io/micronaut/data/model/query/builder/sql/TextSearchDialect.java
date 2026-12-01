@@ -591,13 +591,19 @@ public interface TextSearchDialect {
      * rendered in the select list and the order, reads the same labels: a match is known by its fields
      * and its query parameter, as each clause holds its own copy of the expressions.
      *
-     * <p>Two matches with the same key, such as two criteria text matches on one field whose parameters
-     * are both unnamed, still take a range each, as Oracle rejects a label used by two {@code CONTAINS}
-     * calls (ORA-29907); a score with that key reads the range of the first.</p>
+     * <p>A named parameter is known by its name, as the processor gives each clause its own parameter
+     * expression for one method parameter. An unnamed parameter, which a runtime criteria query passes to
+     * the match and to its score as one instance, is known by that instance, so the score of
+     * {@code textMatch(title, p2)} never reads the range of a {@code NOT textMatch(title, p1)} over the
+     * same field. Two matches with the same key still take a range each, as Oracle rejects a label used
+     * by two {@code CONTAINS} calls (ORA-29907); a score with that key reads the range of the first.</p>
      */
     final class Labels {
-        private final java.util.Map<String, Integer> bases = new java.util.HashMap<>();
-        private final java.util.Set<String> matched = new java.util.HashSet<>();
+        /** The name an unnamed criteria parameter reports. */
+        private static final String UNNAMED_PARAMETER = "default";
+
+        private final java.util.Map<Key, Integer> bases = new java.util.HashMap<>();
+        private final java.util.Set<Key> matched = new java.util.HashSet<>();
         private int next = 1;
 
         /**
@@ -622,7 +628,7 @@ public interface TextSearchDialect {
          * @return The first label of the match
          */
         public int match(List<Expression<?>> fields, Expression<?> queryExpression, int count) {
-            String key = key(fields, queryExpression);
+            Key key = key(fields, queryExpression);
             if (matched.add(key)) {
                 return base(fields, queryExpression, count);
             }
@@ -635,17 +641,47 @@ public interface TextSearchDialect {
             return base;
         }
 
-        private static String key(List<Expression<?>> fields, Expression<?> queryExpression) {
-            java.util.StringJoiner key = new java.util.StringJoiner(",", "", "|");
+        private static Key key(List<Expression<?>> fields, Expression<?> queryExpression) {
+            java.util.StringJoiner key = new java.util.StringJoiner(",");
             for (Expression<?> field : fields) {
                 key.add(field instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> path
                     ? path.getPropertyPath().getPath()
                     : String.valueOf(field));
             }
-            String parameter = queryExpression instanceof jakarta.persistence.criteria.ParameterExpression<?> p && p.getName() != null
-                ? p.getName()
-                : "";
-            return key + parameter;
+            Object parameter;
+            if (queryExpression instanceof jakarta.persistence.criteria.ParameterExpression<?> p
+                && p.getName() != null && !UNNAMED_PARAMETER.equals(p.getName())) {
+                parameter = p.getName();
+            } else {
+                parameter = new Instance(queryExpression);
+            }
+            return new Key(key.toString(), parameter);
+        }
+
+        /**
+         * The key of a text match: its fields and its parameter.
+         *
+         * @param fields The paths of the fields
+         * @param parameter The name of the parameter, or the {@link Instance} of an unnamed one
+         */
+        private record Key(String fields, Object parameter) {
+        }
+
+        /**
+         * An expression compared by identity, as expressions may compare equal by their content.
+         *
+         * @param expression The expression
+         */
+        private record Instance(Expression<?> expression) {
+            @Override
+            public boolean equals(Object o) {
+                return o instanceof Instance other && other.expression == expression;
+            }
+
+            @Override
+            public int hashCode() {
+                return System.identityHashCode(expression);
+            }
         }
     }
 
@@ -683,8 +719,13 @@ public interface TextSearchDialect {
          * column needs inside an index expression; schema generation creates it.
          */
         public static final String REGCONFIG_FUNCTION = "mn_regconfig";
-        private static final String REGCONFIG_FUNCTION_DDL = "CREATE OR REPLACE FUNCTION " + REGCONFIG_FUNCTION
-            + "(cfg text) RETURNS regconfig AS 'SELECT cfg::regconfig' LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp;";
+        /**
+         * Creates the function unless the search path finds it already, as the queries do: {@code CREATE OR REPLACE}
+         * fails for a role that does not own the function, such as an application role running the runtime
+         * {@code create} after a migration role created the schema.
+         */
+        private static final String REGCONFIG_FUNCTION_DDL = "DO $$ BEGIN IF to_regprocedure('" + REGCONFIG_FUNCTION + "(text)') IS NULL THEN CREATE FUNCTION "
+            + REGCONFIG_FUNCTION + "(cfg text) RETURNS regconfig AS 'SELECT cfg::regconfig' LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp; END IF; END $$;";
         // PostgreSQL can skip an index that exists, so schema generation can run against an existing database
         private static final String CREATE_INDEX_IF_NOT_EXISTS = "CREATE INDEX IF NOT EXISTS ";
         private static final String POSTGRESQL_TEXT_SEARCH = "PostgreSQL text search";
@@ -965,9 +1006,49 @@ public interface TextSearchDialect {
                                   String language,
                                   @Nullable String languageColumn,
                                   Consumer<Expression<?>> appendExpression) {
-            List<SearchWeight> weights = fields.stream().map(TextSearchDialect::resolveWeight).toList();
-            List<Consumer<StringBuilder>> renderers = fields.stream().map(f -> (Consumer<StringBuilder>) sb -> appendExpression.accept(f)).toList();
+            List<Expression<?>> ordered = declarationOrder(fields);
+            List<SearchWeight> weights = ordered.stream().map(TextSearchDialect::resolveWeight).toList();
+            List<Consumer<StringBuilder>> renderers = ordered.stream().map(f -> (Consumer<StringBuilder>) sb -> appendExpression.accept(f)).toList();
             appendVector(query, renderers, weights, language, languageColumn);
+        }
+
+        /**
+         * The fields in the order the entity declares them, the order of the GIN index expression, so that a search
+         * naming the search fields in another order, {@code fields("body", "title")}, renders the indexed expression
+         * rather than one PostgreSQL cannot match to the index. The vectors are joined with a gap, so the order
+         * changes neither what matches nor the rank. Fields that are not all search fields of one entity are kept
+         * as given.
+         */
+        private static List<Expression<?>> declarationOrder(List<Expression<?>> fields) {
+            if (fields.size() < 2) {
+                return fields;
+            }
+            List<String> declared = null;
+            int[] positions = new int[fields.size()];
+            for (int i = 0; i < fields.size(); i++) {
+                if (!(fields.get(i) instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> path)
+                    || !path.getPropertyPath().getAssociations().isEmpty()) {
+                    return fields;
+                }
+                PersistentProperty property = path.getProperty();
+                if (declared == null) {
+                    declared = TextSearchSupport.searchFields(property.getOwner()).stream().map(PersistentProperty::getName).toList();
+                }
+                positions[i] = declared.indexOf(property.getName());
+                if (positions[i] < 0) {
+                    return fields;
+                }
+            }
+            List<Integer> order = new ArrayList<>(fields.size());
+            for (int i = 0; i < fields.size(); i++) {
+                order.add(i);
+            }
+            order.sort(java.util.Comparator.comparingInt(i -> positions[i]));
+            List<Expression<?>> ordered = new ArrayList<>(fields.size());
+            for (int i : order) {
+                ordered.add(fields.get(i));
+            }
+            return ordered;
         }
 
         /**
@@ -980,10 +1061,11 @@ public interface TextSearchDialect {
                                          String language,
                                          @Nullable String languageColumn) {
             // a @Language column selects the text search configuration per row, the entity language is its fallback;
-            // the cast goes through an immutable function so the expression can be indexed
+            // the cast goes through an immutable function so the expression can be indexed; an empty value falls back
+            // too, as ''::regconfig would fail every insert and update of the row (SQLSTATE 42704)
             String config = languageColumn == null
                 ? "'" + language + "'"
-                : REGCONFIG_FUNCTION + "(coalesce(" + languageColumn + ",'" + language + "'))";
+                : REGCONFIG_FUNCTION + "(coalesce(nullif(" + languageColumn + ",''),'" + language + "'))";
             boolean multiple = fieldRenderers.size() > 1;
             if (multiple) {
                 query.append("ts_delete(");
@@ -1270,21 +1352,50 @@ public interface TextSearchDialect {
         public List<String> buildSyncSearchIndex(List<String> indexNames) {
             List<String> statements = new java.util.ArrayList<>(indexNames.size());
             for (String name : indexNames) {
-                statements.add("BEGIN CTX_DDL.SYNC_INDEX('" + catalogIndexName(name) + "'); END;");
+                // SYNC_INDEX takes [schema.]index; the name is a string literal of the block, so a quote in it cannot end it
+                int dot = schemaSeparator(name);
+                String catalogName = dot < 0 ? catalogName(name) : catalogName(name.substring(0, dot)) + "." + catalogName(name.substring(dot + 1));
+                statements.add("BEGIN CTX_DDL.SYNC_INDEX('" + catalogName.replace("'", "''") + "'); END;");
             }
             return statements;
         }
 
         @Override
         public String searchIndexExistsQuery(@Nullable String schema) {
-            // the index name is not qualified, so the index is created in the current schema whatever the table's
-            return "SELECT count(*) FROM user_indexes WHERE index_name = ?";
+            // the index of a table in a declared schema is created in that schema, any other in the session user's
+            if (schema == null || schema.isEmpty()) {
+                return "SELECT count(*) FROM user_indexes WHERE index_name = ?";
+            }
+            return "SELECT count(*) FROM all_indexes WHERE owner = '" + catalogName(schema).replace("'", "''") + "' AND index_name = ?";
         }
 
         @Override
         public String catalogIndexName(String indexName) {
-            // an unquoted identifier is stored in upper case
-            return indexName.startsWith("\"") ? indexName.replace("\"", "") : indexName.toUpperCase(java.util.Locale.ROOT);
+            // the catalog lists the index under its own name, without the schema
+            int dot = schemaSeparator(indexName);
+            return catalogName(dot < 0 ? indexName : indexName.substring(dot + 1));
+        }
+
+        /** An identifier as the catalog stores it: an unquoted one in upper case. */
+        private static String catalogName(String identifier) {
+            return identifier.startsWith("\"") ? identifier.replace("\"", "") : identifier.toUpperCase(java.util.Locale.ROOT);
+        }
+
+        /**
+         * The position of the dot between the schema and the name of a qualified index name, {@code "APP"."IDX"} or
+         * {@code app.idx}, or {@code -1}; a dot inside a quoted identifier is part of it.
+         */
+        private static int schemaSeparator(String indexName) {
+            boolean quoted = false;
+            for (int i = 0; i < indexName.length(); i++) {
+                char c = indexName.charAt(i);
+                if (c == '"') {
+                    quoted = !quoted;
+                } else if (c == '.' && !quoted) {
+                    return i;
+                }
+            }
+            return -1;
         }
 
         private static String columnIndexName(String indexName, SearchColumn column) {

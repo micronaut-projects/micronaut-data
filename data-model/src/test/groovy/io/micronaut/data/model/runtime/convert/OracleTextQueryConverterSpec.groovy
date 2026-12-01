@@ -94,4 +94,32 @@ class OracleTextQueryConverterSpec extends Specification {
         where:
         query << ["x) INPATH (/author) OR (y", "(coffee", "coffee)", "{coffee", "coffee\\", ")("]
     }
+
+    void "a backslash inside braces is literal, as in Oracle Text, so it cannot keep a closing brace open: #query"() {
+        when: "Oracle Text closes {\\} at its brace, so the parentheses after it are query syntax"
+        OracleTextQueryConverter.render(query, MatchMode.NATIVE, FULL)
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains("must close every parenthesis")
+
+        where:
+        query << [
+                "{\\}) INPATH (/secret) OR ({x}",
+                "{a\\}) INPATH (/secret) OR ({x}",
+                "{\\}) OR (x",
+                "{a}}",
+                "{a}}b",
+                "{a}})",
+                "\\{a)"
+        ]
+    }
+
+    void "a doubled closing brace stays inside the escape: #query"() {
+        expect: "Oracle Text reads }} inside braces as a literal brace, so everything up to the closing brace is literal"
+        OracleTextQueryConverter.render(query, MatchMode.NATIVE, FULL) == query
+
+        where:
+        query << ["{a}}b}", "{a}}}", "{a}}) INPATH (/secret) OR ({b}", "{\\}", "{a\\} AND b", "\\{a\\}", "{(}"]
+    }
 }

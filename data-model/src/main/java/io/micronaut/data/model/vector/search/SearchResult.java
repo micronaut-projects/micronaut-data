@@ -55,7 +55,7 @@ public record SearchResult<T>(@NonNull T entity,
      * @param rawHighlights Highlighted fragments by property name, not HTML-escaped
      */
     public SearchResult {
-        rawHighlights = rawHighlights == null || rawHighlights.isEmpty() ? Map.of() : Map.copyOf(rawHighlights);
+        rawHighlights = copyHighlights(rawHighlights);
     }
 
     /**
@@ -88,6 +88,21 @@ public record SearchResult<T>(@NonNull T entity,
      */
     public SearchResult(@NonNull T entity, @NonNull Score score, @NonNull Map<String, List<String>> rawHighlights) {
         this(entity, score, null, rawHighlights);
+    }
+
+    /**
+     * An immutable copy of the highlights that keeps the order of the properties, as the stores return them
+     * in the order the search requested them, and copies each property's fragments.
+     */
+    private static Map<String, List<String>> copyHighlights(@Nullable Map<String, List<String>> highlights) {
+        if (highlights == null || highlights.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, List<String>> copy = new java.util.LinkedHashMap<>(highlights.size());
+        highlights.forEach((property, fragments) -> copy.put(
+            java.util.Objects.requireNonNull(property, "highlight property must not be null"),
+            fragments == null ? List.of() : List.copyOf(fragments)));
+        return java.util.Collections.unmodifiableMap(copy);
     }
 
     /**

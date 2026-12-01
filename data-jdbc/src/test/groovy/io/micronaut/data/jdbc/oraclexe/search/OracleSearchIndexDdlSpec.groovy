@@ -54,9 +54,11 @@ class OracleSearchIndexDdlSpec extends Specification {
         // the table and the unique index over its identity are left out
         builder.buildCreateSearchIndexStatements(new RuntimePersistentEntity<>(OracleJsonBook)) == builder.buildCreateTableStatements(new RuntimePersistentEntity<>(OracleJsonBook)).toList().drop(2)
         dialect.buildDropSearchIndex('"IDX_JSON_BOOK_SEARCH"', null) == 'DROP INDEX "IDX_JSON_BOOK_SEARCH"'
-        // an unqualified index is created in the current schema, whatever the schema of its table
-        dialect.buildDropSearchIndex('"IDX_JSON_BOOK_SEARCH"', '"CATALOG"') == 'DROP INDEX "IDX_JSON_BOOK_SEARCH"'
-        dialect.searchIndexExistsQuery('"CATALOG"') == 'SELECT count(*) FROM user_indexes WHERE index_name = ?'
+        // the index of a table in a declared schema is created, qualified, in that schema and looked up there
+        dialect.buildDropSearchIndex('"CATALOG"."IDX_JSON_BOOK_SEARCH"', '"CATALOG"') == 'DROP INDEX "CATALOG"."IDX_JSON_BOOK_SEARCH"'
+        dialect.searchIndexExistsQuery('"CATALOG"') == "SELECT count(*) FROM all_indexes WHERE owner = 'CATALOG' AND index_name = ?"
+        dialect.searchIndexExistsQuery(null) == 'SELECT count(*) FROM user_indexes WHERE index_name = ?'
+        dialect.catalogIndexName('"CATALOG"."IDX_JSON_BOOK_SEARCH"') == 'IDX_JSON_BOOK_SEARCH'
         dialect.catalogIndexName('"IDX_JSON_BOOK_SEARCH"') == 'IDX_JSON_BOOK_SEARCH'
         dialect.catalogIndexName('idx_plain') == 'IDX_PLAIN'
         dialect.buildSyncSearchIndex(['"IDX_JSON_BOOK_SEARCH"']) == ["BEGIN CTX_DDL.SYNC_INDEX('IDX_JSON_BOOK_SEARCH'); END;"]

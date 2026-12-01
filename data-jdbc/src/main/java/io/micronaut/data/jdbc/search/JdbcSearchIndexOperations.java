@@ -38,12 +38,17 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 import javax.sql.DataSource;
@@ -52,7 +57,10 @@ import javax.sql.DataSource;
  * {@link SearchIndexOperations} of a JDBC datasource: runs the full-text search index DDL the
  * {@link SqlQueryBuilder} renders for the datasource's dialect. As {@link SearchCapabilities} it reports the
  * features of the dialect that the database can serve: on PostgreSQL, {@link SearchCapability#FUZZY} only once
- * the {@code pg_trgm} extension is installed, which is checked on the database until it is found.
+ * the {@code pg_trgm} extension is installed. A requirement that is found is remembered; one that is missing is
+ * checked again once {@value #MISSING_CAPABILITY_RECHECK_SECONDS} seconds have passed, so installing it later is
+ * noticed without every search reaching the database. A disabled datasource reports no capabilities and its
+ * index operations do nothing, as schema generation skips it too.
  *
  * @since 5.3.0
  */
@@ -60,14 +68,23 @@ import javax.sql.DataSource;
 @EachBean(DataJdbcConfiguration.class)
 public class JdbcSearchIndexOperations implements SearchIndexOperations, SearchCapabilities {
 
+    /** How long a capability whose database requirement is missing is reported missing before it is checked again. */
+    public static final long MISSING_CAPABILITY_RECHECK_SECONDS = 30;
+    private static final long MISSING_CAPABILITY_RECHECK_NANOS = TimeUnit.SECONDS.toNanos(MISSING_CAPABILITY_RECHECK_SECONDS);
+    // CREATE [UNIQUE | SEARCH] INDEX [IF NOT EXISTS] <name>
+    private static final String CREATE_INDEX_PREFIX = "^CREATE\\s+(?:UNIQUE\\s+|SEARCH\\s+)?INDEX\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?";
+
     private final DataJdbcConfiguration configuration;
     private final BeanLocator beanLocator;
     private final RuntimeEntityRegistry runtimeEntityRegistry;
     private final SqlQueryBuilder queryBuilder;
     @Nullable
     private final TextSearchDialect textSearchDialect;
-    // the capabilities whose database requirement was found; one that is missing is checked again on the next call
+    // the capabilities whose database requirement was found
     private final Set<String> verified = ConcurrentHashMap.newKeySet();
+    // the capabilities whose requirement was missing, with the System.nanoTime() of their next check
+    private final Map<String, Long> missingUntil = new ConcurrentHashMap<>();
+    private final LongSupplier nanoTime;
 
     /**
      * @param configuration The datasource configuration
@@ -77,6 +94,20 @@ public class JdbcSearchIndexOperations implements SearchIndexOperations, SearchC
     public JdbcSearchIndexOperations(@Parameter DataJdbcConfiguration configuration,
                                      BeanLocator beanLocator,
                                      RuntimeEntityRegistry runtimeEntityRegistry) {
+        this(configuration, beanLocator, runtimeEntityRegistry, System::nanoTime);
+    }
+
+    /**
+     * @param configuration The datasource configuration
+     * @param beanLocator The bean locator, to find the datasource
+     * @param runtimeEntityRegistry The entity registry
+     * @param nanoTime The clock of the capability rechecks
+     */
+    JdbcSearchIndexOperations(DataJdbcConfiguration configuration,
+                              BeanLocator beanLocator,
+                              RuntimeEntityRegistry runtimeEntityRegistry,
+                              LongSupplier nanoTime) {
+        this.nanoTime = nanoTime;
         this.configuration = configuration;
         this.beanLocator = beanLocator;
         this.runtimeEntityRegistry = runtimeEntityRegistry;
@@ -86,7 +117,8 @@ public class JdbcSearchIndexOperations implements SearchIndexOperations, SearchC
 
     @Override
     public Set<SearchCapability> getSearchCapabilities(Class<?> entityType) {
-        if (textSearchDialect == null || !runtimeEntityRegistry.getEntity(entityType).getAnnotationMetadata().hasAnnotation(Searchable.class)) {
+        if (textSearchDialect == null || !configuration.isEnabled()
+            || !runtimeEntityRegistry.getEntity(entityType).getAnnotationMetadata().hasAnnotation(Searchable.class)) {
             return Set.of();
         }
         Set<SearchCapability> capabilities = textSearchDialect.capabilities();
@@ -108,14 +140,25 @@ public class JdbcSearchIndexOperations implements SearchIndexOperations, SearchC
         if (query == null || verified.contains(query)) {
             return true;
         }
+        Long recheck = missingUntil.get(query);
+        if (recheck != null && nanoTime.getAsLong() - recheck < 0) {
+            return false;
+        }
+        boolean available = checkInDatabase(capability, query);
+        if (available) {
+            verified.add(query);
+            missingUntil.remove(query);
+        } else {
+            missingUntil.put(query, nanoTime.getAsLong() + MISSING_CAPABILITY_RECHECK_NANOS);
+        }
+        return available;
+    }
+
+    private boolean checkInDatabase(SearchCapability capability, String query) {
         try (Connection connection = dataSource().getConnection();
              PreparedStatement ps = connection.prepareStatement(query);
              ResultSet rs = ps.executeQuery()) {
-            if (rs.next() && rs.getLong(1) > 0) {
-                verified.add(query);
-                return true;
-            }
-            return false;
+            return rs.next() && rs.getLong(1) > 0;
         } catch (SQLException e) {
             // a database whose dictionary view cannot be read, such as one without Oracle Text, lacks the capability
             if (DataSettings.QUERY_LOG.isDebugEnabled()) {
@@ -127,84 +170,112 @@ public class JdbcSearchIndexOperations implements SearchIndexOperations, SearchC
 
     @Override
     public boolean exists(Class<?> entityType) {
-        List<String> names = searchIndexNames(entityType);
-        if (textSearchDialect == null || names.isEmpty() || textSearchDialect.searchIndexExistsQuery(schema(entityType)) == null) {
+        if (textSearchDialect == null || !configuration.isEnabled()) {
             return false;
         }
-        return existingIndexes(entityType, names).size() == names.size();
+        List<String> names = searchIndexNames(entityType);
+        if (names.isEmpty() || textSearchDialect.searchIndexExistsQuery(schema(entityType)) == null) {
+            return false;
+        }
+        try (Connection connection = dataSource().getConnection()) {
+            return existingIndexes(connection, textSearchDialect, entityType, names).size() == names.size();
+        } catch (SQLException e) {
+            throw readFailure(entityType, e);
+        }
     }
 
     @Override
     public void create(Class<?> entityType) {
-        List<String> names = searchIndexNames(entityType);
-        Set<String> existing = existingIndexes(entityType, names);
-        if (!names.isEmpty() && existing.size() == names.size()) {
+        if (textSearchDialect == null || !configuration.isEnabled()) {
             return;
         }
-        // an index created earlier, for example before a failure, is kept, so the others can be added
-        List<String> statements = new ArrayList<>();
-        for (String statement : queryBuilder.buildCreateSearchIndexStatements(entity(entityType))) {
-            if (existing.stream().noneMatch(name -> statement.startsWith(TextSearchDialect.CREATE_INDEX + name + " "))) {
-                statements.add(statement);
+        List<String> names = searchIndexNames(entityType);
+        try (Connection connection = dataSource().getConnection()) {
+            Set<String> existing = existingIndexes(connection, textSearchDialect, entityType, names);
+            if (!names.isEmpty() && existing.size() == names.size()) {
+                return;
             }
+            // an index created earlier, for example before a failure, is kept, so the others can be added
+            List<Pattern> created = existing.stream().map(name -> Pattern.compile(CREATE_INDEX_PREFIX + Pattern.quote(name) + "\\s")).toList();
+            List<String> statements = new ArrayList<>();
+            for (String statement : queryBuilder.buildCreateSearchIndexStatements(entity(entityType))) {
+                if (created.stream().noneMatch(p -> p.matcher(statement).find())) {
+                    statements.add(statement);
+                }
+            }
+            execute(connection, entityType, statements);
+        } catch (SQLException e) {
+            throw readFailure(entityType, e);
         }
-        execute(entityType, statements);
     }
 
     @Override
     public void drop(Class<?> entityType) {
-        if (textSearchDialect == null) {
+        if (textSearchDialect == null || !configuration.isEnabled()) {
             return;
         }
         List<String> names = searchIndexNames(entityType);
         String schema = schema(entityType);
-        // only the indexes that exist are dropped, as Oracle has no DROP INDEX IF EXISTS before 23ai
-        Set<String> existing = textSearchDialect.searchIndexExistsQuery(schema) == null ? new LinkedHashSet<>(names) : existingIndexes(entityType, names);
-        List<String> statements = new ArrayList<>();
-        for (String name : names) {
-            if (existing.contains(name)) {
-                statements.add(textSearchDialect.buildDropSearchIndex(name, schema));
+        try (Connection connection = dataSource().getConnection()) {
+            // only the indexes that exist are dropped, as Oracle has no DROP INDEX IF EXISTS before 23ai
+            Set<String> existing = textSearchDialect.searchIndexExistsQuery(schema) == null
+                ? new LinkedHashSet<>(names)
+                : existingIndexes(connection, textSearchDialect, entityType, names);
+            List<String> statements = new ArrayList<>();
+            for (String name : names) {
+                if (existing.contains(name)) {
+                    statements.add(textSearchDialect.buildDropSearchIndex(name, schema));
+                }
             }
+            execute(connection, entityType, statements);
+        } catch (SQLException e) {
+            throw readFailure(entityType, e);
         }
-        execute(entityType, statements);
     }
 
     /**
-     * @return The names among the given ones of the indexes that exist
+     * @return The names among the given ones of the indexes that exist, read with one prepared query
      */
-    private Set<String> existingIndexes(Class<?> entityType, List<String> names) {
-        TextSearchDialect dialect = textSearchDialect;
+    private Set<String> existingIndexes(Connection connection, TextSearchDialect dialect, Class<?> entityType, List<String> names) throws SQLException {
         Set<String> existing = new LinkedHashSet<>();
-        if (dialect == null || names.isEmpty()) {
+        if (names.isEmpty()) {
             return existing;
         }
         String query = dialect.searchIndexExistsQuery(schema(entityType));
         if (query == null) {
             return existing;
         }
-        try (Connection connection = dataSource().getConnection()) {
+        try (PreparedStatement ps = connection.prepareStatement(query)) {
             for (String name : names) {
-                try (PreparedStatement ps = connection.prepareStatement(query)) {
-                    ps.setString(1, dialect.catalogIndexName(name));
-                    try (ResultSet rs = ps.executeQuery()) {
-                        if (rs.next() && rs.getLong(1) > 0) {
-                            existing.add(name);
-                        }
+                ps.setString(1, dialect.catalogIndexName(name));
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && rs.getLong(1) > 0) {
+                        existing.add(name);
                     }
                 }
             }
-            return existing;
-        } catch (SQLException e) {
-            throw new DataAccessException("Cannot read the search indexes of " + entityType.getName() + ": " + e.getMessage(), e);
         }
+        return existing;
+    }
+
+    private static DataAccessException readFailure(Class<?> entityType, SQLException e) {
+        return new DataAccessException("Cannot read the search indexes of " + entityType.getName() + ": " + e.getMessage(), e);
     }
 
     @Override
     public void sync(Class<?> entityType) {
-        if (textSearchDialect == null) {
+        if (textSearchDialect == null || !configuration.isEnabled()) {
             return;
         }
-        execute(entityType, textSearchDialect.buildSyncSearchIndex(searchIndexNames(entityType)));
+        List<String> statements = textSearchDialect.buildSyncSearchIndex(searchIndexNames(entityType));
+        if (statements.isEmpty()) {
+            return;
+        }
+        try (Connection connection = dataSource().getConnection()) {
+            execute(connection, entityType, statements);
+        } catch (SQLException e) {
+            throw readFailure(entityType, e);
+        }
     }
 
     private List<String> searchIndexNames(Class<?> entityType) {
@@ -220,21 +291,20 @@ public class JdbcSearchIndexOperations implements SearchIndexOperations, SearchC
         return runtimeEntityRegistry.getEntity(entityType);
     }
 
-    private void execute(Class<?> entityType, List<String> statements) {
-        if (statements.isEmpty()) {
-            return;
-        }
-        try (Connection connection = dataSource().getConnection()) {
-            for (String statement : statements) {
-                if (DataSettings.QUERY_LOG.isDebugEnabled()) {
-                    DataSettings.QUERY_LOG.debug("Executing search index statement: {}", statement);
-                }
-                try (PreparedStatement ps = connection.prepareStatement(statement)) {
-                    ps.executeUpdate();
-                }
+    /**
+     * Runs DDL and PL/SQL blocks as plain statements: they have no parameters, and a prepared statement would
+     * have the driver look for bind markers in them, which the Oracle driver gets wrong for some statements.
+     */
+    private static void execute(Connection connection, Class<?> entityType, List<String> statements) {
+        for (String statement : statements) {
+            if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                DataSettings.QUERY_LOG.debug("Executing search index statement: {}", statement);
             }
-        } catch (SQLException e) {
-            throw new DataAccessException("Search index statement failed for " + entityType.getName() + ": " + e.getMessage(), e);
+            try (Statement s = connection.createStatement()) {
+                s.execute(statement);
+            } catch (SQLException e) {
+                throw new DataAccessException("Search index statement failed for " + entityType.getName() + ": " + e.getMessage(), e);
+            }
         }
     }
 

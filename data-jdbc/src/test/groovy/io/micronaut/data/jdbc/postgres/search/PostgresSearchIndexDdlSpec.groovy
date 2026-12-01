@@ -20,8 +20,8 @@ class PostgresSearchIndexDdlSpec extends Specification {
         then:
         statements.size() == 5
         statements[0].startsWith('CREATE TABLE "search_book"')
-        statements[1] == "CREATE OR REPLACE FUNCTION mn_regconfig(cfg text) RETURNS regconfig AS 'SELECT cfg::regconfig' LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp;"
-        statements[2] == 'CREATE INDEX IF NOT EXISTS "idx_search_book_search" ON "search_book" USING GIN (ts_delete(setweight(to_tsvector(mn_regconfig(coalesce("language",\'english\')),coalesce("title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || setweight(to_tsvector(mn_regconfig(coalesce("language",\'english\')),coalesce("description",\'\')),\'C\'),\'mn_gap\'));'
+        statements[1] == "DO \$\$ BEGIN IF to_regprocedure('mn_regconfig(text)') IS NULL THEN CREATE FUNCTION mn_regconfig(cfg text) RETURNS regconfig AS 'SELECT cfg::regconfig' LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, pg_temp; END IF; END \$\$;"
+        statements[2] == 'CREATE INDEX IF NOT EXISTS "idx_search_book_search" ON "search_book" USING GIN (ts_delete(setweight(to_tsvector(mn_regconfig(coalesce(nullif("language",\'\'),\'english\')),coalesce("title",\'\')),\'A\') || \'\'\'mn_gap\'\':100\'::tsvector || setweight(to_tsvector(mn_regconfig(coalesce(nullif("language",\'\'),\'english\')),coalesce("description",\'\')),\'C\'),\'mn_gap\'));'
         // the fuzzy title gets a pg_trgm index
         statements[3] == 'CREATE EXTENSION IF NOT EXISTS pg_trgm;'
         statements[4] == 'CREATE INDEX IF NOT EXISTS "idx_search_book_title_trgm" ON "search_book" USING GIN ("title" gin_trgm_ops);'

@@ -17,7 +17,59 @@ class SearchResultsSpec extends Specification {
         results.results() == [result]
         results.iterator().toList() == [result]
         results.toString() == "SearchResults[results=[" +
-                "SearchResult[entity=book, score=Score[value=0.25], similarity=null, rawHighlights={}]]]"
+                "SearchResult[entity=book, score=Score[value=0.25], similarity=null, rawHighlights={}]], totalHits=1]"
+    }
+
+    void "the total hits take part in equality and are at least the number of results"() {
+        given:
+        def result = new SearchResult<>("book", new Score(0.25d))
+
+        expect:
+        SearchResults.of([result], 5) == SearchResults.of([result], 5)
+        SearchResults.of([result], 5).hashCode() == SearchResults.of([result], 5).hashCode()
+        SearchResults.of([result], 5) != SearchResults.of([result], 6)
+        SearchResults.of([result], 5).toString().endsWith("totalHits=5]")
+
+        and: "a count taken before rows were deleted cannot be below the page"
+        SearchResults.of([result, result], 1).totalHits() == 2
+        SearchResults.of([result], 0) == SearchResults.of([result])
+    }
+
+    void "a negative total is rejected"() {
+        when:
+        SearchResults.of([], -1)
+
+        then:
+        thrown(IllegalArgumentException)
+    }
+
+    void "the highlights keep their order and cannot be changed through the source"() {
+        given:
+        def fragments = ["<em>a</em>"]
+        def source = new LinkedHashMap<String, List<String>>()
+        ["z", "y", "x", "w", "v", "u", "t", "s", "r", "q", "p"].each { source.put(it, fragments) }
+        def result = new SearchResult<>("e", new Score(1d), source)
+
+        when:
+        fragments.add("<em>b</em>")
+        source.clear()
+
+        then:
+        result.rawHighlights().keySet().toList() == ["z", "y", "x", "w", "v", "u", "t", "s", "r", "q", "p"]
+        result.rawHighlights().z == ["<em>a</em>"]
+        result.highlights().keySet().toList() == result.rawHighlights().keySet().toList()
+
+        when:
+        result.rawHighlights().z.add("x")
+
+        then:
+        thrown(UnsupportedOperationException)
+
+        when:
+        result.rawHighlights().put("o", [])
+
+        then:
+        thrown(UnsupportedOperationException)
     }
 
     void "search results expose total hits and max score"() {

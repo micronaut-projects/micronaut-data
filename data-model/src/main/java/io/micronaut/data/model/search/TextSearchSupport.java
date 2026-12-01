@@ -101,6 +101,9 @@ public final class TextSearchSupport {
     private static final java.util.regex.Pattern LANGUAGE_NAME = java.util.regex.Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)?");
 
     private static final String HIGHLIGHT_ALIAS_CLAUSE = " AS " + HIGHLIGHT_ALIAS_PREFIX;
+    /** PostgreSQL's identifier limit, the shortest of the SQL stores. */
+    private static final int MAX_ALIAS_BYTES = 63;
+    private static final int ALIAS_HASH_LENGTH = 16;
 
     private static final List<MatchMode> KEYWORDS_LONGEST_FIRST = Arrays.stream(MatchMode.values())
         .sorted(Comparator.comparingInt((MatchMode m) -> m.keyword().length()).reversed())
@@ -126,13 +129,34 @@ public final class TextSearchSupport {
     }
 
     /**
-     * The result column alias of the highlighted fragment of a property.
+     * The result column alias of the highlighted fragment of a property. An alias longer than PostgreSQL's
+     * 63-byte identifiers keeps a prefix of the property name and ends with a hash of the whole name, as
+     * PostgreSQL would otherwise truncate it and the result mapper would not find the column; counting a
+     * character outside ASCII as four bytes keeps it within the limit whatever the server encoding.
      *
      * @param propertyName The property name
      * @return The alias
      */
     public static String highlightAlias(String propertyName) {
-        return HIGHLIGHT_ALIAS_PREFIX + propertyName;
+        String alias = HIGHLIGHT_ALIAS_PREFIX + propertyName;
+        int bytes = 0;
+        int prefixEnd = 0;
+        long hash = 0xcbf29ce484222325L;
+        int i = 0;
+        while (i < alias.length()) {
+            int codePoint = alias.codePointAt(i);
+            bytes += codePoint <= 0x7F ? 1 : 4;
+            if (bytes <= MAX_ALIAS_BYTES - ALIAS_HASH_LENGTH - 1) {
+                prefixEnd = i + Character.charCount(codePoint);
+            }
+            hash = (hash ^ codePoint) * 0x100000001b3L;
+            i += Character.charCount(codePoint);
+        }
+        if (bytes <= MAX_ALIAS_BYTES) {
+            return alias;
+        }
+        String hex = Long.toUnsignedString(hash, 16);
+        return alias.substring(0, prefixEnd) + "_" + "0".repeat(ALIAS_HASH_LENGTH - hex.length()) + hex;
     }
 
     /**

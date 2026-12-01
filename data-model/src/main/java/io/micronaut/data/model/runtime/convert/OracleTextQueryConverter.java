@@ -107,6 +107,10 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
      * {@code x) INPATH (/other) OR (y} would move the search to another path; parentheses inside a
      * {@code {...}} escape or after a {@code \} are literal and not counted.
      *
+     * <p>The scan follows Oracle Text's escaping rules: inside braces every character is literal, the
+     * backslash included, and only {@code }}} stands for a literal closing brace, so {@code {\}} is a
+     * complete escape of a backslash; outside braces a backslash makes the next character literal.</p>
+     *
      * @param query The native query
      * @return The query
      * @throws IllegalArgumentException When a parenthesis, a brace escape or a backslash escape is left open
@@ -117,14 +121,21 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
         int i = 0;
         while (i < query.length()) {
             char c = query.charAt(i);
-            if (c == '\\') {
+            if (braced) {
+                if (c == '}') {
+                    if (i + 1 < query.length() && query.charAt(i + 1) == '}') {
+                        // }} is a literal closing brace inside the escape
+                        i++;
+                    } else {
+                        braced = false;
+                    }
+                }
+            } else if (c == '\\') {
                 // the next character is literal
                 i++;
                 if (i == query.length()) {
                     throw unbalanced(query);
                 }
-            } else if (braced) {
-                braced = c != '}';
             } else if (c == '{') {
                 braced = true;
             } else if (c == '(' || c == ')') {

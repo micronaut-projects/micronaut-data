@@ -17,16 +17,19 @@ package io.micronaut.data.model.search;
 
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.exceptions.DataAccessException;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Thrown when a search query uses a {@link SearchCapability} the backend does not support.
+ * Thrown when a search query uses a {@link SearchCapability} the backend does not support, or a construct
+ * of the search string grammar, such as an {@code OR} alternative with its own negated terms, that the
+ * backend cannot express.
  *
  * @since 5.3.0
  */
 @Experimental
 public class UnsupportedSearchFeatureException extends DataAccessException {
 
-    private final SearchCapability capability;
+    private final @Nullable SearchCapability capability;
 
     /**
      * @param capability The unsupported capability
@@ -38,9 +41,20 @@ public class UnsupportedSearchFeatureException extends DataAccessException {
     }
 
     /**
-     * @return The unsupported capability
+     * A search string the backend cannot express, which no {@link SearchCapability} names.
+     *
+     * @param backend A description of the backend, for example the SQL dialect name
+     * @param reason What the backend cannot express
      */
-    public SearchCapability getCapability() {
+    public UnsupportedSearchFeatureException(String backend, String reason) {
+        super(backend + " cannot run this search: " + reason);
+        this.capability = null;
+    }
+
+    /**
+     * @return The unsupported capability, or {@code null} when the search string uses a construct the backend cannot express
+     */
+    public @Nullable SearchCapability getCapability() {
         return capability;
     }
 }

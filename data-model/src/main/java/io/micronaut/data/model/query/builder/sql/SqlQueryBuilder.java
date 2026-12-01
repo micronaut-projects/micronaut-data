@@ -1219,8 +1219,8 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         boolean escape = shouldEscape(entity);
         String tableName = getTableName(entity);
         String jsonColumn = Objects.requireNonNull(getJsonEntityColumn(entity.getAnnotationMetadata()), "JSON entity column");
-        String escapedJsonColumn = escape ? quote(jsonColumn) : jsonColumn;
-        createStatements.add("CREATE TABLE " + tableName + " (" + escapedJsonColumn + " JSON NOT NULL);");
+        String escapedJsonColumn = escape ? quote(jsonEntityColumnName(jsonColumn)) : jsonEntityColumnName(jsonColumn);
+        createStatements.add("CREATE TABLE " + ifNotExists() + tableName + " (" + escapedJsonColumn + " JSON NOT NULL);");
         String identityIndex = jsonIdentityIndexStatement(entity, tableName, escapedJsonColumn, escape);
         if (identityIndex != null) {
             createStatements.add(identityIndex);
@@ -1230,10 +1230,24 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             return;
         }
         String indexName = searchIndexName(entity, escape);
-        for (String ddl : textSearchDialect.buildJsonSearchIndex(escape ? quote(indexName) : indexName, tableName, escapedJsonColumn, indexParameters(entity),
+        for (String ddl : textSearchDialect.buildJsonSearchIndex(qualifiedIndexName(entity, indexName, escape), tableName, escapedJsonColumn, indexParameters(entity),
             SqlQueryBuilderUtils.getSchemaName(entity))) {
             addToCollectionIfNotContains(searchIndexStatements, ddl);
         }
+    }
+
+    /**
+     * The JSON column as the queries of a JSON entity name it: they write it unquoted, in the select list, the
+     * predicates and the {@code CONTAINS} and {@code JSON_VALUE} calls, so Oracle folds it to upper case, and the
+     * table is created with that name. A name a query cannot write unquoted is rejected, as the table would be
+     * created but never found.
+     */
+    private static String jsonEntityColumnName(String jsonColumn) {
+        if (!jsonColumn.matches("[A-Za-z][A-Za-z0-9_$#]*")) {
+            throw new IllegalArgumentException("The JSON column [" + jsonColumn + "] of a searchable JSON entity must be a plain identifier of letters, digits, _, $ and #,"
+                + " as the queries of the entity name it unquoted");
+        }
+        return jsonColumn.toUpperCase(Locale.ROOT);
     }
 
     /**
@@ -1274,9 +1288,9 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         }
         boolean escape = shouldEscape(entity);
         if (DataAnnotationUtils.hasJsonEntityRepresentationAnnotation(entity.getAnnotationMetadata())) {
-            return List.of(escape ? quote(searchIndexName(entity, true)) : searchIndexName(entity, false));
+            return List.of(qualifiedIndexName(entity, searchIndexName(entity, escape), escape));
         }
-        return textSearchDialect.searchIndexNames(escape ? quote(searchIndexName(entity, true)) : searchIndexName(entity, false), searchColumns(entity, escape));
+        return textSearchDialect.searchIndexNames(qualifiedIndexName(entity, searchIndexName(entity, escape), escape), searchColumns(entity, escape));
     }
 
     /**
@@ -1297,15 +1311,42 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         return shouldEscape(entity) ? quote(schema, true) : schema;
     }
 
+    /**
+     * The escaped name of an index of an entity's table. On Oracle an unqualified index is created in the schema of
+     * the session user whatever the table's, so the index of a table in a declared schema is qualified with it:
+     * it then lives next to its table, and the same table name in another schema gets its own index rather than
+     * failing with ORA-00955. A PostgreSQL index is always created in the schema of its table and cannot be qualified.
+     */
+    private String qualifiedIndexName(PersistentEntity entity, String indexName, boolean escape) {
+        String escaped = escape ? quote(indexName) : indexName;
+        String schema = SqlQueryBuilderUtils.getSchemaName(entity);
+        if (dialect != Dialect.ORACLE || StringUtils.isEmpty(schema)) {
+            return escaped;
+        }
+        return (escape ? quote(schema, true) : schema) + '.' + escaped;
+    }
+
     @Nullable
     private static String indexParameters(PersistentEntity entity) {
         return entity.getAnnotationMetadata().stringValue(OracleTextIndex.class, OracleTextIndex.MEMBER_PARAMETERS).filter(StringUtils::isNotEmpty).orElse(null);
     }
 
     private String searchIndexName(PersistentEntity entity, boolean escape) {
-        return entity.getAnnotationMetadata().stringValue(Searchable.class, "name")
+        return searchIndexName(entity, getUnescapedTableName(entity), escape);
+    }
+
+    /**
+     * The name of the search index of an entity: the {@code @Searchable(name)}, checked to be a plain identifier as
+     * it is written into the DDL and the Oracle Text calls, else one derived from the table. On PostgreSQL it is
+     * kept within 63 bytes with a hash suffix, as the server would truncate a longer name and the index would
+     * then never be found under the name {@code exists} and {@code drop} look for.
+     */
+    private String searchIndexName(PersistentEntity entity, String tableName, boolean escape) {
+        String name = entity.getAnnotationMetadata().stringValue(Searchable.class, "name")
             .filter(StringUtils::isNotEmpty)
-            .orElseGet(() -> "idx_" + searchIndexTableName(getUnescapedTableName(entity), escape) + SEARCH_INDEX_SUFFIX);
+            .map(TextSearchDialect::requireIndexName)
+            .orElseGet(() -> "idx_" + searchIndexTableName(tableName, escape) + SEARCH_INDEX_SUFFIX);
+        return normalizeAlias(name);
     }
 
     private List<TextSearchDialect.SearchColumn> searchColumns(PersistentEntity entity, boolean escape) {
@@ -1337,7 +1378,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             return null;
         }
         String indexName = "idx_" + prepareNames(getUnescapedTableName(entity)) + "_id";
-        return "CREATE UNIQUE INDEX " + (escape ? quote(indexName) : indexName) + " ON " + tableName + " (" + keys + ");";
+        return "CREATE UNIQUE INDEX " + ifNotExists() + qualifiedIndexName(entity, indexName, escape) + " ON " + tableName + " (" + keys + ");";
     }
 
     /**
@@ -1362,12 +1403,9 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             columns.add(searchColumn(field, table.name(), namingStrategy, escape));
         }
         String language = TextSearchSupport.requireLanguageName(TextSearchSupport.resolveLanguage(entity));
-        String indexName = entity.getAnnotationMetadata().stringValue(Searchable.class, "name")
-            .filter(StringUtils::isNotEmpty)
-            .map(TextSearchDialect::requireIndexName)
-            .orElseGet(() -> "idx_" + searchIndexTableName(table.name(), escape) + SEARCH_INDEX_SUFFIX);
+        String indexName = searchIndexName(entity, table.name(), escape);
         String languageColumn = languageColumn(entity, namingStrategy, escape);
-        for (String ddl : textSearchDialect.buildSearchIndex(escape ? quote(indexName) : indexName, escapedTableName, columns, language, languageColumn, indexParameters(entity),
+        for (String ddl : textSearchDialect.buildSearchIndex(qualifiedIndexName(entity, indexName, escape), escapedTableName, columns, language, languageColumn, indexParameters(entity),
             SqlQueryBuilderUtils.getSchemaName(entity))) {
             addToCollectionIfNotContains(createStatements, ddl);
         }

@@ -37,7 +37,41 @@ class TextSearchDialectSpec extends Specification {
 
         expect:
         dialect.buildSearchIndex("idx_book_search", "book", columns, "english", "lang").last()
-            .contains("to_tsvector(mn_regconfig(coalesce(lang,'english')),")
+            .contains("to_tsvector(mn_regconfig(coalesce(nullif(lang,''),'english')),")
+    }
+
+    void "an empty language value falls back to the entity language instead of failing the regconfig cast"() {
+        given:
+        def dialect = TextSearchDialect.forDialect(Dialect.POSTGRES)
+        def statements = dialect.buildSearchIndex("idx_book_search", "book", [new TextSearchDialect.SearchColumn("title", null)], "english", "lang")
+
+        expect: "''::regconfig fails every write of the row, so nullif turns it into the fallback"
+        statements.last().contains("mn_regconfig(coalesce(nullif(lang,''),'english'))")
+
+        and: "the function is created only when the search path does not find it, as CREATE OR REPLACE needs its owner"
+        statements.first().startsWith("DO \$\$ BEGIN IF to_regprocedure('mn_regconfig(text)') IS NULL THEN CREATE FUNCTION mn_regconfig(cfg text)")
+        !statements.first().contains("OR REPLACE")
+    }
+
+    void "a quote in an Oracle index name cannot end the SYNC_INDEX literal"() {
+        expect:
+        TextSearchDialect.forDialect(Dialect.ORACLE).buildSyncSearchIndex(['"IDX_O\'BRIEN"']) == ["BEGIN CTX_DDL.SYNC_INDEX('IDX_O''BRIEN'); END;"]
+        TextSearchDialect.forDialect(Dialect.ORACLE).buildSyncSearchIndex(['idx_book']) == ["BEGIN CTX_DDL.SYNC_INDEX('IDX_BOOK'); END;"]
+    }
+
+    void "a highlight alias stays within PostgreSQL's 63 bytes, distinct per property"() {
+        given:
+        def longName = "preparationInstructionsTextForTheSeasonalRecipesOfTheRegionalKitchens"
+        def alias = io.micronaut.data.model.search.TextSearchSupport.highlightAlias(longName)
+        def other = io.micronaut.data.model.search.TextSearchSupport.highlightAlias(longName + "2")
+
+        expect:
+        io.micronaut.data.model.search.TextSearchSupport.highlightAlias("title") == "mn_hl_title"
+        alias.length() == 63
+        alias.startsWith("mn_hl_preparationInstructions")
+        alias ==~ /.*_[0-9a-f]{16}/
+        alias != other
+        io.micronaut.data.model.search.TextSearchSupport.highlightAlias("té" * 20).getBytes("UTF-8").length <= 63
     }
 
     void "a target without a language column"() {
