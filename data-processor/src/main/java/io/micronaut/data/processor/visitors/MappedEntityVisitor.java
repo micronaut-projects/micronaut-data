@@ -32,6 +32,10 @@ import io.micronaut.data.annotation.MappedProperty;
 import io.micronaut.data.annotation.Relation;
 import io.micronaut.data.annotation.Sharded;
 import io.micronaut.data.annotation.TypeDef;
+import io.micronaut.data.annotation.search.SearchField;
+import io.micronaut.data.annotation.search.SearchIndexSettings;
+import io.micronaut.data.annotation.search.SearchMapping;
+import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.annotation.sql.JoinColumn;
 import io.micronaut.data.annotation.sql.JoinColumns;
 import io.micronaut.data.exceptions.MappingException;
@@ -45,6 +49,7 @@ import io.micronaut.data.processor.model.SourcePersistentProperty;
 import io.micronaut.data.processor.visitors.finders.TypeUtils;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.ConstructorElement;
+import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.ParameterElement;
 import io.micronaut.inject.ast.PropertyElement;
@@ -172,6 +177,10 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
         }
 
         GeneratedETagUtils.synthesizeColumnTransformer(entity, properties);
+        if (visitsOwnElements) {
+            validateSearchFields(entity, properties);
+            validateSearchJson(element, entity, properties);
+        }
 
         if (entity.hasAnnotation(JSON_VIEW_ANNOTATION) || entity.hasAnnotation(JSON_SUB_VIEW_ANNOTATION)) {
             validateJsonView(entity, context);
@@ -192,6 +201,63 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
             SqlSchemaUtils.validateTableDistribution(entity, parent);
         } catch (MappingException e) {
             throw new ProcessingException(entity.getClassElement(), e.getMessage());
+        }
+    }
+
+    /**
+     * Rejects a {@link SearchField} the search stores cannot index, so the mistake is reported at compile time
+     * rather than as a database type error at the first search: every search field is indexed as analysed text,
+     * so it must be a text property of a {@link Searchable} entity.
+     *
+     * @param entity     The entity or embeddable
+     * @param properties Its persistent properties, with their mapping defaults computed
+     */
+    private static void validateSearchFields(SourcePersistentEntity entity, List<SourcePersistentProperty> properties) {
+        for (SourcePersistentProperty property : properties) {
+            if (!property.hasAnnotation(SearchField.class)) {
+                continue;
+            }
+            if (!entity.hasAnnotation(Searchable.class)) {
+                throw new ProcessingException(property.getPropertyElement(), "@SearchField property [" + property.getName() + "] of ["
+                    + entity.getName() + "] is never searched: annotate the entity with @Searchable, or remove @SearchField");
+            }
+            if (property instanceof Association || property.getDataType() != DataType.STRING) {
+                throw new ProcessingException(property.getPropertyElement(), "@SearchField property [" + property.getName() + "] of ["
+                    + entity.getName() + "] must be a text property, such as a String, because search fields are indexed as text, but its type is "
+                    + property.getTypeName());
+            }
+        }
+    }
+
+    /**
+     * Rejects {@link SearchIndexSettings} and {@link SearchMapping} values that are not one JSON object, which the
+     * document stores would only report when the index is created.
+     *
+     * @param element    The entity or embeddable
+     * @param entity     The source persistent entity
+     * @param properties Its persistent properties
+     */
+    private static void validateSearchJson(ClassElement element, SourcePersistentEntity entity, List<SourcePersistentProperty> properties) {
+        entity.stringValue(SearchIndexSettings.class)
+            .ifPresent(json -> requireJsonObject(element, json, "@SearchIndexSettings of [" + entity.getName() + "]"));
+        List<SourcePersistentProperty> mapped = new ArrayList<>(properties);
+        if (entity.hasIdentity()) {
+            mapped.add(entity.getIdentity());
+        }
+        for (SourcePersistentProperty property : mapped) {
+            property.stringValue(SearchMapping.class)
+                .ifPresent(json -> requireJsonObject(property.getPropertyElement(), json,
+                    "@SearchMapping of property [" + property.getName() + "] of [" + entity.getName() + "]"));
+        }
+    }
+
+    private static void requireJsonObject(Element element, String json, String what) {
+        if (json.isBlank()) {
+            return;
+        }
+        String error = JsonObjectSyntax.objectError(json);
+        if (error != null) {
+            throw new ProcessingException(element, "The " + what + " must be one JSON object: " + error);
         }
     }
 

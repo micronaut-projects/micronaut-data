@@ -33,10 +33,12 @@ import io.micronaut.core.util.SupplierUtil;
 import io.micronaut.data.annotation.Embeddable;
 import io.micronaut.data.annotation.Id;
 import io.micronaut.data.annotation.Projection;
+import io.micronaut.data.document.mongo.MongoAnnotations;
 import io.micronaut.data.intercept.annotation.DataMethod;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.Embedded;
 import io.micronaut.data.model.PersistentEntity;
+import io.micronaut.data.model.PersistentProperty;
 import io.micronaut.data.model.runtime.AttributeConverterRegistry;
 import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
@@ -50,11 +52,19 @@ import io.micronaut.data.operations.HintsCapableRepository;
 import io.micronaut.data.runtime.config.DataSettings;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.date.DateTimeProvider;
+import io.micronaut.data.runtime.intercept.criteria.NativeHybridSearch;
 import io.micronaut.data.runtime.mapper.BeanIntrospectionMapper;
 import io.micronaut.data.runtime.operations.internal.AbstractRepositoryOperations;
 import io.micronaut.data.runtime.query.MethodContextAwareStoredQueryDecorator;
 import io.micronaut.data.runtime.query.PreparedQueryDecorator;
 import io.micronaut.data.runtime.query.internal.QueryResultStoredQuery;
+import io.micronaut.data.model.search.SearchQuery;
+import io.micronaut.data.model.search.TextSearchSupport;
+import io.micronaut.data.model.vector.search.Score;
+import io.micronaut.data.model.vector.search.SearchResult;
+import org.bson.BsonDocumentReader;
+import org.bson.codecs.Codec;
+import org.bson.codecs.DecoderContext;
 import io.micronaut.serde.config.annotation.SerdeConfig;
 import org.bson.BsonDocument;
 import org.bson.BsonDocumentWrapper;
@@ -67,6 +77,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -81,7 +92,7 @@ import java.util.function.Supplier;
  */
 @Internal
 abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRepositoryOperations
-    implements HintsCapableRepository, PreparedQueryDecorator, MethodContextAwareStoredQueryDecorator
+    implements HintsCapableRepository, PreparedQueryDecorator, MethodContextAwareStoredQueryDecorator, NativeHybridSearch
     permits DefaultMongoRepositoryOperations, DefaultReactiveMongoRepositoryOperations {
 
     protected static final BsonDocument EMPTY = new BsonDocument();
@@ -91,6 +102,7 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
 
     protected final MongoCollectionNameProvider collectionNameProvider;
     protected final MongoDatabaseNameProvider databaseNameProvider;
+    private final RankFusionAvailability rankFusion = new RankFusionAvailability();
 
     /**
      * Default constructor.
@@ -111,6 +123,39 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
         super(dateTimeProvider, runtimeEntityRegistry, conversionService, attributeConverterRegistry);
         this.collectionNameProvider = collectionNameProvider;
         this.databaseNameProvider = databaseNameProvider;
+    }
+
+    /**
+     * MongoDB fuses a hybrid search with {@code $rankFusion} when the entity has a {@code @MongoSearchIndex},
+     * the query keeps the rank constant the stage fixes at 60 and asks for no highlights, which the stage
+     * does not carry.
+     */
+    @Override
+    public boolean supportsNativeHybridSearch(SearchQuery searchQuery, RuntimePersistentEntity<?> persistentEntity) {
+        if (!rankFusion.isAvailable()
+            || !persistentEntity.getAnnotationMetadata().hasAnnotation(MongoAnnotations.SEARCH_INDEX)
+            || searchQuery.getRankConstant() != SearchQuery.DEFAULT_RANK_CONSTANT
+            || !searchQuery.getHighlightFields().isEmpty()) {
+            return false;
+        }
+        if (searchQuery.isHighlightingDeclaredFields()) {
+            for (PersistentProperty property : TextSearchSupport.searchFields(persistentEntity)) {
+                if (TextSearchSupport.isHighlightable(property)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * A server before MongoDB 8.1 rejects {@code $rankFusion} as an unknown stage, and one below feature
+     * compatibility version 8.1 as a feature not allowed: the hybrid searches are then fused in memory, as they
+     * are on any other store, and a warning is logged once. Other failures are rethrown.
+     */
+    @Override
+    public boolean nativeHybridSearchUnavailable(Throwable failure) {
+        return rankFusion.onFailure(failure);
     }
 
     protected final ReplaceOptions getReplaceOptions(AnnotationMetadata annotationMetadata) {
@@ -310,6 +355,41 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
             return result.get(MongoUtils.ID);
         }
         return null;
+    }
+
+    /**
+     * Maps an aggregation document carrying the {@code mn_score} text score into a {@link SearchResult}.
+     *
+     * @param document The document, modified by removing the score field
+     * @param codec The entity codec
+     * @param annotationMetadata The query annotation metadata
+     * @param persistentEntity The entity
+     * @param <T> The entity type
+     * @return The search result
+     */
+    protected <T> SearchResult<T> toSearchResult(BsonDocument document,
+                                                 Codec<T> codec,
+                                                 AnnotationMetadata annotationMetadata,
+                                                 RuntimePersistentEntity<T> persistentEntity) {
+        BsonValue scoreValue = document.remove(TextSearchSupport.SCORE_ALIAS);
+        double score = scoreValue != null && scoreValue.isNumber() ? scoreValue.asNumber().doubleValue() : 0d;
+        Map<String, List<String>> highlights = Map.of();
+        Iterator<Map.Entry<String, BsonValue>> fields = document.entrySet().iterator();
+        while (fields.hasNext()) {
+            Map.Entry<String, BsonValue> field = fields.next();
+            if (field.getKey().startsWith(TextSearchSupport.HIGHLIGHT_ALIAS_PREFIX)) {
+                if (highlights.isEmpty()) {
+                    highlights = new LinkedHashMap<>();
+                }
+                String fragment = field.getValue().isString() ? field.getValue().asString().getValue() : null;
+                highlights.put(field.getKey().substring(TextSearchSupport.HIGHLIGHT_ALIAS_PREFIX.length()),
+                    fragment == null || fragment.isEmpty() ? List.of() : List.of(fragment));
+                fields.remove();
+            }
+        }
+        T entity = codec.decode(new BsonDocumentReader(document), DecoderContext.builder().build());
+        entity = triggerPostLoad(entity, persistentEntity, annotationMetadata);
+        return new SearchResult<>(entity, new Score(score), null, highlights);
     }
 
     /**

@@ -314,6 +314,10 @@ public class SchemaGenerator {
                         } catch (SQLException e) {
                             if (DataSettings.QUERY_LOG.isWarnEnabled()) {
                                 DataSettings.QUERY_LOG.warn("CREATE Statement Unsuccessful: " + e.getMessage());
+                                if (stmt.contains("CTX_DDL.CREATE_POLICY")) {
+                                    // otherwise nothing says so until the first highlight fails with DRG-10502
+                                    DataSettings.QUERY_LOG.warn("The Oracle Text policy the search highlights use was not created: the datasource user needs the CTXAPP role or EXECUTE on CTXSYS.CTX_DDL");
+                                }
                             }
                         }
                     }

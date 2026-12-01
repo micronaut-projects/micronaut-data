@@ -31,6 +31,8 @@ import io.micronaut.core.type.Argument;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.data.annotation.AutoPopulated;
+import io.micronaut.data.annotation.DataAnnotationUtils;
+import io.micronaut.data.annotation.EntityRepresentation;
 import io.micronaut.data.annotation.MappedProperty;
 import io.micronaut.data.annotation.Projection;
 import io.micronaut.data.annotation.Repository;
@@ -72,6 +74,7 @@ import io.micronaut.data.runtime.mapper.sql.SqlJsonColumnReader;
 import io.micronaut.data.runtime.mapper.sql.SqlJsonValueMapper;
 import io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper;
 import io.micronaut.data.runtime.mapper.sql.SqlTypeMapper;
+import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.vector.search.SearchResults;
 import io.micronaut.data.runtime.mapper.sql.SearchResultsMapper;
 import io.micronaut.data.runtime.operations.internal.AbstractRepositoryOperations;
@@ -925,20 +928,39 @@ public abstract class AbstractSqlRepositoryOperations<RS, PS, Exc extends Except
      */
     protected <E> SearchResultsMapper<RS, E> createSearchResultsResultMapper(SqlStoredQuery<E, ?> preparedQuery, Class<RS> rsType) {
         RuntimePersistentEntity<E> persistentEntity = preparedQuery.getPersistentEntity();
-        SqlTypeMapper<RS, E> entityMapper = new SqlResultEntityTypeMapper<>(
-            getEntity(persistentEntity.getIntrospection().getBeanType()),
-            preparedQuery.isDtoProjection() ? createColumnNameResultSetReaderWithColumnExistenceAware() : columnNameResultSetReader,
-            preparedQuery.getJoinPaths(),
-            sqlJsonColumnMapperProvider.getJsonColumnReader(preparedQuery, rsType),
-            null,
-            conversionService,
-            conversionContextFactory);
+        SqlTypeMapper<RS, E> entityMapper;
+        // runtime-built criteria queries don't flag isJsonEntity(), so read the representation off the metadata
+        String jsonEntityColumn = DataAnnotationUtils.hasJsonEntityRepresentationAnnotation(preparedQuery.getAnnotationMetadata()) ? jsonEntityColumn(preparedQuery) : null;
+        if (jsonEntityColumn != null) {
+            // the entity is one JSON column, selected next to the score
+            entityMapper = createJsonQueryResultMapper(preparedQuery, jsonEntityColumn, JsonDataType.DEFAULT, rsType, persistentEntity, null);
+        } else {
+            entityMapper = new SqlResultEntityTypeMapper<>(
+                getEntity(persistentEntity.getIntrospection().getBeanType()),
+                preparedQuery.isDtoProjection() ? createColumnNameResultSetReaderWithColumnExistenceAware() : columnNameResultSetReader,
+                preparedQuery.getJoinPaths(),
+                sqlJsonColumnMapperProvider.getJsonColumnReader(preparedQuery, rsType),
+                null,
+                conversionService,
+                conversionContextFactory);
+        }
         return new SearchResultsMapper<>(
             entityMapper,
             columnNameResultSetReader,
             "mn_score",
-            resolveVectorScoringFunction(preparedQuery)
+            resolveVectorScoringFunction(preparedQuery),
+            TextSearchSupport.highlightedProperties(preparedQuery.getQuery(), persistentEntity)
         );
+    }
+
+    /**
+     * @param storedQuery A query over an entity stored as one JSON column
+     * @return The column, from {@code @EntityRepresentation(column)}, or {@code null} when the metadata lacks it
+     */
+    @Nullable
+    private static String jsonEntityColumn(SqlStoredQuery<?, ?> storedQuery) {
+        AnnotationValue<EntityRepresentation> representation = storedQuery.getAnnotationMetadata().getAnnotation(EntityRepresentation.class);
+        return representation == null ? null : representation.stringValue("column").orElse(null);
     }
 
     /**
@@ -981,6 +1003,10 @@ public abstract class AbstractSqlRepositoryOperations<RS, PS, Exc extends Except
      */
     @Nullable
     protected final ScoringFunction resolveVectorScoringFunction(SqlStoredQuery<?, ?> preparedQuery) {
+        if (preparedQuery.isTextSearch()) {
+            // A relevance rank, not a vector distance: nothing to normalize
+            return null;
+        }
         if (preparedQuery instanceof DefaultSqlPreparedQuery<?, ?> sqlPreparedQuery) {
             return sqlPreparedQuery.getVectorScoringFunction();
         }
