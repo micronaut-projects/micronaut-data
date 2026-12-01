@@ -20,7 +20,6 @@ import io.micronaut.core.annotation.Experimental;
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Inherited;
-import java.lang.annotation.Repeatable;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
@@ -28,15 +27,14 @@ import java.lang.annotation.Target;
 /**
  * Marks a property as part of the full-text search index of a {@link Searchable} entity.
  *
- * <p>The annotation is repeatable so one property can be indexed both as analysed
- * {@link SearchFieldType#TEXT} and as an exact {@link SearchFieldType#KEYWORD}.</p>
+ * <p>A property carries one search field mapping. Elasticsearch and OpenSearch index a
+ * {@link SearchFieldType#TEXT} field with a {@code keyword} sub-field as well, for exact matches and sorting.</p>
  *
  * @since 5.3.0
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @Target({ElementType.FIELD, ElementType.METHOD, ElementType.ANNOTATION_TYPE})
-@Repeatable(SearchFields.class)
 @Inherited
 @Experimental
 public @interface SearchField {

@@ -16,6 +16,7 @@
 package io.micronaut.data.repository.reactive;
 
 import io.micronaut.core.annotation.Experimental;
+import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.data.model.Pageable;
 import io.micronaut.data.model.search.SearchQuery;
 import io.micronaut.data.model.vector.search.SearchResults;
@@ -39,6 +40,7 @@ public interface ReactiveStreamsSearchRepository<E, ID> extends GenericRepositor
      * @param query The search string
      * @return A publisher of the matching entities with their relevance score, best match first
      */
+    @SingleResult
     Publisher<SearchResults<E>> search(String query);
 
     /**
@@ -48,6 +50,7 @@ public interface ReactiveStreamsSearchRepository<E, ID> extends GenericRepositor
      * @param pageable The page to return; a sort on the pageable replaces the relevance order
      * @return A publisher of the page
      */
+    @SingleResult
     Publisher<SearchResults<E>> search(String query, Pageable pageable);
 
     /**
@@ -56,6 +59,7 @@ public interface ReactiveStreamsSearchRepository<E, ID> extends GenericRepositor
      * @param query The search query
      * @return A publisher of the matching entities with their relevance score, best match first
      */
+    @SingleResult
     Publisher<SearchResults<E>> search(SearchQuery query);
 
     /**
@@ -65,6 +69,7 @@ public interface ReactiveStreamsSearchRepository<E, ID> extends GenericRepositor
      * @param pageable The page to return
      * @return A publisher of the page
      */
+    @SingleResult
     Publisher<SearchResults<E>> search(SearchQuery query, Pageable pageable);
 
     /**
@@ -73,5 +78,6 @@ public interface ReactiveStreamsSearchRepository<E, ID> extends GenericRepositor
      * @param query The search string
      * @return A publisher of the number of hits
      */
+    @SingleResult
     Publisher<Long> countHits(String query);
 }
