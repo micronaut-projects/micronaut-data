@@ -133,13 +133,13 @@ class GraphEntityMapperSpec extends Specification {
         ['Alien']                     | Object    | null
     }
 
-    void "a node is not read as an unrelated type"() {
+    void "a node of no entity is read as a map or rejected"() {
         when:
-        mapper.readNodeAs(node(['Person']), Runnable)
+        mapper.readNodeAs(node(['Alien']), Runnable)
 
         then:
         def e = thrown(DataAccessException)
-        e.message == 'No @Node entity of type Runnable is mapped to labels [Person]'
+        e.message == 'No @Node entity is mapped to labels [Alien]'
 
         expect: 'a map is the properties of the node'
         mapper.readNodeAs(node(['Alien']), Map) == [name: 'Keanu']

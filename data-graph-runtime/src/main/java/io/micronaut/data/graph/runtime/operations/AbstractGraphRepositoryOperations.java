@@ -133,8 +133,8 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
     AsyncCapableRepository,
     ReactiveCapableRepository,
     AutoCloseable {
-    private static final int LIMIT_PATTERN_CACHE_SIZE = 256;
     static final String RELATIONSHIP_TYPE = "Relationship type";
+    private static final int LIMIT_PATTERN_CACHE_SIZE = 256;
     private static final Pattern RETURN_CLAUSE = clause("RETURN");
     private static final Pattern ORDER_BY_CLAUSE = clause("ORDER\\s+BY");
     private static final Pattern SKIP_CLAUSE = clause("SKIP");

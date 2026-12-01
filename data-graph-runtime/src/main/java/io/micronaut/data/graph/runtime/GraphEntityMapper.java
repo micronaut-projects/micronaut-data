@@ -376,6 +376,10 @@ public final class GraphEntityMapper {
             return node;
         }
         Class<?> entityType = nodeEntityType(node, requiredType);
+        if (entityType == null && !isNodeEntity(requiredType)) {
+            // A type that is not an entity, such as that of a path without a node type, takes the entity of the labels
+            entityType = findEntityByLabels(node.labels());
+        }
         if (entityType != null) {
             RuntimePersistentEntity<Object> entity = (RuntimePersistentEntity<Object>) getEntity(entityType);
             return postLoad.apply(entity, readNode(entity, node, null));
@@ -387,7 +391,7 @@ public final class GraphEntityMapper {
             throw new DataAccessException("Node with labels " + node.labels() + " is not a " + requiredType.getSimpleName()
                 + ". Restrict the relationships the query traverses, or declare the node type as Object.");
         }
-        throw new DataAccessException("No @Node entity of type " + requiredType.getSimpleName() + " is mapped to labels " + node.labels());
+        throw new DataAccessException("No @Node entity is mapped to labels " + node.labels());
     }
 
     /**
