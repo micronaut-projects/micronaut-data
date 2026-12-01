@@ -52,3 +52,8 @@ class BookRepositorySpec:
         assert len(self.repository.findByDescriptionSearchPhrase("beans coffee")) == 0
         assert len(self.repository.findByTitleSearchPrefix("coff")) == 2
         assert len(self.repository.findBySearchAndAuthor("coffee", "Bean")) == 1
+
+    @Test
+    def nativeQuery(self):
+        results = self.repository.titleMatchesBy("coffee", "Roast")
+        assert [hit.entity().title for hit in results.results()] == ["The Coffee Roaster"]

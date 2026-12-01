@@ -92,4 +92,10 @@ class BookRepositoryTest : TestPropertyProvider {
         assertEquals(2, bookRepository.findByTitleSearchPrefix("coff").size)
         assertEquals(1, bookRepository.findBySearchAndAuthor("coffee", "Bean").size)
     }
+
+    @Test
+    fun nativeQuery() {
+        val results = bookRepository.titleMatchesBy("coffee", "Roast")
+        assertEquals(listOf("The Coffee Roaster"), results.results().map { it.entity().title })
+    }
 }

@@ -36,6 +36,14 @@ The quickest way to get a working build is to generate a project with https://mi
 |<<azureCosmos, Azure Cosmos>>
 |`io.micronaut.data:micronaut-data-azure-cosmos`
 |-
+
+|<<searchDocumentStores, Elasticsearch>>
+|`io.micronaut.data:micronaut-data-search-elasticsearch`
+|-
+
+|<<searchDocumentStores, OpenSearch>>
+|`io.micronaut.data:micronaut-data-search-opensearch`
+|A Micronaut OpenSearch transport, for example `io.micronaut.opensearch:micronaut-opensearch-httpclient5`
 |===
 
 Versions are managed by the Micronaut platform BOM, which is applied automatically by the Micronaut Gradle and Maven plugins, so no version numbers are needed.
@@ -49,6 +57,8 @@ dependency:io.micronaut.data:micronaut-data-processor[scope="annotationProcessor
 For document databases (<<mongo, MongoDB>> and <<azureCosmos, Azure Cosmos>>) add `micronaut-data-document-processor` instead:
 
 dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotationProcessor"]
+
+Elasticsearch and OpenSearch use `micronaut-data-document-processor` together with `micronaut-data-search-document`, see the <<searchDocumentQuickStart, quick start>>.
 
 NOTE: For Kotlin, add the processor in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope]. For Groovy, add it in `compileOnly` scope.
 
@@ -85,7 +95,7 @@ The R2DBC, Hibernate Reactive, MongoDB and Azure Cosmos modules connect through 
 
 == Step 4: Configure the Data Source
 
-Each module is configured in the application configuration file. See the quick start of your module: <<jdbcQuickStart, JDBC>>, <<r2dbcQuickStart, R2DBC>>, <<hibernateQuickStart, JPA>>, <<hibernateReactive, Hibernate Reactive>>, <<mongoQuickStart, MongoDB>> or <<azureCosmosQuickStart, Azure Cosmos>>.
+Each module is configured in the application configuration file. See the quick start of your module: <<jdbcQuickStart, JDBC>>, <<r2dbcQuickStart, R2DBC>>, <<hibernateQuickStart, JPA>>, <<hibernateReactive, Hibernate Reactive>>, <<mongoQuickStart, MongoDB>>, <<azureCosmosQuickStart, Azure Cosmos>> or <<searchDocumentQuickStart, Elasticsearch and OpenSearch>>.
 
 == Using Micronaut Launch
 

@@ -74,4 +74,12 @@ class BookRepositorySpec extends Specification implements TestPropertyProvider {
         bookRepository.findByTitleSearchPrefix("coff").size() == 2
         bookRepository.findBySearchAndAuthor("coffee", "Bean").size() == 1
     }
+
+    void "native query"() {
+        when:
+        def results = bookRepository.titleMatchesBy("coffee", "Roast")
+
+        then:
+        results.results()*.entity()*.title == ["The Coffee Roaster"]
+    }
 }
