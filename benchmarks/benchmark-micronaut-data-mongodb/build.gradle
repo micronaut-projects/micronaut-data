@@ -15,7 +15,7 @@ dependencies {
 }
 
 jmh {
-    includes = ['MongoMapping']
+    includes = ['MongoMapping', 'SimpleQuery']
     fork = 2
     warmupIterations = 3
     warmup = '1s'
