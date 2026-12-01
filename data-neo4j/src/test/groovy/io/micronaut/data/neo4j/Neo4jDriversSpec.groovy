@@ -3,6 +3,7 @@ package io.micronaut.data.neo4j
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.exceptions.BeanInstantiationException
 import io.micronaut.context.exceptions.ConfigurationException
+import io.micronaut.data.connection.ConnectionDefinition
 import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.neo4j.features.BookmarkRecorder
 import io.micronaut.data.neo4j.features.OtherDriverTagRepository
@@ -12,12 +13,14 @@ import io.micronaut.data.neo4j.features.TagService
 import io.micronaut.data.neo4j.operations.Neo4jReactorRepositoryOperations
 import io.micronaut.data.neo4j.operations.Neo4jRepositoryOperations
 import io.micronaut.data.neo4j.session.Neo4jConnectionOperations
+import io.micronaut.data.neo4j.session.Neo4jDriverRegistration
 import io.micronaut.data.neo4j.session.Neo4jGraphConfiguration
 import io.micronaut.data.neo4j.session.Neo4jSessionConfigurer
 import io.micronaut.data.neo4j.transaction.Neo4jReactorTransactionOperations
 import io.micronaut.data.neo4j.transaction.Neo4jTransactionOperations
 import io.micronaut.data.runtime.multitenancy.SchemaTenantResolver
 import io.micronaut.inject.qualifiers.Qualifiers
+import org.neo4j.driver.AccessMode
 import spock.lang.Specification
 
 import java.util.concurrent.Callable
@@ -222,6 +225,51 @@ class Neo4jDriversSpec extends Specification {
         then:
         def e = thrown(DataAccessException)
         e.message.toLowerCase().contains('tenant-without-a-database')
+
+        cleanup:
+        context?.close()
+    }
+
+    void "each tenant database has a bookmark manager of its own"() {
+        given:
+        def context = ApplicationContext.run(['neo4j.uri': EmbeddedNeo4j.boltUri(), 'micronaut.data.neo4j.database': 'neo4j'])
+        String tenant = null
+        context.registerSingleton(SchemaTenantResolver, { tenant } as SchemaTenantResolver)
+        def driver = context.getBean(Neo4jDriverRegistration, Qualifiers.byName("default")).driver()
+        def sessions = context.getBean(Neo4jSessionConfigurer, Qualifiers.byName("default"))
+
+        when: "sessions are configured without a tenant, for the configured database and for two tenant databases"
+        def configured = sessions.sessionConfig().bookmarkManager().get()
+        tenant = 'neo4j'
+        def configuredTenant = sessions.sessionConfig().bookmarkManager().get()
+        tenant = 'acme'
+        def acme = sessions.sessionConfig().bookmarkManager().get()
+        def acmeAgain = sessions.sessionConfig().bookmarkManager().get()
+        tenant = 'globex'
+        def globex = sessions.sessionConfig().bookmarkManager().get()
+
+        then: "the configured database keeps the manager of the driver, and each tenant database gets one of its own"
+        configured.is(driver.executableQueryBookmarkManager())
+        configuredTenant.is(configured)
+        acme.is(acmeAgain)
+        !acme.is(configured)
+        !globex.is(acme)
+        !globex.is(configured)
+
+        cleanup:
+        context?.close()
+    }
+
+    void "sessions of read-only connections use the read access mode"() {
+        given:
+        def context = ApplicationContext.run(['neo4j.uri': EmbeddedNeo4j.boltUri()])
+        def sessions = context.getBean(Neo4jSessionConfigurer, Qualifiers.byName("default"))
+
+        expect:
+        sessions.sessionConfig().defaultAccessMode() == AccessMode.WRITE
+        sessions.sessionConfig(ConnectionDefinition.DEFAULT).defaultAccessMode() == AccessMode.WRITE
+        sessions.sessionConfig(ConnectionDefinition.READ_ONLY).defaultAccessMode() == AccessMode.READ
+        sessions.configuredDatabaseSessionConfig().defaultAccessMode() == AccessMode.WRITE
 
         cleanup:
         context?.close()
