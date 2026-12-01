@@ -43,10 +43,13 @@ import io.micronaut.data.runtime.operations.ReactorToAsyncOperationsAdaptor;
 import io.micronaut.data.runtime.operations.internal.SynchronizedLazyValue;
 import io.micronaut.data.runtime.date.DateTimeProvider;
 import io.micronaut.json.JsonMapper;
+import io.r2dbc.postgresql.codec.PostgresqlObjectId;
 import io.r2dbc.spi.Connection;
 import io.r2dbc.spi.ConnectionFactory;
 import org.jspecify.annotations.Nullable;
+import reactor.core.publisher.Mono;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.function.Function;
 
@@ -59,7 +62,7 @@ import java.util.function.Function;
  * @since 5.3.0
  */
 @EachBean(ConnectionFactory.class)
-@Requires(classes = ConnectionFactory.class)
+@Requires(classes = {ConnectionFactory.class, PostgresqlObjectId.class})
 @Internal
 final class DefaultAgeR2dbcRepositoryOperations extends AbstractGraphRepositoryOperations implements AgeR2dbcRepositoryOperations {
 
@@ -81,8 +84,18 @@ final class DefaultAgeR2dbcRepositoryOperations extends AbstractGraphRepositoryO
         super(new AgeCypherQueryBuilder(), dateTimeProvider, runtimeEntityRegistry, conversionService,
             attributeConverterRegistry, null, encoderRegistrars, graphSerde);
         this.reactiveOperations = new DefaultAgeReactorRepositoryOperations(this, connectionOperations, transactionOperations, jsonMapper,
-            AgeStatements.validateGraphName(configuration.graphFor(dataSourceName)), tenantResolver,
-            configuration.isCreateExtension(), configuration.isCreateGraph(), configuration.isCreateTenantGraphs());
+            AgeStatements.validateGraphName(configuration.graphFor(dataSourceName)), configuration, tenantResolver);
+    }
+
+    /**
+     * Creates the vertex label tables and indexes of entities in the configured graph, and in each tenant graph on
+     * its first use.
+     *
+     * @param entityTypes The entity types
+     * @return Completes when the indexes of the configured graph exist
+     */
+    Mono<Void> createIndexes(Collection<Class<?>> entityTypes) {
+        return Mono.defer(() -> reactiveOperations.createIndexes(buildCreateIndexStatements(entityTypes)));
     }
 
     @Override

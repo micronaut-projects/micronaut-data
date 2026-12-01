@@ -15,14 +15,15 @@ import spock.lang.Specification
 import java.time.Duration
 
 /**
- * Checks that concurrent first operations share one creation of the graph.
+ * Checks that concurrent first operations all find the graph, each creating it on its own connection when it does not
+ * exist yet, so that a cancelled operation cannot take the creation of the others down with its connection.
  */
 class AgeR2dbcSharedGraphCreationSpec extends Specification {
 
     private static final String GRAPH = "reactive_shared_creation"
     private static final Duration TIMEOUT = Duration.ofSeconds(30)
 
-    void "concurrent first operations create the graph once"() {
+    void "concurrent first operations all find the graph, though some are cancelled"() {
         given:
         def context = ApplicationContext.run([
             'micronaut.data.age.graph'                    : GRAPH,
@@ -41,15 +42,27 @@ class AgeR2dbcSharedGraphCreationSpec extends Specification {
         appender.start()
         logger.addAppender(appender)
 
-        when:
-        Flux.range(0, 8)
-            .flatMap({ operations.reactive().executeQuery("RETURN 1 AS one", [:]).then() }, 8)
-            .then()
+        when: "every other operation is cancelled as soon as it starts"
+        List<Long> rows = Flux.range(0, 8)
+            .flatMap({ int i ->
+                def query = operations.reactive().executeQuery("RETURN 1 AS one", [:]).count()
+                i % 2 == 0 ? query.timeout(Duration.ofMillis(1), Mono.just(-1L)) : query
+            }, 8)
+            .collectList()
             .block(TIMEOUT)
 
-        then:
-        appender.list.count { it.formattedMessage == "Creating Apache AGE graph [" + GRAPH + "]" } == 1
+        then: "the operations that were not cancelled ran"
+        rows.count { it == 1L } >= 4
+        def creations = appender.list.count { it.formattedMessage == "Creating Apache AGE graph [" + GRAPH + "]" }
+        creations >= 1 && creations <= 8
         withConnection(connectionFactory) { Connection connection -> graphExists(connection) }
+
+        when: "the graph is known to exist"
+        appender.list.clear()
+        operations.reactive().executeQuery("RETURN 1 AS one", [:]).blockLast(TIMEOUT)
+
+        then:
+        appender.list.count { it.formattedMessage.startsWith("Creating Apache AGE graph") } == 0
 
         cleanup:
         logger?.detachAppender(appender)
