@@ -191,6 +191,10 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     static final String RETURN = " RETURN ";
     private static final String DISTINCT = "DISTINCT ";
     private static final String TO_LOWER = "toLower(";
+    /**
+     * A function name, optionally qualified by a namespace, as in {@code apoc.text.join}.
+     */
+    private static final java.util.regex.Pattern FUNCTION_NAME = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*");
     private static final String RESULT = "result";
     private static final String MATCH_OPEN = "MATCH (";
     private static final String NOT_OPEN = "NOT (";
@@ -280,18 +284,37 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     }
 
     /**
-     * {@code RETURN DISTINCT} can only sort by what it returns.
+     * {@code RETURN DISTINCT} can only sort by what it returns: an order must be a returned expression, or the lower
+     * case of one, which is then sorted by the lower case of its alias.
      *
      * @param selectionRenderer The selection
      * @param orders            The orders of the query
      */
     private static void requireProjectedOrders(SelectionRenderer selectionRenderer, List<OrderItem> orders) {
-        String projection = selectionRenderer.out.toString();
         for (OrderItem order : orders) {
-            if (order.alias != null || !java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(order.expression) + "(\\W|$)").matcher(projection).find()) {
+            if (order.alias != null || !matchProjectedOrder(selectionRenderer.items, order)) {
                 throw new IllegalArgumentException("A distinct graph query can only be ordered by a returned value, found: " + order.expression);
             }
         }
+    }
+
+    private static boolean matchProjectedOrder(List<ProjectedItem> items, OrderItem order) {
+        String expression = order.expression;
+        for (ProjectedItem item : items) {
+            if (item.expression().equals(expression)) {
+                return true;
+            }
+        }
+        if (expression.startsWith(TO_LOWER) && expression.endsWith(")")) {
+            String lowered = expression.substring(TO_LOWER.length(), expression.length() - 1);
+            for (ProjectedItem item : items) {
+                if (item.expression().equals(lowered)) {
+                    order.alias = TO_LOWER + item.alias() + ")";
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @Override
@@ -1037,8 +1060,9 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     }
 
     private void appendPathQuery(StringBuilder query, PathQueryDefinition definition, String label, String endLabel, String types, List<String> conditions) {
-        if (definition.start() != null && definition.end() != null && definition.kind() != PathQueryDefinition.Kind.ALL) {
-            // shortestPath fails on the same node at both ends, which nodes of different entities can be when they share a label
+        if (definition.kind() != PathQueryDefinition.Kind.ALL) {
+            // shortestPath fails on the same node at both ends, which an unconstrained endpoint, or nodes of different
+            // entities that share a label, can match
             conditions.add(PATH_START + " <> " + PATH_END);
         }
         query.append('(').append(PATH_START).append(label).append("), (").append(PATH_END).append(endLabel).append(')');
@@ -1145,20 +1169,6 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
      */
     protected String labelExpression(PersistentEntity entity) {
         return GraphEntities.labelExpression(entity);
-    }
-
-    /**
-     * Appends the clause that matches the paths, binding them to the variable {@code p}.
-     *
-     * @param query        The query
-     * @param kind         The kind of path query
-     * @param relationship The variable-length relationship pattern, for example {@code [:KNOWS*1..5]}
-     * @param direction    The direction
-     * @deprecated Use {@link #appendPathMatch(StringBuilder, PathQueryDefinition, String)}, which renders a bound direction
-     */
-    @Deprecated(since = "5.3.0")
-    protected void appendPathMatch(StringBuilder query, PathQueryDefinition.Kind kind, String relationship, Direction direction) {
-        appendPathMatch(query, kind, directed("(" + PATH_START + ")", relationship, "(" + PATH_END + ")", direction));
     }
 
     /**
@@ -1431,7 +1441,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
                 collect = relationshipEntityCollectExpression(relVariable, nodeVariable);
             } else {
                 query.append(GraphEntities.relationshipPattern(association, ROOT, null, nodePattern));
-                collect = "collect(" + nodeVariable + ")";
+                collect = "collect(DISTINCT " + nodeVariable + ")";
             }
             query.append(WITH).append(ROOT);
             for (String alias : carried) {
@@ -1788,6 +1798,9 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
             if (name.equals("CONCAT")) {
                 appendConcat(functionExpression.getExpressions());
                 return;
+            }
+            if (!FUNCTION_NAME.matcher(name).matches()) {
+                throw new IllegalArgumentException("Invalid function name: " + name);
             }
             out.append(name.equals("LENGTH") ? "size" : name).append('(');
             Iterator<Expression<?>> iterator = functionExpression.getExpressions().iterator();
@@ -2276,6 +2289,8 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         private boolean literal;
         private boolean rootOnly = true;
         private @Nullable String alias;
+        private final List<ProjectedItem> items = new ArrayList<>();
+        private int itemStart;
 
         private SelectionRenderer(QueryState state) {
             super(state, new StringBuilder());
@@ -2295,6 +2310,9 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
             while (iterator.hasNext()) {
                 Selection<?> selection = iterator.next();
                 if (selection instanceof ISelection<?> iSelection) {
+                    if (depth == 0) {
+                        itemStart = out.length();
+                    }
                     iSelection.visitSelection(this);
                 } else {
                     throw new IllegalStateException("Unknown selection: " + selection);
@@ -2377,7 +2395,19 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         }
 
         private void appendAlias(String defaultAlias) {
-            out.append(" AS ").append(GraphEntities.escapeName(alias != null ? alias : defaultAlias));
+            String expression = out.substring(itemStart);
+            String escapedAlias = GraphEntities.escapeName(alias != null ? alias : defaultAlias);
+            items.add(new ProjectedItem(expression, escapedAlias));
+            out.append(" AS ").append(escapedAlias);
         }
+    }
+
+    /**
+     * A top-level item of a {@code RETURN} clause.
+     *
+     * @param expression The rendered expression
+     * @param alias      The rendered alias
+     */
+    private record ProjectedItem(String expression, String alias) {
     }
 }

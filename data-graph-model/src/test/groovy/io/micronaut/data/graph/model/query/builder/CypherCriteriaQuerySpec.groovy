@@ -112,7 +112,7 @@ class CypherCriteriaQuerySpec extends Specification {
         'inner join count'     | { q, r -> r.join("movies", Join.Type.INNER); q.select(cb.count(r)) }                                                                        | 'MATCH (n:Person), (n)-[:ACTED_IN]->(a0:Movie) WITH DISTINCT n RETURN count(n) AS result'
         'inner join sum'       | { q, r -> r.join("movies", Join.Type.INNER); q.select(cb.sum(r.get("age"))) }                                                               | 'MATCH (n:Person), (n)-[:ACTED_IN]->(a0:Movie) WITH DISTINCT n RETURN sum(n.age) AS result'
         'left join count'      | { q, r -> r.join("movies", Join.Type.LEFT); q.select(cb.count(r)) }                                                                         | 'MATCH (n:Person) RETURN count(n) AS result'
-        'fetch join'           | { q, r -> r.join("movies", Join.Type.FETCH); q.select(r) }                                                                                 | 'MATCH (n:Person) OPTIONAL MATCH (n)-[:ACTED_IN]->(j0:Movie) WITH n, collect(j0) AS j_movies RETURN n, j_movies'
+        'fetch join'           | { q, r -> r.join("movies", Join.Type.FETCH); q.select(r) }                                                                                 | 'MATCH (n:Person) OPTIONAL MATCH (n)-[:ACTED_IN]->(j0:Movie) WITH n, collect(DISTINCT j0) AS j_movies RETURN n, j_movies'
     }
 
     void "test update and delete with a relationship criterion"() {
@@ -130,6 +130,77 @@ class CypherCriteriaQuerySpec extends Specification {
         then:
         def e = thrown(IllegalArgumentException)
         e.message.contains('can only be ordered by a returned value')
+    }
+
+    @Unroll
+    void "test a distinct projection sorts by #description"() {
+        expect:
+        select(definition) == query
+
+        where:
+        description              | definition                                                                                                                 | query
+        'a returned expression'  | { q, r -> q.select(r.get("name")).distinct(true).orderBy(cb.asc(r.get("name"))) }                                         | 'MATCH (n:Person) RETURN DISTINCT n.name AS name ORDER BY n.name ASC'
+        'the lower case of one'  | { q, r -> q.select(r.get("name")).distinct(true).orderBy(new DefaultOrder(r.get("name"), true, true)) }                   | 'MATCH (n:Person) RETURN DISTINCT n.name AS name ORDER BY toLower(name) ASC'
+        'an aliased expression'  | { q, r -> q.multiselect(r.get("name").alias("label"), r.get("age")).distinct(true).orderBy(new DefaultOrder(r.get("name"), false, true)) } | 'MATCH (n:Person) RETURN DISTINCT n.name AS label, n.age AS age ORDER BY toLower(label) DESC'
+    }
+
+    @Unroll
+    void "test a distinct projection cannot sort by #description"() {
+        when:
+        select(definition)
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('can only be ordered by a returned value')
+
+        where:
+        description                     | definition
+        'the argument of an aggregate'  | { q, r -> q.select(cb.count(r.get("name"))).distinct(true).orderBy(cb.asc(r.get("name"))) }
+        'the lower case of another'     | { q, r -> q.select(r.get("name")).distinct(true).orderBy(new DefaultOrder(r.get("age"), true, true)) }
+    }
+
+    @Unroll
+    void "test function name #name is rejected"() {
+        when:
+        select { q, r -> q.select(cb.function(name, String, r.get("name"))) }
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message == 'Invalid function name: ' + name
+
+        where:
+        name << ['toUpper(n.name) RETURN 1 //', 'a b', '1abc', 'apoc..join', '']
+    }
+
+    void "test a namespaced function name is accepted"() {
+        expect:
+        select { q, r -> q.select(cb.function("apoc.text.capitalize", String, r.get("name"))) } == 'MATCH (n:Person) RETURN apoc.text.capitalize(n.name) AS result'
+    }
+
+    void "test a temporal literal is quoted"() {
+        expect:
+        CypherTemporals.literal(new QuotedTemporal()) == "'it\\'s'"
+    }
+
+    @Unroll
+    void "test a #kind path query with endpoints #endpoints keeps its ends apart: #apart"() {
+        given:
+        def person = new TestEntityRegistry().getEntity(Person)
+        def start = endpoints.contains('start') ? cb.parameter(String) : null
+        def end = endpoints.contains('end') ? cb.parameter(String) : null
+        def definition = new io.micronaut.data.graph.model.query.PathQueryDefinition(person, kind, io.micronaut.data.graph.model.query.PathQueryDefinition.Result.ELEMENTS,
+            [], io.micronaut.data.graph.annotation.Direction.OUTGOING, 3, false, start, end, null, null, null, false, false)
+
+        expect:
+        new CypherQueryBuilder().buildPathQuery(definition).query.contains('s <> e') == apart
+
+        where:
+        kind                                                                      | endpoints        | apart
+        io.micronaut.data.graph.model.query.PathQueryDefinition.Kind.SHORTEST     | ['start', 'end'] | true
+        io.micronaut.data.graph.model.query.PathQueryDefinition.Kind.SHORTEST     | ['start']        | true
+        io.micronaut.data.graph.model.query.PathQueryDefinition.Kind.SHORTEST     | []               | true
+        io.micronaut.data.graph.model.query.PathQueryDefinition.Kind.ALL_SHORTEST | ['end']          | true
+        io.micronaut.data.graph.model.query.PathQueryDefinition.Kind.ALL          | ['start']        | false
     }
 
     void "test updating a missing property fails"() {
@@ -474,7 +545,7 @@ class CypherCriteriaQuerySpec extends Specification {
 
         where:
         association  | query
-        'contract'   | 'MATCH (a:Contractor)-[r:CONTRACTED_BY]->(b:Company) WHERE a.name = $from AND (b.name <> $to OR r.number <> $id OR r.number IS NULL) DELETE r RETURN count(*) AS result'
+        'contract'   | 'MATCH (a:Contractor)-[r:CONTRACTED_BY]->(b:Company) WHERE a.name = $from AND (b.name <> $to OR r.`number` <> $id OR r.`number` IS NULL) DELETE r RETURN count(*) AS result'
         'employment' | 'MATCH (a:Contractor)-[r:EMPLOYED_BY]->(b:Company) WHERE a.name = $from AND (b.name <> $to OR id(r) <> $id) DELETE r RETURN count(*) AS result'
     }
 
@@ -642,4 +713,30 @@ class CypherCriteriaQuerySpec extends Specification {
             throw new IllegalStateException()
         }
     }
+}
+
+/**
+ * A temporal value whose text holds a quote.
+ */
+class QuotedTemporal implements java.time.temporal.Temporal {
+    @Override
+    boolean isSupported(java.time.temporal.TemporalUnit unit) { false }
+
+    @Override
+    java.time.temporal.Temporal with(java.time.temporal.TemporalField field, long newValue) { this }
+
+    @Override
+    java.time.temporal.Temporal plus(long amountToAdd, java.time.temporal.TemporalUnit unit) { this }
+
+    @Override
+    long until(java.time.temporal.Temporal endExclusive, java.time.temporal.TemporalUnit unit) { 0 }
+
+    @Override
+    boolean isSupported(java.time.temporal.TemporalField field) { false }
+
+    @Override
+    long getLong(java.time.temporal.TemporalField field) { 0 }
+
+    @Override
+    String toString() { "it's" }
 }

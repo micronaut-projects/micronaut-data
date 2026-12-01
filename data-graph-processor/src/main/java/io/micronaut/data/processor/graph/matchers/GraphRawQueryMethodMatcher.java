@@ -108,7 +108,7 @@ public final class GraphRawQueryMethodMatcher implements MethodMatcher {
             entitiesParameter = Arrays.stream(parameters).filter(p -> TypeUtils.isIterableOfEntity(p.getGenericType())).findFirst().orElse(null);
         }
         boolean readOnly = matchContext.getAnnotationMetadata().booleanValue(Query.class, "readOnly").orElse(true);
-        DataMethod.OperationType operationType = findOperationType(matchContext, query, readOnly);
+        DataMethod.OperationType operationType = findOperationType(matchContext, query, readOnly, positional);
         if (operationType == DataMethod.OperationType.QUERY) {
             entityParameter = null;
             entitiesParameter = null;
@@ -155,11 +155,12 @@ public final class GraphRawQueryMethodMatcher implements MethodMatcher {
         return methodMatchInfo;
     }
 
-    private static DataMethod.OperationType findOperationType(MethodMatchContext matchContext, String query, boolean readOnly) {
-        String upper = stripLiterals(query).toUpperCase(Locale.ENGLISH);
-        boolean returnsResults = hasTopLevelReturn(query) || SELECT_PATTERN.matcher(upper).find();
+    private static DataMethod.OperationType findOperationType(MethodMatchContext matchContext, String query, boolean readOnly, boolean positional) {
+        String upper = stripLiterals(query, positional).toUpperCase(Locale.ENGLISH);
+        boolean returnsResults = hasTopLevelReturn(query, positional) || SELECT_PATTERN.matcher(upper).find();
         ClassElement returnType = TypeUtils.getMethodProducingItemType(matchContext.getMethodElement());
-        boolean returnsCount = returnType == null || TypeUtils.isVoid(returnType) || TypeUtils.isNumber(returnType);
+        boolean returnsCount = !isMultiValuedReactive(matchContext.getMethodElement().getGenericReturnType())
+            && (returnType == null || TypeUtils.isVoid(returnType) || TypeUtils.isNumber(returnType));
         boolean deletes = DELETE_PATTERN.matcher(upper).find();
         boolean writes = WRITE_PATTERN.matcher(upper).find();
         if (returnsResults && !(returnsCount && (deletes || writes))) {
@@ -172,6 +173,22 @@ public final class GraphRawQueryMethodMatcher implements MethodMatcher {
             return DataMethod.OperationType.UPDATE;
         }
         throw new MatchFailedException("A graph query must have a RETURN clause, or write with CREATE, MERGE, SET, REMOVE or DELETE");
+    }
+
+    /**
+     * A reactive type that emits many items, such as {@code Flux<Long>}, {@code Flowable<Long>} or
+     * {@code Flow<Long>}, returns the rows of the query, not a row count. A single-result type, and a
+     * plain {@code Publisher}, may return the count.
+     *
+     * @param type The method return type
+     * @return Whether the type emits many items
+     */
+    private static boolean isMultiValuedReactive(ClassElement type) {
+        return TypeUtils.isReactiveType(type)
+            && !TypeUtils.isReactiveSingleResult(type)
+            && !type.isAssignable("io.reactivex.rxjava3.core.Maybe")
+            && !type.isAssignable("io.reactivex.rxjava3.core.Completable")
+            && !type.getName().equals("org.reactivestreams.Publisher");
     }
 
     /**
@@ -188,7 +205,7 @@ public final class GraphRawQueryMethodMatcher implements MethodMatcher {
         if (returnType == null || !TypeUtils.isNumber(returnType)) {
             return query;
         }
-        if (hasTopLevelReturn(query)) {
+        if (hasTopLevelReturn(query, false)) {
             return query;
         }
         // Trailing comments and the statement terminator stay after the added clause
@@ -204,10 +221,11 @@ public final class GraphRawQueryMethodMatcher implements MethodMatcher {
      * A {@code RETURN} inside braces belongs to a {@code CALL} subquery and does not return results from the query.
      *
      * @param query The query
+     * @param sql   Whether the query is SQL
      * @return Whether the query itself returns results
      */
-    private static boolean hasTopLevelReturn(String query) {
-        String masked = maskLiterals(query);
+    private static boolean hasTopLevelReturn(String query, boolean sql) {
+        String masked = maskLiterals(query, sql);
         StringBuilder topLevel = new StringBuilder(masked.length());
         int depth = 0;
         for (int i = 0; i < masked.length(); i++) {
@@ -290,8 +308,8 @@ public final class GraphRawQueryMethodMatcher implements MethodMatcher {
         return LiteralMasker.mask(query, sql);
     }
 
-    private static String stripLiterals(String query) {
-        String names = NAME_PATTERN.matcher(maskLiterals(query)).replaceAll(" ");
+    private static String stripLiterals(String query, boolean sql) {
+        String names = NAME_PATTERN.matcher(maskLiterals(query, sql)).replaceAll(" ");
         return MAP_KEY_PATTERN.matcher(names).replaceAll(" ");
     }
 }

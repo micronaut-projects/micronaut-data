@@ -15,11 +15,11 @@
  */
 package io.micronaut.data.graph.model.criteria;
 
-import io.micronaut.core.annotation.NonNull;
 import io.micronaut.data.model.jpa.criteria.PersistentEntityRoot;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 /**

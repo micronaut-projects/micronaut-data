@@ -28,6 +28,9 @@ class LiteralMaskerSpec extends Specification {
         'SQL comment'       | 'RETURN n -- RETURN m'                    | 'RETURN n -- RETURN m'
         'trailing escape'   | "RETURN '\\"                              | "RETURN ' "
         'unclosed comment'  | 'RETURN n /* x'                           | 'RETURN n     '
+        'doubled backtick'  | 'MATCH (n:`a``b`) RETURN n'               | 'MATCH (n:`    `) RETURN n'
+        'backslash in name' | 'MATCH (n:`a\\`) RETURN n'                | 'MATCH (n:`  `) RETURN n'
+        'name then string'  | "MATCH (n:`a\\`) WHERE n.x = '`' RETURN n" | "MATCH (n:`  `) WHERE n.x = ' ' RETURN n"
     }
 
     @Unroll
@@ -38,7 +41,7 @@ class LiteralMaskerSpec extends Specification {
 
         where:
         description         | query                                     | masked
-        'doubled quote'     | "WHERE n.name = 'it''s' RETURN n"         | "WHERE n.name = '  '' ' RETURN n"
+        'doubled quote'     | "WHERE n.name = 'it''s' RETURN n"         | "WHERE n.name = '     ' RETURN n"
         'no backslash'      | "WHERE n.name = 'a\\' RETURN n"           | "WHERE n.name = '  ' RETURN n"
         'SQL line comment'  | 'SELECT n -- RETURN m\nFROM t'            | 'SELECT n ' + (' ' * 11) + '\nFROM t'
         'Cypher comment'    | 'SELECT n // RETURN m\nFROM t'            | 'SELECT n ' + (' ' * 11) + '\nFROM t'

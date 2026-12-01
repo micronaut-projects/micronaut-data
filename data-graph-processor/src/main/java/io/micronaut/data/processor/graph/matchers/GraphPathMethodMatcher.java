@@ -74,7 +74,8 @@ import java.util.regex.Pattern;
  *     <li>{@code findShortestPath} and {@code findPath}: one shortest path between two nodes.</li>
  *     <li>{@code findAllShortestPaths}: every shortest path between two nodes.</li>
  *     <li>{@code findAllPaths} and {@code findPaths}: every path up to a {@link PathLimit}, shortest first.</li>
- *     <li>{@code existsPath} and {@code countPaths}: whether a path exists, and how many paths there are.</li>
+ *     <li>{@code existsPath} and {@code countPaths}: whether a path exists, and how many paths there are. Both accept
+ *     the singular and the plural, as do {@code existsRelationship} and {@code countRelationships}.</li>
  *     <li>{@code findRelationship} and {@code findRelationships}: relationships between two nodes, or between any
  *     nodes of the entity when no endpoints are given, as {@link GraphRelationship} values or as the
  *     relationship entity of the traversed property.</li>
@@ -104,8 +105,8 @@ public final class GraphPathMethodMatcher implements MethodMatcher {
     // The relationship and endpoint tokens stop at OrderBy, which path finders do not support and report
     private static final String SUFFIX = "(?:To([A-Z]\\w*?))?(?:By([A-Z]\\w*?))?(?:Between([A-Z]\\w*?))?(?<order>OrderBy\\w*)?$";
     private static final Pattern FIND_PATTERN = Pattern.compile("^" + PREFIXES + "(ShortestPath|AllShortestPaths|AllPaths|Paths|Path|Relationships|Relationship)" + SUFFIX);
-    private static final Pattern EXISTS_PATTERN = Pattern.compile("^(?:exists|has)(Path|Relationship)" + SUFFIX);
-    private static final Pattern COUNT_PATTERN = Pattern.compile("^count(Paths|Relationships)" + SUFFIX);
+    private static final Pattern EXISTS_PATTERN = Pattern.compile("^(?:exists|has)(Paths?|Relationships?)" + SUFFIX);
+    private static final Pattern COUNT_PATTERN = Pattern.compile("^count(Paths?|Relationships?)" + SUFFIX);
     private static final Pattern AND = Pattern.compile("And(?=[A-Z])");
 
     @Override
@@ -132,7 +133,7 @@ public final class GraphPathMethodMatcher implements MethodMatcher {
         Matcher exists = EXISTS_PATTERN.matcher(name);
         if (exists.matches()) {
             rejectOrdering(name, exists);
-            PathQueryDefinition.Kind kind = exists.group(1).equals("Path") ? PathQueryDefinition.Kind.SHORTEST : PathQueryDefinition.Kind.RELATIONSHIPS;
+            PathQueryDefinition.Kind kind = exists.group(1).startsWith("Path") ? PathQueryDefinition.Kind.SHORTEST : PathQueryDefinition.Kind.RELATIONSHIPS;
             return context -> buildMatchInfo(context, kind, PathQueryDefinition.Result.EXISTS, new Tokens(exists));
         }
         Matcher count = COUNT_PATTERN.matcher(name);
@@ -141,7 +142,7 @@ public final class GraphPathMethodMatcher implements MethodMatcher {
                 return null;
             }
             rejectOrdering(name, count);
-            PathQueryDefinition.Kind kind = count.group(1).equals("Paths") ? PathQueryDefinition.Kind.ALL : PathQueryDefinition.Kind.RELATIONSHIPS;
+            PathQueryDefinition.Kind kind = count.group(1).startsWith("Path") ? PathQueryDefinition.Kind.ALL : PathQueryDefinition.Kind.RELATIONSHIPS;
             return context -> buildMatchInfo(context, kind, PathQueryDefinition.Result.COUNT, new Tokens(count));
         }
         return null;
@@ -326,6 +327,9 @@ public final class GraphPathMethodMatcher implements MethodMatcher {
                 }
                 if (!TypeUtils.isNumber(parameter.getType())) {
                     throw new MatchFailedException("@PathLimit parameter [" + parameter.getName() + "] must be a number");
+                }
+                if (limitParameterIndex != -1) {
+                    throw new MatchFailedException("Only one parameter can be annotated with @PathLimit, found [" + allParameters.get(limitParameterIndex).getName() + "] and [" + parameter.getName() + "]");
                 }
                 limitParameterIndex = allParameters.indexOf(parameter);
             } else if (parameter.hasAnnotation(PathDirection.class)) {
