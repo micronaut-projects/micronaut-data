@@ -31,7 +31,6 @@ dependencies {
 
     implementation projects.micronautDataOracleGraphR2dbc
     implementation mnKotlin.micronaut.kotlin.runtime
-    implementation(mnSql.jakarta.persistence.api)
 
     runtimeOnly mnR2dbc.r2dbc.oracle
     runtimeOnly mnLogging.logback.classic

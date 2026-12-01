@@ -15,6 +15,7 @@ from example.Role import Role
 
 @Neo4jRepository  # <1>
 class MovieRepository(CrudRepository[Movie, str]):  # <2>
+    ...
     # end::repository[]
 
     # tag::finders[]

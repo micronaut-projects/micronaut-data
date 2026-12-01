@@ -17,7 +17,6 @@ dependencies {
 
     implementation projects.micronautDataNeo4j
     implementation mnKotlin.micronaut.kotlin.runtime
-    implementation(mnSql.jakarta.persistence.api)
 
     runtimeOnly mnLogging.logback.classic
 

@@ -21,7 +21,6 @@ dependencies {
     implementation projects.micronautDataGraphProcessor
 
     implementation projects.micronautDataOracleGraphR2dbc
-    implementation(mnSql.jakarta.persistence.api)
 
     runtimeOnly mnR2dbc.r2dbc.oracle
     runtimeOnly mnLogging.logback.classic

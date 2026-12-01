@@ -28,7 +28,6 @@ dependencies {
     compileOnly projects.micronautDataGraphProcessor
 
     implementation projects.micronautDataPostgresAge
-    implementation(mnSql.jakarta.persistence.api)
 
     runtimeOnly mnSql.micronaut.jdbc.hikari
     runtimeOnly mnSql.postgresql

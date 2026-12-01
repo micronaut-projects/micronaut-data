@@ -30,7 +30,6 @@ dependencies {
 
     implementation projects.micronautDataPostgresAge
     implementation mnKotlin.micronaut.kotlin.runtime
-    implementation(mnSql.jakarta.persistence.api)
 
     runtimeOnly mnSql.micronaut.jdbc.hikari
     runtimeOnly mnSql.postgresql

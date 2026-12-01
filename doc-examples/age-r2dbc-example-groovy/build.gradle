@@ -28,7 +28,6 @@ dependencies {
     compileOnly projects.micronautDataGraphProcessor
 
     implementation projects.micronautDataPostgresAgeR2dbc
-    implementation(mnSql.jakarta.persistence.api)
 
     runtimeOnly mnR2dbc.r2dbc.postgresql
     runtimeOnly mnLogging.logback.classic

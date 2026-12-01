@@ -26,7 +26,6 @@ dependencies {
     annotationProcessor projects.micronautDataGraphProcessor
 
     implementation projects.micronautDataOracleGraph
-    implementation(mnSql.jakarta.persistence.api)
 
     runtimeOnly mnSql.micronaut.jdbc.hikari
     runtimeOnly mnSql.ojdbc11

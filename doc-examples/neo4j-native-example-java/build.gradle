@@ -25,7 +25,6 @@ dependencies {
     annotationProcessor projects.micronautDataGraphProcessor
 
     implementation projects.micronautDataNeo4j
-    implementation(mnSql.jakarta.persistence.api)
 
     runtimeOnly mnLogging.logback.classic
 }
