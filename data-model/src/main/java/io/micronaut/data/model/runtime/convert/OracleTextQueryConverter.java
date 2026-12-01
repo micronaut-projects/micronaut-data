@@ -117,39 +117,56 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
      */
     static String checkNativeStructure(String query) {
         int depth = 0;
-        boolean braced = false;
         int i = 0;
         while (i < query.length()) {
             char c = query.charAt(i);
-            if (braced) {
-                if (c == '}') {
-                    if (i + 1 < query.length() && query.charAt(i + 1) == '}') {
-                        // }} is a literal closing brace inside the escape
-                        i++;
-                    } else {
-                        braced = false;
-                    }
-                }
-            } else if (c == '\\') {
+            if (c == '{') {
+                i = endOfBraceEscape(query, i + 1);
+                continue;
+            }
+            if (c == '\\') {
                 // the next character is literal
-                i++;
-                if (i == query.length()) {
+                if (i + 1 == query.length()) {
                     throw unbalanced(query);
                 }
-            } else if (c == '{') {
-                braced = true;
-            } else if (c == '(' || c == ')') {
-                depth += c == '(' ? 1 : -1;
-                if (depth < 0) {
-                    throw unbalanced(query);
-                }
+                i += 2;
+                continue;
+            }
+            if (c == '(') {
+                depth++;
+            } else if (c == ')' && --depth < 0) {
+                throw unbalanced(query);
             }
             i++;
         }
-        if (depth != 0 || braced) {
+        if (depth != 0) {
             throw unbalanced(query);
         }
         return query;
+    }
+
+    /**
+     * The position after the brace that closes an escape: inside it every character is literal, the backslash
+     * included, and {@code }}} is a literal closing brace.
+     *
+     * @param query The native query
+     * @param start The position after the opening brace
+     * @return The position after the closing brace
+     * @throws IllegalArgumentException When the escape is not closed
+     */
+    private static int endOfBraceEscape(String query, int start) {
+        int i = start;
+        while (i < query.length()) {
+            if (query.charAt(i) == '}') {
+                if (i + 1 < query.length() && query.charAt(i + 1) == '}') {
+                    i += 2;
+                    continue;
+                }
+                return i + 1;
+            }
+            i++;
+        }
+        throw unbalanced(query);
     }
 
     private static IllegalArgumentException unbalanced(String query) {
