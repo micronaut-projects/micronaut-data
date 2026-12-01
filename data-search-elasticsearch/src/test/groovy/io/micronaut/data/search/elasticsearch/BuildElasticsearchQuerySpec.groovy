@@ -101,7 +101,7 @@ ${methods}
                 "doc['title.keyword'].value.compareTo(doc['author'].value) < 0")
         query(repository.getRequiredMethod("readMoreThanViewed")).contains("doc['pages'].value > doc['views'].value")
         query(repository.getRequiredMethod("readMoreThanViewed")).contains('"lang":"painless"')
-        query(repository.getRequiredMethod("authorsBetweenIgnoringCase", String, String)).contains(".toLowerCase()")
+        query(repository.getRequiredMethod("authorsBetweenIgnoringCase", String, String)).contains(".toLowerCase(Locale.ROOT)")
         query(repository.getRequiredMethod("authorsBetweenIgnoringCase", String, String)).contains('"params":{"from":{"$mn_qp":0},"to":{"$mn_qp":1}}')
         query(repository.getRequiredMethod("authorsStartingWithJUnderscore")) ==
                 '{"query":{"wildcard":{"author":{"value":{"$mn_qp":-1,"$mn_wildcard":"like:!","value":"J!_%"}}}}}'
@@ -136,8 +136,8 @@ ${methods}
         !query(repository.getRequiredMethod("titleNotBeforeAuthor")).contains("must_not")
 
         and: "a value is folded only when the query wraps it in a case function"
-        query(repository.getRequiredMethod("lowerAuthorAfter", String)).contains("doc['author'].value.toLowerCase().compareTo(params.value.toString()) > 0")
-        query(repository.getRequiredMethod("authorIgnoringCase", String)).contains("doc['author'].value.toUpperCase().compareTo(params.value.toString().toUpperCase()) == 0")
+        query(repository.getRequiredMethod("lowerAuthorAfter", String)).contains("doc['author'].value.toLowerCase(Locale.ROOT).compareTo(params.value.toString()) > 0")
+        query(repository.getRequiredMethod("authorIgnoringCase", String)).contains("doc['author'].value.toUpperCase(Locale.ROOT).compareTo(params.value.toString().toUpperCase(Locale.ROOT)) == 0")
         query(repository.getRequiredMethod("authorsOutsideIgnoringCase", String, String)).contains("return !(v.compareTo(params.from.toString()) >= 0")
         !query(repository.getRequiredMethod("authorsOutsideIgnoringCase", String, String)).contains("must_not")
     }
@@ -273,7 +273,7 @@ ${methods}
         "findByAuthorIsNotEmpty"                             | []                     | '{"query":{"bool":{"must_not":{"bool":{"should":[{"bool":{"must_not":{"exists":{"field":"author"}}}},{"term":{"author":""}}],"minimum_should_match":1}}}}}'
         "findByAuthorOrCategory"                             | [String, String]       | '{"query":{"bool":{"should":[{"term":{"author":{"$mn_qp":0}}},{"term":{"category":{"$mn_qp":1}}}],"minimum_should_match":1}}}'
         "findByAuthorNotInList"                              | [List]                 | '{"query":{"bool":{"must_not":{"terms":{"author":[{"$mn_qp":0}]}}}}}'
-        "findByIdInList"                                     | [List]                 | '{"query":{"ids":{"values":[{"$mn_qp":0}]}}}'
+        "findByIdInList"                                     | [List]                 | '{"query":{"ids":{"values":[{"$mn_qp":0,"$mn_wildcard":"id"}]}}}'
         "findByPublishedTrue"                                | []                     | '{"query":{"term":{"published":true}}}'
         "findByAuthorNotEqual"                               | [String]               | '{"query":{"bool":{"must_not":{"term":{"author":{"$mn_qp":0}}}}}}'
         "findByAuthorIsNull"                                 | []                     | '{"query":{"bool":{"must_not":{"exists":{"field":"author"}}}}}'

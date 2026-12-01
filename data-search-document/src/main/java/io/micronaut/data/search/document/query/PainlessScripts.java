@@ -53,8 +53,10 @@ final class PainlessScripts {
      */
     enum Fold {
         NONE(""),
-        LOWER(".toLowerCase()"),
-        UPPER(".toUpperCase()");
+        // the root locale, so the folding does not follow the default locale of the store's nodes, which
+        // folds the Turkish dotted and dotless i differently
+        LOWER(".toLowerCase(Locale.ROOT)"),
+        UPPER(".toUpperCase(Locale.ROOT)");
 
         private final String method;
 
@@ -88,7 +90,7 @@ final class PainlessScripts {
         // numbers and booleans compare with the operator itself; booleans only for equality
         String comparison = numeric || "==".equals(operator) || "!=".equals(operator)
             ? docValue(left) + " " + operator + " " + docValue(right)
-            : docValue(left) + ".compareTo(" + docValue(right) + ") " + operator + " 0";
+            : compareTo(docValue(left), docValue(right), operator);
         return script(doc(left) + ".size() != 0 && " + doc(right) + ".size() != 0 && " + comparison, null);
     }
 
@@ -104,10 +106,27 @@ final class PainlessScripts {
      */
     static Map<String, Object> caseFoldedCompare(String field, Fold fold, String operator, @Nullable Object value, Fold valueFold) {
         String source = "if (" + doc(field) + ".size() == 0 || params.value == null) { return false; } "
-            + "return " + docValue(field) + fold.method + ".compareTo(params.value.toString()" + valueFold.method + ") " + operator + " 0;";
+            + "return " + compareTo(docValue(field) + fold.method, "params.value.toString()" + valueFold.method, operator) + ";";
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("value", value);
         return script(source, params);
+    }
+
+    /**
+     * Compares the lower or upper case forms of two string properties of the same document, such as
+     * {@code lower(title) = lower(author)}.
+     *
+     * @param left The doc values field of the left property
+     * @param leftFold The case function applied to the left property
+     * @param operator The Java comparison operator
+     * @param right The doc values field of the right property
+     * @param rightFold The case function applied to the right property
+     * @return The script query, which does not match a document missing either property
+     */
+    static Map<String, Object> caseFoldedCompareFields(String left, Fold leftFold, String operator, String right, Fold rightFold) {
+        String source = "if (" + doc(left) + ".size() == 0 || " + doc(right) + ".size() == 0) { return false; } "
+            + "return " + compareTo(docValue(left) + leftFold.method, docValue(right) + rightFold.method, operator) + ";";
+        return script(source, null);
     }
 
     /**
@@ -142,6 +161,11 @@ final class PainlessScripts {
 
     private static String docValue(String field) {
         return doc(field) + ".value";
+    }
+
+    /** A {@code compareTo} comparison of two string expressions with an operator. */
+    private static String compareTo(String left, String right, String operator) {
+        return left + ".compareTo(" + right + ") " + operator + " 0";
     }
 
     private static Map<String, Object> script(String source, @Nullable Map<String, Object> params) {

@@ -339,10 +339,10 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             // the store's version wins over the copy serialized in the source
             source.put(entity.getVersion().getName(), hit.version());
         }
-        T value = fromDocument(source, entity);
         if (preparedQuery != null) {
             Class<?> resultType = preparedQuery.getResultType();
-            // a SearchResults query wraps entities; any other foreign result type is a DTO projection
+            // a SearchResults query wraps entities; any other foreign result type is a DTO projection, read from the
+            // source alone, which a @Query body may have filtered with _source to the DTO's properties
             if (resultType != SearchResults.class && !resultType.isAssignableFrom(entity.getIntrospection().getBeanType())) {
                 try {
                     return (R) Objects.requireNonNull(jsonMapper.readValue(jsonMapper.writeValueAsBytes(source), Argument.of(resultType)));
@@ -350,6 +350,9 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
                     throw new DataAccessException("Cannot map search hit to " + resultType.getName() + ": " + e.getMessage(), e);
                 }
             }
+        }
+        T value = fromDocument(source, entity);
+        if (preparedQuery != null) {
             value = triggerPostLoad(value, entity, preparedQuery.getAnnotationMetadata());
         } else {
             value = triggerPostLoad(value, entity, io.micronaut.core.annotation.AnnotationMetadata.EMPTY_METADATA);

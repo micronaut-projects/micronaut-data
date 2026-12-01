@@ -154,8 +154,11 @@ public abstract class SimpleQueryStringConverter implements TextSearchQueryConve
             // a phrase being typed, "micronaut da, matches every one of its words as a prefix: the words are
             // kept, not their order, as simple_query_string has no prefix phrase
             StringJoiner words = new StringJoiner(" ", "(", ")");
-            for (String word : term.text().split(" ")) {
-                words.add(escape(word) + "*");
+            for (String word : term.text().split("\\s+")) {
+                // repeated or surrounding spaces leave empty words, which would be a match-all "*"
+                if (!word.isEmpty()) {
+                    words.add(escape(word) + "*");
+                }
             }
             return words.toString();
         }
