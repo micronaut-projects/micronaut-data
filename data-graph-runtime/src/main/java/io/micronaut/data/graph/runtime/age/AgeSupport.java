@@ -52,6 +52,11 @@ public final class AgeSupport {
     public static final int COMMITTED = 2;
 
     /**
+     * The branch of the state queries that reports a setting or graph committed by an earlier transaction.
+     */
+    public static final String ELSE_COMMITTED = " ELSE " + COMMITTED + " END";
+
+    /**
      * PostgreSQL session setting recording that AGE has been loaded on the connection.
      */
     public static final String PREPARED_SETTING = "micronaut.age.prepared";
@@ -87,28 +92,28 @@ public final class AgeSupport {
      */
     public static final String SESSION_STATE_JDBC_QUERY = "SELECT CASE WHEN coalesce(current_setting(?, true), '') = '' THEN " + ABSENT
         + " WHEN coalesce(current_setting(?, true), '') = transaction_timestamp()::text THEN " + CURRENT_TRANSACTION
-        + " ELSE " + COMMITTED + " END";
+        + ELSE_COMMITTED;
 
     /**
      * R2DBC query inspecting a session preparation setting.
      */
     public static final String SESSION_STATE_R2DBC_QUERY = "SELECT CASE WHEN coalesce(current_setting($1, true), '') = '' THEN " + ABSENT
         + " WHEN coalesce(current_setting($1, true), '') = transaction_timestamp()::text THEN " + CURRENT_TRANSACTION
-        + " ELSE " + COMMITTED + " END";
+        + ELSE_COMMITTED;
 
     /**
      * JDBC query inspecting graph creation state.
      */
     public static final String GRAPH_STATE_JDBC_QUERY = "SELECT CASE WHEN current_setting(?, true) = 'true'"
         + " OR xmin::text = (txid_current_if_assigned() % 4294967296)::text THEN " + CURRENT_TRANSACTION
-        + " ELSE " + COMMITTED + " END FROM ag_catalog.ag_graph WHERE name = ?";
+        + ELSE_COMMITTED + " FROM ag_catalog.ag_graph WHERE name = ?";
 
     /**
      * R2DBC query inspecting graph creation state.
      */
     public static final String GRAPH_STATE_R2DBC_QUERY = "SELECT CASE WHEN current_setting($1, true) = 'true'"
         + " OR xmin::text = (txid_current_if_assigned() % 4294967296)::text THEN " + CURRENT_TRANSACTION
-        + " ELSE " + COMMITTED + " END FROM ag_catalog.ag_graph WHERE name = $2";
+        + ELSE_COMMITTED + " FROM ag_catalog.ag_graph WHERE name = $2";
 
     /**
      * JDBC statement marking a session setting with the current transaction timestamp.

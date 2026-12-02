@@ -190,6 +190,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     static final String NOT_OPEN = "NOT (";
     static final String CLOSE_AS_RESULT = ") AS result";
     private static final String DISTINCT = "DISTINCT ";
+    private static final String IN_PARAMETER = " IN $";
     /**
      * A function name, optionally qualified by a namespace, as in {@code apoc.text.join}.
      */
@@ -441,7 +442,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         }
         String idExpression = identityExpression(identity, ROOT);
         return MATCH_OPEN + ROOT + labelExpression(entity) + CLOSE_WHERE
-            + idExpression + " IN $" + IDS_PARAMETER + RETURN + idExpression + " AS " + ID_PARAMETER;
+            + idExpression + IN_PARAMETER + IDS_PARAMETER + RETURN + idExpression + " AS " + ID_PARAMETER;
     }
 
     /**
@@ -566,7 +567,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
             return null;
         }
         return MATCH_OPEN + ROOT + labelExpression(entity) + CLOSE_WHERE
-            + identityExpression(identity, ROOT) + " IN $" + IDS_PARAMETER + DETACH_DELETE + ROOT + RETURN_COUNT;
+            + identityExpression(identity, ROOT) + IN_PARAMETER + IDS_PARAMETER + DETACH_DELETE + ROOT + RETURN_COUNT;
     }
 
     /**
@@ -670,7 +671,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         }
         String labels = labelExpression(entity);
         StringBuilder query = new StringBuilder("OPTIONAL MATCH (").append(EXISTING).append(labels).append(CLOSE_WHERE)
-            .append(identityExpression(identity, EXISTING)).append(" IN [").append(ROW).append(" IN $").append(ROWS_PARAMETER)
+            .append(identityExpression(identity, EXISTING)).append(" IN [").append(ROW).append(IN_PARAMETER).append(ROWS_PARAMETER)
             .append(" | ").append(ROW).append('.').append(ID_PARAMETER).append(']')
             .append(WITH).append(COUNT_OPEN).append(EXISTING).append(") AS found WHERE found = 0 ").append(UNWIND_ROWS)
             .append(CREATE_OPEN).append(ROOT).append(labels).append(" {")

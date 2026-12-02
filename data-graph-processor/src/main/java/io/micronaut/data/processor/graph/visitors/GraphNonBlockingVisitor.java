@@ -16,6 +16,7 @@
 package io.micronaut.data.processor.graph.visitors;
 
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.annotation.NonBlocking;
 import io.micronaut.data.graph.annotation.GraphRepository;
 import io.micronaut.data.processor.visitors.finders.TypeUtils;
 import io.micronaut.inject.ast.ClassElement;
@@ -27,7 +28,7 @@ import io.micronaut.inject.visitor.VisitorContext;
 import java.util.Set;
 
 /**
- * Fails the build when a repository of a {@link GraphRepository#nonBlocking() non-blocking} stereotype has a method
+ * Fails the build when a repository of a {@link GraphRepository} stereotype annotated with {@link NonBlocking} has a method
  * that does not return a reactive or asynchronous type, inherited methods included: its blocking operations throw when
  * they are called.
  *
@@ -44,7 +45,7 @@ public final class GraphNonBlockingVisitor implements TypeElementVisitor<GraphRe
 
     @Override
     public void visitClass(ClassElement element, VisitorContext context) {
-        if (!element.isTrue(GraphRepository.class, "nonBlocking")) {
+        if (!element.hasStereotype(NonBlocking.class)) {
             return;
         }
         for (MethodElement method : element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyAbstract())) {

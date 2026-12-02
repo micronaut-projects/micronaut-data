@@ -294,7 +294,7 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
         private static Columns read(Row row, ColumnLayout layout) {
             List<@Nullable Object> values = new ArrayList<>(layout.size());
             for (int i = 0; i < layout.size(); i++) {
-                values.add(switch (layout.kinds[i]) {
+                values.add(switch (layout.kinds.get(i)) {
                     case JSON -> row.get(i, String.class);
                     case BLOB -> readBlob(row, i);
                     case CLOB -> row.get(i, String.class);
@@ -336,7 +336,7 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
             VALUE, JSON, BLOB, CLOB
         }
 
-        private record ColumnLayout(List<String> names, ColumnKind[] kinds) {
+        private record ColumnLayout(List<String> names, List<ColumnKind> kinds) {
             static ColumnLayout of(RowMetadata metadata) {
                 List<? extends ColumnMetadata> columnMetadatas = metadata.getColumnMetadatas();
                 int count = columnMetadatas.size();
@@ -359,11 +359,11 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
                         }
                     }
                 }
-                return new ColumnLayout(List.copyOf(names), kinds);
+                return new ColumnLayout(List.copyOf(names), List.of(kinds));
             }
 
             int size() {
-                return kinds.length;
+                return kinds.size();
             }
         }
     }

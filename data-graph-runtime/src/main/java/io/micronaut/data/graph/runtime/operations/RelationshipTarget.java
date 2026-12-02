@@ -29,6 +29,7 @@ import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -319,6 +320,74 @@ record RelationshipTarget(RuntimePersistentEntity<Object> associated,
             }
         });
         written.forEach(group::remove);
+    }
+
+    /**
+     * The targets of a relationship to save, sorted by what saving them does: the positions of the targets to insert
+     * and of those to update, by target, and the saved instances by position.
+     *
+     * @param <E> The target type
+     */
+    static final class TargetGroups<E> {
+        final List<E> results;
+        final Map<E, List<Integer>> toInsert = new IdentityHashMap<>();
+        final Map<E, List<Integer>> toUpdate = new IdentityHashMap<>();
+        private final RuntimeAssociation<?> association;
+        private final RuntimePersistentEntity<?> owner;
+        private final RuntimePersistentEntity<E> entity;
+        private final boolean cascadesPersist;
+        private final boolean cascadesUpdate;
+
+        /**
+         * @param association The association
+         * @param owner       The owning entity
+         * @param entity      The target entity
+         * @param size        The number of targets
+         */
+        TargetGroups(RuntimeAssociation<?> association, RuntimePersistentEntity<?> owner, RuntimePersistentEntity<E> entity, int size) {
+            this.association = association;
+            this.owner = owner;
+            this.entity = entity;
+            this.cascadesPersist = cascadesPersist(association);
+            this.cascadesUpdate = cascadesUpdate(association);
+            this.results = new ArrayList<>(Collections.nCopies(size, (E) null));
+        }
+
+        /**
+         * @param position The position of the target
+         * @param target   The target
+         * @param saved    The saved instances by the instances the saves were called with
+         * @return Whether the target was saved before, which makes its saved instance the result
+         */
+        boolean resolved(int position, E target, Map<Object, Object> saved) {
+            Object existing = saved.get(target);
+            if (existing == null) {
+                return false;
+            }
+            results.set(position, (E) existing);
+            return true;
+        }
+
+        /**
+         * Sorts a target that was not saved before.
+         *
+         * @param position The position of the target
+         * @param target   The target
+         * @param isNew    Whether the target is written for the first time
+         * @throws DataAccessException if the target is new and the association does not cascade persists
+         */
+        void add(int position, E target, boolean isNew) {
+            if (isNew) {
+                if (!cascadesPersist) {
+                    throw targetNotPersisted(association, owner, entity);
+                }
+                toInsert.computeIfAbsent(target, k -> new ArrayList<>()).add(position);
+            } else if (cascadesUpdate) {
+                toUpdate.computeIfAbsent(target, k -> new ArrayList<>()).add(position);
+            } else {
+                results.set(position, target);
+            }
+        }
     }
 
     static RuntimeAssociation<Object> targetNode(RuntimePersistentEntity<?> relationshipEntity) {

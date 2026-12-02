@@ -1,8 +1,9 @@
 package io.micronaut.data.oracle.graph.r2dbc
 
+import io.micronaut.context.BeanContext
+import io.micronaut.core.annotation.NonBlocking
 import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.graph.annotation.GraphRepository
-import io.micronaut.data.oracle.graph.r2dbc.annotation.OracleGraphR2dbcRepository
 import io.micronaut.data.oracle.graph.r2dbc.wallet.Memo
 import io.micronaut.data.oracle.graph.r2dbc.wallet.MemoGraph
 import io.micronaut.data.oracle.graph.r2dbc.wallet.Vault
@@ -27,6 +28,9 @@ import java.time.LocalDateTime
  */
 @MicronautTest(transactional = false)
 class OracleGraphR2dbcSpec extends Specification {
+
+    @Inject
+    BeanContext beanContext
 
     @Inject
     WalletGraph walletGraph
@@ -262,7 +266,9 @@ class OracleGraphR2dbcSpec extends Specification {
 
     void "the stereotype fails the build on blocking methods"() {
         expect:
-        OracleGraphR2dbcRepository.getAnnotation(GraphRepository).nonBlocking()
+        def definition = beanContext.getBeanDefinition(WalletGraph)
+        definition.hasStereotype(GraphRepository)
+        definition.hasStereotype(NonBlocking)
     }
 
     void "graph queries and writes share reactive transactions"() {

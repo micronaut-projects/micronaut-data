@@ -1574,52 +1574,48 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
          * @return The saved instances, in the order of the targets
          */
         <E> List<E> saveTargets(RuntimeAssociation<?> association, RuntimePersistentEntity<?> owner, RuntimePersistentEntity<E> entity, List<E> targets) {
-            List<E> results = new ArrayList<>(Collections.nCopies(targets.size(), (E) null));
             for (E target : targets) {
                 link(target);
             }
             boolean cascadesPersist = RelationshipTarget.cascadesPersist(association);
-            Set<Object> existingIds = null;
-            if (cascadesPersist) {
-                List<GraphQuery> lookups = planFindExistingBatch(entity, targets, saved);
-                if (!lookups.isEmpty()) {
-                    existingIds = new HashSet<>();
-                    for (GraphQuery lookup : lookups) {
-                        collectExistingIds(entity, run(lookup).records(), existingIds);
-                    }
-                }
-            }
-            Map<E, List<Integer>> toInsert = new IdentityHashMap<>();
-            Map<E, List<Integer>> toUpdate = new IdentityHashMap<>();
+            Set<Object> existingIds = cascadesPersist ? existingIds(entity, targets) : null;
+            RelationshipTarget.TargetGroups<E> groups = new RelationshipTarget.TargetGroups<>(association, owner, entity, targets.size());
             for (int i = 0; i < targets.size(); i++) {
                 E target = targets.get(i);
-                Object existing = saved.get(target);
-                if (existing != null) {
-                    results.set(i, (E) existing);
-                } else {
-                    boolean targetNew;
-                    if (!cascadesPersist) {
-                        targetNew = newWithoutLookup(entity, target);
-                    } else if (existingIds != null) {
-                        targetNew = isNewInBatch(entity, target, existingIds);
-                    } else {
-                        targetNew = isNew(entity, target);
-                    }
-                    if (targetNew) {
-                        if (!cascadesPersist) {
-                            throw RelationshipTarget.targetNotPersisted(association, owner, entity);
-                        }
-                        toInsert.computeIfAbsent(target, k -> new ArrayList<>()).add(i);
-                    } else if (RelationshipTarget.cascadesUpdate(association)) {
-                        toUpdate.computeIfAbsent(target, k -> new ArrayList<>()).add(i);
-                    } else {
-                        results.set(i, target);
-                    }
+                if (!groups.resolved(i, target, saved)) {
+                    groups.add(i, target, isTargetNew(entity, target, cascadesPersist, existingIds));
                 }
             }
-            saveGroup(entity, toInsert, true, results);
-            saveGroup(entity, toUpdate, false, results);
-            return results;
+            saveGroup(entity, groups.toInsert, true, groups.results);
+            saveGroup(entity, groups.toUpdate, false, groups.results);
+            return groups.results;
+        }
+
+        /**
+         * Looks up which of the targets exist with one query per batch.
+         *
+         * @return The identifiers of the targets that exist, or null when they cannot be looked up together
+         */
+        private <E> @Nullable Set<Object> existingIds(RuntimePersistentEntity<E> entity, List<E> targets) {
+            List<GraphQuery> lookups = planFindExistingBatch(entity, targets, saved);
+            if (lookups.isEmpty()) {
+                return null;
+            }
+            Set<Object> existingIds = new HashSet<>();
+            for (GraphQuery lookup : lookups) {
+                collectExistingIds(entity, run(lookup).records(), existingIds);
+            }
+            return existingIds;
+        }
+
+        private <E> boolean isTargetNew(RuntimePersistentEntity<E> entity, E target, boolean cascadesPersist, @Nullable Set<Object> existingIds) {
+            if (!cascadesPersist) {
+                return newWithoutLookup(entity, target);
+            }
+            if (existingIds != null) {
+                return isNewInBatch(entity, target, existingIds);
+            }
+            return isNew(entity, target);
         }
 
         private <E> void saveGroup(RuntimePersistentEntity<E> entity, Map<E, List<Integer>> group, boolean insert, List<E> results) {

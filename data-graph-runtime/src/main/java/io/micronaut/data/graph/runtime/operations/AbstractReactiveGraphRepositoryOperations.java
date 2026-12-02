@@ -538,52 +538,45 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
          */
         <E> Mono<List<E>> saveTargets(RuntimeAssociation<?> association, RuntimePersistentEntity<?> owner, RuntimePersistentEntity<E> entity, List<E> targets) {
             boolean cascadesPersist = RelationshipTarget.cascadesPersist(association);
-            return Flux.fromIterable(targets).concatMap(this::link).then(Mono.defer(() -> {
-                if (cascadesPersist) {
-                    List<AbstractGraphRepositoryOperations.GraphQuery> lookups = operations.planFindExistingBatch(entity, targets, saved);
-                    if (!lookups.isEmpty()) {
-                        Set<Object> existingIds = new HashSet<>();
-                        return Flux.fromIterable(lookups)
-                            .concatMap(this::run)
-                            .doOnNext(result -> operations.collectExistingIds(entity, result.records(), existingIds))
-                            .then(Mono.fromSupplier(() -> {
-                                List<Boolean> news = new ArrayList<>(targets.size());
-                                for (E target : targets) {
-                                    news.add(saved.containsKey(target)
-                                        ? operations.newWithoutLookup(entity, target)
-                                        : operations.isNewInBatch(entity, target, existingIds));
-                                }
-                                return news;
-                            }));
+            return Flux.fromIterable(targets).concatMap(this::link)
+                .then(Mono.defer(() -> targetsNew(entity, targets, cascadesPersist)))
+                .flatMap(news -> {
+                    RelationshipTarget.TargetGroups<E> groups = new RelationshipTarget.TargetGroups<>(association, owner, entity, targets.size());
+                    for (int i = 0; i < targets.size(); i++) {
+                        E target = targets.get(i);
+                        if (!groups.resolved(i, target, saved)) {
+                            groups.add(i, target, news.get(i));
+                        }
                     }
-                }
+                    return saveGroup(entity, groups.toInsert, true, groups.results)
+                        .then(saveGroup(entity, groups.toUpdate, false, groups.results))
+                        .thenReturn(groups.results);
+                });
+        }
+
+        /**
+         * Whether each target is written for the first time, looked up with one query per batch when it can be.
+         */
+        private <E> Mono<List<Boolean>> targetsNew(RuntimePersistentEntity<E> entity, List<E> targets, boolean cascadesPersist) {
+            List<AbstractGraphRepositoryOperations.GraphQuery> lookups = cascadesPersist ? operations.planFindExistingBatch(entity, targets, saved) : List.of();
+            if (lookups.isEmpty()) {
                 return Flux.fromIterable(targets).concatMap(target -> Mono.defer(() -> cascadesPersist
                     ? isNew(entity, target)
                     : Mono.just(operations.newWithoutLookup(entity, target)))).collectList();
-            })).flatMap(news -> {
-                List<E> results = new ArrayList<>(Collections.nCopies(targets.size(), (E) null));
-                Map<E, List<Integer>> toInsert = new IdentityHashMap<>();
-                Map<E, List<Integer>> toUpdate = new IdentityHashMap<>();
-                for (int i = 0; i < targets.size(); i++) {
-                    E target = targets.get(i);
-                    Object existing = saved.get(target);
-                    if (existing != null) {
-                        results.set(i, (E) existing);
-                    } else if (news.get(i)) {
-                        if (!cascadesPersist) {
-                            return Mono.error(RelationshipTarget.targetNotPersisted(association, owner, entity));
-                        }
-                        toInsert.computeIfAbsent(target, k -> new ArrayList<>()).add(i);
-                    } else if (RelationshipTarget.cascadesUpdate(association)) {
-                        toUpdate.computeIfAbsent(target, k -> new ArrayList<>()).add(i);
-                    } else {
-                        results.set(i, target);
+            }
+            Set<Object> existingIds = new HashSet<>();
+            return Flux.fromIterable(lookups)
+                .concatMap(this::run)
+                .doOnNext(result -> operations.collectExistingIds(entity, result.records(), existingIds))
+                .then(Mono.fromSupplier(() -> {
+                    List<Boolean> news = new ArrayList<>(targets.size());
+                    for (E target : targets) {
+                        news.add(saved.containsKey(target)
+                            ? operations.newWithoutLookup(entity, target)
+                            : operations.isNewInBatch(entity, target, existingIds));
                     }
-                }
-                return saveGroup(entity, toInsert, true, results)
-                    .then(saveGroup(entity, toUpdate, false, results))
-                    .thenReturn(results);
-            });
+                    return news;
+                }));
         }
 
         private <E> Mono<Void> saveGroup(RuntimePersistentEntity<E> entity, Map<E, List<Integer>> group, boolean insert, List<E> results) {
@@ -1096,6 +1089,7 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
 
         @Override
         protected void collectAutoPopulatedPreviousValues() {
+            // A delete writes no auto-populated properties, so there are no previous values to restore
         }
 
         @Override

@@ -1,6 +1,7 @@
 package io.micronaut.data.graph.processor;
 
 import io.micronaut.context.annotation.AliasFor;
+import io.micronaut.core.annotation.NonBlocking;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.RepositoryConfiguration;
 import io.micronaut.data.graph.annotation.GraphRepository;
@@ -20,7 +21,8 @@ import java.lang.annotation.RetentionPolicy;
 )
 @Retention(RetentionPolicy.RUNTIME)
 @Repository
-@GraphRepository(nonBlocking = true)
+@GraphRepository
+@NonBlocking
 public @interface TestNonBlockingRepository {
     @AliasFor(annotation = PropertyGraph.class, member = "value")
     String graph();

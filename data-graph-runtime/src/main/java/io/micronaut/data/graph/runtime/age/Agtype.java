@@ -43,6 +43,7 @@ public final class Agtype {
      * nested deeper than any sensible graph property is refused rather than exhausting the stack.
      */
     private static final int MAX_DEPTH = 64;
+    private static final String UNEXPECTED_END = "Unexpected end of input";
 
     private final String text;
     private int position;
@@ -77,7 +78,7 @@ public final class Agtype {
         numberText = null;
         skipWhitespace();
         if (position >= text.length()) {
-            throw error("Unexpected end of input");
+            throw error(UNEXPECTED_END);
         }
         char c = text.charAt(position);
         Object value;
@@ -242,23 +243,33 @@ public final class Agtype {
                 return text.substring(start, position - 1);
             }
             if (c == '\\') {
-                StringBuilder sb = new StringBuilder(Math.max(16, (position - start) * 2));
-                sb.append(text, start, position - 1);
-                escape(sb);
-                while (true) {
-                    char nextChar = next();
-                    if (nextChar == '"') {
-                        return sb.toString();
-                    }
-                    if (nextChar == '\\') {
-                        escape(sb);
-                    } else {
-                        sb.append(nextChar);
-                    }
-                }
+                return escapedString(start);
             }
         }
-        throw error("Unexpected end of input");
+        throw error(UNEXPECTED_END);
+    }
+
+    /**
+     * Reads the rest of a string whose first escape sequence starts just before the position.
+     *
+     * @param start The position of the first character of the string
+     * @return The string
+     */
+    private String escapedString(int start) {
+        StringBuilder sb = new StringBuilder(Math.max(16, (position - start) * 2));
+        sb.append(text, start, position - 1);
+        escape(sb);
+        while (true) {
+            char nextChar = next();
+            if (nextChar == '"') {
+                return sb.toString();
+            }
+            if (nextChar == '\\') {
+                escape(sb);
+            } else {
+                sb.append(nextChar);
+            }
+        }
     }
 
     private void escape(StringBuilder sb) {
@@ -355,7 +366,7 @@ public final class Agtype {
 
     private char peek() {
         if (position >= text.length()) {
-            throw error("Unexpected end of input");
+            throw error(UNEXPECTED_END);
         }
         return text.charAt(position);
     }

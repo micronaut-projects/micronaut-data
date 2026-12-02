@@ -27,6 +27,9 @@ import java.lang.annotation.Target;
  * query language of their database, with parameters written as {@code $name}, and support the path and
  * relationship finders of {@code micronaut-data-graph-processor}.
  *
+ * <p>A stereotype that is also annotated with {@link io.micronaut.core.annotation.NonBlocking} runs on non-blocking
+ * operations only: the build fails on a method that does not return a reactive or asynchronous type.</p>
+ *
  * @author graemerocher
  * @since 5.3.0
  */
@@ -35,10 +38,4 @@ import java.lang.annotation.Target;
 @Target(ElementType.ANNOTATION_TYPE)
 @Documented
 public @interface GraphRepository {
-
-    /**
-     * @return Whether the stereotype runs on non-blocking operations only, so that the build fails on a method that
-     * does not return a reactive or asynchronous type
-     */
-    boolean nonBlocking() default false;
 }

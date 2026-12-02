@@ -17,6 +17,7 @@ package io.micronaut.data.oracle.graph.r2dbc.annotation;
 
 import io.micronaut.context.annotation.AliasFor;
 import io.micronaut.core.annotation.Experimental;
+import io.micronaut.core.annotation.NonBlocking;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.RepositoryConfiguration;
 import io.micronaut.data.graph.annotation.GraphRepository;
@@ -52,7 +53,8 @@ import java.lang.annotation.Target;
 @Target({ElementType.ANNOTATION_TYPE, ElementType.TYPE})
 @Documented
 @Repository
-@GraphRepository(nonBlocking = true)
+@GraphRepository
+@NonBlocking
 public @interface OracleGraphR2dbcRepository {
 
     /**

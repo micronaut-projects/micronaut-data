@@ -215,43 +215,60 @@ public final class GraphJson {
 
     private Number readNumber() {
         int start = position;
-        int len = text.length();
+        readIntegerPart();
+        boolean fraction = readFraction();
+        boolean exponent = readExponent();
+        return toNumber(text.substring(start, position), fraction || exponent);
+    }
+
+    private void readIntegerPart() {
         if (text.charAt(position) == '-') {
             position++;
         }
-        if (position >= len) {
+        if (position >= text.length()) {
             throw error("Invalid JSON number");
         }
         if (text.charAt(position) == '0') {
             position++;
-        } else if (text.charAt(position) >= '1' && text.charAt(position) <= '9') {
+        } else if (isDigit(position)) {
             consumeDigits();
         } else {
             throw error("Invalid JSON number");
         }
+    }
 
-        boolean floating = false;
-        if (position < len && text.charAt(position) == '.') {
-            floating = true;
-            position++;
-            if (position >= len || text.charAt(position) < '0' || text.charAt(position) > '9') {
-                throw error("Expected digit after decimal point");
-            }
-            consumeDigits();
+    private boolean readFraction() {
+        if (position >= text.length() || text.charAt(position) != '.') {
+            return false;
         }
-        if (position < len && (text.charAt(position) == 'e' || text.charAt(position) == 'E')) {
-            floating = true;
-            position++;
-            if (position < len && (text.charAt(position) == '+' || text.charAt(position) == '-')) {
-                position++;
-            }
-            if (position >= len || text.charAt(position) < '0' || text.charAt(position) > '9') {
-                throw error("Expected digit in exponent");
-            }
-            consumeDigits();
+        position++;
+        if (!isDigit(position)) {
+            throw error("Expected digit after decimal point");
         }
+        consumeDigits();
+        return true;
+    }
 
-        String raw = text.substring(start, position);
+    private boolean readExponent() {
+        if (position >= text.length() || (text.charAt(position) != 'e' && text.charAt(position) != 'E')) {
+            return false;
+        }
+        position++;
+        if (position < text.length() && (text.charAt(position) == '+' || text.charAt(position) == '-')) {
+            position++;
+        }
+        if (!isDigit(position)) {
+            throw error("Expected digit in exponent");
+        }
+        consumeDigits();
+        return true;
+    }
+
+    private boolean isDigit(int index) {
+        return index < text.length() && text.charAt(index) >= '0' && text.charAt(index) <= '9';
+    }
+
+    private Number toNumber(String raw, boolean floating) {
         if (floating) {
             try {
                 return Double.valueOf(raw);
