@@ -10,7 +10,6 @@ dependencies {
     testImplementation projects.micronautDataSearchOpensearch
     testImplementation mnOpensearch.micronaut.opensearch.httpclient5
     testImplementation projects.micronautDataDocumentProcessor
-    testImplementation projects.micronautDataSearchDocument
     testImplementation mnValidation.micronaut.validation.processor
     testImplementation mnValidation.micronaut.validation
     // the TCK entities are introspected but not serdeable, so the documents are mapped by Jackson

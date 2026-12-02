@@ -13,7 +13,6 @@ dependencies {
 
     testAnnotationProcessor mn.micronaut.inject.java
     testAnnotationProcessor projects.micronautDataDocumentProcessor
-    testAnnotationProcessor projects.micronautDataSearchDocument
     testImplementation projects.micronautDataDocumentProcessor
     testImplementation projects.micronautDataSearchTck
     testImplementation mn.micronaut.inject.groovy

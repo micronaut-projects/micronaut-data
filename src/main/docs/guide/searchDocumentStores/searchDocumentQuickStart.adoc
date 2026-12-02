@@ -14,11 +14,9 @@ dependency:io.micronaut.opensearch:micronaut-opensearch-httpclient5[]
 
 Each module creates the repository operations of every client bean of its store, named like the client: a repository annotated `@ElasticsearchRepository("other")` or `@OpenSearchRepository("other")` uses the client bean named `other`, and a repository without a name uses the only client, or the `@Primary` one when there are several, as a SQL repository uses the default data source. The operations of each store are a type of their own, api:data.search.elasticsearch.operations.ElasticsearchRepositoryOperations[] and api:data.search.opensearch.operations.OpenSearchRepositoryOperations[], so both modules can be on the classpath. The reactive and async repositories use the async client over the same transport as the blocking one.
 
-Entities are serialised with Micronaut Serialization, so compile them with the document annotation processor, which marks `@MappedEntity` classes serialisable, and add the search module to the processor path so the repository query builder is found:
+Entities are serialised with Micronaut Serialization, so compile them with the document annotation processor, which marks `@MappedEntity` classes serialisable:
 
 dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotationProcessor"]
-
-dependency:io.micronaut.data:micronaut-data-search-document[scope="annotationProcessor"]
 
 Configure the client of the store you use, for example:
 

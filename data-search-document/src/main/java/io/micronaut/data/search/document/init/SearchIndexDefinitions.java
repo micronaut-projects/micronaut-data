@@ -27,6 +27,7 @@ import io.micronaut.data.model.Embedded;
 import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.PersistentProperty;
 import io.micronaut.data.model.search.TextSearchSupport;
+import io.micronaut.data.search.document.query.DocumentSearchAnalyzers;
 import io.micronaut.data.search.document.query.DocumentSearchQueryBuilder;
 import io.micronaut.data.search.document.query.SearchJson;
 import io.micronaut.json.JsonMapper;
@@ -274,9 +275,6 @@ public final class SearchIndexDefinitions {
      * @return The analyzer name
      */
     public static String analyzerFor(String language) {
-        return switch (language) {
-            case "simple", "none" -> "standard";
-            default -> language;
-        };
+        return DocumentSearchAnalyzers.analyzerFor(language);
     }
 }

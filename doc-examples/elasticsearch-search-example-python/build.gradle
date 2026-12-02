@@ -5,7 +5,6 @@ plugins {
 dependencies {
     // The Python compiler takes the compile classpath as its annotation processor path
     implementation projects.micronautDataDocumentProcessor
-    implementation projects.micronautDataSearchDocument
     implementation projects.micronautDataSearchElasticsearch
     implementation mnSerde.micronaut.serde.jackson
 

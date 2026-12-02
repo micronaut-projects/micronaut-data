@@ -54,11 +54,9 @@ For SQL databases (JDBC, R2DBC, JPA and Hibernate Reactive) add `micronaut-data-
 
 dependency:io.micronaut.data:micronaut-data-processor[scope="annotationProcessor"]
 
-For document databases (<<mongo, MongoDB>> and <<azureCosmos, Azure Cosmos>>) add `micronaut-data-document-processor` instead:
+For document databases (<<mongo, MongoDB>>, <<azureCosmos, Azure Cosmos>>, and <<searchDocumentStores, Elasticsearch and OpenSearch>>) add `micronaut-data-document-processor` instead:
 
 dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotationProcessor"]
-
-Elasticsearch and OpenSearch use `micronaut-data-document-processor` together with `micronaut-data-search-document`, see the <<searchDocumentQuickStart, quick start>>.
 
 NOTE: For Kotlin, add the processor in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope]. For Groovy, add it in `compileOnly` scope.
 

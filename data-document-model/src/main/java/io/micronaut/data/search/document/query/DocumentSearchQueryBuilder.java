@@ -54,7 +54,6 @@ import io.micronaut.data.model.search.TextMatchOptions;
 import io.micronaut.data.model.search.UnsupportedSearchFeatureException;
 import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.search.document.convert.SimpleQueryStringConverter;
-import io.micronaut.data.search.document.init.SearchIndexDefinitions;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Nulls;
 import jakarta.persistence.criteria.Order;
@@ -926,7 +925,7 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
             }
             if (options.language() != null) {
                 // the query is analysed with the language's analyzer instead of each field's
-                simpleQueryString.put("analyzer", SearchIndexDefinitions.analyzerFor(options.language()));
+                simpleQueryString.put("analyzer", DocumentSearchAnalyzers.analyzerFor(options.language()));
             }
             // the native syntax is the full query_string grammar, the portable one the safe simple_query_string
             result = Map.of(mode == MatchMode.NATIVE ? "query_string" : "simple_query_string", simpleQueryString);

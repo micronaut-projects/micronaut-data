@@ -8,6 +8,7 @@ dependencies {
     annotationProcessor libs.micronaut.docs
 
     api projects.micronautDataModel
+    api projects.micronautDataDocumentModel
     api projects.micronautDataRuntime
     api mn.micronaut.json.core
     api mn.reactor

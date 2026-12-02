@@ -156,7 +156,7 @@ final class PainlessScripts {
     }
 
     private static String doc(String field) {
-        return "doc['" + field + "']";
+        return "doc['" + field.replace("\\", "\\\\").replace("'", "\\'") + "']";
     }
 
     private static String docValue(String field) {

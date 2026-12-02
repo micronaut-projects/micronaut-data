@@ -18,7 +18,6 @@ micronaut {
 
 dependencies {
     annotationProcessor projects.micronautDataDocumentProcessor
-    annotationProcessor projects.micronautDataSearchDocument
     implementation projects.micronautDataSearchElasticsearch
     implementation mnSerde.micronaut.serde.jackson
     runtimeOnly mnLogging.logback.classic

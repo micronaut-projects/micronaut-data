@@ -17,7 +17,6 @@ micronaut {
 
 dependencies {
     kapt projects.micronautDataDocumentProcessor
-    kapt projects.micronautDataSearchDocument
 
     implementation projects.micronautDataSearchElasticsearch
     implementation mnSerde.micronaut.serde.jackson
