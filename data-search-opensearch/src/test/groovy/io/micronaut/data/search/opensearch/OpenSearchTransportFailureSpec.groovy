@@ -167,6 +167,16 @@ class OpenSearchTransportFailureSpec extends Specification {
         e.cause.is(failure)
     }
 
+    void "malformed JSON in async count or deleteByQuery fails the CompletionStage rather than throwing synchronously"() {
+        when:
+        def countStage = asyncTransport.count("books", "{invalid")
+        def deleteStage = asyncTransport.deleteByQuery("books", "{invalid", NONE)
+
+        then:
+        countStage.toCompletableFuture().isCompletedExceptionally()
+        deleteStage.toCompletableFuture().isCompletedExceptionally()
+    }
+
     /**
      * A client transport failing every request with the configured exception.
      */

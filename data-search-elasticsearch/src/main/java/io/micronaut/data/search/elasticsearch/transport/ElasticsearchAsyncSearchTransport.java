@@ -47,8 +47,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Supplier;
 
 /**
  * The non-blocking {@link AsyncSearchTransport} over the {@link ElasticsearchAsyncClient}, which
@@ -75,7 +77,7 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
 
     @Override
     public CompletionStage<SearchTransport.SearchHits> search(String index, String body) {
-        return client.search(s -> s.index(index).withJson(new StringReader(body)), Map.class).thenApply(ElasticsearchAsyncSearchTransport::toHits);
+        return call(() -> client.search(s -> s.index(index).withJson(new StringReader(body)), Map.class)).thenApply(ElasticsearchAsyncSearchTransport::toHits);
     }
 
     static SearchTransport.SearchHits toHits(SearchResponse<Map> response) {
@@ -90,7 +92,7 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
 
     @Override
     public CompletionStage<Long> count(String index, String body) {
-        return client.count(c -> c.index(index).withJson(new StringReader(body))).thenApply(response -> response.count());
+        return call(() -> client.count(c -> c.index(index).withJson(new StringReader(body)))).thenApply(response -> response.count());
     }
 
     @Override
@@ -347,8 +349,16 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
 
     @Override
     public CompletionStage<Long> deleteByQuery(String index, String body, DocumentSearchConfiguration.Refresh refresh) {
-        return client.deleteByQuery(d -> d.index(index).withJson(new StringReader(body)).refresh(refresh != DocumentSearchConfiguration.Refresh.NONE))
+        return call(() -> client.deleteByQuery(d -> d.index(index).withJson(new StringReader(body)).refresh(refresh != DocumentSearchConfiguration.Refresh.NONE)))
             .thenApply(ElasticsearchAsyncSearchTransport::deletedByQuery);
+    }
+
+    private static <T> CompletionStage<T> call(Supplier<CompletionStage<T>> request) {
+        try {
+            return request.get();
+        } catch (RuntimeException e) {
+            return CompletableFuture.failedStage(e);
+        }
     }
 
     /**

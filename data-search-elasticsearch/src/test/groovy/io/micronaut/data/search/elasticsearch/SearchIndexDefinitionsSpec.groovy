@@ -20,7 +20,7 @@ class SearchIndexDefinitionsSpec extends Specification {
         // the keyword sub-field the derived equality, range and sort queries address is kept
         mappedFields(body).title == [type: "text", analyzer: "folded", fielddata: true, fields: [keyword: [type: "keyword", ignore_above: 8191]]]
         body.contains('"isbn":{"type":"keyword","ignore_above":64}')
-        body.contains('"id":{"type":"keyword"}')
+        body.contains('"id":{"type":"keyword","ignore_above":8191}')
     }
 
     void "an autocomplete field keeps the keyword sub-field that exact matches and sorts use"() {
@@ -29,7 +29,7 @@ class SearchIndexDefinitionsSpec extends Specification {
 
         then:
         body.contains('"name":{"type":"search_as_you_type","analyzer":"standard","fields":{"keyword":{')
-        body.contains('"cuisine":{"type":"keyword"}')
+        body.contains('"cuisine":{"type":"keyword","ignore_above":8191}')
     }
 
     void "a declared mapping of an analysed field gets the keyword sub-field unless it declares one"() {
@@ -80,6 +80,7 @@ class SearchIndexDefinitionsSpec extends Specification {
         fields.code == [type: "text", analyzer: "english", fields: [keyword: [type: "keyword", ignore_above: 8191]]]
         io.micronaut.data.search.document.query.DocumentSearchQueryBuilder.isAnalysed(entity.getPropertyByName("title"))
         io.micronaut.data.search.document.query.DocumentSearchQueryBuilder.isAnalysed(entity.getPropertyByName("code"))
+        fields.tags == [type: "keyword", ignore_above: 8191]
     }
 
     @io.micronaut.data.annotation.MappedEntity
@@ -93,5 +94,6 @@ class SearchIndexDefinitionsSpec extends Specification {
         @io.micronaut.data.annotation.search.SearchField(type = io.micronaut.data.annotation.search.SearchFieldType.TEXT)
         @io.micronaut.data.annotation.search.SearchField(type = io.micronaut.data.annotation.search.SearchFieldType.KEYWORD)
         String code
+        String[] tags
     }
 }

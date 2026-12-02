@@ -33,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Renders the portable search string grammar as MongoDB Search ({@code $search}) operators:
@@ -56,6 +57,7 @@ public final class MongoSearchOperators {
     private static final String PATH = "path";
     private static final String QUERY = "query";
     private static final int MAX_EDITS = 2;
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     private MongoSearchOperators() {
     }
@@ -114,16 +116,24 @@ public final class MongoSearchOperators {
         List<BsonValue> perPath = new ArrayList<>(paths.size());
         for (String path : paths) {
             BsonDocument options = new BsonDocument("defaultPath", new BsonString(path)).append(QUERY, new BsonString(query));
-            appendBoost(options, boosts.getOrDefault(path, 1));
+            appendBoost(options, validateBoost(boosts.getOrDefault(path, 1d)));
             perPath.add(new BsonDocument("queryString", options));
         }
         return joinGroups(perPath, paths);
     }
 
-    private static void appendBoost(BsonDocument options, Number boost) {
-        if (boost.doubleValue() != 1d) {
-            options.append("score", new BsonDocument("boost", new BsonDocument("value", new BsonDouble(boost.doubleValue()))));
+    private static void appendBoost(BsonDocument options, double boost) {
+        if (boost != 1d) {
+            options.append("score", new BsonDocument("boost", new BsonDocument("value", new BsonDouble(boost))));
         }
+    }
+
+    private static double validateBoost(Number boost) {
+        double value = boost.doubleValue();
+        if (!Double.isFinite(value) || value <= 0d) {
+            throw new IllegalArgumentException("Search field boost must be positive and finite, got: " + boost);
+        }
+        return value;
     }
 
     /** One group stands alone; several are alternatives in a compound {@code should}. */
@@ -179,30 +189,35 @@ public final class MongoSearchOperators {
      * Renders one term over the paths, one operator per boost so each can carry its score.
      */
     private static BsonDocument termOperator(SearchTerm term, MatchMode mode, List<String> paths, Map<String, Number> boosts, int maxEdits) {
-        Map<Number, List<String>> pathsByBoost = new LinkedHashMap<>();
+        Map<Double, List<String>> pathsByBoost = new LinkedHashMap<>();
         for (String path : paths) {
-            pathsByBoost.computeIfAbsent(boosts.getOrDefault(path, 1), k -> new ArrayList<>()).add(path);
+            double boost = validateBoost(boosts.getOrDefault(path, 1d));
+            pathsByBoost.computeIfAbsent(boost, k -> new ArrayList<>()).add(path);
         }
         if (pathsByBoost.size() == 1) {
-            Map.Entry<Number, List<String>> only = pathsByBoost.entrySet().iterator().next();
+            Map.Entry<Double, List<String>> only = pathsByBoost.entrySet().iterator().next();
             return operator(term, mode, only.getValue(), only.getKey(), maxEdits);
         }
         BsonArray should = new BsonArray();
-        for (Map.Entry<Number, List<String>> entry : pathsByBoost.entrySet()) {
+        for (Map.Entry<Double, List<String>> entry : pathsByBoost.entrySet()) {
             should.add(operator(term, mode, entry.getValue(), entry.getKey(), maxEdits));
         }
         return new BsonDocument(COMPOUND, new BsonDocument(SHOULD, should).append(MINIMUM_SHOULD_MATCH, new BsonInt32(1)));
     }
 
-    private static BsonDocument operator(SearchTerm term, MatchMode mode, List<String> paths, Number boost, int maxEdits) {
+    private static BsonDocument operator(SearchTerm term, MatchMode mode, List<String> paths, double boost, int maxEdits) {
         BsonValue path = paths.size() == 1 ? new BsonString(paths.get(0)) : new BsonArray(paths.stream().map(p -> (BsonValue) new BsonString(p)).toList());
         BsonDocument options = new BsonDocument();
         String name;
         if (term.phrase() && mode == MatchMode.PREFIX) {
             // a phrase being typed, "micronaut da, matches every one of its words as a prefix: the words are
             // kept, not their order, as MongoDB Search has no prefix phrase
+            String trimmed = term.text().trim();
+            if (trimmed.isEmpty()) {
+                return matchNothing(paths);
+            }
             BsonArray words = new BsonArray();
-            for (String word : term.text().split(" ")) {
+            for (String word : WHITESPACE.split(trimmed)) {
                 words.add(operator(new SearchTerm(word, false, false), mode, paths, boost, maxEdits));
             }
             return new BsonDocument(COMPOUND, new BsonDocument(MUST, words));

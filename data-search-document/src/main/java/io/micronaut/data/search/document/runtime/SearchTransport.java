@@ -443,6 +443,25 @@ public interface SearchTransport {
         public BulkDocument(@Nullable String id, Map<String, Object> source) {
             this(id, source, null);
         }
+
+        /**
+         * @param id The document id, or {@code null}
+         * @param source The document
+         * @return A create-only bulk document
+         */
+        public static BulkDocument create(@Nullable String id, Map<String, Object> source) {
+            return new BulkDocument(id, source, null, true);
+        }
+
+        /**
+         * @param id The document id, or {@code null}
+         * @param source The document
+         * @param version The external version, or {@code null}
+         * @return An indexed bulk document
+         */
+        public static BulkDocument index(@Nullable String id, Map<String, Object> source, @Nullable Long version) {
+            return new BulkDocument(id, source, version, false);
+        }
     }
 
     /**

@@ -78,4 +78,14 @@ class BatchWriteSpec extends Specification {
         transport.lastBody().contains('"track_total_hits":false')
         !uncounted.hasTotalSize()
     }
+
+    void "BulkDocument factory methods set the create flag explicitly"() {
+        given:
+        def created = io.micronaut.data.search.document.runtime.SearchTransport.BulkDocument.create("1", [title: "A"])
+        def indexed = io.micronaut.data.search.document.runtime.SearchTransport.BulkDocument.index("1", [title: "A"], null)
+
+        expect:
+        created.create()
+        !indexed.create()
+    }
 }

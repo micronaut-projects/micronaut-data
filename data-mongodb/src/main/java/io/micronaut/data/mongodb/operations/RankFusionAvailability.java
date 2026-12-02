@@ -58,13 +58,14 @@ final class RankFusionAvailability {
      * @return Whether the server lacks the stage, so the search is fused in memory instead
      */
     boolean onFailure(Throwable failure) {
-        if (!isUnknownRankFusion(failure)) {
+        MongoCommandException commandException = findCommandException(failure);
+        if (commandException == null || !isUnknownRankFusion(commandException)) {
             return false;
         }
         if (unavailable.compareAndSet(false, true) && LOG.isWarnEnabled()) {
             LOG.warn("The MongoDB server rejected the {} stage ({}); hybrid searches are fused in memory from now on. "
                 + "Native fusion needs MongoDB 8.1 or later at feature compatibility version 8.1 or later.",
-                STAGE, ((MongoCommandException) failure).getErrorMessage());
+                STAGE, commandException.getErrorMessage());
         }
         return true;
     }
@@ -74,11 +75,28 @@ final class RankFusionAvailability {
      * @return Whether the server does not know or does not allow the stage
      */
     static boolean isUnknownRankFusion(Throwable failure) {
-        if (!(failure instanceof MongoCommandException commandException)) {
+        MongoCommandException commandException = findCommandException(failure);
+        if (commandException == null) {
             return false;
         }
         int code = commandException.getErrorCode();
         return (code == UNRECOGNIZED_STAGE || code == QUERY_FEATURE_NOT_ALLOWED)
             && String.valueOf(commandException.getErrorMessage()).contains(STAGE);
+    }
+
+    @org.jspecify.annotations.Nullable
+    static MongoCommandException findCommandException(@org.jspecify.annotations.Nullable Throwable failure) {
+        Throwable current = failure;
+        int depth = 0;
+        while (current != null && depth++ < 32) {
+            if (current instanceof MongoCommandException commandException) {
+                return commandException;
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return null;
     }
 }

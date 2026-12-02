@@ -28,6 +28,7 @@ import jakarta.persistence.criteria.Expression;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -55,8 +56,8 @@ final class MongoSearchStages {
      * so the distance {@code 1 - cosine} is {@code 2 - 2 * score}, the measure the other stores return.
      */
     static final Map<String, Object> VECTOR_DISTANCE = Map.of("$subtract", List.of(2, Map.of("$multiply", List.of(2, Map.of(META, "vectorSearchScore")))));
-    // euclidean: score = 1 / (1 + distance), so distance = 1 / score - 1
-    static final Map<String, Object> EUCLIDEAN_DISTANCE = Map.of("$subtract", List.of(Map.of("$divide", List.of(1, Map.of(META, "vectorSearchScore"))), 1));
+    // euclidean: score = 1 / (1 + distance), so distance = 1 / score - 1; guard zero/negative score
+    static final Map<String, Object> EUCLIDEAN_DISTANCE = Map.of("$cond", euclideanGuard());
     /**
      * The reciprocal rank fusion score of a {@code $rankFusion} hit.
      */
@@ -82,6 +83,14 @@ final class MongoSearchStages {
     private static final String VALUE = "$$value";
 
     private MongoSearchStages() {
+    }
+
+    private static Map<String, Object> euclideanGuard() {
+        Map<String, Object> cond = new LinkedHashMap<>(3);
+        cond.put("if", Map.of("$gt", List.of(Map.of(META, "vectorSearchScore"), 0)));
+        cond.put("then", Map.of("$subtract", List.of(Map.of("$divide", List.of(1, Map.of(META, "vectorSearchScore"))), 1)));
+        cond.put("else", Double.MAX_VALUE);
+        return Collections.unmodifiableMap(cond);
     }
 
     /**

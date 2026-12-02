@@ -100,7 +100,12 @@ public final class MongoReactiveCollectionsCreator extends AbstractMongoCollecti
                 @Override
                 public Set<String> listSearchIndexNames(MongoDatabase database, String collection) {
                     Set<String> names = Flux.from(database.getCollection(collection).listSearchIndexes())
-                        .map(index -> index.getString("name"))
+                        .<String>handle((index, sink) -> {
+                            String name = index.getString("name");
+                            if (name != null) {
+                                sink.next(name);
+                            }
+                        })
                         .collect(Collectors.toSet())
                         .block();
                     return names == null ? Set.of() : names;

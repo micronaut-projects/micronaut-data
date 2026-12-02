@@ -66,6 +66,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.lang.reflect.Array;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -647,10 +649,62 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         if (ReflectionUtils.getWrapperType(property.getType()).isInstance(raw) && !(raw instanceof Map) && !(raw instanceof Iterable)) {
             return raw;
         }
+        if (raw instanceof Number number) {
+            Object converted = convertNumber(number, property.getType());
+            if (converted != null) {
+                return converted;
+            }
+        }
         if (Vector.class.isAssignableFrom(property.getType()) && raw instanceof Collection<?> numbers) {
             return vectorOf((Collection<? extends Number>) numbers, property.getType());
         }
         return jsonMapper.readValue(jsonMapper.writeValueAsBytes(raw), property.getArgument());
+    }
+
+    private static @Nullable Object convertNumber(Number number, Class<?> targetType) {
+        Class<?> type = ReflectionUtils.getWrapperType(targetType);
+        if (type == Long.class) {
+            return number.longValue();
+        }
+        if (type == Integer.class) {
+            return number.intValue();
+        }
+        if (type == Double.class) {
+            return number.doubleValue();
+        }
+        if (type == Float.class) {
+            return number.floatValue();
+        }
+        if (type == Short.class) {
+            return number.shortValue();
+        }
+        if (type == Byte.class) {
+            return number.byteValue();
+        }
+        if (type == BigDecimal.class) {
+            if (number instanceof BigDecimal bd) {
+                return bd;
+            }
+            if (number instanceof BigInteger bi) {
+                return new BigDecimal(bi);
+            }
+            if (number instanceof Long || number instanceof Integer || number instanceof Short || number instanceof Byte) {
+                return BigDecimal.valueOf(number.longValue());
+            }
+            return BigDecimal.valueOf(number.doubleValue());
+        }
+        if (type == BigInteger.class) {
+            if (number instanceof BigInteger bi) {
+                return bi;
+            }
+            if (number instanceof Long || number instanceof Integer || number instanceof Short || number instanceof Byte) {
+                return BigInteger.valueOf(number.longValue());
+            }
+            if (number instanceof BigDecimal bd) {
+                return bd.toBigInteger();
+            }
+        }
+        return null;
     }
 
     /** The value a primitive constructor argument gets when the document has none, as Java initialises a field. */

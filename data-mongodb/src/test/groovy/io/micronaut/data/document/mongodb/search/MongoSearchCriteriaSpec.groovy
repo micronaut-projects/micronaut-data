@@ -46,4 +46,17 @@ class MongoSearchCriteriaSpec extends Specification {
                 { search, root -> cb.or(search, cb.equal(root.get("author"), "Jane")) }
         ]
     }
+
+    void "a non-@SearchField property is rejected when @MongoSearchIndex has dynamic = false"() {
+        when:
+        PersistentEntityCriteriaQuery<Object> query = cb.createQuery()
+        def root = query.from(AtlasBook)
+        def parameter = cb.parameter(String, null, "Jane")
+        query.where(cb.textMatch([root.get("author")], parameter, MatchMode.ANY))
+        query.build(AnnotationMetadata.EMPTY_METADATA, new MongoQueryBuilder())
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains("dynamic = false")
+    }
 }

@@ -659,11 +659,11 @@ class DocumentSearchOperationsSpec extends Specification {
         def mapping = transport.createdIndexes["test_recipes"]
 
         then:
-        mapping.contains('"cuisine":{"type":"keyword"}')
+        mapping.contains('"cuisine":{"type":"keyword","ignore_above":8191}')
         mapping.contains('"name":{"type":"search_as_you_type","analyzer":"standard","fields":{"keyword":{')
         mapping.contains('"steps":{"type":"text","analyzer":"whitespace"')
         mapping.contains('"ignore_above":8191')
-        mapping.contains('"reference":{"type":"keyword"}')
+        mapping.contains('"reference":{"type":"keyword","ignore_above":8191}')
     }
 
     void "paged queries without a predicate match every document"() {

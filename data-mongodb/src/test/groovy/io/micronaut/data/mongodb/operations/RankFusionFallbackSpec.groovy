@@ -6,6 +6,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.mongodb.MongoCommandException
 import com.mongodb.ServerAddress
+import io.micronaut.data.exceptions.DataAccessException
 import org.bson.BsonDocument
 import org.bson.BsonInt32
 import org.bson.BsonString
@@ -63,5 +64,29 @@ class RankFusionFallbackSpec extends Specification {
 
         cleanup:
         logger.detachAppender(appender)
+    }
+
+    void "wrapped command exceptions are inspected along the cause chain and error 263 becomes DataAccessException"() {
+        given:
+        def wrappedUnknown = new RuntimeException("wrapper", commandError(40324, "Unrecognized pipeline stage name: '\$rankFusion'"))
+        def wrappedTxError = new RuntimeException("wrapper", commandError(263, "Cannot run \$search in transaction"))
+
+        expect:
+        RankFusionAvailability.isUnknownRankFusion(wrappedUnknown)
+        new RankFusionAvailability().onFailure(wrappedUnknown)
+
+        when:
+        def translated = AbstractMongoRepositoryOperations.wrapSearchException(wrappedTxError)
+
+        then:
+        translated instanceof DataAccessException
+        translated.message.contains("multi-document transaction (error 263)")
+
+        when:
+        AbstractMongoRepositoryOperations.checkSearchTransaction(true, [BsonDocument.parse('{$search:{index:"default"}}')])
+
+        then:
+        def txEx = thrown(DataAccessException)
+        txEx.message.contains("\$search aggregations cannot run inside a multi-document transaction")
     }
 }

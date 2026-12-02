@@ -181,13 +181,17 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
     public <T, R> R findOne(PreparedQuery<T, R> preparedQuery) {
         return withClientSession(clientSession -> {
             MongoPreparedQuery<T, R> mongoPreparedQuery = getMongoPreparedQuery(preparedQuery);
-            if (mongoPreparedQuery.isCount()) {
-                return getCount(clientSession, mongoPreparedQuery);
-            }
-            if (mongoPreparedQuery.isAggregate()) {
-                return findOneAggregated(clientSession, mongoPreparedQuery);
-            } else {
-                return findOneFiltered(clientSession, mongoPreparedQuery);
+            try {
+                if (mongoPreparedQuery.isCount()) {
+                    return getCount(clientSession, mongoPreparedQuery);
+                }
+                if (mongoPreparedQuery.isAggregate()) {
+                    return findOneAggregated(clientSession, mongoPreparedQuery);
+                } else {
+                    return findOneFiltered(clientSession, mongoPreparedQuery);
+                }
+            } catch (RuntimeException e) {
+                throw wrapSearchException(e);
             }
         });
     }
@@ -229,6 +233,8 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
             if (mongoPreparedQuery.isAggregate()) {
                 try (MongoCursor<BsonDocument> iterator = aggregate(clientSession, mongoPreparedQuery, BsonDocument.class).iterator()) {
                     return iterator.hasNext();
+                } catch (RuntimeException e) {
+                    throw wrapSearchException(e);
                 }
             } else {
                 try (MongoCursor<Boolean> iterator = find(clientSession, mongoPreparedQuery).limit(1).iterator()) {
@@ -268,7 +274,13 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
 
     @Override
     public <T, R> Iterable<R> findAll(PreparedQuery<T, R> preparedQuery) {
-        return withClientSession(clientSession -> findAll(clientSession, getMongoPreparedQuery(preparedQuery), false));
+        return withClientSession(clientSession -> {
+            try {
+                return findAll(clientSession, getMongoPreparedQuery(preparedQuery), false);
+            } catch (RuntimeException e) {
+                throw wrapSearchException(e);
+            }
+        });
     }
 
     @Override
@@ -280,12 +292,23 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
     public <T, R> Stream<R> findStream(PreparedQuery<T, R> preparedQuery) {
         Optional<ConnectionStatus<ClientSession>> connectionStatus = connectionOperations.findConnectionStatus();
         if (connectionStatus.isEmpty()) {
-            return withClientSession(clientSession -> CollectionUtils.iterableToList(
-                findAll(clientSession, getMongoPreparedQuery(preparedQuery), false)
-            ).stream());
+            return withClientSession(clientSession -> {
+                try {
+                    return CollectionUtils.iterableToList(
+                        findAll(clientSession, getMongoPreparedQuery(preparedQuery), false)
+                    ).stream();
+                } catch (RuntimeException e) {
+                    throw wrapSearchException(e);
+                }
+            });
         }
-        MongoIterable<R> iterable = (MongoIterable<R>) findAll(connectionStatus.get().getConnection(), getMongoPreparedQuery(preparedQuery), true);
-        MongoCursor<R> iterator = iterable.iterator();
+        MongoCursor<R> iterator;
+        try {
+            MongoIterable<R> iterable = (MongoIterable<R>) findAll(connectionStatus.get().getConnection(), getMongoPreparedQuery(preparedQuery), true);
+            iterator = iterable.iterator();
+        } catch (RuntimeException e) {
+            throw wrapSearchException(e);
+        }
         Spliterators.AbstractSpliterator<R> spliterator = new Spliterators.AbstractSpliterator<>(Long.MAX_VALUE,
                 Spliterator.ORDERED | Spliterator.IMMUTABLE) {
             @Override
@@ -582,6 +605,7 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
         MongoDatabase database = getDatabase(preparedQuery);
         MongoCollection<MR> collection = getCollection(database, preparedQuery.getPersistentEntity(), resultType);
         MongoAggregation aggregation = preparedQuery.getAggregation();
+        checkSearchTransaction(clientSession.hasActiveTransaction(), aggregation.getPipeline());
         if (QUERY_LOG.isDebugEnabled()) {
             logAggregate(aggregation);
         }

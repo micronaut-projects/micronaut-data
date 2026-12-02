@@ -37,6 +37,7 @@ import io.micronaut.data.search.document.runtime.SearchTransport;
 import io.micronaut.data.model.vector.Vector;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,9 +59,18 @@ public final class SearchIndexDefinitions {
     private static final String TYPE = "type";
     // the longest value in characters whose UTF-8 bytes always fit the 32766-byte limit of a keyword term
     private static final int KEYWORD_IGNORE_ABOVE = 8191;
-    private static final Map<String, Object> KEYWORD_SUB_FIELD = Map.of(KEYWORD, Map.of(TYPE, KEYWORD, "ignore_above", KEYWORD_IGNORE_ABOVE));
+    private static final JsonMapper JSON_MAPPER = JsonMapper.createDefault();
+    private static final Map<String, Object> KEYWORD_MAPPING = keywordMapping();
+    private static final Map<String, Object> KEYWORD_SUB_FIELD = Map.of(KEYWORD, KEYWORD_MAPPING);
 
     private SearchIndexDefinitions() {
+    }
+
+    private static Map<String, Object> keywordMapping() {
+        Map<String, Object> mapping = new LinkedHashMap<>(2);
+        mapping.put(TYPE, KEYWORD);
+        mapping.put("ignore_above", KEYWORD_IGNORE_ABOVE);
+        return Collections.unmodifiableMap(mapping);
     }
 
     /**
@@ -180,7 +190,7 @@ public final class SearchIndexDefinitions {
 
     private static Map<String, Object> readJson(String json, String what) {
         try {
-            Map<String, Object> map = JsonMapper.createDefault().readValue(json, Argument.mapOf(String.class, Object.class));
+            Map<String, Object> map = JSON_MAPPER.readValue(json, Argument.mapOf(String.class, Object.class));
             return map == null ? Map.of() : map;
         } catch (IOException e) {
             throw new IllegalStateException("Cannot parse the " + what + ": " + e.getMessage(), e);
@@ -225,7 +235,7 @@ public final class SearchIndexDefinitions {
         boolean hasText = types.contains(SearchFieldType.TEXT) || types.isEmpty();
         boolean hasAutocomplete = types.contains(SearchFieldType.AUTOCOMPLETE);
         if (!hasText && !hasAutocomplete) {
-            return Map.of(TYPE, KEYWORD);
+            return KEYWORD_MAPPING;
         }
         Map<String, Object> field = new LinkedHashMap<>();
         field.put(TYPE, hasText ? "text" : "search_as_you_type");
@@ -260,12 +270,12 @@ public final class SearchIndexDefinitions {
             }
             return nested.isEmpty() ? null : Map.of("properties", nested);
         }
-        return !(property instanceof Association) && isKeyword(property) ? Map.of(TYPE, KEYWORD) : null;
+        return !(property instanceof Association) && isKeyword(property) ? KEYWORD_MAPPING : null;
     }
 
     private static boolean isKeyword(PersistentProperty property) {
         DataType dataType = property.getDataType();
-        return dataType == DataType.STRING || dataType == DataType.UUID || dataType == DataType.CHARACTER || property.isEnum();
+        return dataType == DataType.STRING || dataType == DataType.STRING_ARRAY || dataType == DataType.UUID || dataType == DataType.CHARACTER || property.isEnum();
     }
 
     /**

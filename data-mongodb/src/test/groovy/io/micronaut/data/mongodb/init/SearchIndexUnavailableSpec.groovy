@@ -164,4 +164,32 @@ class SearchIndexUnavailableSpec extends Specification {
         1 * operations.findSearchIndex("db", "vector_only_item", "vector") >> null
         1 * operations.createVectorIndex("db", "vector_only_item", new AbstractMongoCollectionsCreator.VectorIndexDefinition("vector", "dotProduct", [embedding: 4]))
     }
+
+    void "search and vector index names on the same entity cannot collide"() {
+        given:
+        def creator = new AbstractMongoCollectionsCreator<Object>()
+        def operations = Mock(AbstractMongoCollectionsCreator.DatabaseOperations)
+        def entity = new RuntimePersistentEntity(CollidingIndexItem)
+
+        when:
+        creator.createIndexes(operations, "db", "colliding", entity)
+
+        then:
+        def e = thrown(IllegalStateException)
+        e.message.contains("must have different names")
+        0 * operations.createSearchIndex(*_)
+        0 * operations.createVectorIndex(*_)
+    }
+
+    @io.micronaut.data.annotation.MappedEntity
+    @io.micronaut.data.annotation.search.Searchable
+    @io.micronaut.data.mongodb.annotation.MongoSearchIndex(name = "shared", vectorIndex = "shared")
+    static class CollidingIndexItem {
+        @io.micronaut.data.annotation.Id
+        String id
+        @io.micronaut.data.annotation.search.SearchField
+        String title
+        @jakarta.persistence.Column(length = 4)
+        io.micronaut.data.model.vector.FloatVector embedding
+    }
 }

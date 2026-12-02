@@ -22,4 +22,6 @@ public interface StubBookRepository extends ReactorBookSearchRepository {
 
     @Query("{\"query\": {\"match\": {\"title\": \":title\"}}}")
     Mono<Long> rawCount(String title);
+
+    Mono<Integer> countByTitle(String title);
 }

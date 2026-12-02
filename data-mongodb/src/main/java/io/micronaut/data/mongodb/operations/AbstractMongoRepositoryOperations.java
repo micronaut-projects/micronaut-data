@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.mongodb.operations;
 
+import com.mongodb.MongoCommandException;
 import com.mongodb.bulk.BulkWriteResult;
 import com.mongodb.client.model.Collation;
 import com.mongodb.client.model.DeleteOptions;
@@ -34,6 +35,7 @@ import io.micronaut.data.annotation.Embeddable;
 import io.micronaut.data.annotation.Id;
 import io.micronaut.data.annotation.Projection;
 import io.micronaut.data.document.mongo.MongoAnnotations;
+import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.intercept.annotation.DataMethod;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.Embedded;
@@ -81,6 +83,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -99,6 +102,8 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
     protected static final Logger QUERY_LOG = DataSettings.QUERY_LOG;
 
     private static final Logger LOG = LoggerFactory.getLogger(AbstractMongoRepositoryOperations.class);
+    private static final int SEARCH_STAGE_IN_TRANSACTION_CODE = 263;
+    private static final Set<String> TRANSACTION_FORBIDDEN_STAGES = Set.of("$search", "$vectorSearch", "$rankFusion");
 
     protected final MongoCollectionNameProvider collectionNameProvider;
     protected final MongoDatabaseNameProvider databaseNameProvider;
@@ -156,6 +161,30 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
     @Override
     public boolean nativeHybridSearchUnavailable(Throwable failure) {
         return rankFusion.onFailure(failure);
+    }
+
+    static void checkSearchTransaction(boolean hasActiveTransaction, List<? extends Bson> pipeline) {
+        if (!hasActiveTransaction || pipeline.isEmpty()) {
+            return;
+        }
+        BsonDocument firstStage = pipeline.get(0).toBsonDocument();
+        for (String stage : TRANSACTION_FORBIDDEN_STAGES) {
+            if (firstStage.containsKey(stage)) {
+                throw new DataAccessException("MongoDB " + stage
+                    + " aggregations cannot run inside a multi-document transaction; run the query outside @Transactional or in a non-transactional session.");
+            }
+        }
+    }
+
+    static RuntimeException wrapSearchException(Throwable failure) {
+        MongoCommandException commandException = RankFusionAvailability.findCommandException(failure);
+        if (commandException != null && commandException.getErrorCode() == SEARCH_STAGE_IN_TRANSACTION_CODE) {
+            return new DataAccessException("MongoDB $search, $vectorSearch, and $rankFusion aggregations cannot run inside a multi-document transaction (error 263): "
+                + commandException.getErrorMessage(), failure);
+        }
+        return failure instanceof RuntimeException runtimeException
+            ? runtimeException
+            : new DataAccessException(failure.getMessage() == null ? "MongoDB search failed" : failure.getMessage(), failure);
     }
 
     protected final ReplaceOptions getReplaceOptions(AnnotationMetadata annotationMetadata) {

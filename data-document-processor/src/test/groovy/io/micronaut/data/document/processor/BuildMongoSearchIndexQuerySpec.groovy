@@ -125,7 +125,7 @@ ${methods}
         def repository = articleRepository("""
     SearchResults<Article> searchByEmbeddingNear(io.micronaut.data.model.vector.Vector vector, Score maxDistance);
 """, 'name = "articles_search", similarity = MongoSearchIndex.Similarity.EUCLIDEAN')
-        def distance = '{$subtract:[{$divide:[1,{$meta:\'vectorSearchScore\'}]},1]}'
+        def distance = '{$cond:{if:{$gt:[{$meta:\'vectorSearchScore\'},0]},then:{$subtract:[{$divide:[1,{$meta:\'vectorSearchScore\'}]},1]},else:' + Double.MAX_VALUE + '}}'
 
         expect:
         TestUtils.getQuery(repository.getRequiredMethod("searchByEmbeddingNear", io.micronaut.data.model.vector.Vector, io.micronaut.data.model.vector.search.Score)).startsWith(

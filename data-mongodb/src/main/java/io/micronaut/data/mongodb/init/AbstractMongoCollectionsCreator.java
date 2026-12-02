@@ -173,6 +173,11 @@ public class AbstractMongoCollectionsCreator<Dtbs> {
      */
     private void createIndexes(DatabaseOperations<Dtbs> databaseOperations, Dtbs database, String collection, PersistentEntity entity) {
         SearchIndexDefinition searchIndex = searchIndexDefinition(entity);
+        VectorIndexDefinition vectorIndex = vectorIndexDefinition(entity);
+        if (searchIndex != null && vectorIndex != null && searchIndex.name().equals(vectorIndex.name())) {
+            throw new IllegalStateException("Search index and vector index on entity [" + entity.getName()
+                + "] must have different names, but both use [" + searchIndex.name() + "]");
+        }
         if (searchIndex != null) {
             createSearchIndex(databaseOperations, database, collection, searchIndex);
         } else {
@@ -181,7 +186,6 @@ public class AbstractMongoCollectionsCreator<Dtbs> {
                 ensureTextIndex(databaseOperations, database, collection, textIndex);
             }
         }
-        VectorIndexDefinition vectorIndex = vectorIndexDefinition(entity);
         if (vectorIndex != null) {
             createVectorIndex(databaseOperations, database, collection, vectorIndex);
         }

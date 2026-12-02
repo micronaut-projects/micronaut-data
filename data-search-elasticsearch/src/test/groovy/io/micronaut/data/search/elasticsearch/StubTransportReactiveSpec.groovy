@@ -591,6 +591,7 @@ class StubTransportReactiveSpec extends Specification {
         repository.search(SearchQuery.of("kotlin")).block().results()*.entity()*.title == ["Programming Kotlin"]
         repository.search(SearchQuery.of("kotlin"), Pageable.from(0, 5)).block().totalHits() == 1
         repository.countHits("kotlin").block() == 1L
+        repository.countByTitle("Programming Kotlin").block() == Integer.valueOf(1)
         context.getBean(StubAsyncBookRepository).search(SearchQuery.of("kotlin")).get().results().size() == 1
         context.getBean(StubAsyncBookRepository).countHits("kotlin").get() == 1L
 
@@ -600,6 +601,12 @@ class StubTransportReactiveSpec extends Specification {
 
         then:
         repository.findById(saved.id).block().title == "Programming Scala"
+
+        when: "a hit holds a numeric property as a Long instead of Integer"
+        context.getBean(StubSearchTransport).docs("book").values().each { it.pages = 460L }
+
+        then:
+        repository.findById(saved.id).block().pages == 460
 
         when:
         repository.delete(saved).block()

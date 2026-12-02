@@ -1852,10 +1852,23 @@ public final class MongoQueryBuilder implements QueryBuilder {
                 // the $search stage runs ahead of the $match, so it can neither be an alternative nor be negated
                 throw new UnsupportedOperationException("MongoDB $search cannot be combined with OR or negated, as the $search stage filters every document before the other conditions.");
             }
+            boolean dynamic = queryState.getEntity().getAnnotationMetadata().booleanValue(MongoAnnotations.SEARCH_INDEX, "dynamic").orElse(false);
             List<String> paths = new ArrayList<>(fields.size());
             Map<String, Object> boosts = new LinkedHashMap<>();
             for (Expression<?> field : fields) {
                 PersistentPropertyPath propertyPath = requireProperty(field).getPropertyPath();
+                if (!dynamic && (!propertyPath.getAssociations().isEmpty()
+                    || !TextSearchSupport.isSearchField(propertyPath.getProperty().getAnnotationMetadata()))) {
+                    throw new IllegalArgumentException("MongoDB $search can only search the @SearchField properties of "
+                        + queryState.getEntity().getName() + " when @MongoSearchIndex(dynamic = false), but [" + propertyPath.getPath()
+                        + "] is not one of them");
+                }
+                for (Association association : propertyPath.getAssociations()) {
+                    if (!association.isEmbedded()) {
+                        throw new IllegalArgumentException("MongoDB $search cannot search across association path [" + propertyPath.getPath()
+                            + "] on " + queryState.getEntity().getName());
+                    }
+                }
                 String path = getPropertyPersistName(propertyPath);
                 paths.add(path);
                 Double boost = options.boostFor(propertyPath.getPath());

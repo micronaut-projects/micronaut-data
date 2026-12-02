@@ -182,4 +182,28 @@ class MongoSearchPipelineSpec extends Specification {
         where:
         type << [AtlasBook, AtlasArticle, Book]
     }
+
+    void "euclidean vector distance guards non-positive scores"() {
+        given:
+        PersistentEntityCriteriaQuery<Object> query = cb.createQuery()
+        def root = query.from(EuclideanVectorItem)
+        query.orderBy(cb.asc(vectorScore(root)))
+
+        when:
+        def pipeline = build(query)
+
+        then:
+        pipeline.contains("\$cond:")
+        pipeline.contains("\$gt:")
+        pipeline.contains("\$divide:")
+    }
+
+    @io.micronaut.data.annotation.MappedEntity("euclidean_item")
+    @io.micronaut.data.mongodb.annotation.MongoSearchIndex(similarity = io.micronaut.data.mongodb.annotation.MongoSearchIndex.Similarity.EUCLIDEAN)
+    static class EuclideanVectorItem {
+        @io.micronaut.data.annotation.Id
+        String id
+        @jakarta.persistence.Column(length = 3)
+        io.micronaut.data.model.vector.FloatVector embedding
+    }
 }

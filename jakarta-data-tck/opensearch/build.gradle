@@ -15,7 +15,7 @@ dependencies {
     // the TCK entities are introspected but not serdeable, so the documents are mapped by Jackson
     testImplementation mn.micronaut.jackson.databind
     testImplementation(platform(mnTestResources.boms.testcontainers))
-    testImplementation "org.testcontainers:testcontainers"
+    testImplementation libs.testcontainers
     testImplementation mnOpensearch.opensearch.testcontainers
 
     testRuntimeOnly mnTest.junit.jupiter.engine

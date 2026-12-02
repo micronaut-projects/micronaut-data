@@ -122,10 +122,10 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
                 String index = indexName(entity);
                 if (hasMinScoreCountBody(countBody)) {
                     return call(() -> transport.search(index, countWithMinScoreBody(countBody)))
-                        .map(hits -> (R) (Long) hits.total());
+                        .map(hits -> convertCount(hits.total(), preparedQuery.getResultType()));
                 }
                 // the interceptor converts the count to the method's element type
-                return call(() -> transport.count(index, queryOnly(countBody))).map(count -> (R) count);
+                return call(() -> transport.count(index, queryOnly(countBody))).map(count -> convertCount(count, preparedQuery.getResultType()));
             }
             Map<String, Object> body = body(preparedQuery, storedQuery);
             Class<R> resultType = preparedQuery.getResultType();
@@ -360,5 +360,13 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
     private static <R> Mono<R> call(Supplier<CompletionStage<R>> request) {
         return Mono.fromCompletionStage(request)
             .onErrorMap(e -> !(e instanceof DataAccessException), e -> new DataAccessException("Search request failed: " + e.getMessage(), e));
+    }
+
+    @SuppressWarnings("unchecked")
+    private <R> R convertCount(long count, Class<R> resultType) {
+        if (resultType == Long.class || resultType == long.class || resultType == Object.class) {
+            return (R) Long.valueOf(count);
+        }
+        return conversionService.convertRequired(count, resultType);
     }
 }

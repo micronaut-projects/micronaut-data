@@ -72,4 +72,21 @@ class MongoSearchOperatorsSpec extends Specification {
         render("-cake -tea", MatchMode.ALL) == render("", MatchMode.ALL)
         render("coffee OR -cake", MatchMode.ANY) == '{"text": {"query": "coffee", "path": ["title", "body"]}}'
     }
+
+    void "prefix phrases collapse consecutive spaces and canonical boosts group equal numbers"() {
+        expect:
+        render('"micronaut   da', MatchMode.PREFIX, ["title"]) == render("micronaut da", MatchMode.PREFIX, ["title"])
+        render("coffee", MatchMode.ANY, ["title", "body"], [title: 1, body: 1.0d]) == '{"text": {"query": "coffee", "path": ["title", "body"]}}'
+    }
+
+    void "non-positive or non-finite field boosts are rejected"() {
+        when:
+        MongoSearchOperators.render("coffee", MatchMode.ANY, ["title"], [title: boost])
+
+        then:
+        thrown(IllegalArgumentException)
+
+        where:
+        boost << [0, -1.5d, Double.NaN, Double.POSITIVE_INFINITY]
+    }
 }
