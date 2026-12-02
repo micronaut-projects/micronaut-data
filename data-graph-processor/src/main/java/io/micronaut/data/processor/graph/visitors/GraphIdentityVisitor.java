@@ -40,6 +40,7 @@ import java.lang.annotation.Annotation;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Rejects database-assigned identifiers of a primitive type. Such a property cannot be unset, and the value it starts
@@ -63,6 +64,11 @@ import java.util.Map;
 public final class GraphIdentityVisitor implements TypeElementVisitor<Object, Object> {
 
     private static final List<Class<? extends Annotation>> SINGLE_PER_ENTITY = List.of(DynamicAttributes.class, DynamicRelationships.class, Labels.class);
+
+    @Override
+    public Set<String> getSupportedAnnotationNames() {
+        return Set.of(Node.class.getName(), RelationshipProperties.class.getName());
+    }
 
     @Override
     public void visitClass(ClassElement element, VisitorContext context) {

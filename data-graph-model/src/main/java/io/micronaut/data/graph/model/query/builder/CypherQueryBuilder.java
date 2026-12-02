@@ -23,8 +23,6 @@ import io.micronaut.data.graph.annotation.Direction;
 import io.micronaut.data.graph.model.GraphEntities;
 import io.micronaut.data.graph.model.criteria.DynamicPropertyExpression;
 import io.micronaut.data.graph.model.criteria.GraphExpressionVisitor;
-import io.micronaut.data.graph.model.criteria.GraphPredicateVisitor;
-import io.micronaut.data.graph.model.criteria.RelatedPredicate;
 import io.micronaut.data.graph.model.GraphIndex;
 import io.micronaut.data.graph.model.query.PathQueryDefinition;
 import io.micronaut.data.model.Association;
@@ -48,19 +46,12 @@ import io.micronaut.data.model.jpa.criteria.impl.expression.IdExpression;
 import io.micronaut.data.model.jpa.criteria.impl.expression.LiteralExpression;
 import io.micronaut.data.model.jpa.criteria.impl.expression.SubqueryExpression;
 import io.micronaut.data.model.jpa.criteria.impl.expression.UnaryExpression;
-import io.micronaut.data.model.jpa.criteria.impl.predicate.ConjunctionPredicate;
-import io.micronaut.data.model.jpa.criteria.impl.predicate.DisjunctionPredicate;
-import io.micronaut.data.model.jpa.criteria.impl.predicate.ExistsSubqueryPredicate;
-import io.micronaut.data.model.jpa.criteria.impl.predicate.InPredicate;
-import io.micronaut.data.model.jpa.criteria.impl.predicate.LikePredicate;
-import io.micronaut.data.model.jpa.criteria.impl.predicate.NegatedPredicate;
 import io.micronaut.data.model.jpa.criteria.impl.selection.AliasedSelection;
 import io.micronaut.data.model.jpa.criteria.impl.selection.CompoundSelection;
 import io.micronaut.data.model.query.BindingParameter;
 import io.micronaut.data.model.query.JoinPath;
 import io.micronaut.data.model.query.builder.QueryParameterBinding;
 import io.micronaut.data.model.query.builder.QueryResult;
-import io.micronaut.data.model.query.impl.AdvancedPredicateVisitor;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Nulls;
 import jakarta.persistence.criteria.Order;
@@ -156,6 +147,10 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
      */
     public static final String ID_PARAMETER = "id";
     /**
+     * The parameter holding a batch of identifiers in runtime existence and delete queries.
+     */
+    public static final String IDS_PARAMETER = "ids";
+    /**
      * The prefix of the parameters holding property values in runtime write queries.
      */
     public static final String VALUE_PARAMETER_PREFIX = "v";
@@ -191,18 +186,18 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     static final String AND = " AND ";
     static final String WHERE = " WHERE ";
     static final String RETURN = " RETURN ";
+    static final String TO_LOWER = "toLower(";
+    static final String NOT_OPEN = "NOT (";
+    static final String CLOSE_AS_RESULT = ") AS result";
     private static final String DISTINCT = "DISTINCT ";
-    private static final String TO_LOWER = "toLower(";
     /**
      * A function name, optionally qualified by a namespace, as in {@code apoc.text.join}.
      */
     private static final java.util.regex.Pattern FUNCTION_NAME = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*+(?:\\.[A-Za-z_][A-Za-z0-9_]*+)*+");
     private static final String RESULT = "result";
     private static final String MATCH_OPEN = "MATCH (";
-    private static final String NOT_OPEN = "NOT (";
     private static final String CLOSE_WHERE = ") WHERE ";
     private static final String RETURN_COUNT = " RETURN count(*) AS result";
-    private static final String CLOSE_AS_RESULT = ") AS result";
     private static final String SET = " SET ";
     private static final String CREATE_OPEN = "CREATE (";
     private static final String COUNT_OPEN = "count(";
@@ -438,6 +433,17 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         return query.toString();
     }
 
+    @Override
+    public @Nullable String buildFindExistingIdsQuery(PersistentEntity entity) {
+        PersistentProperty identity = entity.hasIdentity() ? entity.getIdentity() : null;
+        if (identity == null || GraphEntities.isNativeId(identity)) {
+            return null;
+        }
+        String idExpression = identityExpression(identity, ROOT);
+        return MATCH_OPEN + ROOT + labelExpression(entity) + CLOSE_WHERE
+            + idExpression + " IN $" + IDS_PARAMETER + RETURN + idExpression + " AS " + ID_PARAMETER;
+    }
+
     /**
      * Builds the query that finds all nodes of an entity.
      *
@@ -551,6 +557,16 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     public String buildDeleteByIdQuery(PersistentEntity entity) {
         return MATCH_OPEN + ROOT + labelExpression(entity) + CLOSE_WHERE
             + identityExpression(entity.getIdentity(), ROOT) + " = $" + ID_PARAMETER + DETACH_DELETE + ROOT + RETURN_COUNT;
+    }
+
+    @Override
+    public @Nullable String buildDeleteByIdsQuery(PersistentEntity entity) {
+        PersistentProperty identity = entity.hasIdentity() ? entity.getIdentity() : null;
+        if (identity == null) {
+            return null;
+        }
+        return MATCH_OPEN + ROOT + labelExpression(entity) + CLOSE_WHERE
+            + identityExpression(identity, ROOT) + " IN $" + IDS_PARAMETER + DETACH_DELETE + ROOT + RETURN_COUNT;
     }
 
     /**
@@ -992,61 +1008,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
      */
     @Override
     public QueryResult buildPathQuery(PathQueryDefinition definition) {
-        PersistentEntity entity = definition.entity();
-        PersistentEntity endEntity = definition.endNodeEntity();
-        if (definition.start() != null && definition.endpointProperty() == null && !entity.hasIdentity()) {
-            throw new IllegalArgumentException("Entity [" + entity.getName() + "] has no identity to match path endpoints by");
-        }
-        if (definition.end() != null && definition.endEndpointMatchProperty() == null) {
-            throw new IllegalArgumentException("Entity [" + endEntity.getName() + "] has no identity to match path endpoints by");
-        }
-        QueryState state = new QueryState(entity, List.of());
-        String label = labelExpression(entity);
-        String endLabel = labelExpression(endEntity);
-        List<String> conditions = new ArrayList<>();
-        if (definition.start() != null) {
-            conditions.add(endpointCondition(state, definition.endpointMatchProperty(), definition.endpointProperty() == null, PATH_START, definition.start()));
-        }
-        if (definition.end() != null) {
-            conditions.add(endpointCondition(state, definition.endEndpointMatchProperty(), definition.endMatchedByIdentity(), PATH_END, definition.end()));
-        }
-        String types = CypherFragments.relationshipTypes(definition.relationships());
-        StringBuilder query = new StringBuilder("MATCH ");
-        if (definition.kind() == PathQueryDefinition.Kind.RELATIONSHIPS) {
-            appendRelationshipQuery(query, definition, label, endLabel, types, conditions);
-        } else {
-            appendPathQuery(query, definition, label, endLabel, types, conditions);
-        }
-        return QueryResult.of(query.toString(), List.of(query.toString()), state.parameterBindings, state.additionalRequiredParameters);
-    }
-
-    private void appendRelationshipQuery(StringBuilder query, PathQueryDefinition definition, String label, String endLabel, String types, List<String> conditions) {
-        Direction direction = definition.direction();
-        if (direction == Direction.UNDIRECTED && (definition.start() == null || definition.end() == null) && !definition.hasDifferentEndEntity()) {
-            // Without both endpoints an undirected pattern between nodes of one entity returns each relationship twice;
-            // the runtime does the same for a bound direction
-            direction = Direction.OUTGOING;
-        }
-        String onceCondition = definition.matchesEitherDirection() ? onceCondition(label, endLabel) : null;
-        if (onceCondition != null) {
-            conditions.add(definition.whenUndirected(onceCondition));
-        }
-        query.append(pathPattern(definition, direction, "(" + PATH_START + label + ")", "[" + PATH_RELATIONSHIP + types + "]", "(" + PATH_END + endLabel + ")"));
-        CypherFragments.appendWhere(query, conditions);
-        switch (definition.result()) {
-            case COUNT -> query.append(" RETURN count(").append(PATH_RELATIONSHIP).append(CLOSE_AS_RESULT);
-            case EXISTS -> query.append(" RETURN true AS result LIMIT 1");
-            default -> {
-                query.append(RETURN).append(PATH_RELATIONSHIP).append(", ");
-                if (definition.relationshipEntity()) {
-                    // The relationship entity reads its target node from the far end of the pattern
-                    query.append(PATH_START).append(" AS ").append(RELATIONSHIP_FROM).append(", ").append(PATH_END).append(" AS ").append(RELATIONSHIP_TO);
-                } else {
-                    query.append("startNode(").append(PATH_RELATIONSHIP).append(CLOSE_AS).append(RELATIONSHIP_FROM)
-                        .append(", endNode(").append(PATH_RELATIONSHIP).append(CLOSE_AS).append(RELATIONSHIP_TO);
-                }
-            }
-        }
+        return new CypherPathQueryBuilder(this).buildPathQuery(definition);
     }
 
     /**
@@ -1059,18 +1021,6 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
      */
     protected @Nullable String onceCondition(String startLabel, String endLabel) {
         return "(startNode(" + PATH_RELATIONSHIP + ") = " + PATH_START + " OR NOT (" + PATH_START + endLabel + AND + PATH_END + startLabel + "))";
-    }
-
-    private void appendPathQuery(StringBuilder query, PathQueryDefinition definition, String label, String endLabel, String types, List<String> conditions) {
-        if (definition.kind() != PathQueryDefinition.Kind.ALL) {
-            // shortestPath fails on the same node at both ends, which an unconstrained endpoint, or nodes of different
-            // entities that share a label, can match
-            conditions.add(PATH_START + " <> " + PATH_END);
-        }
-        query.append('(').append(PATH_START).append(label).append("), (").append(PATH_END).append(endLabel).append(')');
-        CypherFragments.appendWhere(query, conditions);
-        appendPathMatch(query, definition, "[" + types + pathDepth(definition) + "]");
-        appendPathReturn(query, definition);
     }
 
     /**
@@ -1148,21 +1098,6 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         }
     }
 
-    private String pathDepth(PathQueryDefinition definition) {
-        if (definition.maxDepthBound()) {
-            return "*1.." + PathQueryDefinition.PATH_LIMIT_TOKEN;
-        }
-        if (definition.maxDepth() > 0) {
-            return "*1.." + definition.maxDepth();
-        }
-        if (supportsUnboundedPaths()) {
-            // A path without a limit is bounded by micronaut.data.graph.max-path-depth at runtime,
-            // as a variable-length path visits every path up to its depth
-            return "*1.." + PathQueryDefinition.MAX_PATH_DEPTH_TOKEN;
-        }
-        throw new IllegalArgumentException("This database needs a maximum depth for path queries: add an int parameter annotated with @PathLimit, or annotate the method with @PathLimit(n)");
-    }
-
     /**
      * Renders the label expression of a node pattern, for example {@code :Person:Actor}.
      *
@@ -1191,17 +1126,6 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
             case ALL_SHORTEST -> query.append("allShortestPaths(").append(pattern).append(')');
             default -> query.append(pattern);
         }
-    }
-
-    private String endpointCondition(QueryState state, PersistentProperty property, boolean identity, String variable, BindingParameter parameter) {
-        io.micronaut.data.model.PersistentPropertyPath path = io.micronaut.data.model.PersistentPropertyPath.of(List.of(), property);
-        int index = state.pushParameter(parameter, BindingParameter.BindingContext.create()
-            .incomingMethodParameterProperty(path)
-            .outgoingQueryParameterProperty(path));
-        String expression = identity
-            ? identityExpression(property, variable)
-            : variable + "." + GraphEntities.escapeName(GraphEntities.propertyName(property));
-        return expression + " = " + parameterPlaceholder(index);
     }
 
     /**
@@ -1463,7 +1387,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         }
         StringBuilder sb = new StringBuilder();
         if (predicate instanceof IPredicate iPredicate) {
-            iPredicate.visitPredicate(new PredicateRenderer(state, sb));
+            iPredicate.visitPredicate(new CypherPredicateRenderer(this, state, sb));
         } else {
             throw new IllegalStateException("Unsupported predicate type: " + predicate.getClass().getName());
         }
@@ -1515,6 +1439,10 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         };
     }
 
+    final QueryState newQueryState(PersistentEntity entity, @Nullable Collection<JoinPath> joinPaths) {
+        return new QueryState(entity, joinPaths);
+    }
+
     /**
      * A relationship pattern added to the {@code MATCH} clause by a criterion on an association.
      *
@@ -1528,7 +1456,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     /**
      * The state of a query being built.
      */
-    private final class QueryState {
+    final class QueryState {
         private final PersistentEntity entity;
         private final Collection<JoinPath> joinPaths;
         private final Map<String, Pattern> patterns = new LinkedHashMap<>();
@@ -1544,11 +1472,23 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
             this.joinPaths = joinPaths == null ? List.of() : joinPaths;
         }
 
+        PersistentEntity entity() {
+            return entity;
+        }
+
+        List<QueryParameterBinding> parameterBindings() {
+            return parameterBindings;
+        }
+
+        Map<String, String> additionalRequiredParameters() {
+            return additionalRequiredParameters;
+        }
+
         private boolean hasPatterns() {
             return !patterns.isEmpty();
         }
 
-        private String nextRelatedVariable() {
+        String nextRelatedVariable() {
             return "m" + relatedVariables++;
         }
 
@@ -1556,12 +1496,12 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
             requiredPatterns = patterns.size();
         }
 
-        private int pushParameter(BindingParameter bindingParameter, BindingParameter.BindingContext bindingContext) {
+        int pushParameter(BindingParameter bindingParameter, BindingParameter.BindingContext bindingContext) {
             return pushParameter(bindingParameter, bindingContext, UnaryOperator.identity());
         }
 
-        private int pushParameter(BindingParameter bindingParameter, BindingParameter.BindingContext bindingContext,
-                                  UnaryOperator<QueryParameterBinding> decorator) {
+        int pushParameter(BindingParameter bindingParameter, BindingParameter.BindingContext bindingContext,
+                          UnaryOperator<QueryParameterBinding> decorator) {
             int index = position++;
             parameterBindings.add(decorator.apply(bindingParameter.bind(bindingContext.index(index).name(PARAMETER_PREFIX + index))));
             return index;
@@ -1584,7 +1524,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
          * @param associations The associations
          * @return The variable
          */
-        private String resolveVariable(List<Association> associations) {
+        String resolveVariable(List<Association> associations) {
             String variable = ROOT;
             associationResolved |= !associations.isEmpty();
             Pattern relationshipEntityPattern = null;
@@ -1664,13 +1604,13 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     /**
      * Renders expressions.
      */
-    private class ExpressionRenderer implements ExpressionVisitor, GraphExpressionVisitor {
+    class ExpressionRenderer implements ExpressionVisitor, GraphExpressionVisitor {
         final QueryState state;
         final StringBuilder out;
         int depth;
         private io.micronaut.data.model.@Nullable PersistentPropertyPath boundProperty;
 
-        private ExpressionRenderer(QueryState state, StringBuilder out) {
+        ExpressionRenderer(QueryState state, StringBuilder out) {
             this.state = state;
             this.out = out;
         }
@@ -1877,410 +1817,6 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
                 return left != null ? left : findPropertyPath(binaryExpression.getRight());
             }
             return null;
-        }
-    }
-
-    /**
-     * Renders predicates.
-     */
-    private final class PredicateRenderer extends ExpressionRenderer implements AdvancedPredicateVisitor<io.micronaut.data.model.PersistentPropertyPath>, GraphPredicateVisitor {
-
-        private PredicateRenderer(QueryState state, StringBuilder out) {
-            super(state, out);
-        }
-
-        @Override
-        public void visit(RelatedPredicate<?, ?> predicate) {
-            PersistentEntity entity = state.entity;
-            String type = "";
-            Direction direction = Direction.UNDIRECTED;
-            PersistentEntity target = null;
-            String relationship = predicate.getRelationship();
-            if (relationship != null) {
-                PersistentProperty property = entity.getPropertyByName(relationship);
-                if (!(property instanceof Association association) || !GraphEntities.isRelationship(association)) {
-                    throw new IllegalArgumentException("Entity [" + entity.getName() + "] has no @Relationship property named [" + relationship + "]");
-                }
-                type = ":" + GraphEntities.escapeName(GraphEntities.relationshipType(association));
-                direction = GraphEntities.direction(association);
-                target = GraphEntities.targetNodeEntity(association);
-            } else if (predicate.getTargetType() != null) {
-                // Relationships of any type: the far node is of the entity the criterion names, not necessarily the root's
-                Class<?> targetType = predicate.getTargetType();
-                target = entity.getName().equals(targetType.getName()) ? entity : PersistentEntity.of(targetType);
-            }
-            String hops = "[" + type + (predicate.getMaxDepth() > 1 ? "*1.." + PathQueryDefinition.CRITERIA_DEPTH_TOKEN + predicate.getMaxDepth() : "") + "]";
-            Expression<?> targetId = predicate.getTarget();
-            if (targetId == null) {
-                // The far node is of the entity the relationship leads to, as in a join on the same property
-                String node = target != null ? "(" + labelExpression(target) + ")" : "()";
-                out.append(existsPattern(relatedPattern(direction, hops, node), null));
-                return;
-            }
-            if (target == null) {
-                throw new IllegalArgumentException("A predicate on relationships of any type needs the entity of the node at the far end to match its identifier");
-            }
-            if (!target.hasIdentity()) {
-                throw new IllegalArgumentException("Entity [" + target.getName() + "] has no identifier to match a related node by");
-            }
-            PersistentProperty identity = target.getIdentity();
-            io.micronaut.data.model.PersistentPropertyPath idPath = io.micronaut.data.model.PersistentPropertyPath.of(List.of(), identity);
-            StringBuilder value = new StringBuilder();
-            new ExpressionRenderer(state, value).appendExpression(targetId, idPath);
-            if (GraphEntities.isNativeId(identity)) {
-                // A database identifier is not a property, so the node needs a variable and a condition
-                String variable = state.nextRelatedVariable();
-                String node = "(" + variable + labelExpression(target) + ")";
-                out.append(existsPattern(relatedPattern(direction, hops, node), identityExpression(identity, variable) + " = " + value));
-            } else {
-                String node = "(" + labelExpression(target) + " {" + GraphEntities.escapeName(GraphEntities.propertyName(identity)) + ": " + value + "})";
-                out.append(existsPattern(relatedPattern(direction, hops, node), null));
-            }
-        }
-
-        private String relatedPattern(Direction direction, String hops, String to) {
-            return switch (direction) {
-                case OUTGOING -> "(" + ROOT + ")-" + hops + "->" + to;
-                case INCOMING -> "(" + ROOT + ")<-" + hops + "-" + to;
-                case UNDIRECTED -> "(" + ROOT + ")-" + hops + "-" + to;
-            };
-        }
-
-        @Override
-        public io.micronaut.data.model.PersistentPropertyPath getRequiredProperty(io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> persistentPropertyPath) {
-            return persistentPropertyPath.getPropertyPath();
-        }
-
-        private void visitBoolean(IExpression<Boolean> expression) {
-            switch (expression) {
-                case IPredicate predicate -> predicate.visitPredicate(this);
-                case io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> property -> visitIsTrue(property);
-                default -> throw new IllegalStateException("Unknown boolean expression: " + expression);
-            }
-        }
-
-        private void visitJunction(Collection<? extends IExpression<Boolean>> predicates, String operator, String empty) {
-            if (predicates.isEmpty()) {
-                out.append(empty);
-                return;
-            }
-            if (predicates.size() == 1) {
-                visitBoolean(predicates.iterator().next());
-                return;
-            }
-            out.append('(');
-            Iterator<? extends IExpression<Boolean>> iterator = predicates.iterator();
-            while (iterator.hasNext()) {
-                visitBoolean(iterator.next());
-                if (iterator.hasNext()) {
-                    out.append(operator);
-                }
-            }
-            out.append(')');
-        }
-
-        @Override
-        public void visit(ConjunctionPredicate conjunction) {
-            visitJunction(conjunction.getPredicates(), AND, "true");
-        }
-
-        @Override
-        public void visit(DisjunctionPredicate disjunction) {
-            visitJunction(disjunction.getPredicates(), " OR ", "false");
-        }
-
-        @Override
-        public void visit(NegatedPredicate negate) {
-            out.append(NOT_OPEN);
-            visitBoolean(negate.getNegated());
-            out.append(')');
-        }
-
-        @Override
-        public void visit(InPredicate<?> inPredicate) {
-            visitIn(inPredicate.getExpression(), inPredicate.getValues(), false);
-        }
-
-        @Override
-        public void visitIn(Expression<?> expression, Collection<?> values, boolean negated) {
-            io.micronaut.data.model.PersistentPropertyPath bound = findPropertyPath(expression);
-            if (negated) {
-                out.append(NOT_OPEN);
-            }
-            appendExpression(expression, bound);
-            out.append(" IN ");
-            if (values.size() == 1 && values.iterator().next() instanceof BindingParameter bindingParameter) {
-                appendParameter(bindingParameter, bound, bound);
-            } else {
-                out.append('[');
-                Iterator<?> iterator = values.iterator();
-                while (iterator.hasNext()) {
-                    Object value = iterator.next();
-                    if (value instanceof Expression<?> e) {
-                        appendExpression(e, bound);
-                    } else {
-                        out.append(asLiteral(value));
-                    }
-                    if (iterator.hasNext()) {
-                        out.append(", ");
-                    }
-                }
-                out.append(']');
-            }
-            if (negated) {
-                out.append(')');
-            }
-        }
-
-        private void appendComparison(Expression<?> left, String operator, Expression<?> right, boolean ignoreCase) {
-            io.micronaut.data.model.PersistentPropertyPath bound = findPropertyPath(left);
-            if (bound == null) {
-                bound = findPropertyPath(right);
-            }
-            if (ignoreCase) {
-                out.append(TO_LOWER);
-                appendExpression(left, bound);
-                out.append(')').append(operator).append(TO_LOWER);
-                appendExpression(right, bound);
-                out.append(')');
-            } else {
-                appendExpression(left, bound);
-                out.append(operator);
-                appendExpression(right, bound);
-            }
-        }
-
-        @Override
-        public void visitIdEquals(Expression<?> expression) {
-            PersistentEntity entity = state.entity;
-            if (!entity.hasIdentity()) {
-                throw new IllegalStateException("Entity [" + entity.getName() + "] has no identity");
-            }
-            io.micronaut.data.model.PersistentPropertyPath idPath = io.micronaut.data.model.PersistentPropertyPath.of(List.of(), entity.getIdentity());
-            out.append(identityExpression(entity.getIdentity(), ROOT)).append(" = ");
-            appendExpression(expression, idPath);
-        }
-
-        @Override
-        public void visitEquals(Expression<?> leftExpression, Expression<?> rightExpression, boolean ignoreCase) {
-            appendComparison(leftExpression, " = ", rightExpression, ignoreCase);
-        }
-
-        @Override
-        public void visitNotEquals(Expression<?> leftExpression, Expression<?> rightExpression, boolean ignoreCase) {
-            appendComparison(leftExpression, " <> ", rightExpression, ignoreCase);
-        }
-
-        @Override
-        public void visitGreaterThan(Expression<?> leftExpression, Expression<?> rightExpression) {
-            appendComparison(leftExpression, " > ", rightExpression, false);
-        }
-
-        @Override
-        public void visitGreaterThanOrEquals(Expression<?> leftExpression, Expression<?> rightExpression) {
-            appendComparison(leftExpression, " >= ", rightExpression, false);
-        }
-
-        @Override
-        public void visitLessThan(Expression<?> leftExpression, Expression<?> rightExpression) {
-            appendComparison(leftExpression, " < ", rightExpression, false);
-        }
-
-        @Override
-        public void visitLessThanOrEquals(Expression<?> leftExpression, Expression<?> rightExpression) {
-            appendComparison(leftExpression, " <= ", rightExpression, false);
-        }
-
-        @Override
-        public void visitStartsWith(Expression<?> leftExpression, Expression<?> expression, boolean ignoreCase) {
-            appendComparison(leftExpression, " STARTS WITH ", expression, ignoreCase);
-        }
-
-        @Override
-        public void visitEndsWith(Expression<?> leftExpression, Expression<?> expression, boolean ignoreCase) {
-            appendComparison(leftExpression, " ENDS WITH ", expression, ignoreCase);
-        }
-
-        @Override
-        public void visitContains(Expression<?> leftExpression, Expression<?> expression, boolean ignoreCase) {
-            appendComparison(leftExpression, " CONTAINS ", expression, ignoreCase);
-        }
-
-        @Override
-        public void visitRegexp(Expression<?> leftExpression, Expression<?> expression) {
-            appendComparison(leftExpression, " =~ ", expression, false);
-        }
-
-        @Override
-        public void visitArrayContains(Expression<?> leftExpression, Expression<?> expression) {
-            io.micronaut.data.model.PersistentPropertyPath bound = findPropertyPath(leftExpression);
-            appendExpression(expression, bound);
-            out.append(" IN ");
-            appendExpression(leftExpression, bound);
-        }
-
-        @Override
-        public void visitInBetween(Expression<?> value, Expression<?> from, Expression<?> to, boolean negated) {
-            if (negated) {
-                out.append("NOT ");
-            }
-            out.append('(');
-            appendComparison(value, " >= ", from, false);
-            out.append(AND);
-            appendComparison(value, " <= ", to, false);
-            out.append(')');
-        }
-
-        @Override
-        public void visitIsNull(Expression<?> expression) {
-            String pattern = relationshipExistsPattern(expression);
-            if (pattern != null) {
-                out.append("NOT ").append(pattern);
-                return;
-            }
-            appendExpression(expression, null);
-            out.append(" IS NULL");
-        }
-
-        @Override
-        public void visitIsNotNull(Expression<?> expression) {
-            String pattern = relationshipExistsPattern(expression);
-            if (pattern != null) {
-                out.append(pattern);
-                return;
-            }
-            appendExpression(expression, null);
-            out.append(" IS NOT NULL");
-        }
-
-        @Override
-        public void visitIsTrue(Expression<?> expression) {
-            appendExpression(expression, null);
-            out.append(" = true");
-        }
-
-        @Override
-        public void visitIsFalse(Expression<?> expression) {
-            appendExpression(expression, null);
-            out.append(" = false");
-        }
-
-        @Override
-        public void visitIsEmpty(Expression<?> expression) {
-            String pattern = relationshipExistsPattern(expression);
-            if (pattern != null) {
-                out.append("NOT ").append(pattern);
-                return;
-            }
-            StringBuilder e = new StringBuilder();
-            new ExpressionRenderer(state, e).appendExpression(expression, null);
-            out.append('(').append(e).append(" IS NULL OR size(").append(e).append(") = 0)");
-        }
-
-        @Override
-        public void visitIsNotEmpty(Expression<?> expression) {
-            String pattern = relationshipExistsPattern(expression);
-            if (pattern != null) {
-                out.append(pattern);
-                return;
-            }
-            StringBuilder e = new StringBuilder();
-            new ExpressionRenderer(state, e).appendExpression(expression, null);
-            out.append('(').append(e).append(" IS NOT NULL AND size(").append(e).append(") > 0)");
-        }
-
-        /**
-         * A null or emptiness check on a relationship asks whether the node has any such relationship,
-         * which is a pattern predicate rather than a property check.
-         *
-         * @param expression The expression
-         * @return The pattern, or null if the expression is not a relationship
-         */
-        private @Nullable String relationshipExistsPattern(Expression<?> expression) {
-            if (expression instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> persistentPropertyPath) {
-                io.micronaut.data.model.PersistentPropertyPath propertyPath = persistentPropertyPath.getPropertyPath();
-                if (propertyPath.getProperty() instanceof Association association
-                    && !association.isEmbedded()
-                    && GraphEntities.isRelationship(association)) {
-                    String variable = state.resolveVariable(propertyPath.getAssociations());
-                    return GraphEntities.relationshipPattern(association, variable, null, "()");
-                }
-            }
-            return null;
-        }
-
-        /**
-         * Cypher has no {@code LIKE}: the pattern is matched as an anchored regular expression. A literal pattern
-         * is translated when the query is built, one bound at runtime by {@link LikePatternConverter} at bind time.
-         *
-         * @param likePredicate The predicate
-         */
-        @Override
-        public void visit(LikePredicate likePredicate) {
-            Expression<String> expression = likePredicate.getExpression();
-            io.micronaut.data.model.PersistentPropertyPath bound = findPropertyPath(expression);
-            Character escape = likeEscape(likePredicate.getEscapeChar());
-            String flags = likePredicate.isCaseInsensitive() ? caseInsensitiveLikeFlags() : "(?s)";
-            if (likePredicate.isNegated()) {
-                out.append(NOT_OPEN);
-            }
-            appendExpression(expression, bound);
-            out.append(" =~ ");
-            Expression<String> pattern = likePredicate.getPattern();
-            if (pattern instanceof LiteralExpression<?> literal) {
-                out.append(asLiteral(flags + likeRegex(String.valueOf(literal.getValue()), escape)));
-            } else if (pattern instanceof BindingParameter bindingParameter) {
-                int index = state.pushParameter(bindingParameter, BindingParameter.BindingContext.create()
-                        .incomingMethodParameterProperty(bound)
-                        .outgoingQueryParameterProperty(bound),
-                    binding -> likeBinding(binding, escape));
-                out.append('(').append(CypherFragments.quote(flags)).append(" + ").append(parameterPlaceholder(index)).append(')');
-            } else {
-                throw new UnsupportedOperationException("Unsupported LIKE pattern: " + pattern);
-            }
-            if (likePredicate.isNegated()) {
-                out.append(')');
-            }
-        }
-
-        private QueryParameterBinding likeBinding(QueryParameterBinding binding, char escape) {
-            if (binding.getValue() instanceof String pattern) {
-                // A runtime literal: the pattern is known, so bind the regular expression in its place
-                return new LikeParameterBinding(binding, likeRegex(pattern, escape), null);
-            }
-            if (escape != LikePatternConverter.DEFAULT_ESCAPE) {
-                throw new UnsupportedOperationException("A LIKE pattern bound as a method argument uses the escape character '\\', not '" + escape + "'");
-            }
-            return new LikeParameterBinding(binding, null, likePatternConverter());
-        }
-
-        /**
-         * The escape character is the one declared by the predicate, and {@code \\} otherwise, wherever the pattern
-         * comes from.
-         */
-        private char likeEscape(@Nullable Expression<Character> escapeChar) {
-            if (escapeChar == null) {
-                return LikePatternConverter.DEFAULT_ESCAPE;
-            }
-            Object value = null;
-            if (escapeChar instanceof LiteralExpression<?> literal) {
-                value = literal.getValue();
-            } else if (escapeChar instanceof BindingParameter bindingParameter) {
-                // A runtime literal carries its value; the escape character is not a query parameter
-                value = bindingParameter.bind(BindingParameter.BindingContext.create()).getValue();
-            }
-            if (value instanceof Character c) {
-                return c;
-            }
-            if (value instanceof String s && !s.isEmpty()) {
-                return s.charAt(0);
-            }
-            throw new UnsupportedOperationException("The escape character of a LIKE pattern must be a literal: the pattern is translated to a regular expression before the query runs");
-        }
-
-        @Override
-        public void visit(ExistsSubqueryPredicate existsSubqueryPredicate) {
-            throw new UnsupportedOperationException("Subqueries are not supported by graph repositories");
         }
     }
 

@@ -21,8 +21,8 @@ import io.micronaut.data.graph.model.query.builder.OracleGraphQueryBuilder;
 import io.micronaut.data.graph.runtime.GraphEdge;
 import io.micronaut.data.graph.runtime.GraphNode;
 import io.micronaut.data.graph.runtime.GraphPathValue;
+import io.micronaut.data.graph.runtime.GraphJson;
 import io.micronaut.data.graph.runtime.GraphRecord;
-import io.micronaut.data.graph.runtime.age.Agtype;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +52,7 @@ public final class OracleGraphRows {
 
     private static final String SEPARATOR = OracleGraphQueryBuilder.SEPARATOR;
     private static final Logger LOG = LoggerFactory.getLogger(OracleGraphRows.class);
+    private static final int MAX_HIDDEN_ATTRIBUTES = 1024;
     /**
      * The schemaless properties hidden by a column, by label, that a warning has been logged for.
      */
@@ -342,7 +343,8 @@ public final class OracleGraphRows {
         dynamicAttributes(fields.get(OracleGraphQueryBuilder.DYNAMIC_ATTRIBUTES_COLUMN)).forEach((name, value) -> {
             if (!properties.containsKey(name)) {
                 properties.put(name, value);
-            } else if (HIDDEN_ATTRIBUTES.add(label + "." + name) && LOG.isWarnEnabled()) {
+            } else if (HIDDEN_ATTRIBUTES.size() < MAX_HIDDEN_ATTRIBUTES
+                && HIDDEN_ATTRIBUTES.add(label + "." + name) && LOG.isWarnEnabled()) {
                 // Writes reject such a key, so it was written another way, or the column was added later: the
                 // declared column wins, also when it is null
                 LOG.warn("Schemaless property [{}] of a [{}] vertex has the name of a column and is ignored", name, label);
@@ -361,8 +363,7 @@ public final class OracleGraphRows {
         }
         String text = json instanceof byte[] bytes ? new String(bytes, StandardCharsets.UTF_8) : json.toString();
         int length = text.length();
-        // agtype text is a superset of JSON
-        if (Agtype.parse(text) instanceof Map<?, ?> map) {
+        if (GraphJson.parse(text) instanceof Map<?, ?> map) {
             Map<String, Object> attributes = new LinkedHashMap<>();
             map.forEach((key, value) -> {
                 // A property set to null was removed

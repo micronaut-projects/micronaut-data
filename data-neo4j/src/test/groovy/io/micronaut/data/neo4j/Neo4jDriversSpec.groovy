@@ -105,6 +105,26 @@ class Neo4jDriversSpec extends Specification {
         context?.close()
     }
 
+    void "a configured driver binds pool, timeout, encryption and bearer token settings"() {
+        given:
+        def context = ApplicationContext.run([
+            'neo4j.uri'                                                       : EmbeddedNeo4j.boltUri(),
+            'micronaut.data.neo4j.drivers.pooled.uri'                         : EmbeddedNeo4j.boltUri(),
+            'micronaut.data.neo4j.drivers.pooled.bearer-token'                : 'secret-token',
+            'micronaut.data.neo4j.drivers.pooled.max-connection-pool-size'    : 12,
+            'micronaut.data.neo4j.drivers.pooled.connection-timeout'          : '5s',
+            'micronaut.data.neo4j.drivers.pooled.connection-acquisition-timeout': '10s',
+            'micronaut.data.neo4j.drivers.pooled.max-transaction-retry-time'  : '15s',
+            'micronaut.data.neo4j.drivers.pooled.encrypted'                   : false
+        ])
+
+        expect:
+        context.getBean(Neo4jDriverRegistration, Qualifiers.byName("pooled")).driver() != null
+
+        cleanup:
+        context?.close()
+    }
+
     private static Throwable rootCause(Throwable e) {
         while (e.cause != null && e.cause != e) {
             e = e.cause
@@ -293,11 +313,17 @@ class Neo4jDriversSpec extends Specification {
         def writeModes = recorder.sessions*.accessMode()
         recorder.reset()
         def found = tags.findById(saved.id)
+        def reactiveFound = reactiveTags.findById(saved.id).blockOptional()
+        def readQueryCount = context.getBean(Neo4jRepositoryOperations).executeReadQuery("MATCH (t:Tag) RETURN count(t)", [:], Long)
+        def reactiveReadQueryCount = context.getBean(Neo4jReactorRepositoryOperations).executeReadQuery("MATCH (t:Tag) RETURN count(t)", [:], Long).collectList().block()
 
         then:
         writeModes == [AccessMode.WRITE]
-        recorder.sessions*.accessMode() == [AccessMode.READ]
+        recorder.sessions*.accessMode() == [AccessMode.READ, AccessMode.READ, AccessMode.READ, AccessMode.READ]
         found.present
+        reactiveFound.present
+        readQueryCount == [1L]
+        reactiveReadQueryCount == [1L]
 
         when: "it is read in a read-only transaction and in a reactive read-only transaction"
         recorder.reset()

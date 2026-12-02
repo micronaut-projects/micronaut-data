@@ -41,6 +41,8 @@ micronaut:
       max-path-depth: 20
 ----
 
+include::{includedir}configurationProperties/io.micronaut.data.graph.runtime.operations.GraphOperationsConfiguration.adoc[]
+
 A path is returned as a api:data.graph.model.GraphPath[] holding its nodes, mapped to entities, and its relationships:
 
 snippet::example.PersonRepositorySpec[project-base="doc-examples/neo4j-example", tags="shortestPath", indent="0", languages="java,kotlin,groovy,python"]

@@ -359,6 +359,19 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
     }
 
     @Override
+    public @Nullable String buildFindExistingIdsQuery(PersistentEntity entity) {
+        PersistentProperty identity = entity.hasIdentity() ? entity.getIdentity() : null;
+        if (identity == null || GraphEntities.isNativeId(identity)) {
+            return null;
+        }
+        Query query = new Query(entity);
+        String idExpression = property(ROOT, identity);
+        query.where.append(idExpression).append(" IN ($").append(CypherQueryBuilder.IDS_PARAMETER).append(')');
+        query.select.add(query.ref(idExpression) + " AS " + alias(CypherQueryBuilder.ID_PARAMETER));
+        return query.render(false);
+    }
+
+    @Override
     public String buildFindAllQuery(PersistentEntity entity) {
         Query query = new Query(entity);
         query.entityColumns(ROOT, entity);

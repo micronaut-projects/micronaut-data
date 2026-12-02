@@ -28,11 +28,12 @@ import org.neo4j.driver.types.IsoDuration;
 import org.neo4j.driver.types.Node;
 import org.neo4j.driver.types.Path;
 import org.neo4j.driver.types.Relationship;
+import org.neo4j.driver.types.Type;
+import org.neo4j.driver.types.TypeSystem;
 
 import java.time.Duration;
 import java.time.Period;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +45,8 @@ import java.util.Map;
  */
 @Internal
 final class Neo4jValues {
+
+    private static final TypeSystem TYPES = TypeSystem.getDefault();
 
     private Neo4jValues() {
     }
@@ -60,43 +63,35 @@ final class Neo4jValues {
         if (value == null || value.isNull()) {
             return null;
         }
-        return decodeObject(value.asObject());
-    }
-
-    private static @Nullable Object decodeObject(@Nullable Object value) {
-        if (value instanceof Node node) {
-            return node(node);
+        Type type = value.type();
+        if (type == TYPES.NODE()) {
+            return node(value.asNode());
         }
-        if (value instanceof Relationship relationship) {
-            return relationship(relationship);
+        if (type == TYPES.RELATIONSHIP()) {
+            return relationship(value.asRelationship());
         }
-        if (value instanceof Path path) {
-            List<GraphNode> nodes = new ArrayList<>();
+        if (type == TYPES.PATH()) {
+            Path path = value.asPath();
+            List<GraphNode> nodes = new ArrayList<>(path.length() + 1);
             for (Node node : path.nodes()) {
                 nodes.add(node(node));
             }
-            List<GraphEdge> relationships = new ArrayList<>();
+            List<GraphEdge> relationships = new ArrayList<>(path.length());
             for (Relationship relationship : path.relationships()) {
                 relationships.add(relationship(relationship));
             }
             return new GraphPathValue(nodes, relationships);
         }
-        if (value instanceof List<?> list) {
-            List<Object> decoded = new ArrayList<>(list.size());
-            for (Object item : list) {
-                decoded.add(decodeObject(item));
-            }
-            return decoded;
+        if (type == TYPES.LIST()) {
+            return value.asList(Neo4jValues::decode);
         }
-        if (value instanceof Map<?, ?> map) {
-            Map<String, Object> decoded = new LinkedHashMap<>();
-            map.forEach((k, v) -> decoded.put(String.valueOf(k), decodeObject(v)));
-            return decoded;
+        if (type == TYPES.MAP()) {
+            return value.asMap(Neo4jValues::decode);
         }
-        if (value instanceof IsoDuration duration) {
-            return duration(duration);
+        if (type == TYPES.DURATION()) {
+            return duration(value.asIsoDuration());
         }
-        return value;
+        return value.asObject();
     }
 
     /**

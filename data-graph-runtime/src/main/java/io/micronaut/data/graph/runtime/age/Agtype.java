@@ -235,18 +235,30 @@ public final class Agtype {
 
     private String string() {
         expect('"');
-        StringBuilder sb = new StringBuilder();
-        while (true) {
-            char c = next();
+        int start = position;
+        while (position < text.length()) {
+            char c = text.charAt(position++);
             if (c == '"') {
-                return sb.toString();
+                return text.substring(start, position - 1);
             }
             if (c == '\\') {
+                StringBuilder sb = new StringBuilder(Math.max(16, (position - start) * 2));
+                sb.append(text, start, position - 1);
                 escape(sb);
-            } else {
-                sb.append(c);
+                while (true) {
+                    char nextChar = next();
+                    if (nextChar == '"') {
+                        return sb.toString();
+                    }
+                    if (nextChar == '\\') {
+                        escape(sb);
+                    } else {
+                        sb.append(nextChar);
+                    }
+                }
             }
         }
+        throw error("Unexpected end of input");
     }
 
     private void escape(StringBuilder sb) {
@@ -268,7 +280,7 @@ public final class Agtype {
         }
         char c;
         try {
-            c = (char) Integer.parseInt(text.substring(position, position + 4), 16);
+            c = (char) Integer.parseInt(text, position, position + 4, 16);
         } catch (NumberFormatException e) {
             throw error("Invalid unicode escape");
         }

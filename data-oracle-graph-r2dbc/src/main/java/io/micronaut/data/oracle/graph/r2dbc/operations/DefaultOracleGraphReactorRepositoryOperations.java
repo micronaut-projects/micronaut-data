@@ -47,7 +47,6 @@ import io.r2dbc.spi.R2dbcException;
 import io.r2dbc.spi.Row;
 import io.r2dbc.spi.RowMetadata;
 import io.r2dbc.spi.Statement;
-import io.r2dbc.spi.Type;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,8 +60,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 /**
@@ -236,12 +235,6 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
      */
     private record Session(Connection connection) implements ReactiveGraphSession {
 
-        /**
-         * The names of the types of the large object columns, whose values the driver returns as publishers that
-         * must be read while the row is open.
-         */
-        private static final Set<String> LOB_TYPES = Set.of("BLOB", "CLOB", "NCLOB");
-
         @Override
         public Flux<GraphRecord> stream(String query, Map<String, Object> parameters) {
             return Flux.defer(() -> {
@@ -262,7 +255,17 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
                 }
                 Statement statement = connection.createStatement(expanded.query());
                 bind(statement, expanded.parameters());
-                Flux<Columns> rows = Flux.from(statement.execute()).concatMap(result -> result.map(Session::read));
+                Flux<Columns> rows = Flux.from(statement.execute()).concatMap(result -> {
+                    AtomicReference<@Nullable ColumnLayout> layoutRef = new AtomicReference<>();
+                    return result.map((row, metadata) -> {
+                        ColumnLayout layout = layoutRef.get();
+                        if (layout == null) {
+                            layout = ColumnLayout.of(metadata);
+                            layoutRef.set(layout);
+                        }
+                        return read(row, layout);
+                    });
+                });
                 return rows.switchOnFirst((first, all) -> {
                     Columns firstRow = first.get();
                     if (firstRow != null && firstRow.names().contains(OracleGraphQueryBuilder.PATH_MATCH_COLUMN)) {
@@ -288,38 +291,27 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
             }
         }
 
-        private static Columns read(Row row, RowMetadata metadata) {
-            List<String> names = new ArrayList<>();
-            List<@Nullable Object> values = new ArrayList<>();
-            List<? extends ColumnMetadata> columnMetadatas = metadata.getColumnMetadatas();
-            for (int i = 0; i < columnMetadatas.size(); i++) {
-                ColumnMetadata column = columnMetadatas.get(i);
-                String name = column.getName();
-                names.add(name);
-                values.add(OracleGraphRows.isJsonText(name) ? row.get(i, String.class) : readValue(row, i, column.getType()));
+        private static Columns read(Row row, ColumnLayout layout) {
+            List<@Nullable Object> values = new ArrayList<>(layout.size());
+            for (int i = 0; i < layout.size(); i++) {
+                values.add(switch (layout.kinds[i]) {
+                    case JSON -> row.get(i, String.class);
+                    case BLOB -> readBlob(row, i);
+                    case CLOB -> row.get(i, String.class);
+                    case VALUE -> normalize(row.get(i));
+                });
             }
-            return new Columns(names, values);
+            return new Columns(layout.names, values);
         }
 
-        /**
-         * Reads a column of a row. Large objects are read in full while the row is open, as JDBC reads them, rather
-         * than as the publishers of {@code io.r2dbc.spi.Blob} and {@code io.r2dbc.spi.Clob}.
-         */
-        private static @Nullable Object readValue(Row row, int index, Type type) {
-            String typeName = type.getName().toUpperCase(Locale.ENGLISH);
-            if (!LOB_TYPES.contains(typeName)) {
-                return normalize(row.get(index));
+        private static @Nullable Object readBlob(Row row, int index) {
+            ByteBuffer buffer = row.get(index, ByteBuffer.class);
+            if (buffer == null) {
+                return null;
             }
-            if (typeName.equals("BLOB")) {
-                ByteBuffer buffer = row.get(index, ByteBuffer.class);
-                if (buffer == null) {
-                    return null;
-                }
-                byte[] bytes = new byte[buffer.remaining()];
-                buffer.get(bytes);
-                return bytes;
-            }
-            return row.get(index, String.class);
+            byte[] bytes = new byte[buffer.remaining()];
+            buffer.get(bytes);
+            return bytes;
         }
 
         private static List<GraphRecord> decodePaths(List<Columns> rows) {
@@ -338,6 +330,41 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
         @Override
         public Mono<GraphResult> run(String query, Map<String, Object> parameters) {
             return stream(query, parameters).collectList().map(records -> new GraphResult(records, -1));
+        }
+
+        private enum ColumnKind {
+            VALUE, JSON, BLOB, CLOB
+        }
+
+        private record ColumnLayout(List<String> names, ColumnKind[] kinds) {
+            static ColumnLayout of(RowMetadata metadata) {
+                List<? extends ColumnMetadata> columnMetadatas = metadata.getColumnMetadatas();
+                int count = columnMetadatas.size();
+                List<String> names = new ArrayList<>(count);
+                ColumnKind[] kinds = new ColumnKind[count];
+                for (int i = 0; i < count; i++) {
+                    ColumnMetadata column = columnMetadatas.get(i);
+                    String name = column.getName();
+                    names.add(name);
+                    if (OracleGraphRows.isJsonText(name)) {
+                        kinds[i] = ColumnKind.JSON;
+                    } else {
+                        String typeName = column.getType().getName().toUpperCase(Locale.ENGLISH);
+                        if ("BLOB".equals(typeName)) {
+                            kinds[i] = ColumnKind.BLOB;
+                        } else if ("CLOB".equals(typeName) || "NCLOB".equals(typeName)) {
+                            kinds[i] = ColumnKind.CLOB;
+                        } else {
+                            kinds[i] = ColumnKind.VALUE;
+                        }
+                    }
+                }
+                return new ColumnLayout(List.copyOf(names), kinds);
+            }
+
+            int size() {
+                return kinds.length;
+            }
         }
     }
 

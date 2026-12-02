@@ -45,6 +45,9 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Serialize and deserialize Cosmos documents.
@@ -58,6 +61,7 @@ final class CosmosSerde {
 
     private final SerdeRegistry serdeRegistry;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final Map<Class<?>, Optional<String>> runtimeIdentityNames = new ConcurrentHashMap<>();
 
     protected CosmosSerde(SerdeRegistry serdeRegistry) {
         this.serdeRegistry = serdeRegistry;
@@ -195,6 +199,12 @@ final class CosmosSerde {
      */
     @Nullable
     private String runtimeIdentityName(RuntimePersistentEntity<?> persistentEntity) {
+        return runtimeIdentityNames.computeIfAbsent(persistentEntity.getIntrospection().getBeanType(),
+            type -> Optional.ofNullable(computeRuntimeIdentityName(persistentEntity))).orElse(null);
+    }
+
+    @Nullable
+    private String computeRuntimeIdentityName(RuntimePersistentEntity<?> persistentEntity) {
         if (!persistentEntity.hasIdentity()) {
             return null;
         }

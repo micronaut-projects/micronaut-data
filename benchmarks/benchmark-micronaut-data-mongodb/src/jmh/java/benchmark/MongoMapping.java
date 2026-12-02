@@ -29,6 +29,9 @@ import java.util.Map;
  * Reads entities from BSON documents and writes entities to BSON documents through the codec Micronaut Data
  * registers with the MongoDB driver. The documents are built in memory, so the benchmark measures mapping alone and
  * needs no database. Run it on two commits to compare the runtime serde with source-generated serdes.
+ *
+ * <p>Each {@code @Benchmark} invocation processes a batch of {@link #documents} (default 100) entities, so throughput
+ * is measured in batches of {@code documents} documents per operation.</p>
  */
 @State(Scope.Benchmark)
 public class MongoMapping {

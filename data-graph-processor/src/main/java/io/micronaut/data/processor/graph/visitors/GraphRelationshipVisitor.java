@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -42,6 +43,11 @@ import java.util.function.Function;
  */
 @Internal
 public final class GraphRelationshipVisitor implements TypeElementVisitor<Node, Object> {
+
+    @Override
+    public Set<String> getSupportedAnnotationNames() {
+        return Set.of(Node.class.getName());
+    }
 
     @Override
     public void visitClass(ClassElement element, VisitorContext context) {

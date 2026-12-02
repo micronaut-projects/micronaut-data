@@ -19,8 +19,10 @@ import io.micronaut.context.annotation.ConfigurationProperties;
 import io.micronaut.core.annotation.Experimental;
 import org.jspecify.annotations.Nullable;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The configuration of Micronaut Data Neo4j, under {@code micronaut.data.neo4j}.
@@ -42,10 +44,22 @@ public final class Neo4jGraphConfiguration {
      */
     public static final String DEFAULT_DRIVER = "default";
 
+    /**
+     * The default number of times a top-level transaction retries after a {@code TransientException}.
+     */
+    public static final int DEFAULT_MAX_TRANSACTION_RETRIES = 3;
+
+    /**
+     * The default initial backoff delay between retries of a top-level transaction.
+     */
+    public static final Duration DEFAULT_TRANSACTION_RETRY_DELAY = Duration.ofMillis(50);
+
     private @Nullable String database;
     private Map<String, String> databases = new LinkedHashMap<>();
     private boolean bookmarks = true;
     private boolean createIndexes;
+    private int maxTransactionRetries = DEFAULT_MAX_TRANSACTION_RETRIES;
+    private Duration transactionRetryDelay = DEFAULT_TRANSACTION_RETRY_DELAY;
 
     /**
      * @return The database of the default driver, or null for the default database of the server
@@ -103,6 +117,46 @@ public final class Neo4jGraphConfiguration {
      */
     public void setCreateIndexes(boolean createIndexes) {
         this.createIndexes = createIndexes;
+    }
+
+    /**
+     * @return The maximum number of retries for a top-level transaction that fails with a transient Neo4j error.
+     * Defaults to {@value #DEFAULT_MAX_TRANSACTION_RETRIES}.
+     * @since 5.3.0
+     */
+    public int getMaxTransactionRetries() {
+        return maxTransactionRetries;
+    }
+
+    /**
+     * @param maxTransactionRetries The maximum number of retries, zero to disable retries
+     * @since 5.3.0
+     */
+    public void setMaxTransactionRetries(int maxTransactionRetries) {
+        if (maxTransactionRetries < 0) {
+            throw new IllegalArgumentException(PREFIX + ".max-transaction-retries must not be negative, but was " + maxTransactionRetries);
+        }
+        this.maxTransactionRetries = maxTransactionRetries;
+    }
+
+    /**
+     * @return The initial delay before retrying a top-level transaction that failed with a transient Neo4j error
+     * @since 5.3.0
+     */
+    public Duration getTransactionRetryDelay() {
+        return transactionRetryDelay;
+    }
+
+    /**
+     * @param transactionRetryDelay The initial retry delay, zero or positive
+     * @since 5.3.0
+     */
+    public void setTransactionRetryDelay(Duration transactionRetryDelay) {
+        Objects.requireNonNull(transactionRetryDelay, PREFIX + ".transaction-retry-delay must not be null");
+        if (transactionRetryDelay.isNegative()) {
+            throw new IllegalArgumentException(PREFIX + ".transaction-retry-delay must not be negative");
+        }
+        this.transactionRetryDelay = transactionRetryDelay;
     }
 
     /**

@@ -106,6 +106,12 @@ public class AgeCypherQueryBuilder extends CypherQueryBuilder {
     }
 
     @Override
+    public @Nullable String buildFindExistingIdsQuery(PersistentEntity entity) {
+        String query = super.buildFindExistingIdsQuery(entity);
+        return query == null ? null : AgeStatements.wrap(query);
+    }
+
+    @Override
     public String buildFindAllQuery(PersistentEntity entity) {
         return AgeStatements.wrap(super.buildFindAllQuery(entity));
     }
@@ -128,6 +134,12 @@ public class AgeCypherQueryBuilder extends CypherQueryBuilder {
     @Override
     public String buildDeleteByIdQuery(PersistentEntity entity) {
         return AgeStatements.wrap(super.buildDeleteByIdQuery(entity));
+    }
+
+    @Override
+    public @Nullable String buildDeleteByIdsQuery(PersistentEntity entity) {
+        String query = super.buildDeleteByIdsQuery(entity);
+        return query == null ? null : AgeStatements.wrap(query);
     }
 
     /**

@@ -28,8 +28,12 @@ import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import org.neo4j.driver.AuthToken;
 import org.neo4j.driver.AuthTokens;
+import org.neo4j.driver.Config;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
+
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Registers the drivers graph repositories can use: the driver of {@code micronaut-neo4j} as {@code default}, and one
@@ -66,15 +70,48 @@ final class Neo4jDriverRegistrations {
         }
         String username = configuration.getUsername();
         String password = configuration.getPassword();
+        String bearerToken = configuration.getBearerToken();
         AuthToken authToken;
-        if (username == null && password == null) {
+        if (bearerToken != null) {
+            if (username != null || password != null) {
+                throw new ConfigurationException("Neo4j driver [" + name + "] cannot configure both " + prefix + ".bearer-token and basic credentials");
+            }
+            authToken = AuthTokens.bearer(bearerToken);
+        } else if (username == null && password == null) {
             authToken = AuthTokens.none();
         } else if (username != null && password != null) {
             authToken = AuthTokens.basic(username, password);
         } else {
             throw new ConfigurationException("Neo4j driver [" + name + "] needs both " + prefix + ".username and " + prefix + ".password, or neither for a server without authentication");
         }
-        return new Neo4jDriverRegistration(name, GraphDatabase.driver(configuration.getUri(), authToken));
+        return new Neo4jDriverRegistration(name, GraphDatabase.driver(configuration.getUri(), authToken, driverConfig(configuration)));
+    }
+
+    private static Config driverConfig(Neo4jDriverConfiguration configuration) {
+        Config.ConfigBuilder builder = Config.builder();
+        Integer maxPoolSize = configuration.getMaxConnectionPoolSize();
+        if (maxPoolSize != null) {
+            builder.withMaxConnectionPoolSize(maxPoolSize);
+        }
+        Duration connectionTimeout = configuration.getConnectionTimeout();
+        if (connectionTimeout != null) {
+            builder.withConnectionTimeout(connectionTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        }
+        Duration acquisitionTimeout = configuration.getConnectionAcquisitionTimeout();
+        if (acquisitionTimeout != null) {
+            builder.withConnectionAcquisitionTimeout(acquisitionTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        }
+        Duration maxRetryTime = configuration.getMaxTransactionRetryTime();
+        if (maxRetryTime != null) {
+            builder.withMaxTransactionRetryTime(maxRetryTime.toMillis(), TimeUnit.MILLISECONDS);
+        }
+        Boolean encrypted = configuration.getEncrypted();
+        if (Boolean.TRUE.equals(encrypted)) {
+            builder.withEncryption();
+        } else if (Boolean.FALSE.equals(encrypted)) {
+            builder.withoutEncryption();
+        }
+        return builder.build();
     }
 
     /**

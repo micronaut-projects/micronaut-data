@@ -20,6 +20,7 @@ import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.DefaultConnectionDefinition;
 import io.micronaut.transaction.TransactionDefinition;
 import org.jspecify.annotations.Nullable;
+import org.neo4j.driver.exceptions.TransientException;
 
 import java.time.Duration;
 import java.util.Collection;
@@ -65,6 +66,21 @@ final class Neo4jReadOnlyTransactions {
 
     private static boolean isReadOnly(TransactionDefinition definition) {
         return definition.isReadOnly().orElse(false);
+    }
+
+    /**
+     * @param error An error thrown while running a transaction
+     * @return Whether the error or any of its causes is a Neo4j {@link TransientException}
+     */
+    static boolean isTransient(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof TransientException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     /**

@@ -23,7 +23,6 @@ import io.micronaut.core.reflect.ClassUtils;
 import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.exceptions.DataAccessException;
-import io.micronaut.data.exceptions.OptimisticLockException;
 import io.micronaut.data.graph.model.query.builder.AgeCypherQueryBuilder;
 import io.micronaut.data.graph.model.query.builder.AgeStatements;
 import io.micronaut.json.JsonMapper;
@@ -39,6 +38,7 @@ import io.micronaut.data.graph.runtime.GraphValueEncoders;
 import io.micronaut.data.graph.runtime.age.AgeConfiguration;
 import io.micronaut.data.graph.runtime.age.AgeGraphTenantResolver;
 import io.micronaut.data.graph.runtime.age.AgeParameters;
+import io.micronaut.data.graph.runtime.age.AgeSupport;
 import io.micronaut.data.graph.runtime.age.Agtype;
 import io.micronaut.data.graph.runtime.operations.AbstractGraphRepositoryOperations;
 import io.micronaut.data.graph.runtime.operations.GraphWriteTransaction;
@@ -54,7 +54,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.sql.DataSource;
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -66,7 +65,6 @@ import java.sql.Types;
 import java.util.Collection;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -96,38 +94,13 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
      * value is the start time of the transaction that set it, which tells a setting the current transaction made,
      * and may still roll back, from one an earlier transaction committed.
      */
-    static final String PREPARED_SETTING = "micronaut.age.prepared";
-    /**
-     * The prefix of the setting, local to the transaction, that says the transaction created a graph. The catalog
-     * row cannot tell: it carries the identifier of the savepoint's subtransaction, not of the transaction.
-     */
-    static final String CREATED_SETTING_PREFIX = "micronaut.age_created_";
-
-    /**
-     * Puts the AGE catalog last on the search path, unless it is on it: the agtype operators Cypher writes use
-     * resolve through the search path, and ag_catalog goes last so that unqualified DDL run on the same pooled
-     * connection later still lands in the first schema of the path.
-     */
-    static final String SEARCH_PATH = "SELECT set_config('search_path', concat_ws(', ', nullif(current_setting('search_path'), ''), 'ag_catalog'), false)"
-        + " WHERE 'ag_catalog' <> ALL (current_schemas(false))";
-
-    /**
-     * The prefix of the session settings that record that the indexes of a tenant graph were created on a connection
-     * inside a transaction. Their values work as that of {@link #PREPARED_SETTING} does.
-     */
-    private static final String INDEXED_SETTING = "micronaut.age.indexed.g";
+    static final String SEARCH_PATH = AgeSupport.SEARCH_PATH;
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultAgeRepositoryOperations.class);
     /**
      * The connection interface of the PostgreSQL driver, when it is on the classpath.
      */
     private static final @Nullable Class<?> PG_CONNECTION = ClassUtils.forName("org.postgresql.PGConnection", DefaultAgeRepositoryOperations.class.getClassLoader()).orElse(null);
-    private static final int ABSENT = 0;
-    private static final int CURRENT_TRANSACTION = 1;
-    private static final int COMMITTED = 2;
-    private static final String SESSION_STATE_QUERY = "SELECT CASE WHEN coalesce(current_setting(?, true), '') = '' THEN " + ABSENT
-        + " WHEN coalesce(current_setting(?, true), '') = transaction_timestamp()::text THEN " + CURRENT_TRANSACTION
-        + " ELSE " + COMMITTED + " END";
 
     private final ConnectionOperations<Connection> connectionOperations;
     private final @Nullable TransactionOperations<Connection> transactionOperations;
@@ -393,40 +366,14 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
                 return new GraphResult(records, -1);
             }
         } catch (SQLException e) {
-            String message = "Error executing Cypher query on Apache AGE [" + sql + "]: " + e.getMessage();
-            if (isConcurrentUpdate(e)) {
-                throw new OptimisticLockException(message, e);
-            }
-            throw new DataAccessException(message, e);
+            throw AgeSupport.mapQueryError("Error executing Cypher query on Apache AGE [" + sql + "]: " + e.getMessage(), e);
         }
-    }
-
-    /**
-     * Whether a statement failed because the vertex or edge it writes was updated or deleted by a transaction that
-     * committed while the statement waited for its lock. AGE fails the statement rather than re-evaluate it on the
-     * new row version, so the write is lost to neither transaction.
-     *
-     * @param e The error
-     * @return Whether the error is a concurrent update
-     */
-    private static boolean isConcurrentUpdate(SQLException e) {
-        String message = e.getMessage();
-        return message != null && (message.contains("Entity failed to be updated") || message.contains("Entity could not be locked for updating"));
     }
 
     @Override
     protected void appendSortAndLimit(StringBuilder query, RuntimePersistentEntity<?> entity, Sort sort, Limit limit) {
         // Sorting and limits requested at runtime belong to the Cypher query inside the statement
-        String statement = query.toString();
-        int start = AgeStatements.cypherStart(statement);
-        int end = AgeStatements.cypherEnd(statement);
-        if (start < 0 || end < start) {
-            super.appendSortAndLimit(query, entity, sort, limit);
-            return;
-        }
-        StringBuilder cypher = new StringBuilder(statement.substring(start, end));
-        super.appendSortAndLimit(cypher, entity, sort, limit);
-        query.replace(start, end, cypher.toString());
+        AgeSupport.appendCypherSortAndLimit(query, entity, sort, limit, super::appendSortAndLimit);
     }
 
     /**
@@ -446,7 +393,7 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
     /**
      * Loads AGE on a connection and puts its catalog on the search path, unless the session has them already:
      * a pooled connection keeps both across checkouts, and records that it does in the session setting
-     * {@value #PREPARED_SETTING}, which a transaction that rolls back reverts along with the search path. A
+     * {@link AgeSupport#PREPARED_SETTING}, which a transaction that rolls back reverts along with the search path. A
      * connection is only remembered as prepared once the setting is committed, so that a connection that runs
      * several transactions, one after the other, is prepared again after one that rolled the loading back.
      *
@@ -468,21 +415,21 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
         }
         boolean autoCommit = connection.getAutoCommit();
         try (Statement statement = connection.createStatement()) {
-            int state = sessionState(connection, PREPARED_SETTING);
-            if (state == COMMITTED) {
+            int state = sessionState(connection, AgeSupport.PREPARED_SETTING);
+            if (state == AgeSupport.COMMITTED) {
                 preparedConnections.add(physical);
             }
-            if (state != ABSENT && tenantResolver != null) {
+            if (state != AgeSupport.ABSENT && tenantResolver != null) {
                 statement.execute(SEARCH_PATH);
             }
-            if (state == ABSENT) {
+            if (state == AgeSupport.ABSENT) {
                 LOG.debug("Loading Apache AGE on a connection");
                 if (createExtension) {
-                    statement.execute("CREATE EXTENSION IF NOT EXISTS age");
+                    statement.execute(AgeSupport.CREATE_EXTENSION_SQL);
                 }
-                statement.execute("LOAD 'age'");
+                statement.execute(AgeSupport.LOAD_EXTENSION_SQL);
                 statement.execute(SEARCH_PATH);
-                markSession(connection, PREPARED_SETTING);
+                markSession(connection, AgeSupport.PREPARED_SETTING);
                 if (autoCommit) {
                     // Committed at once
                     preparedConnections.add(physical);
@@ -493,15 +440,16 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
     }
 
     /**
-     * @return {@link #ABSENT} when the session does not have the setting, {@link #CURRENT_TRANSACTION} when the current
-     * transaction set it, or {@link #COMMITTED} when an earlier transaction did
+     * @return {@link AgeSupport#ABSENT} when the session does not have the setting,
+     * {@link AgeSupport#CURRENT_TRANSACTION} when the current transaction set it, or
+     * {@link AgeSupport#COMMITTED} when an earlier transaction did
      */
     private static int sessionState(Connection connection, String setting) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(SESSION_STATE_QUERY)) {
+        try (PreparedStatement statement = connection.prepareStatement(AgeSupport.SESSION_STATE_JDBC_QUERY)) {
             statement.setString(1, setting);
             statement.setString(2, setting);
             try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next() ? resultSet.getInt(1) : ABSENT;
+                return resultSet.next() ? resultSet.getInt(1) : AgeSupport.ABSENT;
             }
         }
     }
@@ -510,7 +458,7 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
      * Records in a session setting that the current transaction prepared the session, which a rollback reverts.
      */
     private static void markSession(Connection connection, String setting) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("SELECT set_config(?, transaction_timestamp()::text, false)")) {
+        try (PreparedStatement statement = connection.prepareStatement(AgeSupport.MARK_SESSION_JDBC_SQL)) {
             statement.setString(1, setting);
             statement.execute();
         }
@@ -561,7 +509,7 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
                 if (mayCreate(graph)) {
                     createGraph(connection, graph);
                 } else if (!graphExists(connection, graph)) {
-                    throw tenantGraphAbsent(graph);
+                    throw AgeSupport.tenantGraphAbsent(graph);
                 }
                 if (hasTenantIndexes(graph)) {
                     createIndexes(connection, graph);
@@ -573,34 +521,34 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
 
     private void ensureGraphInTransaction(Connection connection, String graph) throws SQLException {
         int state = graphState(connection, graph);
-        if (state == ABSENT) {
+        if (state == AgeSupport.ABSENT) {
             createGraphInTransaction(connection, graph);
         }
         if (hasTenantIndexes(graph)) {
             createIndexesInTransaction(connection, graph);
-        } else if (state == COMMITTED) {
+        } else if (state == AgeSupport.COMMITTED) {
             readyGraphs.add(graph);
         }
     }
 
     private void createGraphInTransaction(Connection connection, String graph) throws SQLException {
         if (!mayCreate(graph)) {
-            throw tenantGraphAbsent(graph);
+            throw AgeSupport.tenantGraphAbsent(graph);
         }
         // A savepoint keeps the transaction usable when another transaction creates the graph at the same time
         Savepoint savepoint = connection.setSavepoint();
-        try (PreparedStatement create = connection.prepareStatement("SELECT ag_catalog.create_graph(?)")) {
+        try (PreparedStatement create = connection.prepareStatement(AgeSupport.CREATE_GRAPH_JDBC_SQL)) {
             LOG.debug("Creating Apache AGE graph [{}]", graph);
             create.setString(1, graph);
             create.execute();
-            try (PreparedStatement created = connection.prepareStatement("SELECT set_config(?, 'true', true)")) {
-                created.setString(1, CREATED_SETTING_PREFIX + graph);
+            try (PreparedStatement created = connection.prepareStatement(AgeSupport.MARK_CREATED_JDBC_SQL)) {
+                created.setString(1, AgeSupport.createdSetting(graph));
                 created.execute();
             }
             connection.releaseSavepoint(savepoint);
         } catch (SQLException e) {
             connection.rollback(savepoint);
-            if (graphState(connection, graph) == ABSENT) {
+            if (graphState(connection, graph) == AgeSupport.ABSENT) {
                 throw e;
             }
             LOG.debug("Apache AGE graph [{}] was created by another transaction: {}", graph, e.getMessage());
@@ -616,17 +564,17 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
      * two first transactions that both go on to write would deadlock: an advisory lock makes them take turns.</p>
      */
     private void createIndexesInTransaction(Connection connection, String graph) throws SQLException {
-        String setting = INDEXED_SETTING + HexFormat.of().formatHex(graph.getBytes(StandardCharsets.UTF_8));
+        String setting = AgeSupport.indexedSetting(graph);
         int state = sessionState(connection, setting);
-        if (state == COMMITTED) {
+        if (state == AgeSupport.COMMITTED) {
             readyGraphs.add(graph);
         }
-        if (state != ABSENT) {
+        if (state != AgeSupport.ABSENT) {
             return;
         }
         // A savepoint keeps the transaction usable when the indexes cannot be created
         Savepoint savepoint = connection.setSavepoint();
-        try (PreparedStatement lock = connection.prepareStatement("SELECT pg_advisory_xact_lock(hashtext(?))")) {
+        try (PreparedStatement lock = connection.prepareStatement(AgeSupport.ADVISORY_XACT_LOCK_JDBC_SQL)) {
             lock.setString(1, setting);
             lock.execute();
             createIndexes(connection, graph);
@@ -646,11 +594,6 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
         return graph.equals(defaultGraph) || createTenantGraphs;
     }
 
-    private static DataAccessException tenantGraphAbsent(String graph) {
-        return new DataAccessException("Apache AGE graph [" + graph + "] of the current tenant does not exist. Create it, or set "
-            + AgeConfiguration.PREFIX + ".create-tenant-graphs to true if tenant ids are trusted");
-    }
-
     /**
      * Whether a graph needs the indexes created at startup, which only cover the configured graph.
      */
@@ -659,17 +602,17 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
     }
 
     /**
-     * @return {@link #ABSENT} when the graph does not exist for the current transaction, {@link #CURRENT_TRANSACTION}
-     * when the current transaction created it, or {@link #COMMITTED} when it exists for good. The marker covers a
-     * graph created here, in a savepoint, and the transaction of the catalog row one that the application created.
+     * @return {@link AgeSupport#ABSENT} when the graph does not exist for the current transaction,
+     * {@link AgeSupport#CURRENT_TRANSACTION} when the current transaction created it, or
+     * {@link AgeSupport#COMMITTED} when it exists for good. The marker covers a graph created here, in a savepoint,
+     * and the transaction of the catalog row one that the application created.
      */
     private static int graphState(Connection connection, String graph) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("SELECT CASE WHEN current_setting(?, true) = 'true'"
-            + " OR xmin::text = (txid_current_if_assigned() % 4294967296)::text THEN " + CURRENT_TRANSACTION + " ELSE " + COMMITTED + " END FROM ag_catalog.ag_graph WHERE name = ?")) {
-            statement.setString(1, CREATED_SETTING_PREFIX + graph);
+        try (PreparedStatement statement = connection.prepareStatement(AgeSupport.GRAPH_STATE_JDBC_QUERY)) {
+            statement.setString(1, AgeSupport.createdSetting(graph));
             statement.setString(2, graph);
             try (ResultSet resultSet = statement.executeQuery()) {
-                return resultSet.next() ? resultSet.getInt(1) : ABSENT;
+                return resultSet.next() ? resultSet.getInt(1) : AgeSupport.ABSENT;
             }
         }
     }
@@ -689,7 +632,7 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
             return false;
         }
         LOG.debug("Creating Apache AGE graph [{}]", graph);
-        try (PreparedStatement create = connection.prepareStatement("SELECT ag_catalog.create_graph(?)")) {
+        try (PreparedStatement create = connection.prepareStatement(AgeSupport.CREATE_GRAPH_JDBC_SQL)) {
             create.setString(1, graph);
             create.execute();
             return true;
@@ -703,7 +646,7 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
     }
 
     private static boolean graphExists(Connection connection, String graph) throws SQLException {
-        try (PreparedStatement exists = connection.prepareStatement("SELECT 1 FROM ag_catalog.ag_graph WHERE name = ?")) {
+        try (PreparedStatement exists = connection.prepareStatement(AgeSupport.GRAPH_EXISTS_JDBC_SQL)) {
             exists.setString(1, graph);
             try (ResultSet resultSet = exists.executeQuery()) {
                 return resultSet.next();

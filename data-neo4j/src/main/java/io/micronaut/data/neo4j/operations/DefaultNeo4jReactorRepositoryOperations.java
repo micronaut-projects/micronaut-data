@@ -20,7 +20,6 @@ import io.micronaut.context.annotation.EachBean;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.connection.ConnectionDefinition;
-import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.graph.runtime.GraphRecord;
 import io.micronaut.data.graph.runtime.GraphResult;
 import io.micronaut.data.graph.runtime.ReactiveGraphSession;
@@ -64,6 +63,23 @@ final class DefaultNeo4jReactorRepositoryOperations extends AbstractReactiveGrap
     }
 
     @Override
+    protected <R> Mono<R> withReadSessionMono(AnnotationMetadata annotationMetadata, Function<ReactiveGraphSession, Mono<R>> work) {
+        // A session opened for a read alone is read-only, so that a cluster routes it to a reader
+        return connectionOperations.withConnectionMono(
+            ConnectionDefinition.READ_ONLY.withAnnotationMetadata(annotationMetadata),
+            status -> work.apply(new Session(status.getConnection()))
+        );
+    }
+
+    @Override
+    protected <R> Flux<R> withReadSessionFlux(AnnotationMetadata annotationMetadata, Function<ReactiveGraphSession, Flux<R>> work) {
+        return connectionOperations.withConnectionFlux(
+            ConnectionDefinition.READ_ONLY.withAnnotationMetadata(annotationMetadata),
+            status -> work.apply(new Session(status.getConnection()))
+        );
+    }
+
+    @Override
     protected <R> Mono<R> withSessionMono(AnnotationMetadata annotationMetadata, Function<ReactiveGraphSession, Mono<R>> work) {
         return connectionOperations.withConnectionMono(
             ConnectionDefinition.DEFAULT.withAnnotationMetadata(annotationMetadata),
@@ -90,10 +106,6 @@ final class DefaultNeo4jReactorRepositoryOperations extends AbstractReactiveGrap
         return transactionOperations.withTransactionFlux(GraphWriteTransaction.of(annotationMetadata), status -> work.apply(new Session(status.getConnection())));
     }
 
-    private static DataAccessException error(String query, Neo4jException e) {
-        return new DataAccessException("Error executing Cypher query [" + query + "]: " + e.getMessage(), e);
-    }
-
     /**
      * Runs queries in the transaction of a reactive connection, or in auto-commit mode without one.
      *
@@ -104,17 +116,17 @@ final class DefaultNeo4jReactorRepositoryOperations extends AbstractReactiveGrap
         @Override
         public Flux<GraphRecord> stream(String query, Map<String, Object> parameters) {
             return Flux.defer(() -> {
-                log(query, parameters);
+                Neo4jQuerySupport.log(LOG, true, query, parameters);
                 return Mono.from(connection.getQueryRunner().run(query, parameters))
                     .flatMapMany(result -> Flux.from(result.records()))
                     .map(Neo4jValues::decode);
-            }).onErrorMap(Neo4jException.class, e -> error(query, e));
+            }).onErrorMap(Neo4jException.class, e -> Neo4jQuerySupport.error(query, e));
         }
 
         @Override
         public Mono<GraphResult> run(String query, Map<String, Object> parameters) {
             return Mono.defer(() -> {
-                log(query, parameters);
+                Neo4jQuerySupport.log(LOG, true, query, parameters);
                 return Mono.from(connection.getQueryRunner().run(query, parameters))
                     .flatMap(result -> Flux.from(result.records())
                         .map(Neo4jValues::decode)
@@ -123,16 +135,7 @@ final class DefaultNeo4jReactorRepositoryOperations extends AbstractReactiveGrap
                             long updateCount = Neo4jValues.updateCount(summary.counters());
                             return new GraphResult(records, updateCount);
                         })));
-            }).onErrorMap(Neo4jException.class, e -> error(query, e));
-        }
-
-        private static void log(String query, Map<String, Object> parameters) {
-            if (LOG.isTraceEnabled()) {
-                // Parameter values may hold personal data, so they are logged at TRACE only
-                LOG.trace("Executing reactive Cypher: {} with parameters {}", query, parameters);
-            } else if (LOG.isDebugEnabled()) {
-                LOG.debug("Executing reactive Cypher: {}", query);
-            }
+            }).onErrorMap(Neo4jException.class, e -> Neo4jQuerySupport.error(query, e));
         }
     }
 }

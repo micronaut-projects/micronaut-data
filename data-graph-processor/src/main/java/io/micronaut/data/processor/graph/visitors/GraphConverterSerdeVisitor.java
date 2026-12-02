@@ -32,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Has serde read and write a property of a graph entity that declares an attribute converter through the converter.
@@ -49,6 +50,11 @@ public final class GraphConverterSerdeVisitor implements TypeElementVisitor<Obje
         "jakarta.persistence.AttributeConverter",
         "javax.persistence.AttributeConverter"
     );
+
+    @Override
+    public Set<String> getSupportedAnnotationNames() {
+        return Set.of(Node.class.getName(), RelationshipProperties.class.getName());
+    }
 
     @Override
     public void visitClass(ClassElement element, VisitorContext context) {

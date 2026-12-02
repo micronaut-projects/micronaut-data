@@ -51,4 +51,32 @@ public interface ReactiveGraphRepositoryOperations extends ReactorReactiveReposi
      * @return The results
      */
     <T> Flux<T> executeQuery(String query, Map<String, Object> parameters, Class<T> type);
+
+    /**
+     * Runs a read-only query in the database's query language and streams its rows, allowing backends with read-replica
+     * routing to open a read-only session.
+     *
+     * @param query      The query, with parameters written as {@code $name}
+     * @param parameters The parameters
+     * @return The rows
+     * @since 5.3.0
+     */
+    default Flux<GraphRecord> executeReadQuery(String query, Map<String, Object> parameters) {
+        return executeQuery(query, parameters);
+    }
+
+    /**
+     * Runs a read-only query and maps the first column of each row to the given type, allowing backends with
+     * read-replica routing to open a read-only session.
+     *
+     * @param query      The query, with parameters written as {@code $name}
+     * @param parameters The parameters
+     * @param type       The type of each result
+     * @param <T>        The type of each result
+     * @return The results
+     * @since 5.3.0
+     */
+    default <T> Flux<T> executeReadQuery(String query, Map<String, Object> parameters, Class<T> type) {
+        return executeQuery(query, parameters, type);
+    }
 }

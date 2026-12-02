@@ -29,6 +29,7 @@ import io.micronaut.data.graph.runtime.GraphValueEncoders;
 import io.micronaut.data.graph.runtime.age.AgeConfiguration;
 import io.micronaut.data.graph.runtime.age.AgeGraphTenantResolver;
 import io.micronaut.data.graph.runtime.age.AgeParameters;
+import io.micronaut.data.graph.runtime.age.AgeSupport;
 import io.micronaut.data.graph.runtime.operations.AbstractGraphRepositoryOperations;
 import io.micronaut.data.graph.runtime.serde.GraphSerde;
 import io.micronaut.data.model.Limit;
@@ -117,16 +118,7 @@ final class DefaultAgeR2dbcRepositoryOperations extends AbstractGraphRepositoryO
     @Override
     protected void appendSortAndLimit(StringBuilder query, RuntimePersistentEntity<?> entity, Sort sort, Limit limit) {
         // Sorting and limits requested at runtime belong to the Cypher query inside the statement
-        String statement = query.toString();
-        int start = AgeStatements.cypherStart(statement);
-        int end = AgeStatements.cypherEnd(statement);
-        if (start < 0 || end < start) {
-            super.appendSortAndLimit(query, entity, sort, limit);
-            return;
-        }
-        StringBuilder cypher = new StringBuilder(statement.substring(start, end));
-        super.appendSortAndLimit(cypher, entity, sort, limit);
-        query.replace(start, end, cypher.toString());
+        AgeSupport.appendCypherSortAndLimit(query, entity, sort, limit, super::appendSortAndLimit);
     }
 
     @Override

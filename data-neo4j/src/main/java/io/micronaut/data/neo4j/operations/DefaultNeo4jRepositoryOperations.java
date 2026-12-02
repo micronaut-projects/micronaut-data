@@ -22,7 +22,6 @@ import io.micronaut.context.annotation.EachBean;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.connection.ConnectionDefinition;
-import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.graph.model.query.builder.CypherQueryBuilder;
 import io.micronaut.data.graph.runtime.GraphRecord;
 import io.micronaut.data.graph.runtime.GraphResult;
@@ -40,6 +39,7 @@ import io.micronaut.data.neo4j.session.Neo4jSessionConfigurer;
 import io.micronaut.data.neo4j.transaction.Neo4jTransactionOperations;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.date.DateTimeProvider;
+import io.micronaut.data.runtime.operations.internal.SynchronizedLazyValue;
 import jakarta.inject.Named;
 import org.jspecify.annotations.Nullable;
 import org.neo4j.driver.Record;
@@ -77,6 +77,7 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
     private final String driverName;
     private final Driver driver;
     private final Neo4jSessionConfigurer sessions;
+    private final SynchronizedLazyValue<Neo4jReactorRepositoryOperations> reactiveOperations = new SynchronizedLazyValue<>();
 
     DefaultNeo4jRepositoryOperations(@Parameter Neo4jDriverRegistration registration,
                                      @Parameter Neo4jConnectionOperations connectionOperations,
@@ -101,7 +102,7 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
 
     @Override
     public Neo4jReactorRepositoryOperations reactive() {
-        return beanLocator.getBean(Neo4jReactorRepositoryOperations.class, Qualifiers.byName(driverName));
+        return reactiveOperations.get(() -> beanLocator.getBean(Neo4jReactorRepositoryOperations.class, Qualifiers.byName(driverName)));
     }
 
     /**
@@ -142,12 +143,10 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
     }
 
     private <R> R run(ConnectionDefinition definition, AnnotationMetadata annotationMetadata, Function<GraphSession, R> work) {
-        return connectionOperations.findConnectionStatus()
-            .map(status -> work.apply(session(status.getConnection())))
-            .orElseGet(() -> connectionOperations.execute(
-                definition.withAnnotationMetadata(annotationMetadata),
-                status -> work.apply(session(status.getConnection()))
-            ));
+        return connectionOperations.execute(
+            definition.withAnnotationMetadata(annotationMetadata),
+            status -> work.apply(session(status.getConnection()))
+        );
     }
 
     private static GraphSession session(Neo4jConnection connection) {
@@ -155,12 +154,7 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
     }
 
     private static GraphResult run(Neo4jConnection connection, String query, Map<String, Object> parameters) {
-        if (LOG.isTraceEnabled()) {
-            // Parameter values may hold personal data, so they are logged at TRACE only
-            LOG.trace("Executing Cypher: {} with parameters {}", query, parameters);
-        } else if (LOG.isDebugEnabled()) {
-            LOG.debug("Executing Cypher: {}", query);
-        }
+        Neo4jQuerySupport.log(LOG, false, query, parameters);
         try {
             Result result = connection.getQueryRunner().run(query, parameters);
             List<Record> records = result.list();
@@ -171,7 +165,7 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
             long updateCount = Neo4jValues.updateCount(result.consume().counters());
             return new GraphResult(decoded, updateCount);
         } catch (Neo4jException e) {
-            throw new DataAccessException("Error executing Cypher query [" + query + "]: " + e.getMessage(), e);
+            throw Neo4jQuerySupport.error(query, e);
         }
     }
 }

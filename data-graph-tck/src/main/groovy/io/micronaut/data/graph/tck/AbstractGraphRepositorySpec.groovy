@@ -787,6 +787,78 @@ abstract class AbstractGraphRepositorySpec extends Specification {
         movieRepository.existsById("John Wick")
     }
 
+    void "a read-only transaction reads committed nodes"() {
+        given:
+        saveMovie(new Movie("Arrival", "First contact", 2016))
+
+        when:
+        def loaded = transactionOperations.executeRead { status ->
+            movieRepository.findById("Arrival")
+        }
+
+        then:
+        loaded.present
+        loaded.get().released == 2016
+    }
+
+    void "empty batch saveAll, updateAll and deleteAll are no-ops"() {
+        expect:
+        movieRepository.saveAll([]).toList() == []
+        movieRepository.updateAll([]).toList() == []
+        movieRepository.deleteAll([])
+        movieRepository.count() == 0
+    }
+
+    void "batched deleteAll deletes only supplied nodes"() {
+        given:
+        def m1 = saveMovie(new Movie("Matrix 1", "One", 1999))
+        def m2 = saveMovie(new Movie("Matrix 2", "Two", 2003))
+        def m3 = saveMovie(new Movie("Matrix 3", "Three", 2003))
+
+        when:
+        movieRepository.deleteAll([m1, m2])
+
+        then:
+        movieRepository.count() == 1
+        !movieRepository.existsById("Matrix 1")
+        !movieRepository.existsById("Matrix 2")
+        movieRepository.existsById(m3.title)
+    }
+
+    @Requires({ instance.supportsRelationshipWrites() && instance.supportsRelationshipFinders() })
+    void "self-loop relationship persists and queries cleanly"() {
+        given:
+        def alice = new Person("Alice Self", 1980)
+        alice.mentor = alice
+        savePerson(alice)
+
+        expect:
+        personRepository.findByMentorName("Alice Self")*.name == ["Alice Self"]
+        personRepository.findRelationshipsByMentorBetweenName("Alice Self", "Alice Self", Direction.OUTGOING).size() == 1
+        !(personRepository instanceof PersonQueryRepository) ||
+            ((PersonQueryRepository) personRepository).queryByName("Alice Self").get().mentor?.name == "Alice Self"
+    }
+
+    @Requires({ instance.supportsRelationshipWrites() && instance.supportsRelationshipFinders() })
+    void "cyclic relationships persist and terminate cleanly"() {
+        given:
+        def a = new Person("Cycle A", 1970)
+        def b = new Person("Cycle B", 1971)
+        a.mentor = b
+        b.mentor = a
+        savePerson(a)
+
+        expect:
+        personRepository.findByMentorName("Cycle B")*.name == ["Cycle A"]
+        personRepository.findByMentorName("Cycle A")*.name == ["Cycle B"]
+        personRepository.existsPathByMentorBetweenName("Cycle A", "Cycle B")
+        personRepository.existsPathByMentorBetweenName("Cycle B", "Cycle A")
+        !(personRepository instanceof PersonQueryRepository) || (
+            ((PersonQueryRepository) personRepository).queryByName("Cycle A").get().mentor?.name == "Cycle B" &&
+            ((PersonQueryRepository) personRepository).queryByName("Cycle B").get().mentor?.name == "Cycle A"
+        )
+    }
+
     @Requires({ instance.articleRepository != null })
     void "a @Version property starts at zero and is incremented by each update"() {
         when:

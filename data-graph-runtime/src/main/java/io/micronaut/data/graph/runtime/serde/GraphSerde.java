@@ -181,12 +181,13 @@ public final class GraphSerde {
         Names entityNames = names(entity);
         Map<String, @Nullable Object> view = storedView(entity, entityNames, node.properties(), node.id(), node.numericId());
         putAll(view, entityNames, schemaless.read(entity, node));
-        if (row != null) {
+        if (row != null && row.size() > 1) {
+            List<String> keys = row.keys();
             for (RuntimePersistentProperty<?> property : entity.getPersistentProperties()) {
                 if (property instanceof RuntimeAssociation<?> association) {
-                    String column = CypherQueryBuilder.JOIN_COLUMN_PREFIX + association.getName();
-                    if (row.has(column)) {
-                        view.put(entityNames.serdeName(association.getName()), fetched(association, row.get(column), schemaless));
+                    int index = keys.indexOf(CypherQueryBuilder.JOIN_COLUMN_PREFIX + association.getName());
+                    if (index >= 0) {
+                        view.put(entityNames.serdeName(association.getName()), fetched(association, row.get(index), schemaless));
                     }
                 }
             }

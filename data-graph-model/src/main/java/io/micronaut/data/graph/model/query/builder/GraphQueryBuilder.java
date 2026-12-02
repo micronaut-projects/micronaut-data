@@ -63,6 +63,19 @@ public interface GraphQueryBuilder extends QueryBuilder {
     String buildFindByIdQuery(PersistentEntity entity);
 
     /**
+     * Builds the query that finds which of the assigned identifiers bound to {@code ids} already exist as nodes of
+     * the entity, returning each existing identifier in the first column. Returns null when batched existence checks
+     * are not supported or the entity has no assigned identifier.
+     *
+     * @param entity The entity
+     * @return The query, or null
+     * @since 5.3.0
+     */
+    default @Nullable String buildFindExistingIdsQuery(PersistentEntity entity) {
+        return null;
+    }
+
+    /**
      * Builds the query that finds all nodes of an entity.
      *
      * @param entity The entity
@@ -129,6 +142,18 @@ public interface GraphQueryBuilder extends QueryBuilder {
      * @return The query
      */
     String buildDeleteByIdQuery(PersistentEntity entity);
+
+    /**
+     * Builds the query that deletes nodes of an entity by their identifiers, bound to {@code ids}, with their
+     * relationships, returning the number of deleted nodes. Returns null when batched node deletes are not supported.
+     *
+     * @param entity The entity
+     * @return The query, or null
+     * @since 5.3.0
+     */
+    default @Nullable String buildDeleteByIdsQuery(PersistentEntity entity) {
+        return null;
+    }
 
     /**
      * Builds the query that updates a node with a {@code @Version} property only when the stored version still matches.

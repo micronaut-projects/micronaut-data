@@ -17,15 +17,10 @@ package io.micronaut.data.graph.runtime.operations;
 
 import io.micronaut.aop.MethodInvocationContext;
 import io.micronaut.core.annotation.AnnotationMetadata;
-import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.Experimental;
-import io.micronaut.core.beans.BeanIntrospection;
-import io.micronaut.core.beans.BeanIntrospector;
 import io.micronaut.core.beans.BeanProperty;
-import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.type.Argument;
 import io.micronaut.core.util.clhm.ConcurrentLinkedHashMap;
-import io.micronaut.data.annotation.Projection;
 import io.micronaut.data.event.EntityEventListener;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.exceptions.EntityExistsException;
@@ -33,18 +28,9 @@ import io.micronaut.data.exceptions.NonUniqueResultException;
 import io.micronaut.data.exceptions.OptimisticLockException;
 import io.micronaut.data.graph.annotation.Direction;
 import io.micronaut.data.graph.model.GraphEntities;
-import io.micronaut.data.graph.model.GraphPath;
-import io.micronaut.data.graph.model.GraphRelationship;
-import io.micronaut.data.graph.model.query.PathDirectionParameter;
-import io.micronaut.data.graph.model.query.PathLimitParameter;
-import io.micronaut.data.graph.model.query.PathQueryDefinition;
 import io.micronaut.data.graph.model.query.builder.CypherQueryBuilder;
 import io.micronaut.data.graph.model.query.builder.GraphQueryBuilder;
-import io.micronaut.data.graph.model.query.builder.LiteralMasker;
-import io.micronaut.data.graph.runtime.GraphEdge;
 import io.micronaut.data.graph.runtime.GraphEntityMapper;
-import io.micronaut.data.graph.runtime.GraphNode;
-import io.micronaut.data.graph.runtime.GraphPathValue;
 import io.micronaut.data.graph.runtime.GraphRecord;
 import io.micronaut.data.graph.runtime.GraphResult;
 import io.micronaut.data.graph.runtime.GraphSession;
@@ -58,7 +44,6 @@ import io.micronaut.data.model.Pageable;
 import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.PersistentProperty;
 import io.micronaut.data.model.Sort;
-import io.micronaut.data.model.runtime.QueryParameterBinding;
 import io.micronaut.data.model.runtime.AttributeConverterRegistry;
 import io.micronaut.data.model.runtime.DeleteBatchOperation;
 import io.micronaut.data.model.runtime.DeleteOperation;
@@ -73,7 +58,6 @@ import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import io.micronaut.data.model.runtime.StoredQuery;
 import io.micronaut.data.model.runtime.UpdateBatchOperation;
 import io.micronaut.data.model.runtime.UpdateOperation;
-import io.micronaut.data.model.runtime.convert.AttributeConverter;
 import io.micronaut.data.operations.async.AsyncCapableRepository;
 import io.micronaut.data.operations.async.AsyncRepositoryOperations;
 import io.micronaut.data.operations.reactive.ReactiveCapableRepository;
@@ -90,8 +74,6 @@ import io.micronaut.data.runtime.operations.internal.ExecutorServiceResolver;
 import io.micronaut.data.runtime.operations.internal.OperationContext;
 import io.micronaut.data.runtime.operations.internal.SyncCascadeOperations;
 import io.micronaut.data.runtime.operations.internal.SynchronizedLazyValue;
-import io.micronaut.data.runtime.operations.internal.query.BindableParametersPreparedQuery;
-import io.micronaut.data.runtime.operations.internal.query.BindableParametersStoredQuery;
 import io.micronaut.data.runtime.operations.internal.query.DefaultBindableParametersPreparedQuery;
 import io.micronaut.data.runtime.operations.internal.query.DefaultBindableParametersStoredQuery;
 import io.micronaut.data.runtime.query.MethodContextAwareStoredQueryDecorator;
@@ -106,8 +88,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -116,8 +98,6 @@ import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Function;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -136,31 +116,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
     ReactiveCapableRepository,
     AutoCloseable {
     static final String RELATIONSHIP_TYPE = "Relationship type";
-    private static final int LIMIT_PATTERN_CACHE_SIZE = 256;
-    private static final Pattern RETURN_CLAUSE = clause("RETURN");
-    private static final Pattern ORDER_BY_CLAUSE = clause("ORDER\\s+BY");
-    private static final Pattern SKIP_CLAUSE = clause("SKIP");
-    private static final Pattern LIMIT_CLAUSE = clause("LIMIT");
-    // Not after SKIP or OFFSET: LIMIT 1 is a part of SKIP 5 LIMIT 1
-    private static final String NOT_AFTER_OFFSET = "(?<!\\b(?:SKIP|OFFSET) \\d{1,19}(?: ROWS)?)";
-    private static final Pattern CRITERIA_DEPTH = Pattern.compile(Pattern.quote(PathQueryDefinition.CRITERIA_DEPTH_TOKEN) + "(\\d+)");
-    // Asked for every row of a relationship finder
-    private static final ClassValue<Boolean> MAPPED_ENTITY = new ClassValue<>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            return BeanIntrospector.SHARED.findIntrospection(type)
-                .map(introspection -> introspection.hasStereotype(io.micronaut.data.annotation.MappedEntity.class))
-                .orElse(false);
-        }
-    };
-    private static final ClassValue<Boolean> RELATIONSHIP_ENTITY = new ClassValue<>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            return BeanIntrospector.SHARED.findIntrospection(type)
-                .map(introspection -> introspection.hasStereotype(io.micronaut.data.graph.annotation.RelationshipProperties.class))
-                .orElse(false);
-        }
-    };
+    private static final int EXISTING_ID_BATCH_SIZE = 1000;
 
     protected final GraphQueryBuilder queryBuilder;
 
@@ -180,16 +136,11 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
         .maximumWeightedCapacity(GraphOperationsConfiguration.DEFAULT_QUERY_CACHE_SIZE)
         .build();
 
-    private volatile int maxPathDepth = GraphOperationsConfiguration.DEFAULT_MAX_PATH_DEPTH;
-
     private final GraphValueEncoders encoders = GraphValueEncoders.defaults();
 
-    // A limit comes from a method argument, so its patterns are bounded like the queries
-    private final ConcurrentLinkedHashMap<String, Pattern> limitPatterns = new ConcurrentLinkedHashMap.Builder<String, Pattern>()
-        .maximumWeightedCapacity(LIMIT_PATTERN_CACHE_SIZE)
-        .build();
+    private final GraphQueryPreparer queryPreparer;
 
-    private final GraphSerde graphSerde;
+    private final GraphResultMapper resultMapper;
 
     private final SyncCascadeOperations<OperationContext> noCascade;
 
@@ -218,9 +169,10 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
         for (GraphValueEncoderRegistrar registrar : encoderRegistrars) {
             registrar.register(encoders);
         }
-        this.graphSerde = graphSerde;
         this.mapper = new GraphEntityMapper(this.runtimeEntityRegistry, conversionService, this::encodeValue, graphSerde,
             (entity, instance) -> triggerPostLoad(instance, entity, AnnotationMetadata.EMPTY_METADATA));
+        this.queryPreparer = new GraphQueryPreparer(queryBuilder, this.mapper, this.runtimeEntityRegistry, attributeConverterRegistry);
+        this.resultMapper = new GraphResultMapper(this.mapper, graphSerde, this::getEntity, this::triggerPostLoad);
         this.executorServiceResolver = new ExecutorServiceResolver(executorService);
         this.noCascade = new SyncCascadeOperations<>(conversionService, new RelationshipsWrittenByNode());
     }
@@ -232,7 +184,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
      */
     @Inject
     public void setConfiguration(GraphOperationsConfiguration configuration) {
-        this.maxPathDepth = configuration.getMaxPathDepth();
+        this.queryPreparer.setMaxPathDepth(configuration.getMaxPathDepth());
         this.queryCache.setCapacity(configuration.getQueryCacheSize());
     }
 
@@ -460,10 +412,22 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
             List<R> page = findList((PreparedQuery<Object, R>) preparedQuery);
             return Page.of(page, query.getPageable(), null);
         }
-        List<R> content = new ArrayList<>();
-        findAll(query).forEach(content::add);
+        RuntimePersistentEntity<R> entity = getEntity(query.getRootEntity());
+        checkOffsetPageable(query.getPageable());
+        StringBuilder cypher = new StringBuilder(queryBuilder.buildFindAllQuery(entity));
+        appendSortAndLimit(cypher, entity, query.getSort(), query.getQueryLimit());
         Pageable pageable = query.getPageable();
-        return Page.of(content, pageable, pageable.requestTotal() ? count(query) : null);
+        return read(query.getAnnotationMetadata(), session -> {
+            List<R> content = session.run(cypher.toString(), Map.of()).records().stream()
+                .map(row -> readEntity(entity, row, query.getAnnotationMetadata()))
+                .toList();
+            Long total = null;
+            if (pageable.requestTotal()) {
+                List<GraphRecord> records = session.run(queryBuilder.buildCountAllQuery(entity), Map.of()).records();
+                total = !records.isEmpty() && records.get(0).get(0) instanceof Number number ? number.longValue() : 0L;
+            }
+            return Page.of(content, pageable, total);
+        });
     }
 
     @Override
@@ -496,7 +460,22 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
 
     @Override
     public <T> List<T> executeQuery(String query, Map<String, Object> parameters, Class<T> type) {
-        List<GraphRecord> records = executeQuery(query, parameters);
+        return mapRecords(executeQuery(query, parameters), type);
+    }
+
+    @Override
+    public List<GraphRecord> executeReadQuery(String query, Map<String, Object> parameters) {
+        Map<String, Object> encoded = encodeParameters(parameters);
+        String statement = finishedQuery(query);
+        return read(AnnotationMetadata.EMPTY_METADATA, session -> session.run(statement, encoded).records());
+    }
+
+    @Override
+    public <T> List<T> executeReadQuery(String query, Map<String, Object> parameters, Class<T> type) {
+        return mapRecords(executeReadQuery(query, parameters), type);
+    }
+
+    private <T> List<T> mapRecords(List<GraphRecord> records, Class<T> type) {
         List<T> results = new ArrayList<>(records.size());
         for (GraphRecord record : records) {
             results.add(type.cast(mapValue(record, record.size() == 0 ? null : record.get(0), type, type, AnnotationMetadata.EMPTY_METADATA)));
@@ -505,9 +484,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
     }
 
     final Map<String, Object> encodeParameters(Map<String, Object> parameters) {
-        Map<String, Object> encoded = new LinkedHashMap<>();
-        parameters.forEach((k, v) -> encoded.put(k, v == null ? null : encodeValue(v)));
-        return encoded;
+        return queryPreparer.encodeParameters(parameters, this::encodeValue);
     }
 
     /**
@@ -518,100 +495,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
      * @return The query
      */
     protected GraphQuery prepare(PreparedQuery<?, ?> preparedQuery, boolean applyLimits) {
-        Map<String, Object> parameters = new LinkedHashMap<>();
-        if (preparedQuery instanceof BindableParametersPreparedQuery<?, ?> bindable) {
-            bindable.bindParameters(new MapBinder(parameters));
-        }
-        StringBuilder query = new StringBuilder(checkCriteriaDepths(preparedQuery.getQuery()));
-        int limitIndex = preparedQuery.getAnnotationMetadata().intValue(PathLimitParameter.class).orElse(-1);
-        int tokenPosition = query.indexOf(PathQueryDefinition.PATH_LIMIT_TOKEN);
-        if (tokenPosition >= 0) {
-            if (limitIndex < 0) {
-                throw new DataAccessException("Path query has no @PathLimit argument: " + query);
-            }
-            Object limit = preparedQuery.getParameterArray()[limitIndex];
-            int depth = limit instanceof Number number ? number.intValue() : -1;
-            if (depth < 1) {
-                throw new IllegalArgumentException("The @PathLimit argument must be at least 1, was: " + limit);
-            }
-            if (depth > maxPathDepth) {
-                // A variable-length path visits every path up to its depth, so a caller-supplied depth is capped
-                throw new IllegalArgumentException("The @PathLimit argument " + depth + " is larger than "
-                    + GraphOperationsConfiguration.PREFIX + ".max-path-depth (" + maxPathDepth + ")");
-            }
-            // A query that matches its path twice has the token twice
-            while (tokenPosition >= 0) {
-                query.replace(tokenPosition, tokenPosition + PathQueryDefinition.PATH_LIMIT_TOKEN.length(), String.valueOf(depth));
-                tokenPosition = query.indexOf(PathQueryDefinition.PATH_LIMIT_TOKEN, tokenPosition);
-            }
-        }
-        replaceAll(query, PathQueryDefinition.MAX_PATH_DEPTH_TOKEN, String.valueOf(maxPathDepth));
-        applyDirection(preparedQuery, query);
-        if (applyLimits && !preparedQuery.isCount()) {
-            checkOffsetPageable(preparedQuery.getPageable());
-            RuntimePersistentEntity<?> entity = getEntity(preparedQuery.getRootEntity());
-            appendSortAndLimit(query, entity, preparedQuery.getSort(), unrenderedLimit(preparedQuery, query));
-        }
-        return new GraphQuery(query.toString(), parameters);
-    }
-
-    private static void replaceAll(StringBuilder query, String token, String value) {
-        int position = query.indexOf(token);
-        while (position >= 0) {
-            query.replace(position, position + token.length(), value);
-            position = query.indexOf(token, position + value.length());
-        }
-    }
-
-    private String checkCriteriaDepths(String query) {
-        if (!query.contains(PathQueryDefinition.CRITERIA_DEPTH_TOKEN)) {
-            return query;
-        }
-        return CRITERIA_DEPTH.matcher(query).replaceAll(match -> {
-            // A criterion takes its depth at runtime, possibly from a request, so it is capped like a @PathLimit argument
-            int depth = Integer.parseInt(match.group(1));
-            if (depth > maxPathDepth) {
-                throw new IllegalArgumentException("The depth " + depth + " of a graph criterion is larger than "
-                    + GraphOperationsConfiguration.PREFIX + ".max-path-depth (" + maxPathDepth + ")");
-            }
-            return match.group(1);
-        });
-    }
-
-    /**
-     * The limit left to append. The criteria runtime renders the {@code Limit} argument of a method into the query it
-     * builds and still reports it on the prepared query.
-     */
-    private Limit unrenderedLimit(PreparedQuery<?, ?> preparedQuery, StringBuilder query) {
-        Limit limit = preparedQuery.getQueryLimit();
-        return limit.isLimited() && !preparedQuery.isRawQuery() && rendersLimit(query, limit) ? Limit.UNLIMITED : limit;
-    }
-
-    private boolean rendersLimit(StringBuilder query, Limit limit) {
-        String masked = LiteralMasker.mask(query.toString());
-        // A whole clause, as LIMIT 1 is a part of LIMIT 10 and of SKIP 5 LIMIT 1, after the final RETURN
-        Matcher clause = limitClausePattern(limit).matcher(masked);
-        int returnIndex = lastClause(masked, RETURN_CLAUSE, -1);
-        int index = -1;
-        while (clause.find()) {
-            index = clause.start();
-        }
-        return index > returnIndex;
-    }
-
-    /**
-     * The pattern of a whole limit clause as the criteria runtime renders it, compiled once per limit.
-     */
-    private Pattern limitClausePattern(Limit limit) {
-        String clause = limitClause(limit);
-        return limitPatterns.computeIfAbsent(clause, c -> Pattern.compile(NOT_AFTER_OFFSET + Pattern.quote(c) + "(?!\\w)"));
-    }
-
-    /**
-     * The text the criteria runtime renders for a limit.
-     */
-    private String limitClause(Limit limit) {
-        return queryBuilder.buildLimitAndOffset(limit.maxResults(), limit.offset());
+        return queryPreparer.prepare(preparedQuery, applyLimits, this::getEntity, this::appendSortAndLimit);
     }
 
     /**
@@ -620,50 +504,11 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
      * @param pageable The pageable
      */
     static void checkOffsetPageable(Pageable pageable) {
-        if (pageable.getMode() != Pageable.Mode.OFFSET) {
-            throw new UnsupportedOperationException("Graph repositories do not support cursored pagination: return a Page and pass an offset Pageable instead of a CursoredPage or CursoredPageable");
-        }
+        GraphQueryPreparer.checkOffsetPageable(pageable);
     }
 
-    /**
-     * Renders the {@link io.micronaut.data.graph.annotation.PathDirection} argument of a path or relationship finder
-     * in place of the direction tokens of its query.
-     *
-     * @param preparedQuery The prepared query
-     * @param query         The query
-     */
-    private static void applyDirection(PreparedQuery<?, ?> preparedQuery, StringBuilder query) {
-        int left = query.indexOf(PathQueryDefinition.PATH_LEFT_TOKEN);
-        if (left < 0) {
-            return;
-        }
-        AnnotationValue<PathDirectionParameter> parameter = preparedQuery.getAnnotationMetadata().getAnnotation(PathDirectionParameter.class);
-        if (parameter == null) {
-            throw new DataAccessException("Path query has no @PathDirection argument: " + query);
-        }
-        Object[] parameters = preparedQuery.getParameterArray();
-        int index = parameter.intValue().orElse(-1);
-        if (index < 0 || index >= parameters.length) {
-            throw new DataAccessException("Path query has no @PathDirection argument at index " + index + ": " + query);
-        }
-        Object argument = parameters[index];
-        if (!(argument instanceof Direction direction)) {
-            throw new DataAccessException("The @PathDirection argument must be a Direction, was: " + argument);
-        }
-        if (direction == Direction.UNDIRECTED && parameter.booleanValue("outgoingIfUndirected").orElse(false)) {
-            direction = Direction.OUTGOING;
-        }
-        String leftArrow = direction == Direction.INCOMING ? "<-" : "-";
-        String rightArrow = direction == Direction.OUTGOING ? "->" : "-";
-        while (left >= 0) {
-            query.replace(left, left + PathQueryDefinition.PATH_LEFT_TOKEN.length(), leftArrow);
-            left = query.indexOf(PathQueryDefinition.PATH_LEFT_TOKEN);
-        }
-        int right = query.indexOf(PathQueryDefinition.PATH_RIGHT_TOKEN);
-        while (right >= 0) {
-            query.replace(right, right + PathQueryDefinition.PATH_RIGHT_TOKEN.length(), rightArrow);
-            right = query.indexOf(PathQueryDefinition.PATH_RIGHT_TOKEN);
-        }
+    static void applyDirection(PreparedQuery<?, ?> preparedQuery, StringBuilder query) {
+        GraphQueryPreparer.applyDirection(preparedQuery, query);
     }
 
     /**
@@ -677,118 +522,11 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
      * @param limit  The limit
      */
     protected void appendSortAndLimit(StringBuilder query, RuntimePersistentEntity<?> entity, Sort sort, Limit limit) {
-        if (sort != null && sort.isSorted()) {
-            appendSort(query, entity, sort);
-        }
-        if (limit != null && limit.isLimited()) {
-            String masked = maskedWithoutTrailingComment(query);
-            // A WITH clause may limit what it carries, as the shortest of the paths up to a depth; the final RETURN may not
-            int returnIndex = lastClause(masked, RETURN_CLAUSE, -1);
-            if (lastClause(masked, LIMIT_CLAUSE, returnIndex) >= 0 || lastClause(masked, SKIP_CLAUSE, returnIndex) >= 0) {
-                throw new DataAccessException("Cannot page the query [" + query + "]: it declares SKIP or LIMIT itself");
-            }
-            query.append(queryBuilder.buildLimitAndOffset(limit.maxResults(), limit.offset()));
-        }
+        queryPreparer.appendSortAndLimit(query, entity, sort, limit);
     }
-
-    private void appendSort(StringBuilder query, RuntimePersistentEntity<?> entity, Sort sort) {
-        boolean rootQuery = query.indexOf("MATCH (" + CypherQueryBuilder.ROOT) == 0;
-        if (!rootQuery) {
-            throw new DataAccessException("Cannot apply the sort " + sort.getOrderBy() + " to the query [" + query + "]: it does not match the root node as " + CypherQueryBuilder.ROOT);
-        }
-        // The ordering the query declares takes precedence, and SKIP and LIMIT stay last
-        String masked = maskedWithoutTrailingComment(query);
-        int returnIndex = lastClause(masked, RETURN_CLAUSE, -1);
-        int tailIndex = lastClause(masked, SKIP_CLAUSE, returnIndex);
-        int limitIndex = lastClause(masked, LIMIT_CLAUSE, returnIndex);
-        if (tailIndex < 0 || (limitIndex >= 0 && limitIndex < tailIndex)) {
-            tailIndex = limitIndex;
-        }
-        String tail = tailIndex < 0 ? "" : " " + query.substring(tailIndex);
-        if (tailIndex >= 0) {
-            // A comment ahead of the tail goes, as a line comment would swallow what is appended
-            query.setLength(masked.substring(0, tailIndex).stripTrailing().length());
-        }
-        query.append(lastClause(masked, ORDER_BY_CLAUSE, returnIndex) >= 0 ? ", " : " ORDER BY ");
-        appendOrderItems(query, entity, sort);
-        query.append(tail);
-    }
-
-    /**
-     * @return A clause keyword in any case, which a property, parameter or alias of the same name is not
-     */
-    private static Pattern clause(String keyword) {
-        return Pattern.compile("(?<![.$\\w])(?<!\\bAS\\s{1,8})" + keyword + "(?!\\w)", Pattern.CASE_INSENSITIVE);
-    }
-
-    /**
-     * Drops a comment that ends the query, which would swallow anything appended to it.
-     *
-     * @return The query with its literals and comments masked, to look for clauses in
-     */
-    private static String maskedWithoutTrailingComment(StringBuilder query) {
-        String masked = LiteralMasker.mask(query.toString()).stripTrailing();
-        query.setLength(masked.length());
-        return masked;
-    }
-
-    /**
-     * @return The index of the last occurrence of a clause after the given index, or -1
-     */
-    private static int lastClause(String masked, Pattern clause, int after) {
-        Matcher matcher = clause.matcher(masked);
-        int index = -1;
-        while (matcher.find()) {
-            index = matcher.start();
-        }
-        return index > after ? index : -1;
-    }
-
-    private void appendOrderItems(StringBuilder query, RuntimePersistentEntity<?> entity, Sort sort) {
-        Iterator<Sort.Order> iterator = sort.getOrderBy().iterator();
-        while (iterator.hasNext()) {
-            Sort.Order order = iterator.next();
-            RuntimePersistentProperty<?> property = sortProperty(entity, order.getProperty());
-            String expression = property == entity.getIdentity() && GraphEntities.isNativeId(property)
-                ? queryBuilder.rootIdentityExpression(property)
-                : CypherQueryBuilder.ROOT + "." + GraphEntities.escapeName(property.getPersistedName());
-            if (order.isIgnoreCase()) {
-                expression = "toLower(" + expression + ")";
-            }
-            query.append(expression).append(order.isAscending() ? " ASC" : " DESC");
-            if (iterator.hasNext()) {
-                query.append(", ");
-            }
-        }
-    }
-
-    private RuntimePersistentProperty<?> sortProperty(RuntimePersistentEntity<?> entity, String name) {
-        RuntimePersistentProperty<?> property = entity.getPropertyByName(name);
-        if (property == null && entity.hasIdentity() && entity.getIdentity().getName().equals(name)) {
-            property = entity.getIdentity();
-        }
-        if (property == null) {
-            throw new IllegalArgumentException("Cannot sort on non-existent property: " + name);
-        }
-        return property;
-    }
-
-    // Result mapping
 
     final <R> @Nullable R mapRecord(PreparedQuery<?, R> preparedQuery, GraphRecord record) {
-        Object first = record.size() == 0 ? null : record.get(0);
-        Argument<R> resultArgument = preparedQuery.getResultArgument();
-        Class<R> resultType = preparedQuery.getResultType();
-        if (resultType == Object[].class) {
-            // Object[] rows are the values of the columns, in column order
-            return (R) record.values().toArray();
-        }
-        if (preparedQuery.isDtoProjection()) {
-            Map<String, Object> values = record.size() == 1 && first instanceof GraphNode node ? node.properties() : record.asMap();
-            return readDto(projected(values, resultType, preparedQuery.getAnnotationMetadata()), resultType);
-        }
-        Class<?> nodeType = nodeType(resultArgument, preparedQuery.getRootEntity());
-        return (R) mapValue(record, first, resultType, nodeType, targetNodeType(resultArgument, nodeType), preparedQuery.getAnnotationMetadata());
+        return resultMapper.mapRecord(preparedQuery, record);
     }
 
     final @Nullable Object mapValue(GraphRecord record, @Nullable Object first, Class<?> resultType, Class<?> nodeType, AnnotationMetadata annotationMetadata) {
@@ -808,153 +546,15 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
      */
     final @Nullable Object mapValue(GraphRecord record, @Nullable Object first, Class<?> resultType, Class<?> nodeType,
                                     Class<?> targetNodeType, AnnotationMetadata annotationMetadata) {
-        if (resultType == GraphRecord.class) {
-            return record;
-        }
-        if (GraphPath.class.isAssignableFrom(resultType)) {
-            GraphPathValue path = firstValue(record, GraphPathValue.class);
-            return path == null ? null : mapper.readPath(path, nodeType);
-        }
-        if (GraphRelationship.class.isAssignableFrom(resultType)) {
-            return mapRelationship(record, nodeType, targetNodeType);
-        }
-        if (first instanceof GraphEdge edge && isRelationshipEntity(resultType)) {
-            // A relationship finder returning the relationship entity, whose target node is the far end of the pattern
-            GraphNode to = record.get(CypherQueryBuilder.RELATIONSHIP_TO) instanceof GraphNode node ? node : null;
-            return readRelationshipEntity(getEntity(resultType), edge, to, annotationMetadata);
-        }
-        if (first instanceof GraphNode node) {
-            return mapNode(record, node, resultType, annotationMetadata);
-        }
-        if (first instanceof GraphPathValue path) {
-            return mapper.readPath(path, nodeType);
-        }
-        if (resultType == Map.class && record.size() > 1) {
-            return record.asMap();
-        }
-        return mapper.convert(first, Argument.of(resultType));
-    }
-
-    private @Nullable Object mapRelationship(GraphRecord record, Class<?> nodeType, Class<?> targetNodeType) {
-        GraphEdge edge = record.get(CypherQueryBuilder.PATH_RELATIONSHIP) instanceof GraphEdge e ? e : firstValue(record, GraphEdge.class);
-        if (edge == null) {
-            return null;
-        }
-        GraphNode from = record.get(CypherQueryBuilder.RELATIONSHIP_FROM) instanceof GraphNode node ? node : null;
-        GraphNode to = record.get(CypherQueryBuilder.RELATIONSHIP_TO) instanceof GraphNode node ? node : null;
-        if (from == null || to == null) {
-            throw new DataAccessException("A query returning relationships must also return their start and end nodes as columns f and t");
-        }
-        return mapper.readRelationship(edge, from, to, nodeType, targetNodeType);
-    }
-
-    private Object mapNode(GraphRecord record, GraphNode node, Class<?> resultType, AnnotationMetadata annotationMetadata) {
-        if (resultType != Object.class && isEntity(resultType)) {
-            // The most specific entity of the result type, with the relationships the row fetched
-            Class<?> entityType = mapper.nodeEntityType(node, resultType);
-            if (entityType != null) {
-                return readEntity(getEntity(entityType), node, record, annotationMetadata);
-            }
-        }
-        return mapper.readNodeAs(node, resultType);
+        return resultMapper.mapValue(record, first, resultType, nodeType, targetNodeType, annotationMetadata);
     }
 
     final <T> T readEntity(RuntimePersistentEntity<T> entity, GraphRecord record, AnnotationMetadata annotationMetadata) {
-        Object first = record.get(CypherQueryBuilder.ROOT);
-        if (!(first instanceof GraphNode)) {
-            first = record.size() == 0 ? null : record.get(0);
-        }
-        if (!(first instanceof GraphNode node)) {
-            throw new DataAccessException("Expected a node for entity [" + entity.getName() + "], found: " + first);
-        }
-        return readEntity(entity, node, record, annotationMetadata);
+        return resultMapper.readEntity(entity, record, annotationMetadata);
     }
 
-    private <T> T readEntity(RuntimePersistentEntity<T> entity, GraphNode node, GraphRecord record, AnnotationMetadata annotationMetadata) {
-        T instance = mapper.readNode(entity, node, record);
-        return triggerPostLoad(instance, entity, annotationMetadata);
-    }
-
-    private static boolean isEntity(Class<?> type) {
-        return MAPPED_ENTITY.get(type);
-    }
-
-    private <T> T readRelationshipEntity(RuntimePersistentEntity<T> entity, GraphEdge edge, @Nullable GraphNode to, AnnotationMetadata annotationMetadata) {
-        return triggerPostLoad(mapper.readRelationshipEntity(entity, edge, to), entity, annotationMetadata);
-    }
-
-    private static boolean isRelationshipEntity(Class<?> type) {
-        return RELATIONSHIP_ENTITY.get(type);
-    }
-
-    /**
-     * The type of the end node of a relationship result: the second type argument of {@code GraphRelationship<F, T>},
-     * or the type of its start node.
-     *
-     * @param resultArgument The result argument
-     * @param nodeType       The type of the start node
-     * @return The type
-     */
-    private static Class<?> targetNodeType(Argument<?> resultArgument, Class<?> nodeType) {
-        Argument<?>[] typeParameters = resultArgument.getTypeParameters();
-        if (GraphRelationship.class.isAssignableFrom(resultArgument.getType()) && typeParameters.length > 1) {
-            return typeParameters[1].getType();
-        }
-        return nodeType;
-    }
-
-    private static Class<?> nodeType(Argument<?> resultArgument, Class<?> rootEntity) {
-        Argument<?>[] typeParameters = resultArgument.getTypeParameters();
-        if (typeParameters.length > 0) {
-            return typeParameters[0].getType();
-        }
-        return rootEntity;
-    }
-
-    private static <V> @Nullable V firstValue(GraphRecord record, Class<V> type) {
-        for (Object value : record.values()) {
-            if (type.isInstance(value)) {
-                return type.cast(value);
-            }
-        }
-        return null;
-    }
-
-    private <R> R readDto(Map<String, Object> values, Class<R> type) {
-        return graphSerde.read(type, values);
-    }
-
-    /**
-     * Adds the columns a DTO selects under another name with {@link Projection} under the names of its properties.
-     * The projection is declared on the properties or, in order, on the method: the processor rejects a method and DTO that both declare it.
-     *
-     * @param values             The columns of the row
-     * @param type               The DTO type
-     * @param annotationMetadata The annotation metadata of the method
-     * @return The columns, under the names of the DTO properties
-     */
-    private static Map<String, Object> projected(Map<String, Object> values, Class<?> type, AnnotationMetadata annotationMetadata) {
-        Optional<BeanIntrospection<Object>> introspection = BeanIntrospector.SHARED.findIntrospection((Class<Object>) type);
-        if (introspection.isEmpty()) {
-            return values;
-        }
-        Iterator<String> methodProjections = annotationMetadata.getAnnotationValuesByType(Projection.class).stream()
-            .flatMap(projection -> projection.stringValue().stream())
-            .iterator();
-        Map<String, Object> projected = null;
-        for (BeanProperty<Object, Object> property : introspection.get().getBeanProperties()) {
-            String projection = property.stringValue(Projection.class).orElse(null);
-            if (projection == null && methodProjections.hasNext()) {
-                projection = methodProjections.next();
-            }
-            if (projection != null && !projection.equals(property.getName()) && values.containsKey(projection) && !values.containsKey(property.getName())) {
-                if (projected == null) {
-                    projected = new LinkedHashMap<>(values);
-                }
-                projected.put(property.getName(), values.get(projection));
-            }
-        }
-        return projected == null ? values : projected;
+    final <E> RuntimePersistentEntity<E> resolveEntity(Class<E> type) {
+        return getEntity(type);
     }
 
     // Writes
@@ -1000,10 +600,20 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
             String query = deleteAllQuery(entity);
             return Optional.of(write(operation.getAnnotationMetadata(), session -> updateCount(session.run(query, Map.of()))));
         }
+        List<T> instances = new ArrayList<>();
+        operation.forEach(instances::add);
+        if (instances.isEmpty()) {
+            return Optional.of(0);
+        }
         return Optional.of(writeInTransaction(operation.getAnnotationMetadata(), session -> {
             Persister persister = new Persister(session, operation.getAnnotationMetadata(), operation.getRepositoryType());
+            if (instances.size() >= 2 && !entity.hasVersion() && deleteByIdsQuery(entity) != null) {
+                DeleteNodesOperation<T> batch = new DeleteNodesOperation<>(persister, entity, instances);
+                batch.delete();
+                return batch.deleted;
+            }
             int count = 0;
-            for (T instance : operation) {
+            for (T instance : instances) {
                 count += persister.delete(entity, instance);
             }
             return count;
@@ -1081,6 +691,50 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
      */
     final String deleteAllQuery(RuntimePersistentEntity<?> entity) {
         return queryCache.computeIfAbsent("deleteAll:" + entity.getName(), k -> queryBuilder.buildDeleteAllQuery(entity));
+    }
+
+    final @Nullable String deleteByIdsQuery(RuntimePersistentEntity<?> entity) {
+        if (!queryBuilder.supportsBatchNodeWrites() || !entity.hasIdentity()) {
+            return null;
+        }
+        String key = "deleteByIds:" + entity.getName();
+        String cached = queryCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        String built = queryBuilder.buildDeleteByIdsQuery(entity);
+        if (built != null) {
+            queryCache.putIfAbsent(key, built);
+        }
+        return built;
+    }
+
+    final <T, D> List<GraphQuery> planDeleteBatch(RuntimePersistentEntity<T> entity,
+                                                  List<D> entries,
+                                                  java.util.function.Predicate<D> include,
+                                                  Function<D, T> extract,
+                                                  String query) {
+        Set<Object> ids = new LinkedHashSet<>();
+        for (D entry : entries) {
+            if (!include.test(entry)) {
+                continue;
+            }
+            Object id = mapper.writeIdentity(entity, extract.apply(entry));
+            if (id == null) {
+                throw new DataAccessException("Cannot delete [" + entity.getSimpleName() + "] without an identifier");
+            }
+            ids.add(id);
+        }
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<Object> allIds = new ArrayList<>(ids);
+        List<GraphQuery> queries = new ArrayList<>((allIds.size() + EXISTING_ID_BATCH_SIZE - 1) / EXISTING_ID_BATCH_SIZE);
+        for (int from = 0; from < allIds.size(); from += EXISTING_ID_BATCH_SIZE) {
+            int to = Math.min(allIds.size(), from + EXISTING_ID_BATCH_SIZE);
+            queries.add(new GraphQuery(query, Map.of(CypherQueryBuilder.IDS_PARAMETER, allIds.subList(from, to))));
+        }
+        return queries;
     }
 
     /**
@@ -1618,6 +1272,72 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
     }
 
     /**
+     * Plans the batched queries that find which of the targets with assigned identifiers already exist, or returns an
+     * empty list when there are fewer than two distinct identifiers or the dialect does not support batched lookup.
+     *
+     * @param entity  The entity
+     * @param targets The candidate target nodes
+     * @param saved   Nodes already tracked as saved in this operation
+     * @return The batched lookup queries, or an empty list
+     */
+    final List<GraphQuery> planFindExistingBatch(RuntimePersistentEntity<?> entity, List<?> targets, Map<?, ?> saved) {
+        if (targets.size() < 2 || !entity.hasIdentity()) {
+            return List.of();
+        }
+        RuntimePersistentProperty<?> identity = entity.getIdentity();
+        if (GraphEntities.isNativeId(identity)) {
+            return List.of();
+        }
+        String query = queryBuilder.buildFindExistingIdsQuery(entity);
+        if (query == null) {
+            return List.of();
+        }
+        Set<Object> encodedIds = new LinkedHashSet<>();
+        for (Object target : targets) {
+            if (!saved.containsKey(target)) {
+                Object encodedId = mapper.writeIdentity((RuntimePersistentEntity<Object>) entity, target);
+                if (encodedId != null) {
+                    encodedIds.add(encodedId);
+                }
+            }
+        }
+        if (encodedIds.size() < 2) {
+            return List.of();
+        }
+        List<Object> allIds = new ArrayList<>(encodedIds);
+        List<GraphQuery> queries = new ArrayList<>((allIds.size() + EXISTING_ID_BATCH_SIZE - 1) / EXISTING_ID_BATCH_SIZE);
+        for (int from = 0; from < allIds.size(); from += EXISTING_ID_BATCH_SIZE) {
+            int to = Math.min(allIds.size(), from + EXISTING_ID_BATCH_SIZE);
+            queries.add(new GraphQuery(query, Map.of(CypherQueryBuilder.IDS_PARAMETER, allIds.subList(from, to))));
+        }
+        return queries;
+    }
+
+    final <E> void collectExistingIds(RuntimePersistentEntity<E> entity, List<GraphRecord> records, Set<Object> existingIds) {
+        RuntimePersistentProperty<E> identity = entity.getIdentity();
+        for (GraphRecord record : records) {
+            if (record.size() > 0) {
+                Object id = mapper.readValue(identity, record.get(0));
+                if (id != null) {
+                    existingIds.add(id);
+                }
+            }
+        }
+    }
+
+    final <E> boolean isNewInBatch(RuntimePersistentEntity<E> entity, E target, Set<Object> existingIds) {
+        if (newWithoutLookup(entity, target)) {
+            return true;
+        }
+        RuntimePersistentProperty<E> identity = entity.getIdentity();
+        if (GraphEntities.isNativeId(identity)) {
+            return false;
+        }
+        Object id = identity.getProperty().get(target);
+        return id == null || !existingIds.contains(id);
+    }
+
+    /**
      * Whether a related node without a lookup is written for the first time: one without an identifier is, and a
      * database-assigned identifier means it was saved before.
      *
@@ -1746,72 +1466,9 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
     }
 
     /**
-     * Collects bound parameters into a map keyed by parameter name.
-     */
-    private final class MapBinder implements BindableParametersStoredQuery.Binder {
-        private final Map<String, Object> parameters;
-        private int index;
-
-        private MapBinder(Map<String, Object> parameters) {
-            this.parameters = parameters;
-        }
-
-        @Override
-        public Object autoPopulateRuntimeProperty(RuntimePersistentProperty<?> persistentProperty, @Nullable Object previousValue) {
-            return runtimeEntityRegistry.autoPopulateRuntimeProperty(persistentProperty, previousValue);
-        }
-
-        @Override
-        public @Nullable Object convert(@Nullable Object value, @Nullable RuntimePersistentProperty<?> property) {
-            if (value == null || property == null) {
-                return value;
-            }
-            if (property instanceof RuntimeAssociation<?> association && !association.isEmbedded()) {
-                RuntimePersistentEntity<Object> associated = (RuntimePersistentEntity<Object>) association.getAssociatedEntity();
-                if (associated.getIntrospection().getBeanType().isInstance(value)) {
-                    return mapper.persistedIdentity(associated, value);
-                }
-                return value;
-            }
-            return mapper.persistedValue(property, value);
-        }
-
-        @Override
-        public @Nullable Object convert(@Nullable Class<?> converterClass, @Nullable Object value, @Nullable Argument<?> argument) {
-            if (converterClass == null) {
-                return value;
-            }
-            AttributeConverter<Object, Object> converter = attributeConverterRegistry.getConverter(converterClass);
-            return converter.convertToPersistedValue(value, argument == null ? ConversionContext.DEFAULT : ConversionContext.of(argument));
-        }
-
-        @Override
-        public void bindOne(QueryParameterBinding binding, @Nullable Object value) {
-            parameters.put(name(binding), mapper.encode(value));
-            index++;
-        }
-
-        @Override
-        public void bindMany(QueryParameterBinding binding, Collection<Object> values) {
-            parameters.put(name(binding), mapper.encode(values));
-            index++;
-        }
-
-        @Override
-        public int currentIndex() {
-            return index;
-        }
-
-        private String name(QueryParameterBinding binding) {
-            String name = binding.getName();
-            return name == null ? CypherQueryBuilder.PARAMETER_PREFIX + index : name;
-        }
-    }
-
-    /**
      * Writes entities and their relationships within one session.
      */
-    private final class Persister {
+    final class Persister {
         final Map<Object, Object> saved = new IdentityHashMap<>();
         final PendingLinks<Runnable> unlinked = new PendingLinks<>();
         private final GraphSession session;
@@ -1918,23 +1575,46 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
          */
         <E> List<E> saveTargets(RuntimeAssociation<?> association, RuntimePersistentEntity<?> owner, RuntimePersistentEntity<E> entity, List<E> targets) {
             List<E> results = new ArrayList<>(Collections.nCopies(targets.size(), (E) null));
+            for (E target : targets) {
+                link(target);
+            }
+            boolean cascadesPersist = RelationshipTarget.cascadesPersist(association);
+            Set<Object> existingIds = null;
+            if (cascadesPersist) {
+                List<GraphQuery> lookups = planFindExistingBatch(entity, targets, saved);
+                if (!lookups.isEmpty()) {
+                    existingIds = new HashSet<>();
+                    for (GraphQuery lookup : lookups) {
+                        collectExistingIds(entity, run(lookup).records(), existingIds);
+                    }
+                }
+            }
             Map<E, List<Integer>> toInsert = new IdentityHashMap<>();
             Map<E, List<Integer>> toUpdate = new IdentityHashMap<>();
             for (int i = 0; i < targets.size(); i++) {
                 E target = targets.get(i);
-                link(target);
                 Object existing = saved.get(target);
                 if (existing != null) {
                     results.set(i, (E) existing);
-                } else if (RelationshipTarget.cascadesPersist(association) ? isNew(entity, target) : newWithoutLookup(entity, target)) {
-                    if (!RelationshipTarget.cascadesPersist(association)) {
-                        throw RelationshipTarget.targetNotPersisted(association, owner, entity);
-                    }
-                    toInsert.computeIfAbsent(target, k -> new ArrayList<>()).add(i);
-                } else if (RelationshipTarget.cascadesUpdate(association)) {
-                    toUpdate.computeIfAbsent(target, k -> new ArrayList<>()).add(i);
                 } else {
-                    results.set(i, target);
+                    boolean targetNew;
+                    if (!cascadesPersist) {
+                        targetNew = newWithoutLookup(entity, target);
+                    } else if (existingIds != null) {
+                        targetNew = isNewInBatch(entity, target, existingIds);
+                    } else {
+                        targetNew = isNew(entity, target);
+                    }
+                    if (targetNew) {
+                        if (!cascadesPersist) {
+                            throw RelationshipTarget.targetNotPersisted(association, owner, entity);
+                        }
+                        toInsert.computeIfAbsent(target, k -> new ArrayList<>()).add(i);
+                    } else if (RelationshipTarget.cascadesUpdate(association)) {
+                        toUpdate.computeIfAbsent(target, k -> new ArrayList<>()).add(i);
+                    } else {
+                        results.set(i, target);
+                    }
                 }
             }
             saveGroup(entity, toInsert, true, results);
@@ -2035,7 +1715,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
                 entity = updateEntityId((BeanProperty<T, Object>) identity.getProperty(), entity, generatedId);
                 created = true;
             }
-            entity = new RelationshipWriter<>(persister, persistentEntity, original, entity, write.addLabels(), created).write();
+            entity = new GraphRelationshipWriter<>(AbstractGraphRepositoryOperations.this, persister, persistentEntity, original, entity, write.addLabels(), created).write();
         }
     }
 
@@ -2113,7 +1793,7 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
                 T original = Objects.requireNonNull(originals.get(d));
                 persister.written(original, d.entity);
                 persister.unlinked.add(original, () -> PendingLinks.relatedNodes(mapper, persistentEntity, d.entity), () -> {
-                    d.entity = new RelationshipWriter<>(persister, persistentEntity, original, d.entity, addLabels.get(d), created.contains(d)).write();
+                    d.entity = new GraphRelationshipWriter<>(AbstractGraphRepositoryOperations.this, persister, persistentEntity, original, d.entity, addLabels.get(d), created.contains(d)).write();
                     persister.saved.put(original, d.entity);
                     persister.saved.put(d.entity, d.entity);
                 });
@@ -2147,203 +1827,6 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
                 d.entity = updateEntityId(identity.getProperty(), d.entity, batchGeneratedId(persistentEntity, graphRecord));
                 created.add(d);
             }
-        }
-    }
-
-    /**
-     * Adds the dynamic labels of a written node and links its relationships, saving the related nodes.
-     *
-     * @param <T> The entity type
-     */
-    private final class RelationshipWriter<T> {
-        private final Persister persister;
-        private final RuntimePersistentEntity<T> persistentEntity;
-        private final T original;
-        private final @Nullable String addLabels;
-        private final boolean created;
-        private T entity;
-
-        /**
-         * @param persister        The persister
-         * @param persistentEntity The entity
-         * @param original         The instance the save was called with
-         * @param entity           The instance after the node was written, which differs from the original
-         *                         for an immutable entity that received a generated identifier
-         * @param addLabels        The query that adds the dynamic labels of the node, or null
-         * @param created          Whether the node was only just created
-         */
-        RelationshipWriter(Persister persister, RuntimePersistentEntity<T> persistentEntity, T original, T entity, @Nullable String addLabels, boolean created) {
-            this.persister = persister;
-            this.persistentEntity = persistentEntity;
-            this.original = original;
-            this.entity = entity;
-            this.addLabels = addLabels;
-            this.created = created;
-        }
-
-        T write() {
-            GraphQuery labels = planAddLabels(persistentEntity, addLabels, entity);
-            if (labels != null) {
-                persister.run(labels);
-            }
-            persister.written(original, entity);
-            writeRelationships();
-            writeDynamicRelationships();
-            return entity;
-        }
-
-        private void writeRelationships() {
-            for (RuntimePersistentProperty<T> property : persistentEntity.getPersistentProperties()) {
-                if (property instanceof RuntimeAssociation<T> association && GraphEntities.isRelationship(association)) {
-                    writeRelationship(association);
-                }
-            }
-        }
-
-        /**
-         * Saves the nodes an association relates the entity to, then merges its relationships with one query per
-         * set of relationship properties.
-         */
-        private void writeRelationship(RuntimeAssociation<T> association) {
-            BeanProperty<T, Object> beanProperty = association.getProperty();
-            Object value = beanProperty.get(entity);
-            List<Object> items = RelationshipTarget.relatedItems(value);
-            if (items.isEmpty()) {
-                return;
-            }
-            RelationshipTarget target = RelationshipTarget.of(association);
-            List<Object> targets = target.targets(items);
-            List<Object> savedTargets = persister.saveTargets(association, persistentEntity, target.entity(), targets);
-            Object fromId = mapper.writeIdentity(persistentEntity, entity);
-            List<Object> written = populateRelationshipIds(target, target.written(items, savedTargets));
-            List<RelationshipTarget.LinkRow> rows = target.linkRows(association, mapper, fromId, written, savedTargets);
-            RuntimePersistentProperty<Object> identity = target.identity();
-            // A single-valued association has one row
-            if (identity == null) {
-                unlinkOthers(association, target.entity(), fromId, rows.get(0).toId());
-                runLinks(association, target.entity(), rows);
-            } else {
-                unlinkOtherRelationships(association, target.entity(), identity, fromId, rows.get(0).toId(), mapper.writeIdentity(target.associated(), written.get(0)));
-                runIdentifiedLinks(association, target, rows, written);
-            }
-            entity = withWritten(beanProperty, entity, value instanceof Iterable<?>, items, written);
-        }
-
-        /**
-         * Merges the relationships of the rows, which have no identifier: the rows that write the same properties
-         * with one query, when the database supports it, and the others one at a time.
-         */
-        private void runLinks(RuntimeAssociation<T> association, RuntimePersistentEntity<?> target, List<RelationshipTarget.LinkRow> rows) {
-            for (Map.Entry<List<String>, List<RelationshipTarget.LinkRow>> group : RelationshipTarget.groupLinkRows(rows).entrySet()) {
-                List<RelationshipTarget.LinkRow> batch = group.getValue();
-                if (batch.size() > 1 && queryBuilder.supportsBatchedLinks()) {
-                    GraphQuery query = planLinks(association, persistentEntity, target, batch, group.getKey());
-                    RelationshipTarget.checkLinked(association, persister.run(query).records(), batch.size());
-                } else {
-                    for (RelationshipTarget.LinkRow row : batch) {
-                        runLink(association, target, row.toId(), row.fromId(), row.properties(), null, RelationshipTarget.LinkMode.MERGE, null);
-                    }
-                }
-            }
-        }
-
-        /**
-         * Writes relationship entities with an identifier one at a time, as several of them may connect the same
-         * nodes. One that was not saved, or that no longer connects these nodes, is a new one. Saving one that was
-         * saved finds it by its identifier from either end, even if it is undirected. An instance held twice is one
-         * relationship.
-         *
-         * @param written The written relationship entities, replaced in place with those holding their identifiers
-         */
-        private void runIdentifiedLinks(RuntimeAssociation<T> association, RelationshipTarget target, List<RelationshipTarget.LinkRow> rows, List<Object> written) {
-            Map<Object, Object> linked = new IdentityHashMap<>();
-            for (RelationshipTarget.LinkRow row : rows) {
-                Object item = written.get(row.position());
-                Object done = linked.get(item);
-                if (done == null) {
-                    Object savedId = mapper.writeIdentity(target.associated(), item);
-                    Object id = savedId == null ? null : runLink(association, target.entity(), row.toId(), row.fromId(), row.properties(), target.identity(), RelationshipTarget.LinkMode.UPDATE, savedId);
-                    if (id == null) {
-                        id = runLink(association, target.entity(), row.toId(), row.fromId(), row.properties(), target.identity(), RelationshipTarget.LinkMode.CREATE, null);
-                    }
-                    done = target.withRelationshipId(mapper, item, id);
-                    linked.put(item, done);
-                }
-                written.set(row.position(), done);
-            }
-        }
-
-        private void writeDynamicRelationships() {
-            BeanProperty<Object, Object> property = mapper.dynamicRelationshipsProperty(persistentEntity);
-            if (property == null || !(property.get(entity) instanceof Map<?, ?> relationships) || relationships.isEmpty()) {
-                return;
-            }
-            Object fromId = mapper.writeIdentity(persistentEntity, entity);
-            Map<String, List<Object>> written = new LinkedHashMap<>();
-            boolean changed = false;
-            for (Map.Entry<?, ?> entry : relationships.entrySet()) {
-                String type = mapper.schemalessName(entry.getKey(), RELATIONSHIP_TYPE, persistentEntity);
-                List<Object> savedTargets = new ArrayList<>();
-                for (Object target : dynamicTargets(entry.getValue())) {
-                    if (target != null) {
-                        Object savedTarget = saveDynamicTarget(type, target, fromId);
-                        changed |= savedTarget != target;
-                        savedTargets.add(savedTarget);
-                    }
-                }
-                written.put(type, savedTargets);
-            }
-            if (changed) {
-                entity = withProperty((BeanProperty<T, Object>) (BeanProperty<?, ?>) property, entity,
-                    dynamicRelationshipsValue(mapper, persistentEntity, property, relationships, written));
-            }
-        }
-
-        private Object saveDynamicTarget(String type, Object target, @Nullable Object fromId) {
-            if (target instanceof Map<?, ?>) {
-                // A node of a label no entity maps reads as its properties, and it is already linked
-                return target;
-            }
-            RuntimePersistentEntity<Object> targetEntity = (RuntimePersistentEntity<Object>) AbstractGraphRepositoryOperations.this.getEntity(target.getClass());
-            Object savedTarget = persister.save(targetEntity, target, persister.isNew(targetEntity, target));
-            persister.run(planDynamicLink(persistentEntity, targetEntity, type, fromId, mapper.writeIdentity(targetEntity, savedTarget)));
-            return savedTarget;
-        }
-
-        /**
-         * A single-valued association holds one relationship, so linking a new target replaces the old. A value
-         * that is null is left alone, as it may be an association that was not fetched. Nothing can be linked yet
-         * to a node that was only just created.
-         */
-        private void unlinkOthers(RuntimeAssociation<T> association, RuntimePersistentEntity<?> target, @Nullable Object fromId, @Nullable Object toId) {
-            GraphQuery query = planUnlinkOthers(association, persistentEntity, target, fromId, toId, created);
-            if (query != null) {
-                persister.run(query).records();
-            }
-        }
-
-        private void unlinkOtherRelationships(RuntimeAssociation<T> association,
-                                              RuntimePersistentEntity<?> target,
-                                              RuntimePersistentProperty<?> relationshipIdentity,
-                                              @Nullable Object fromId,
-                                              @Nullable Object toId,
-                                              @Nullable Object relationshipId) {
-            GraphQuery query = planUnlinkOtherRelationships(association, persistentEntity, target, relationshipIdentity, fromId, toId, relationshipId, created);
-            if (query != null) {
-                persister.run(query);
-            }
-        }
-
-        private @Nullable Object runLink(RuntimeAssociation<T> association,
-                                         RuntimePersistentEntity<?> target,
-                                         @Nullable Object toId,
-                                         @Nullable Object fromId,
-                                         Map<String, Object> properties,
-                                         @Nullable RuntimePersistentProperty<?> relationshipIdentity,
-                                         RelationshipTarget.LinkMode mode,
-                                         @Nullable Object relationshipId) {
-            GraphQuery query = planLink(association, persistentEntity, target, fromId, toId, properties, relationshipIdentity, mode, relationshipId);
-            return RelationshipTarget.linkedRelationshipId(association, mode, persister.run(query).records());
         }
     }
 
@@ -2416,6 +1899,42 @@ public abstract class AbstractGraphRepositoryOperations extends AbstractReposito
         protected void execute() {
             deleted = updateCount(persister.run(planDelete(persistentEntity, entity, previousVersion))).intValue();
             checkVersionedDelete(persistentEntity, previousVersion, deleted);
+        }
+    }
+
+    /**
+     * Deletes a batch of unversioned nodes with their relationships in a single query per chunk of identifiers.
+     *
+     * @param <T> The entity type
+     */
+    private final class DeleteNodesOperation<T> extends AbstractSyncEntitiesOperations<OperationContext, T, RuntimeException> {
+        private final Persister persister;
+        private long deleted;
+
+        DeleteNodesOperation(Persister persister, RuntimePersistentEntity<T> entity, List<T> instances) {
+            super(persister.context, AbstractGraphRepositoryOperations.this.noCascade, AbstractGraphRepositoryOperations.this.conversionService, entityEventRegistry, entity, instances, false);
+            this.persister = persister;
+        }
+
+        @Override
+        protected void cascadePre(Relation.Cascade cascadeType) {
+            // Deleting a node detaches its relationships, there is nothing to cascade
+        }
+
+        @Override
+        protected void cascadePost(Relation.Cascade cascadeType) {
+            // Deleting a node detaches its relationships, there is nothing to cascade
+        }
+
+        @Override
+        protected void execute() {
+            String query = deleteByIdsQuery(persistentEntity);
+            if (query == null) {
+                throw new IllegalStateException("Batched deletes are not supported");
+            }
+            for (GraphQuery lookup : planDeleteBatch(persistentEntity, entities, d -> !d.vetoed, d -> d.entity, query)) {
+                deleted += updateCount(persister.run(lookup)).longValue();
+            }
         }
     }
 }

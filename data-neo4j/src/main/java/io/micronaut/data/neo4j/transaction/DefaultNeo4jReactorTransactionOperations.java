@@ -20,12 +20,14 @@ import io.micronaut.context.annotation.EachBean;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.connection.ConnectionStatus;
 import io.micronaut.data.neo4j.session.Neo4jDriverRegistration;
+import io.micronaut.data.neo4j.session.Neo4jGraphConfiguration;
 import io.micronaut.data.neo4j.session.Neo4jReactiveConnection;
 import io.micronaut.data.neo4j.session.Neo4jReactorConnectionOperations;
 import io.micronaut.transaction.TransactionDefinition;
 import io.micronaut.transaction.reactive.ReactiveTransactionStatus;
 import io.micronaut.transaction.exceptions.TransactionUsageException;
 import io.micronaut.transaction.support.AbstractReactorTransactionOperations;
+import jakarta.inject.Inject;
 import org.jspecify.annotations.Nullable;
 import org.neo4j.driver.TransactionConfig;
 import org.neo4j.driver.reactivestreams.ReactiveTransaction;
@@ -34,7 +36,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
+import java.time.Duration;
 import java.util.function.Function;
 
 /**
@@ -50,21 +54,52 @@ final class DefaultNeo4jReactorTransactionOperations extends AbstractReactorTran
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultNeo4jReactorTransactionOperations.class);
 
-    DefaultNeo4jReactorTransactionOperations(@Parameter Neo4jReactorConnectionOperations connectionOperations) {
+    private final int maxRetries;
+    private final Duration retryDelay;
+
+    DefaultNeo4jReactorTransactionOperations(Neo4jReactorConnectionOperations connectionOperations) {
+        this(connectionOperations, null);
+    }
+
+    @Inject
+    DefaultNeo4jReactorTransactionOperations(@Parameter Neo4jReactorConnectionOperations connectionOperations,
+                                             @Nullable Neo4jGraphConfiguration configuration) {
         super(connectionOperations);
+        this.maxRetries = configuration == null ? Neo4jGraphConfiguration.DEFAULT_MAX_TRANSACTION_RETRIES : configuration.getMaxTransactionRetries();
+        this.retryDelay = configuration == null ? Neo4jGraphConfiguration.DEFAULT_TRANSACTION_RETRY_DELAY : configuration.getTransactionRetryDelay();
     }
 
     @Override
     public <T> Mono<T> withTransactionMono(TransactionDefinition definition,
                                            Function<ReactiveTransactionStatus<Neo4jReactiveConnection>, Mono<T>> handler) {
-        return super.withTransactionMono(Neo4jReadOnlyTransactions.withReadOnlyConnection(definition), handler);
+        TransactionDefinition effective = Neo4jReadOnlyTransactions.withReadOnlyConnection(definition);
+        if (maxRetries <= 0) {
+            return super.withTransactionMono(effective, handler);
+        }
+        return Mono.deferContextual(contextView -> {
+            Mono<T> execution = super.withTransactionMono(effective, handler);
+            if (findTransactionStatus(contextView).isPresent()) {
+                return execution;
+            }
+            return execution.retryWhen(retrySpec());
+        });
     }
 
     @Override
     protected <T> Flux<T> withTransactionFlux(@Nullable ReactiveTransactionStatus<Neo4jReactiveConnection> transactionStatus,
                                               TransactionDefinition definition,
                                               TransactionalCallback<Neo4jReactiveConnection, T> handler) {
-        return super.withTransactionFlux(transactionStatus, Neo4jReadOnlyTransactions.withReadOnlyConnection(definition), handler);
+        Flux<T> execution = super.withTransactionFlux(transactionStatus, Neo4jReadOnlyTransactions.withReadOnlyConnection(definition), handler);
+        if (transactionStatus != null || maxRetries <= 0) {
+            return execution;
+        }
+        return execution.retryWhen(retrySpec());
+    }
+
+    private Retry retrySpec() {
+        return Retry.backoff(maxRetries, retryDelay)
+            .filter(Neo4jReadOnlyTransactions::isTransient)
+            .onRetryExhaustedThrow((spec, signal) -> signal.failure());
     }
 
     @Override

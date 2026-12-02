@@ -50,12 +50,14 @@ import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -102,6 +104,32 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
         for (T instance : instances) {
             mapper.checkDynamicAttributes(entity, instance);
         }
+    }
+
+    /**
+     * Runs read-only work that produces one result within the current reactive connection or a new one.
+     *
+     * @param annotationMetadata The annotation metadata of the operation
+     * @param work               The work
+     * @param <R>                The result type
+     * @return The result
+     * @since 5.3.0
+     */
+    protected <R> Mono<R> withReadSessionMono(AnnotationMetadata annotationMetadata, Function<ReactiveGraphSession, Mono<R>> work) {
+        return withSessionMono(annotationMetadata, work);
+    }
+
+    /**
+     * Runs read-only work that produces many results within the current reactive connection or a new one.
+     *
+     * @param annotationMetadata The annotation metadata of the operation
+     * @param work               The work
+     * @param <R>                The result type
+     * @return The results
+     * @since 5.3.0
+     */
+    protected <R> Flux<R> withReadSessionFlux(AnnotationMetadata annotationMetadata, Function<ReactiveGraphSession, Flux<R>> work) {
+        return withSessionFlux(annotationMetadata, work);
     }
 
     /**
@@ -167,7 +195,7 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
     public <T> Mono<T> findOne(Class<T> type, Object id) {
         RuntimePersistentEntity<T> entity = operations.getEntity(type);
         AnnotationMetadata annotationMetadata = entity.getAnnotationMetadata();
-        return withSessionMono(annotationMetadata, session -> {
+        return withReadSessionMono(annotationMetadata, session -> {
             String query = operations.findByIdQuery(entity);
             Object encodedId = operations.encodedId(entity, id);
             return session.stream(query, Map.of(CypherQueryBuilder.ID_PARAMETER, encodedId))
@@ -178,7 +206,7 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
 
     @Override
     public <T, R> Mono<R> findOne(PreparedQuery<T, R> preparedQuery) {
-        return withSessionMono(preparedQuery.getAnnotationMetadata(), session -> {
+        return withReadSessionMono(preparedQuery.getAnnotationMetadata(), session -> {
             AbstractGraphRepositoryOperations.GraphQuery query = operations.prepare(preparedQuery, true);
             return session.stream(query.query(), query.parameters())
                 .take(2)
@@ -207,7 +235,7 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
 
     @Override
     public <T> Mono<Boolean> exists(PreparedQuery<T, Boolean> preparedQuery) {
-        return withSessionMono(preparedQuery.getAnnotationMetadata(), session -> {
+        return withReadSessionMono(preparedQuery.getAnnotationMetadata(), session -> {
             AbstractGraphRepositoryOperations.GraphQuery query = operations.prepare(preparedQuery, false);
             return session.stream(query.query(), query.parameters())
                 .next()
@@ -220,28 +248,36 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
     public <T> Flux<T> findAll(PagedQuery<T> pagedQuery) {
         RuntimePersistentEntity<T> entity = operations.getEntity(pagedQuery.getRootEntity());
         AnnotationMetadata annotationMetadata = pagedQuery.getAnnotationMetadata();
-        return withSessionFlux(annotationMetadata, session -> {
-            AbstractGraphRepositoryOperations.checkOffsetPageable(pagedQuery.getPageable());
-            StringBuilder query = new StringBuilder(operations.queryBuilder.buildFindAllQuery(entity));
-            operations.appendSortAndLimit(query, entity, pagedQuery.getSort(), pagedQuery.getQueryLimit());
-            return session.stream(query.toString(), Map.of())
-                .map(row -> operations.readEntity(entity, row, annotationMetadata));
-        });
+        return withReadSessionFlux(annotationMetadata, session -> findAllInSession(session, entity, pagedQuery, annotationMetadata));
+    }
+
+    private <T> Flux<T> findAllInSession(ReactiveGraphSession session,
+                                         RuntimePersistentEntity<T> entity,
+                                         PagedQuery<T> pagedQuery,
+                                         AnnotationMetadata annotationMetadata) {
+        AbstractGraphRepositoryOperations.checkOffsetPageable(pagedQuery.getPageable());
+        StringBuilder query = new StringBuilder(operations.queryBuilder.buildFindAllQuery(entity));
+        operations.appendSortAndLimit(query, entity, pagedQuery.getSort(), pagedQuery.getQueryLimit());
+        return session.stream(query.toString(), Map.of())
+            .map(row -> operations.readEntity(entity, row, annotationMetadata));
     }
 
     @Override
     public <T> Mono<Long> count(PagedQuery<T> pagedQuery) {
         RuntimePersistentEntity<T> entity = operations.getEntity(pagedQuery.getRootEntity());
-        return withSessionMono(pagedQuery.getAnnotationMetadata(), session -> session
-            .stream(operations.queryBuilder.buildCountAllQuery(entity), Map.of())
+        return withReadSessionMono(pagedQuery.getAnnotationMetadata(), session -> countInSession(session, entity));
+    }
+
+    private Mono<Long> countInSession(ReactiveGraphSession session, RuntimePersistentEntity<?> entity) {
+        return session.stream(operations.queryBuilder.buildCountAllQuery(entity), Map.of())
             .next()
             .map(row -> row.size() > 0 && row.get(0) instanceof Number number ? number.longValue() : 0L)
-            .defaultIfEmpty(0L));
+            .defaultIfEmpty(0L);
     }
 
     @Override
     public <T, R> Flux<R> findAll(PreparedQuery<T, R> preparedQuery) {
-        return withSessionFlux(preparedQuery.getAnnotationMetadata(), session -> {
+        return withReadSessionFlux(preparedQuery.getAnnotationMetadata(), session -> {
             AbstractGraphRepositoryOperations.GraphQuery query = operations.prepare(preparedQuery, true);
             return session.stream(query.query(), query.parameters())
                 .mapNotNull(row -> operations.mapRecord(preparedQuery, row));
@@ -261,12 +297,16 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
             return findAll((PreparedQuery<Object, R>) preparedQuery).collectList()
                 .map(content -> Page.of(content, pageable, null));
         }
-        return findAll(pagedQuery).collectList().flatMap(content -> {
-            if (pageable.requestTotal()) {
-                return count(pagedQuery).map(total -> Page.of(content, pageable, total));
-            }
-            return Mono.just(Page.of(content, pageable, null));
-        });
+        RuntimePersistentEntity<R> entity = operations.getEntity(pagedQuery.getRootEntity());
+        AnnotationMetadata annotationMetadata = pagedQuery.getAnnotationMetadata();
+        return withReadSessionMono(annotationMetadata, session -> findAllInSession(session, entity, pagedQuery, annotationMetadata)
+            .collectList()
+            .flatMap(content -> {
+                if (pageable.requestTotal()) {
+                    return countInSession(session, entity).map(total -> Page.of(content, pageable, total));
+                }
+                return Mono.just(Page.of(content, pageable, null));
+            }));
     }
 
     @Override
@@ -290,7 +330,22 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
 
     @Override
     public <T> Flux<T> executeQuery(String query, Map<String, Object> parameters, Class<T> type) {
-        return executeQuery(query, parameters).mapNotNull(row -> type.cast(
+        return mapRecords(executeQuery(query, parameters), type);
+    }
+
+    @Override
+    public Flux<GraphRecord> executeReadQuery(String query, Map<String, Object> parameters) {
+        String statement = operations.finishedQuery(query);
+        return withReadSessionFlux(AnnotationMetadata.EMPTY_METADATA, session -> session.stream(statement, operations.encodeParameters(parameters)));
+    }
+
+    @Override
+    public <T> Flux<T> executeReadQuery(String query, Map<String, Object> parameters, Class<T> type) {
+        return mapRecords(executeReadQuery(query, parameters), type);
+    }
+
+    private <T> Flux<T> mapRecords(Flux<GraphRecord> records, Class<T> type) {
+        return records.mapNotNull(row -> type.cast(
             operations.mapValue(row, row.size() == 0 ? null : row.get(0), type, type, AnnotationMetadata.EMPTY_METADATA)
         ));
     }
@@ -338,9 +393,19 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
             return withSessionMono(operation.getAnnotationMetadata(), session -> session.run(operations.deleteAllQuery(entity), Map.of())
                 .map(AbstractGraphRepositoryOperations::updateCount));
         }
+        List<T> instances = new ArrayList<>();
+        operation.forEach(instances::add);
+        if (instances.isEmpty()) {
+            return Mono.just(0);
+        }
         return withTransactionMono(operation.getAnnotationMetadata(), session -> {
             Persister persister = new Persister(session, operation.getAnnotationMetadata(), operation.getRepositoryType());
-            return Flux.fromIterable(operation)
+            if (instances.size() >= 2 && !entity.hasVersion() && operations.deleteByIdsQuery(entity) != null) {
+                DeleteNodesOperation<T> batch = new DeleteNodesOperation<>(persister, entity, instances);
+                batch.delete();
+                return batch.getRowsUpdated();
+            }
+            return Flux.fromIterable(instances)
                 .concatMap(instance -> persister.delete(entity, instance))
                 .reduce(0L, (total, deleted) -> total + deleted.longValue())
                 .map(Number.class::cast);
@@ -472,9 +537,30 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
          * @return The saved instances, in the order of the targets
          */
         <E> Mono<List<E>> saveTargets(RuntimeAssociation<?> association, RuntimePersistentEntity<?> owner, RuntimePersistentEntity<E> entity, List<E> targets) {
-            return Flux.fromIterable(targets).concatMap(target -> link(target).then(Mono.defer(() -> RelationshipTarget.cascadesPersist(association)
-                ? isNew(entity, target)
-                : Mono.just(operations.newWithoutLookup(entity, target))))).collectList().flatMap(news -> {
+            boolean cascadesPersist = RelationshipTarget.cascadesPersist(association);
+            return Flux.fromIterable(targets).concatMap(this::link).then(Mono.defer(() -> {
+                if (cascadesPersist) {
+                    List<AbstractGraphRepositoryOperations.GraphQuery> lookups = operations.planFindExistingBatch(entity, targets, saved);
+                    if (!lookups.isEmpty()) {
+                        Set<Object> existingIds = new HashSet<>();
+                        return Flux.fromIterable(lookups)
+                            .concatMap(this::run)
+                            .doOnNext(result -> operations.collectExistingIds(entity, result.records(), existingIds))
+                            .then(Mono.fromSupplier(() -> {
+                                List<Boolean> news = new ArrayList<>(targets.size());
+                                for (E target : targets) {
+                                    news.add(saved.containsKey(target)
+                                        ? operations.newWithoutLookup(entity, target)
+                                        : operations.isNewInBatch(entity, target, existingIds));
+                                }
+                                return news;
+                            }));
+                    }
+                }
+                return Flux.fromIterable(targets).concatMap(target -> Mono.defer(() -> cascadesPersist
+                    ? isNew(entity, target)
+                    : Mono.just(operations.newWithoutLookup(entity, target)))).collectList();
+            })).flatMap(news -> {
                 List<E> results = new ArrayList<>(Collections.nCopies(targets.size(), (E) null));
                 Map<E, List<Integer>> toInsert = new IdentityHashMap<>();
                 Map<E, List<Integer>> toUpdate = new IdentityHashMap<>();
@@ -484,7 +570,7 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
                     if (existing != null) {
                         results.set(i, (E) existing);
                     } else if (news.get(i)) {
-                        if (!RelationshipTarget.cascadesPersist(association)) {
+                        if (!cascadesPersist) {
                             return Mono.error(RelationshipTarget.targetNotPersisted(association, owner, entity));
                         }
                         toInsert.computeIfAbsent(target, k -> new ArrayList<>()).add(i);
@@ -981,6 +1067,60 @@ public abstract class AbstractReactiveGraphRepositoryOperations implements React
                     return d;
                 });
             });
+        }
+    }
+
+    /**
+     * Deletes a batch of unversioned nodes with their relationships in a single query per chunk of identifiers.
+     *
+     * @param <T> The entity type
+     */
+    private final class DeleteNodesOperation<T> extends AbstractReactiveEntitiesOperations<OperationContext, T, RuntimeException> {
+        private final Persister persister;
+        private final AtomicLong deleted = new AtomicLong();
+
+        DeleteNodesOperation(Persister persister, RuntimePersistentEntity<T> entity, List<T> instances) {
+            super(persister.context, noCascade, operations.getConversionService(), operations.entityEventListener(), entity, instances, false);
+            this.persister = persister;
+        }
+
+        @Override
+        protected void cascadePre(Relation.Cascade cascadeType) {
+            // Deleting a node detaches its relationships, there is nothing to cascade
+        }
+
+        @Override
+        protected void cascadePost(Relation.Cascade cascadeType) {
+            // Deleting a node detaches its relationships, there is nothing to cascade
+        }
+
+        @Override
+        protected void collectAutoPopulatedPreviousValues() {
+        }
+
+        @Override
+        protected void execute() {
+            String query = operations.deleteByIdsQuery(persistentEntity);
+            if (query == null) {
+                throw new IllegalStateException("Batched deletes are not supported");
+            }
+            entities = entities.flatMap(list -> {
+                List<AbstractGraphRepositoryOperations.GraphQuery> lookups = operations.planDeleteBatch(persistentEntity, list, d -> !d.vetoed, d -> d.entity, query);
+                if (lookups.isEmpty()) {
+                    return Mono.just(list);
+                }
+                return Flux.fromIterable(lookups)
+                    .concatMap(persister::run)
+                    .map(result -> AbstractGraphRepositoryOperations.updateCount(result).longValue())
+                    .reduce(0L, Long::sum)
+                    .doOnNext(deleted::set)
+                    .thenReturn(list);
+            });
+        }
+
+        @Override
+        public Mono<Number> getRowsUpdated() {
+            return entities.then(Mono.fromSupplier(deleted::get));
         }
     }
 

@@ -6,6 +6,7 @@ import example.RecordMovie;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.data.graph.runtime.GraphEntityMapper;
 import io.micronaut.data.graph.runtime.GraphNode;
+import io.micronaut.data.graph.runtime.GraphValueEncoders;
 import io.micronaut.data.graph.runtime.serde.GraphSerde;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
@@ -30,6 +31,9 @@ import java.util.Map;
  * introspections. The nodes are built in memory, so the benchmark measures mapping alone. A record and a bean with a
  * no-argument constructor use source-generated deserializers; a class mixing constructor arguments with setters uses
  * the runtime deserializer.
+ *
+ * <p>Each {@code @Benchmark} invocation processes a batch of {@link #nodes} (default 100) entities, so throughput is
+ * measured in batches of {@code nodes} entities per operation.</p>
  */
 @State(Scope.Benchmark)
 public class GraphMapping {
@@ -54,7 +58,8 @@ public class GraphMapping {
         RuntimeEntityRegistry registry = applicationContext.getBean(RuntimeEntityRegistry.class);
         DataConversionService conversionService = applicationContext.getBean(DataConversionService.class);
         GraphSerde serde = new GraphSerde(applicationContext.getBean(SerdeRegistry.class), conversionService);
-        mapper = new GraphEntityMapper(registry, conversionService, value -> value, serde);
+        GraphValueEncoders encoders = GraphValueEncoders.defaults();
+        mapper = new GraphEntityMapper(registry, conversionService, encoders::encode, serde);
         Class<?> type = switch (shape) {
             case "record" -> RecordMovie.class;
             case "bean" -> BeanMovie.class;
