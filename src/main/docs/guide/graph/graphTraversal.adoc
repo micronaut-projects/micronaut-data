@@ -34,7 +34,7 @@ MATCH (n:Movie) WHERE n.title = $p0
 OPTIONAL MATCH (n)<-[r0:ACTED_IN]-(j0:Person)
 WITH n, collect(CASE WHEN r0 IS NULL THEN NULL ELSE {rel: r0, node: j0} END) AS j_roles
 OPTIONAL MATCH (n)<-[:DIRECTED]-(j1:Person)
-WITH n, j_roles, collect(j1) AS j_directors
+WITH n, j_roles, collect(DISTINCT j1) AS j_directors
 RETURN n, j_roles, j_directors
 ----
 
