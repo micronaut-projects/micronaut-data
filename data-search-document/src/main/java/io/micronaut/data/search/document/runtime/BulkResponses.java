@@ -53,7 +53,7 @@ public final class BulkResponses {
      * the {@link BulkIndexException}
      */
     public static <I> List<String> ids(String store, List<I> items, Function<I, @Nullable String> error, Function<I, String> id, ToIntFunction<I> status) {
-        return (List<String>) (List<?>) read(store, items, error, id, status, false);
+        return (List<String>) (List<?>) read(store, items, error, id, status, item -> null, true, false);
     }
 
     /**
@@ -72,7 +72,31 @@ public final class BulkResponses {
      * the {@link BulkIndexException}
      */
     public static <I> List<@Nullable String> updatedIds(String store, List<I> items, Function<I, @Nullable String> error, Function<I, String> id, ToIntFunction<I> status) {
-        return read(store, items, error, id, status, true);
+        return updatedIds(store, items, error, id, status, item -> null, false);
+    }
+
+    /**
+     * Collects the ids of the documents a bulk update replaced. When {@code versioned} is {@code false},
+     * an HTTP 404 returns {@code null} because an unversioned update does not create missing documents.
+     * When {@code versioned} is {@code true}, both an HTTP 404 (deleted or missing document) and a script
+     * {@code noop} result fail as an {@link OptimisticLockException} caused by {@link BulkIndexException}.
+     *
+     * @param store The store name, for the error message
+     * @param items The response items, in request order
+     * @param error Reads an item's error reason, {@code null} when it succeeded
+     * @param id Reads an item's document id
+     * @param status Reads an item's HTTP status; a 409 is a version conflict, a 404 a missing document
+     * @param result Reads an item's operation result (for example {@code "updated"} or {@code "noop"}), or {@code null}
+     * @param versioned Whether this bulk update checked an expected version
+     * @param <I> The item type of the client library
+     * @return The ids of the updated documents, in request order
+     * @throws BulkIndexException When the store rejected some of the items
+     * @throws OptimisticLockException When a rejected item conflicted with the stored document or was missing in a versioned update,
+     * caused by the {@link BulkIndexException}
+     */
+    public static <I> List<@Nullable String> updatedIds(String store, List<I> items, Function<I, @Nullable String> error, Function<I, String> id,
+                                                        ToIntFunction<I> status, Function<I, @Nullable String> result, boolean versioned) {
+        return read(store, items, error, id, status, result, !versioned, versioned);
     }
 
     /**
@@ -91,7 +115,7 @@ public final class BulkResponses {
      * @throws OptimisticLockException When a rejected item conflicted with the stored document
      */
     public static <I> List<Boolean> deleted(String store, List<I> items, Function<I, @Nullable String> error, Function<I, String> id, ToIntFunction<I> status) {
-        List<@Nullable String> removed = read(store, items, error, id, status, true);
+        List<@Nullable String> removed = read(store, items, error, id, status, item -> null, true, false);
         List<Boolean> deleted = new ArrayList<>(removed.size());
         for (String removedId : removed) {
             deleted.add(removedId != null);
@@ -100,7 +124,8 @@ public final class BulkResponses {
     }
 
     private static <I> List<@Nullable String> read(String store, List<I> items, Function<I, @Nullable String> error, Function<I, String> id,
-                                                   ToIntFunction<I> status, boolean missingAllowed) {
+                                                   ToIntFunction<I> status, Function<I, @Nullable String> result,
+                                                   boolean missingAllowed, boolean versioned) {
         List<@Nullable String> ids = new ArrayList<>(items.size());
         List<String> failures = new ArrayList<>();
         boolean conflict = false;
@@ -108,14 +133,19 @@ public final class BulkResponses {
             I item = items.get(i);
             String reason = error.apply(item);
             int itemStatus = status.applyAsInt(item);
+            String itemResult = result.apply(item);
             if (missingAllowed && itemStatus == 404) {
                 // an update or delete of a document the store does not hold changes nothing
                 ids.add(null);
             } else if (reason != null) {
-                if (itemStatus == 409) {
+                if (itemStatus == 409 || (versioned && itemStatus == 404)) {
                     conflict = true;
                 }
                 failures.add("item " + i + " (id " + id.apply(item) + "): " + reason);
+                ids.add(null);
+            } else if (versioned && "noop".equals(itemResult)) {
+                conflict = true;
+                failures.add("item " + i + " (id " + id.apply(item) + "): version conflict");
                 ids.add(null);
             } else {
                 ids.add(id.apply(item));

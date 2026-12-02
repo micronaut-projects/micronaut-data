@@ -55,6 +55,7 @@ final class DefaultMongoPreparedQuery<E, R> extends DefaultBindableParametersPre
     private static final String SORT_STAGE = "$sort";
     private static final String SKIP_STAGE = "$skip";
     private static final String LIMIT_STAGE = "$limit";
+    private static final String MATCH_STAGE = "$match";
     private static final String VECTOR_SEARCH_STAGE = "$vectorSearch";
     private static final int DEFAULT_VECTOR_CANDIDATES = 100;
     private static final int MAX_VECTOR_CANDIDATES = 10000;
@@ -325,7 +326,7 @@ final class DefaultMongoPreparedQuery<E, R> extends DefaultBindableParametersPre
         }
         BsonDocument vectorSearch = stage.asDocument();
         BsonValue limit = vectorSearch.get("limit");
-        if (limit == null || !limit.isNumber() || limit.asNumber().intValue() >= required) {
+        if (limit == null || !limit.isNumber()) {
             return;
         }
         if (required > MAX_VECTOR_CANDIDATES) {
@@ -333,11 +334,33 @@ final class DefaultMongoPreparedQuery<E, R> extends DefaultBindableParametersPre
             throw new IllegalArgumentException("A MongoDB vector search pages within the first " + MAX_VECTOR_CANDIDATES
                 + " neighbours; the page ends at " + required);
         }
+        long targetLimit = hasPostFilter(pipeline)
+            ? Math.min(MAX_VECTOR_CANDIDATES, Math.max(required * 10L, DEFAULT_VECTOR_CANDIDATES))
+            : required;
+        int currentLimit = limit.asNumber().intValue();
+        int currentCandidates = vectorSearch.get("numCandidates") instanceof BsonValue nc && nc.isNumber()
+            ? nc.asNumber().intValue()
+            : 0;
+        if (currentLimit >= targetLimit && currentCandidates >= targetLimit) {
+            return;
+        }
+        int widenedLimit = (int) Math.max(currentLimit, targetLimit);
+        int widenedCandidates = (int) Math.min(MAX_VECTOR_CANDIDATES, Math.max((long) currentCandidates, Math.max(widenedLimit * 10L, DEFAULT_VECTOR_CANDIDATES)));
         // the stage belongs to the stored query's cached pipeline, so size a copy for this invocation only
         BsonDocument sized = vectorSearch.clone();
-        sized.put("limit", new BsonInt32((int) required));
-        sized.put("numCandidates", new BsonInt32((int) Math.min(MAX_VECTOR_CANDIDATES, Math.max(required * 10, DEFAULT_VECTOR_CANDIDATES))));
+        sized.put("limit", new BsonInt32(widenedLimit));
+        sized.put("numCandidates", new BsonInt32(widenedCandidates));
         pipeline.set(0, new BsonDocument(VECTOR_SEARCH_STAGE, sized));
+    }
+
+    private static boolean hasPostFilter(List<Bson> pipeline) {
+        for (int i = 1; i < pipeline.size(); i++) {
+            BsonDocument stage = pipeline.get(i).toBsonDocument();
+            if (stage != null && stage.containsKey(MATCH_STAGE)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -127,7 +127,12 @@ public final class OpenSearchSearchTransport implements SearchTransport {
 
     @Override
     public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
-        return OpenSearchRequests.updatedIds(bulk(OpenSearchRequests.bulkUpdateRequest(index, documents, refresh)));
+        return bulkUpdate(index, documents, null, refresh);
+    }
+
+    @Override
+    public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+        return OpenSearchRequests.updatedIds(bulk(OpenSearchRequests.bulkUpdateRequest(index, documents, versionField, refresh)), versionField != null);
     }
 
     @Override

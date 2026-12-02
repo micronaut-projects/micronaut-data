@@ -202,7 +202,14 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
 
     @Override
     public CompletionStage<List<@Nullable String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
-        return client.bulk(bulkUpdateRequest(index, documents, refresh)).thenApply(ElasticsearchAsyncSearchTransport::updatedIds);
+        return bulkUpdate(index, documents, null, refresh);
+    }
+
+    @Override
+    public CompletionStage<List<@Nullable String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents,
+                                                             @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+        return client.bulk(bulkUpdateRequest(index, documents, versionField, refresh))
+            .thenApply(response -> updatedIds(response, versionField != null));
     }
 
     @Override
@@ -211,16 +218,34 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     }
 
     /**
-     * The bulk request of an update: a versioned document is indexed with its external version; an unversioned one
-     * is an update whose script replaces the whole source, so the store rejects it when it holds no such document
-     * rather than creating one, as an index request would.
+     * The bulk request of an update: an unversioned document uses a source-replacement script so the store
+     * rejects missing documents instead of creating them; when {@code versionField} is supplied, a versioned
+     * document checks the stored {@code versionField} against the expected version in a script so both stale
+     * updates and deleted documents fail without recreating missing documents.
      */
     static BulkRequest bulkUpdateRequest(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
-        List<BulkOperation> operations = documents.stream().map(document -> document.version() != null
-            ? indexOperation(document)
-            : BulkOperation.of(op -> op.update(u -> u.id(document.id()).action(a -> a.script(s -> s
+        return bulkUpdateRequest(index, documents, null, refresh);
+    }
+
+    static BulkRequest bulkUpdateRequest(String index, List<SearchTransport.BulkDocument> documents,
+                                         @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+        List<BulkOperation> operations = documents.stream().map(document -> {
+            Long version = document.version();
+            if (version != null && versionField != null) {
+                return BulkOperation.of(op -> op.update(u -> u.id(document.id()).action(a -> a.script(s -> s
+                    .source(source -> source.scriptString(SearchTransport.REPLACE_VERSIONED_SOURCE_SCRIPT))
+                    .params(Map.of(
+                        SearchTransport.REPLACE_SOURCE_PARAMETER, JsonData.of(document.source()),
+                        SearchTransport.VERSION_FIELD_PARAMETER, JsonData.of(versionField),
+                        SearchTransport.EXPECTED_VERSION_PARAMETER, JsonData.of(version)))))));
+            }
+            if (version != null) {
+                return indexOperation(document);
+            }
+            return BulkOperation.of(op -> op.update(u -> u.id(document.id()).action(a -> a.script(s -> s
                 .source(source -> source.scriptString(SearchTransport.REPLACE_SOURCE_SCRIPT))
-                .params(SearchTransport.REPLACE_SOURCE_PARAMETER, JsonData.of(document.source()))))))).toList();
+                .params(SearchTransport.REPLACE_SOURCE_PARAMETER, JsonData.of(document.source()))))));
+        }).toList();
         return BulkRequest.of(b -> b.index(index).operations(operations).refresh(refresh(refresh)));
     }
 
@@ -237,7 +262,11 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     }
 
     static List<@Nullable String> updatedIds(BulkResponse response) {
-        return BulkResponses.updatedIds("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+        return updatedIds(response, false);
+    }
+
+    static List<@Nullable String> updatedIds(BulkResponse response, boolean versioned) {
+        return BulkResponses.updatedIds("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status, BulkResponseItem::result, versioned);
     }
 
     static List<Boolean> deleted(BulkResponse response) {

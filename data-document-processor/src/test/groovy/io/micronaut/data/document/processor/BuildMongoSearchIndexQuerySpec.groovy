@@ -113,9 +113,11 @@ ${methods}
 
         expect:
         TestUtils.getQuery(repository.getRequiredMethod("searchByEmbeddingNear", io.micronaut.data.model.vector.Vector, io.micronaut.data.model.vector.search.Score)).startsWith(
+                '[{$vectorSearch:{index:\'vector\',path:\'embedding\',queryVector:{$mn_qp:0},numCandidates:10000,limit:1000}},{$addFields:{mn_score:' + distance + '}},{$match:{mn_score:{$lte:{$mn_qp:1}}}},')
+        def top5 = TestUtils.getQuery(repository.getRequiredMethod("findTop5ByEmbeddingNear", io.micronaut.data.model.vector.Vector, Double))
+        top5.startsWith(
                 '[{$vectorSearch:{index:\'vector\',path:\'embedding\',queryVector:{$mn_qp:0},numCandidates:1000,limit:100}},{$addFields:{mn_score:' + distance + '}},{$match:{mn_score:{$lte:{$mn_qp:1}}}},')
-        TestUtils.getQuery(repository.getRequiredMethod("findTop5ByEmbeddingNear", io.micronaut.data.model.vector.Vector, Double)).startsWith(
-                '[{$vectorSearch:{index:\'vector\',path:\'embedding\',queryVector:{$mn_qp:0},numCandidates:100,limit:5}},{$addFields:{mn_score:' + distance + '}},{$match:{mn_score:{$lte:{$mn_qp:1}}}},')
+        top5.endsWith('{$limit:5}]')
     }
 
     void "a euclidean vector index maps the stage score back to the euclidean distance"() {
@@ -127,7 +129,7 @@ ${methods}
 
         expect:
         TestUtils.getQuery(repository.getRequiredMethod("searchByEmbeddingNear", io.micronaut.data.model.vector.Vector, io.micronaut.data.model.vector.search.Score)).startsWith(
-                '[{$vectorSearch:{index:\'vector\',path:\'embedding\',queryVector:{$mn_qp:0},numCandidates:1000,limit:100}},{$addFields:{mn_score:' + distance + '}},{$match:{mn_score:{$lte:{$mn_qp:1}}}},')
+                '[{$vectorSearch:{index:\'vector\',path:\'embedding\',queryVector:{$mn_qp:0},numCandidates:10000,limit:1000}},{$addFields:{mn_score:' + distance + '}},{$match:{mn_score:{$lte:{$mn_qp:1}}}},')
     }
 
     void "a vector query asking for more than 10000 neighbours is rejected at compile time"() {

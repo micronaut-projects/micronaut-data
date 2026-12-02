@@ -81,7 +81,7 @@ public class DocumentSearchConfiguration {
     }
 
     /**
-     * @return How writes are made visible to searches. Defaults to {@link Refresh#WAIT_FOR}
+     * @return How writes are made visible to searches. Defaults to {@code WAIT_FOR}
      */
     public Refresh getRefresh() {
         return refresh;
@@ -126,7 +126,7 @@ public class DocumentSearchConfiguration {
 
     /**
      * @return The most hits a query without a {@code Pageable} or limit fetches and deserializes,
-     * {@value #DEFAULT_MAX_RESULTS} by default, the stores' default {@code index.max_result_window}
+     * 10000 by default, the stores' default {@code index.max_result_window}
      */
     public int getMaxResults() {
         return maxResults;
@@ -145,7 +145,7 @@ public class DocumentSearchConfiguration {
 
     /**
      * @return The most nearest neighbours a vector search without a {@code Pageable} or limit returns, the {@code k} of
-     * its {@code knn} query, {@value #DEFAULT_VECTOR_MAX_RESULTS} by default and at most {@link #getMaxResults()}.
+     * its {@code knn} query, 100 by default and at most {@code max-results}.
      * Every neighbour costs a graph search and the transfer of its vector, so it is far lower than the max-results
      * ceiling of the other queries
      */
@@ -181,7 +181,7 @@ public class DocumentSearchConfiguration {
 
     /**
      * @return The largest number of documents a {@code saveAll} sends in one bulk request; a larger
-     * batch is sent as several requests in sequence. Defaults to {@value #DEFAULT_BULK_SIZE}
+     * batch is sent as several requests in sequence. Defaults to 1000
      */
     public int getBulkSize() {
         return bulkSize;

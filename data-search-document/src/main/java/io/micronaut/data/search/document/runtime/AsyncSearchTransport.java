@@ -17,6 +17,7 @@ package io.micronaut.data.search.document.runtime;
 
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.exceptions.DataAccessException;
+import io.micronaut.data.exceptions.OptimisticLockException;
 import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
 import org.jspecify.annotations.Nullable;
 
@@ -149,6 +150,47 @@ public interface AsyncSearchTransport {
                     return list;
                 });
             });
+        }
+        return stopOnFailure(written, ids, documents.size());
+    }
+
+    /**
+     * The non-blocking form of {@link SearchTransport#bulkUpdate(String, List, String, DocumentSearchConfiguration.Refresh)};
+     * the default sends one request per document in sequence and stops at the first failure.
+     *
+     * @param index The index name
+     * @param documents The documents, in order
+     * @param versionField The persisted version property name when checking versions, or {@code null} for unversioned updates
+     * @param refresh The refresh policy
+     * @return The id of each replaced document, {@code null} for an unversioned document the store does not hold
+     */
+    default CompletionStage<List<@Nullable String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents,
+                                                             @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+        if (versionField == null) {
+            return bulkUpdate(index, documents, refresh);
+        }
+        List<@Nullable String> ids = new ArrayList<>(documents.size());
+        CompletionStage<List<@Nullable String>> written = CompletableFuture.completedFuture(ids);
+        for (SearchTransport.BulkDocument document : documents) {
+            String id = java.util.Objects.requireNonNull(document.id(), "id");
+            written = written.thenCompose(list -> getHit(index, id).thenCompose(hit -> {
+                if (hit.isEmpty()) {
+                    return CompletableFuture.<@Nullable String>failedFuture(
+                        new OptimisticLockException("Document " + id + " does not exist in index " + index));
+                }
+                Object actualVersion = hit.get().source().get(versionField);
+                Long expectedVersion = document.version();
+                if (expectedVersion == null || !(actualVersion instanceof Number actualNumber) || actualNumber.longValue() != expectedVersion) {
+                    return CompletableFuture.<@Nullable String>failedFuture(
+                        new OptimisticLockException("Version conflict for document " + id + " in index " + index));
+                }
+                Object nextVersion = document.source().get(versionField);
+                Long updatedVersion = nextVersion instanceof Number n ? n.longValue() : expectedVersion + 1;
+                return index(index, id, document.source(), updatedVersion, refresh);
+            }).thenApply(updated -> {
+                list.add(updated);
+                return list;
+            }));
         }
         return stopOnFailure(written, ids, documents.size());
     }

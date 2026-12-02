@@ -19,7 +19,6 @@ import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.annotation.Introspected;
 import io.micronaut.data.annotation.TenantId;
-import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.SearchFieldType;
 import io.micronaut.data.annotation.search.SearchWeight;
 import io.micronaut.data.model.Embedded;
@@ -128,8 +127,9 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
     public static final String UNSUPPORTED_MARKER = "$mn_unsupported";
 
     /**
-     * Marks a query that selects one attribute, such as the Jakarta Data query {@code SELECT code}: its value is the
-     * property path, which the runtime reads from the source of each hit instead of reading the entity.
+     * Marks a query that selects one or more attributes, such as {@code SELECT code} or a record/array
+     * projection {@code SELECT name, quantity}: its value is the property path or ordered list of property
+     * paths, which the runtime reads from the source of each hit instead of reading the entity.
      */
     public static final String PROJECTION_MARKER = "$mn_projection";
 
@@ -190,12 +190,28 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
         Map<String, Object> body = new LinkedHashMap<>();
         DocumentPredicateVisitor visitor = new DocumentPredicateVisitor(entity, bindings, definition.limit());
         body.put(QUERY, queryOf(definition, visitor));
-        if (definition.selection() instanceof UnaryExpression<?> unary && unary.getType() == UnaryExpressionType.COUNT) {
+        Object selection = unwrapSelection(definition.selection());
+        if (selection instanceof UnaryExpression<?> unary && unary.getType() == UnaryExpressionType.COUNT) {
             // a COUNT projection, such as the Jakarta Data query SELECT count(this), runs as a count request
             body.put(COUNT_MARKER, true);
         }
-        if (definition.selection() instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> projected) {
+        if (selection instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> projected) {
             body.put(PROJECTION_MARKER, projected.getPropertyPath().getPath());
+        } else if (selection instanceof CompoundSelection<?> compound && !compound.getCompoundSelectionItems().isEmpty()) {
+            List<String> paths = new ArrayList<>(compound.getCompoundSelectionItems().size());
+            boolean allPaths = true;
+            for (Selection<?> item : compound.getCompoundSelectionItems()) {
+                Object unwrapped = unwrapSelection(item);
+                if (unwrapped instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> projected) {
+                    paths.add(projected.getPropertyPath().getPath());
+                } else {
+                    allPaths = false;
+                    break;
+                }
+            }
+            if (allPaths) {
+                body.put(PROJECTION_MARKER, paths);
+            }
         }
         String unsupported = unsupportedSelection(definition);
         if (unsupported != null) {
@@ -249,19 +265,28 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
      */
     @Nullable
     private static String unsupportedSelection(SelectQueryDefinition definition) {
-        Selection<?> selection = definition.selection();
+        Object selection = unwrapSelection(definition.selection());
         if (selection instanceof UnaryExpression<?> unary && unary.getType() != UnaryExpressionType.COUNT) {
             return unsupportedFunction(unary);
         }
         if (selection instanceof CompoundSelection<?> compound) {
             for (Selection<?> item : compound.getCompoundSelectionItems()) {
-                Selection<?> unwrapped = item instanceof AliasedSelection<?> aliased ? aliased.getSelection() : item;
+                Object unwrapped = unwrapSelection(item);
                 if (unwrapped instanceof UnaryExpression<?> unary) {
                     return unsupportedFunction(unary);
                 }
             }
         }
         return null;
+    }
+
+    @Nullable
+    private static Object unwrapSelection(@Nullable Object selection) {
+        Object current = selection;
+        while (current instanceof AliasedSelection<?> aliased) {
+            current = aliased.getSelection();
+        }
+        return current;
     }
 
     private static String unsupportedFunction(UnaryExpression<?> unary) {

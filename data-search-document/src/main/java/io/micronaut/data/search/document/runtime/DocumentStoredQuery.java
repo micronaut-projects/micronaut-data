@@ -67,8 +67,7 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
     private final boolean countProjection;
     @Nullable
     private final String unsupported;
-    @Nullable
-    private final String projection;
+    private final List<String> projections;
     private final JsonMapper jsonMapper;
 
     /**
@@ -87,7 +86,7 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
             Map<String, Object> parsed = Objects.requireNonNull(jsonMapper.readValue(storedQuery.getQuery(), Argument.mapOf(String.class, Object.class)), "query body");
             this.countProjection = Boolean.TRUE.equals(parsed.remove(DocumentSearchQueryBuilder.COUNT_MARKER));
             this.unsupported = parsed.remove(DocumentSearchQueryBuilder.UNSUPPORTED_MARKER) instanceof String reason ? reason : null;
-            this.projection = parsed.remove(DocumentSearchQueryBuilder.PROJECTION_MARKER) instanceof String path ? path : null;
+            this.projections = readProjections(parsed.remove(DocumentSearchQueryBuilder.PROJECTION_MARKER));
             this.body = parsed;
         } catch (IOException e) {
             throw new IllegalStateException("Cannot parse the search query of " + storedQuery.getName() + ": " + storedQuery.getQuery(), e);
@@ -111,13 +110,34 @@ public final class DocumentStoredQuery<E, R> extends DefaultBindableParametersSt
         return countProjection || super.isCount() || (isRawQuery() && Number.class.isAssignableFrom(ReflectionUtils.getWrapperType(getResultType())));
     }
 
+    private static List<String> readProjections(@Nullable Object raw) {
+        if (raw instanceof String path) {
+            return List.of(path);
+        }
+        if (raw instanceof List<?> paths) {
+            List<String> resolved = new ArrayList<>(paths.size());
+            for (Object item : paths) {
+                resolved.add(Objects.requireNonNull(item, "projection path").toString());
+            }
+            return List.copyOf(resolved);
+        }
+        return List.of();
+    }
+
     /**
      * @return The path of the one property the query selects, such as {@code code} for the Jakarta Data query
-     * {@code SELECT code}, or {@code null} when it selects the entity, a DTO or a count
+     * {@code SELECT code}, or {@code null} when it selects the entity, multiple attributes, a DTO or a count
      */
     @Nullable
     public String getProjection() {
-        return projection;
+        return projections.size() == 1 ? projections.get(0) : null;
+    }
+
+    /**
+     * @return The property paths selected by the query in selection order, empty when selecting the entity or a count
+     */
+    public List<String> getProjections() {
+        return projections;
     }
 
     /**

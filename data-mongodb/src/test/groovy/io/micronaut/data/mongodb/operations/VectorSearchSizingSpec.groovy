@@ -13,6 +13,13 @@ class VectorSearchSizingSpec extends Specification {
         [BsonDocument.parse("{\$vectorSearch:{index:'vector',path:'embedding',queryVector:[1.0],numCandidates:100,limit:10}}")]
     }
 
+    private static List<Bson> filteredPipeline() {
+        [
+            BsonDocument.parse("{\$vectorSearch:{index:'vector',path:'embedding',queryVector:[1.0],numCandidates:100,limit:10}}"),
+            BsonDocument.parse("{\$match:{author:'A'}}")
+        ]
+    }
+
     void "a page ending within the stage's limit leaves it as it is"() {
         given:
         def pipeline = pipeline()
@@ -22,6 +29,26 @@ class VectorSearchSizingSpec extends Specification {
 
         then:
         pipeline[0].toBsonDocument().getDocument('$vectorSearch').getInt32("limit").value == 10
+    }
+
+    void "a post-filtered vector search over-fetches candidates so the trailing \$match does not under-deliver"() {
+        given:
+        def pipeline = filteredPipeline()
+
+        when:
+        DefaultMongoPreparedQuery.sizeVectorSearch(pipeline, required)
+
+        then:
+        def stage = pipeline[0].toBsonDocument().getDocument('$vectorSearch')
+        stage.getInt32("limit").value == expectedLimit
+        stage.getInt32("numCandidates").value == expectedCandidates
+        stage.getInt32("numCandidates").value >= stage.getInt32("limit").value
+
+        where:
+        required | expectedLimit | expectedCandidates
+        10L      | 100           | 1000
+        30L      | 300           | 3000
+        1500L    | 10000         | 10000
     }
 
     void "a page ending past the stage's limit widens it"() {

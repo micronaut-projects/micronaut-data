@@ -253,10 +253,22 @@ final class OpenSearchRequests {
      * rather than creating one, as an index request would.
      */
     static BulkRequest bulkUpdateRequest(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
+        return bulkUpdateRequest(index, documents, null, refresh);
+    }
+
+    static BulkRequest bulkUpdateRequest(String index, List<SearchTransport.BulkDocument> documents,
+                                         @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
         List<BulkOperation> operations = new ArrayList<>(documents.size());
         for (SearchTransport.BulkDocument document : documents) {
             Long version = document.version();
-            if (version != null) {
+            if (version != null && versionField != null) {
+                operations.add(BulkOperation.of(op -> op.update(u -> u.id(document.id()).script(Script.of(s -> s.inline(i -> i
+                    .source(SearchTransport.REPLACE_VERSIONED_SOURCE_SCRIPT)
+                    .params(Map.of(
+                        SearchTransport.REPLACE_SOURCE_PARAMETER, JsonData.of(document.source()),
+                        SearchTransport.VERSION_FIELD_PARAMETER, JsonData.of(versionField),
+                        SearchTransport.EXPECTED_VERSION_PARAMETER, JsonData.of(version)))))))));
+            } else if (version != null) {
                 operations.add(BulkOperation.of(op -> op.index(i -> i.id(document.id()).document(document.source())
                     .version(version).versionType(VersionType.External))));
             } else {
@@ -284,7 +296,11 @@ final class OpenSearchRequests {
     }
 
     static List<@Nullable String> updatedIds(BulkResponse response) {
-        return BulkResponses.updatedIds(STORE, response.items(), OpenSearchRequests::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+        return updatedIds(response, false);
+    }
+
+    static List<@Nullable String> updatedIds(BulkResponse response, boolean versioned) {
+        return BulkResponses.updatedIds(STORE, response.items(), OpenSearchRequests::errorReason, BulkResponseItem::id, BulkResponseItem::status, BulkResponseItem::result, versioned);
     }
 
     static List<Boolean> deleted(BulkResponse response) {

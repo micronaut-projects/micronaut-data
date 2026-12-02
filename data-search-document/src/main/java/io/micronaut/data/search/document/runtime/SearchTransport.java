@@ -16,6 +16,7 @@
 package io.micronaut.data.search.document.runtime;
 
 import io.micronaut.core.annotation.Experimental;
+import io.micronaut.data.exceptions.OptimisticLockException;
 import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
 import org.jspecify.annotations.Nullable;
 
@@ -41,9 +42,30 @@ public interface SearchTransport {
     String REPLACE_SOURCE_SCRIPT = "ctx._source = params.doc";
 
     /**
-     * The parameter of {@link #REPLACE_SOURCE_SCRIPT} holding the new source.
+     * The Painless script of a versioned bulk update that replaces the source with {@value #REPLACE_SOURCE_PARAMETER}
+     * only when the stored {@value #VERSION_FIELD_PARAMETER} matches {@value #EXPECTED_VERSION_PARAMETER},
+     * marking the operation {@code noop} otherwise; the update API rejects a missing document (HTTP 404),
+     * ensuring a deleted document is never recreated.
+     */
+    String REPLACE_VERSIONED_SOURCE_SCRIPT = "def actual = ctx._source[params.versionField]; "
+        + "if (actual instanceof Number && params.expectedVersion instanceof Number "
+        + "&& ((Number) actual).longValue() == ((Number) params.expectedVersion).longValue()) { "
+        + "ctx._source = params.doc } else { ctx.op = 'noop' }";
+
+    /**
+     * The parameter of {@link #REPLACE_SOURCE_SCRIPT} and {@link #REPLACE_VERSIONED_SOURCE_SCRIPT} holding the new source.
      */
     String REPLACE_SOURCE_PARAMETER = "doc";
+
+    /**
+     * The parameter of {@link #REPLACE_VERSIONED_SOURCE_SCRIPT} holding the stored version field name.
+     */
+    String VERSION_FIELD_PARAMETER = "versionField";
+
+    /**
+     * The parameter of {@link #REPLACE_VERSIONED_SOURCE_SCRIPT} holding the expected stored version.
+     */
+    String EXPECTED_VERSION_PARAMETER = "expectedVersion";
 
     /**
      * Runs a search.
@@ -148,6 +170,48 @@ public interface SearchTransport {
                 } else {
                     ids.add(index(index, id, document.source(), document.version(), refresh));
                 }
+            } catch (RuntimeException e) {
+                throw BulkResponses.stopped(ids, documents.size(), e);
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * Replaces the sources of existing documents in one request when the transport supports it, never
+     * creating a document the store does not hold. When {@code versionField} is non-{@code null}, each
+     * document carries its expected stored version in {@link BulkDocument#version()} and is only replaced
+     * when the stored {@code versionField} matches; missing (deleted) documents and version mismatches
+     * fail with {@link OptimisticLockException} (caused by {@link BulkIndexException} when the bulk request
+     * rejects items). When {@code versionField} is {@code null}, delegates to
+     * {@link #bulkUpdate(String, List, DocumentSearchConfiguration.Refresh)}.
+     *
+     * @param index The index name
+     * @param documents The documents, in order
+     * @param versionField The persisted version property name when checking versions, or {@code null} for unversioned updates
+     * @param refresh The refresh policy
+     * @return The id of each replaced document, {@code null} for an unversioned document the store does not hold
+     */
+    default List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+        if (versionField == null) {
+            return bulkUpdate(index, documents, refresh);
+        }
+        List<@Nullable String> ids = new java.util.ArrayList<>(documents.size());
+        for (BulkDocument document : documents) {
+            String id = Objects.requireNonNull(document.id(), "id");
+            try {
+                SearchHit hit = getHit(index, id);
+                if (hit == null) {
+                    throw new OptimisticLockException("Document " + id + " does not exist in index " + index);
+                }
+                Object actualVersion = hit.source().get(versionField);
+                Long expectedVersion = document.version();
+                if (expectedVersion == null || !(actualVersion instanceof Number actualNumber) || actualNumber.longValue() != expectedVersion) {
+                    throw new OptimisticLockException("Version conflict for document " + id + " in index " + index);
+                }
+                Object nextVersion = document.source().get(versionField);
+                Long updatedVersion = nextVersion instanceof Number n ? n.longValue() : expectedVersion + 1;
+                ids.add(index(index, id, document.source(), updatedVersion, refresh));
             } catch (RuntimeException e) {
                 throw BulkResponses.stopped(ids, documents.size(), e);
             }

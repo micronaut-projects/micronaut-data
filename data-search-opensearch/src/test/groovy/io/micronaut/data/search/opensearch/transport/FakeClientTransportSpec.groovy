@@ -498,6 +498,48 @@ class FakeClientTransportSpec extends Specification {
         driver = driver(kind)
     }
 
+    @Unroll("#kind versioned bulk update")
+    void "versioned bulkUpdate uses a versioned Painless update script and fails with OptimisticLockException on noop or 404"() {
+        given:
+        driver.fake.answer(BulkRequest, '''{"took":3,"errors":false,"items":[
+            {"update":{"_index":"books","_id":"1","status":200,"result":"updated"}}]}''')
+
+        when:
+        def ids = driver.bulkUpdate("books", [new BulkDocument("1", [version: 2L, title: "Updated"], 1L, false)], "version", Refresh.WAIT_FOR)
+
+        then:
+        ids == ["1"]
+        BulkRequest request = driver.fake.requests[0] as BulkRequest
+        request.operations().size() == 1
+        request.operations()[0].isUpdate()
+        request.operations()[0].update().id() == "1"
+        def data = json(driver.fake.jsonpMapper(), request.operations()[0].update()._serializables().toList()[1])
+        data.contains('"versionField":"version"')
+        data.contains('"expectedVersion":1')
+        data.contains('ctx.op')
+        !data.contains("upsert")
+
+        when: "stored version mismatched and script marked noop"
+        driver.fake.answer(BulkRequest, '''{"took":3,"errors":false,"items":[
+            {"update":{"_index":"books","_id":"1","status":200,"result":"noop"}}]}''')
+        driver.bulkUpdate("books", [new BulkDocument("1", [version: 2L, title: "Stale"], 1L, false)], "version", Refresh.WAIT_FOR)
+
+        then:
+        thrown(OptimisticLockException)
+
+        when: "deleted document returns 404"
+        driver.fake.answer(BulkRequest, '''{"took":3,"errors":true,"items":[
+            {"update":{"_index":"books","_id":"1","status":404,"error":{"type":"document_missing_exception","reason":"[1]: document missing"}}}]}''')
+        driver.bulkUpdate("books", [new BulkDocument("1", [version: 2L, title: "Deleted"], 1L, false)], "version", Refresh.WAIT_FOR)
+
+        then:
+        thrown(OptimisticLockException)
+
+        where:
+        kind << KINDS
+        driver = driver(kind)
+    }
+
     @Unroll("#kind bulk delete")
     void "bulkDelete deletes at the read versions in one request and reports the missing documents"() {
         given:
@@ -926,6 +968,8 @@ class FakeClientTransportSpec extends Specification {
 
         abstract List<String> bulkUpdate(String index, List<BulkDocument> documents, Refresh refresh)
 
+        abstract List<String> bulkUpdate(String index, List<BulkDocument> documents, String versionField, Refresh refresh)
+
         abstract List<Boolean> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, Refresh refresh)
 
         abstract boolean delete(String index, String id, Refresh refresh)
@@ -951,6 +995,8 @@ class FakeClientTransportSpec extends Specification {
         List<String> bulkIndex(String index, List<BulkDocument> documents, Refresh refresh) { transport.bulkIndex(index, documents, refresh) }
 
         List<String> bulkUpdate(String index, List<BulkDocument> documents, Refresh refresh) { transport.bulkUpdate(index, documents, refresh) }
+
+        List<String> bulkUpdate(String index, List<BulkDocument> documents, String versionField, Refresh refresh) { transport.bulkUpdate(index, documents, versionField, refresh) }
 
         List<Boolean> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, Refresh refresh) { transport.bulkDelete(index, documents, refresh) }
 
@@ -979,6 +1025,8 @@ class FakeClientTransportSpec extends Specification {
         List<String> bulkIndex(String index, List<BulkDocument> documents, Refresh refresh) { await(transport.bulkIndex(index, documents, refresh)) }
 
         List<String> bulkUpdate(String index, List<BulkDocument> documents, Refresh refresh) { await(transport.bulkUpdate(index, documents, refresh)) }
+
+        List<String> bulkUpdate(String index, List<BulkDocument> documents, String versionField, Refresh refresh) { await(transport.bulkUpdate(index, documents, versionField, refresh)) }
 
         List<Boolean> bulkDelete(String index, List<SearchTransport.BulkDelete> documents, Refresh refresh) { await(transport.bulkDelete(index, documents, refresh)) }
 

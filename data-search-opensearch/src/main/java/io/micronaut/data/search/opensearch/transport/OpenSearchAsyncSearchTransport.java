@@ -163,7 +163,14 @@ public final class OpenSearchAsyncSearchTransport implements AsyncSearchTranspor
 
     @Override
     public CompletionStage<List<@Nullable String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
-        return call(() -> client.bulk(OpenSearchRequests.bulkUpdateRequest(index, documents, refresh))).thenApply(OpenSearchRequests::updatedIds);
+        return bulkUpdate(index, documents, null, refresh);
+    }
+
+    @Override
+    public CompletionStage<List<@Nullable String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents,
+                                                             @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+        return call(() -> client.bulk(OpenSearchRequests.bulkUpdateRequest(index, documents, versionField, refresh)))
+            .thenApply(response -> OpenSearchRequests.updatedIds(response, versionField != null));
     }
 
     @Override

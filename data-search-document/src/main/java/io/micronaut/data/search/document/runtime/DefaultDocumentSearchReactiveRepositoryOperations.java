@@ -17,6 +17,7 @@ package io.micronaut.data.search.document.runtime;
 
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.exceptions.DataAccessException;
+import io.micronaut.data.exceptions.OptimisticLockException;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.runtime.AttributeConverterRegistry;
 import io.micronaut.data.model.runtime.DeleteBatchOperation;
@@ -217,11 +218,13 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
     public <T> Flux<T> updateAll(UpdateBatchOperation<T> operation) {
         return Flux.defer(() -> {
             // built per subscription, so listeners run on subscribe and a retry starts from fresh state
-            WriteBatch<T> batch = updateBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()));
+            RuntimePersistentEntity<T> entity = runtimeEntityRegistry.getEntity(operation.getRootEntity());
+            WriteBatch<T> batch = updateBatch(operation, entity);
+            String versionField = versionField(entity);
             List<List<SearchTransport.BulkDocument>> requests = batch.requests();
             // one bulk request, refreshed once, per bulk-size entities rather than one request per entity
             return Flux.range(0, requests.size())
-                .concatMap(i -> call(() -> transport.bulkUpdate(batch.index(), requests.get(i), configuration.getRefresh()))
+                .concatMap(i -> call(() -> transport.bulkUpdate(batch.index(), requests.get(i), versionField, configuration.getRefresh()))
                     .doOnNext(ids -> batch.written(i, ids))
                     // a bulk request is not atomic: the updated entities still get their events
                     .doOnError(e -> {
@@ -300,22 +303,21 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
 
     private <T> Mono<T> updateOne(T value, RuntimePersistentEntity<T> entity) {
         return Mono.defer(() -> {
+            Long expectedVersion = deleteVersion(value, entity);
+            if (entity.hasVersion() && expectedVersion == null) {
+                return Mono.error(new OptimisticLockException("Cannot update an entity of " + entity.getName() + " without a version"));
+            }
             T current = preUpdate(value, entity);
             if (current == null) {
                 return Mono.just(value);
             }
-            Long version = updateVersion(current, entity);
+            String versionField = versionField(entity);
             Map<String, Object> document = toDocument(current, entity);
             String documentId = documentId(current, entity);
-            if (version == null) {
-                // an update does not create a document the store does not hold
-                return call(() -> transport.bulkUpdate(indexName(entity), List.of(new SearchTransport.BulkDocument(documentId, document, null, false)),
-                    configuration.getRefresh()))
-                    .map(ids -> ids.get(0) == null ? current : postUpdate(current, entity));
-            }
-            // the external version rejects a write over a newer document
-            return call(() -> transport.index(indexName(entity), documentId, document, version, configuration.getRefresh()))
-                .map(ignored -> postUpdate(current, entity));
+            return call(() -> transport.bulkUpdate(indexName(entity),
+                List.of(new SearchTransport.BulkDocument(documentId, document, expectedVersion, false)),
+                versionField, configuration.getRefresh()))
+                .map(ids -> versionField == null && ids.get(0) == null ? current : postUpdate(current, entity));
         });
     }
 

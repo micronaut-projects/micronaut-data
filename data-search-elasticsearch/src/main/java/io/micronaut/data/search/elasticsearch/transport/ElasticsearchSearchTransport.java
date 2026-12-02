@@ -109,7 +109,12 @@ public final class ElasticsearchSearchTransport implements SearchTransport {
 
     @Override
     public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
-        return ElasticsearchAsyncSearchTransport.updatedIds(bulk(ElasticsearchAsyncSearchTransport.bulkUpdateRequest(index, documents, refresh)));
+        return bulkUpdate(index, documents, null, refresh);
+    }
+
+    @Override
+    public List<@Nullable String> bulkUpdate(String index, List<BulkDocument> documents, @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+        return ElasticsearchAsyncSearchTransport.updatedIds(bulk(ElasticsearchAsyncSearchTransport.bulkUpdateRequest(index, documents, versionField, refresh)), versionField != null);
     }
 
     @Override

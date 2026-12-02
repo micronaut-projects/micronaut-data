@@ -164,6 +164,16 @@ class StubTransportReactiveSpec extends Specification {
         thrown(OptimisticLockException)
         versioned.findById("v1").get().title == "Programming Scala"
 
+        when: "a deleted document is updated at its prior version"
+        def deletedSnapshot = versioned.findById("v1").get()
+        versioned.deleteById("v1")
+        deletedSnapshot.title = "Recreated?"
+        versioned.update(deletedSnapshot)
+
+        then: "it fails with OptimisticLockException and is never recreated"
+        thrown(OptimisticLockException)
+        !versioned.findById("v1").present
+
         cleanup:
         versioned.deleteAll()
     }

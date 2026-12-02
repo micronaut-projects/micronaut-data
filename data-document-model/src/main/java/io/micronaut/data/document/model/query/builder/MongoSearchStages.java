@@ -69,9 +69,9 @@ final class MongoSearchStages {
      * The most {@code numCandidates}, and so the largest {@code limit}, MongoDB accepts in a {@code $vectorSearch}.
      */
     static final int MAX_VECTOR_CANDIDATES = 10000;
+    static final int DEFAULT_VECTOR_CANDIDATES = 100;
     private static final String RANK_FUSION_STAGE = "$rankFusion";
     private static final String LIMIT = "limit";
-    private static final int DEFAULT_VECTOR_CANDIDATES = 100;
     private static final String HIGHLIGHT_START = "<em>";
     private static final String HIGHLIGHT_END = "</em>";
     private static final String HIGHLIGHT_SEPARATOR = " ... ";

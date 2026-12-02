@@ -18,6 +18,7 @@ package io.micronaut.data.search.document.runtime;
 import io.micronaut.aop.MethodInvocationContext;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.beans.BeanIntrospection;
+import io.micronaut.core.beans.BeanIntrospector;
 import io.micronaut.core.beans.BeanProperty;
 import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.reflect.ReflectionUtils;
@@ -31,6 +32,7 @@ import io.micronaut.data.event.EntityEventContext;
 import io.micronaut.data.annotation.TypeRole;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.exceptions.NonUniqueResultException;
+import io.micronaut.data.exceptions.OptimisticLockException;
 import io.micronaut.data.model.CursoredPage;
 import io.micronaut.data.model.CursoredPageable;
 import io.micronaut.data.model.Page;
@@ -63,6 +65,7 @@ import io.micronaut.json.JsonMapper;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -182,18 +185,6 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
     }
 
     /**
-     * The external version to index an updated entity with: its {@code @Version} property, which the
-     * version-generating entity listener has incremented in the pre-update event, so the store rejects
-     * the write when another writer got there first.
-     *
-     * @return The version, or {@code null} for an entity without a version property
-     */
-    @Nullable
-    protected final <T> Long updateVersion(T current, RuntimePersistentEntity<T> entity) {
-        return documentVersion(current, entity);
-    }
-
-    /**
      * Whether a save may replace a document with the same id: Jakarta Data's {@code @Save} inserts or
      * replaces, while an insert is a create-only write.
      *
@@ -293,9 +284,19 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
      * @param <T> The entity type
      * @return The batch, which fires the post-update event of each replaced entity
      */
+    @Nullable
+    protected final <T> String versionField(RuntimePersistentEntity<T> entity) {
+        return entity.hasVersion() ? entity.getVersion().getName() : null;
+    }
+
     protected final <T> WriteBatch<T> updateBatch(Iterable<T> values, RuntimePersistentEntity<T> entity) {
         WriteBatch<T> batch = new WriteBatch<>(entity, (current, id) -> postUpdate(current, entity));
         for (T value : values) {
+            // the expected stored version as read: preUpdate increments it
+            Long expectedVersion = deleteVersion(value, entity);
+            if (entity.hasVersion() && expectedVersion == null) {
+                throw new OptimisticLockException("Cannot update an entity of " + entity.getName() + " without a version");
+            }
             T current = preUpdate(value, entity);
             if (current == null) {
                 batch.results.add(value);
@@ -303,7 +304,7 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
                 batch.positions.add(batch.results.size());
                 batch.results.add(current);
                 batch.toIndex.add(current);
-                batch.documents.add(new SearchTransport.BulkDocument(documentId(current, entity), toDocument(current, entity), updateVersion(current, entity), false));
+                batch.documents.add(new SearchTransport.BulkDocument(documentId(current, entity), toDocument(current, entity), expectedVersion, false));
             }
         }
         return batch;
@@ -421,9 +422,9 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         }
         if (preparedQuery != null) {
             Class<?> resultType = preparedQuery.getResultType();
-            String projection = projectionOf(preparedQuery);
-            if (projection != null) {
-                return (R) projectedValue(source, entity, projection, resultType);
+            List<String> projections = projectionsOf(preparedQuery);
+            if (!projections.isEmpty()) {
+                return (R) project(source, entity, projections, resultType);
             }
             // a SearchResults query wraps entities; any other foreign result type is a DTO projection, read from the
             // source alone, which a @Query body may have filtered with _source to the DTO's properties
@@ -445,19 +446,80 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
     }
 
     @Nullable
-    private static String projectionOf(PreparedQuery<?, ?> preparedQuery) {
+    private static List<String> projectionsOf(PreparedQuery<?, ?> preparedQuery) {
         return preparedQuery instanceof DefaultPreparedQuery<?, ?> defaultPreparedQuery
             && defaultPreparedQuery.getStoredQueryDelegate() instanceof DocumentStoredQuery<?, ?> storedQuery
-            ? storedQuery.getProjection()
-            : null;
+            ? storedQuery.getProjections()
+            : List.of();
+    }
+
+    @Nullable
+    private <T> Object project(Map<String, Object> source, RuntimePersistentEntity<T> entity, List<String> projections, Class<?> resultType) {
+        if (resultType.isArray()) {
+            Class<?> componentType = resultType.getComponentType();
+            Object array = Array.newInstance(componentType, projections.size());
+            Argument<?> componentArgument = Argument.of(componentType);
+            for (int i = 0; i < projections.size(); i++) {
+                Object value = projectedValue(source, entity, projections.get(i), componentArgument);
+                if (value == null && componentType.isPrimitive()) {
+                    value = primitiveDefault(componentType);
+                }
+                Array.set(array, i, value);
+            }
+            return array;
+        }
+        BeanIntrospection<?> introspection = BeanIntrospector.SHARED.findIntrospection(resultType).orElse(null);
+        if (projections.size() == 1) {
+            String path = projections.get(0);
+            io.micronaut.data.model.PersistentPropertyPath propertyPath = entity.getPropertyPath(path);
+            boolean directTypeMatch = propertyPath != null
+                && propertyPath.getProperty() instanceof RuntimePersistentProperty<?> runtimeProp
+                && ReflectionUtils.getWrapperType(resultType).isAssignableFrom(ReflectionUtils.getWrapperType(runtimeProp.getType()));
+            if (introspection == null || directTypeMatch) {
+                return projectedValue(source, entity, path, Argument.of(resultType));
+            }
+        }
+        if (introspection == null) {
+            throw new DataAccessException("Cannot project " + projections + " of " + entity.getName()
+                + " into " + resultType.getName() + ": no BeanIntrospection is registered");
+        }
+        Argument<?>[] constructorArgs = introspection.getConstructorArguments();
+        if (constructorArgs.length == projections.size()) {
+            Object[] values = new Object[constructorArgs.length];
+            for (int i = 0; i < constructorArgs.length; i++) {
+                Object value = projectedValue(source, entity, projections.get(i), constructorArgs[i]);
+                if (value == null && constructorArgs[i].getType().isPrimitive()) {
+                    value = primitiveDefault(constructorArgs[i].getType());
+                }
+                values[i] = value;
+            }
+            return introspection.instantiate(values);
+        }
+        if (constructorArgs.length == 0) {
+            Object instance = introspection.instantiate();
+            for (String path : projections) {
+                int dot = path.lastIndexOf('.');
+                String propName = dot >= 0 ? path.substring(dot + 1) : path;
+                introspection.getProperty(propName).ifPresent(prop -> {
+                    BeanProperty<Object, Object> beanProp = (BeanProperty<Object, Object>) prop;
+                    Object value = projectedValue(source, entity, path, beanProp.asArgument());
+                    if (value != null && !beanProp.isReadOnly()) {
+                        beanProp.set(instance, value);
+                    }
+                });
+            }
+            return instance;
+        }
+        throw new DataAccessException("Cannot project " + projections.size() + " attributes into "
+            + resultType.getName() + " constructor taking " + constructorArgs.length + " arguments");
     }
 
     /**
-     * The value of the one property a query selects, read from the source of a hit along its path and converted to
-     * the result type of the method.
+     * The value of one property a query selects, read from the source of a hit along its path and converted to
+     * the requested target argument.
      */
     @Nullable
-    private <T> Object projectedValue(Map<String, Object> source, RuntimePersistentEntity<T> entity, String path, Class<?> resultType) {
+    private <T> Object projectedValue(Map<String, Object> source, RuntimePersistentEntity<T> entity, String path, Argument<?> targetArgument) {
         io.micronaut.data.model.PersistentPropertyPath propertyPath = entity.getPropertyPath(path);
         if (propertyPath == null) {
             throw new DataAccessException("Cannot select unknown property " + path + " of " + entity.getName());
@@ -471,8 +533,8 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         }
         try {
             Object value = readValue(raw, (RuntimePersistentProperty<T>) propertyPath.getProperty());
-            Class<?> wrapperType = ReflectionUtils.getWrapperType(resultType);
-            return value == null || wrapperType.isInstance(value) ? value : conversionService.convertRequired(value, wrapperType);
+            Class<?> wrapperType = ReflectionUtils.getWrapperType(targetArgument.getType());
+            return value == null || wrapperType.isInstance(value) ? value : conversionService.convertRequired(value, targetArgument);
         } catch (IOException | RuntimeException e) {
             throw new DataAccessException("Cannot read the selected property " + path + " of " + entity.getName() + ": " + e.getMessage(), e);
         }

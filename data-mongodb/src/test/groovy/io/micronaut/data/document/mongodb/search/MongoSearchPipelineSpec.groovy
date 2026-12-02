@@ -60,6 +60,31 @@ class MongoSearchPipelineSpec extends Specification {
         pipeline.contains("{\$sort:{__micronaut_sort_0:1}}")
     }
 
+    void "a post-filtered \$vectorSearch over-fetches candidates while preserving the caller's trailing limit"() {
+        given:
+        def unfiltered = cb.createQuery()
+        def r1 = unfiltered.from(AtlasArticle)
+        unfiltered.orderBy(cb.asc(vectorScore(r1)))
+        unfiltered.limit(5)
+
+        def filtered = cb.createQuery()
+        def r2 = filtered.from(AtlasArticle)
+        filtered.where(cb.equal(r2.get("title"), cb.parameter(String, null, "Ada")))
+        filtered.orderBy(cb.asc(vectorScore(r2)))
+        filtered.limit(5)
+
+        when:
+        def unfilteredPipeline = build(unfiltered)
+        def filteredPipeline = build(filtered)
+
+        then:
+        unfilteredPipeline.startsWith("[{\$vectorSearch:{index:'vector',path:'embedding',queryVector:{\$mn_qp:0},numCandidates:100,limit:5}}")
+        unfilteredPipeline.endsWith("{\$limit:5}]")
+        filteredPipeline.startsWith("[{\$vectorSearch:{index:'vector',path:'embedding',queryVector:{\$mn_qp:1},numCandidates:1000,limit:100}}")
+        filteredPipeline.contains("{\$match:{title:{\$eq:{\$mn_qp:0}}}}")
+        filteredPipeline.endsWith("{\$limit:5}]")
+    }
+
     void "ordering by a hybrid score alone starts the pipeline with the \$rankFusion stage"() {
         given:
         PersistentEntityCriteriaQuery<Object> query = cb.createQuery()

@@ -526,6 +526,53 @@ class FakeClientTransportSpec extends Specification {
         "async" | asyncAsBlocking
     }
 
+    void "versioned bulkUpdate uses a versioned Painless update script and fails with OptimisticLockException on noop or 404 (#name)"() {
+        given:
+        fake.respond("es/bulk", """{"took":4,"errors":false,"items":[
+            {"update":{"_index":"$INDEX","_id":"k1","_version":2,"result":"updated","status":200}}
+        ]}""")
+
+        when:
+        def ids = transport.bulkUpdate(INDEX, [new BulkDocument("k1", [version: 2L, title: "Updated"], 1L, false)], "version", WAIT_FOR)
+
+        then:
+        ids == ["k1"]
+        with(fake.request() as BulkRequest) {
+            operations().size() == 1
+            operations()[0].isUpdate()
+            operations()[0].update().id() == "k1"
+            def script = operations()[0].update().action().script()
+            script.source().scriptString() == SearchTransport.REPLACE_VERSIONED_SOURCE_SCRIPT
+            script.params()[SearchTransport.VERSION_FIELD_PARAMETER].to(String) == "version"
+            script.params()[SearchTransport.EXPECTED_VERSION_PARAMETER].to(Long) == 1L
+            script.params()[SearchTransport.REPLACE_SOURCE_PARAMETER].to(Map) == [version: 2, title: "Updated"]
+            operations()[0].update().action().upsert() == null
+        }
+
+        when: "stored version mismatched and script marked noop"
+        fake.respond("es/bulk", """{"took":4,"errors":false,"items":[
+            {"update":{"_index":"$INDEX","_id":"k1","_version":3,"result":"noop","status":200}}
+        ]}""")
+        transport.bulkUpdate(INDEX, [new BulkDocument("k1", [version: 2L, title: "Stale"], 1L, false)], "version", WAIT_FOR)
+
+        then:
+        thrown(OptimisticLockException)
+
+        when: "deleted document returns 404"
+        fake.respond("es/bulk", """{"took":4,"errors":true,"items":[
+            {"update":{"_index":"$INDEX","_id":"k1","status":404,"error":{"type":"document_missing_exception","reason":"[k1]: document missing"}}}
+        ]}""")
+        transport.bulkUpdate(INDEX, [new BulkDocument("k1", [version: 2L, title: "Deleted"], 1L, false)], "version", WAIT_FOR)
+
+        then:
+        thrown(OptimisticLockException)
+
+        where:
+        name    | transport
+        "sync"  | sync
+        "async" | asyncAsBlocking
+    }
+
     void "bulkDelete deletes at the read versions in one request and reports the missing documents (#name)"() {
         given:
         fake.respond("es/bulk", """{"took":4,"errors":false,"items":[
@@ -902,6 +949,11 @@ class FakeClientTransportSpec extends Specification {
         @Override
         List<String> bulkUpdate(String index, List<BulkDocument> documents, DocumentSearchConfiguration.Refresh refresh) {
             return await(delegate.bulkUpdate(index, documents, refresh))
+        }
+
+        @Override
+        List<String> bulkUpdate(String index, List<BulkDocument> documents, @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+            return await(delegate.bulkUpdate(index, documents, versionField, refresh))
         }
 
         @Override

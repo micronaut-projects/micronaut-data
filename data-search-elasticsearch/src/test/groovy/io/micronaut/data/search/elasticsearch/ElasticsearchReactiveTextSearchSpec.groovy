@@ -2,6 +2,7 @@ package io.micronaut.data.search.elasticsearch
 
 import groovy.transform.Memoized
 import io.micronaut.data.exceptions.DataAccessException
+import io.micronaut.data.exceptions.OptimisticLockException
 import io.micronaut.data.search.document.runtime.AsyncSearchTransport
 import io.micronaut.data.search.document.runtime.DocumentSearchRepositoryOperations
 import io.micronaut.data.search.tck.AbstractReactiveTextSearchSpec
@@ -48,5 +49,63 @@ class ElasticsearchReactiveTextSearchSpec extends AbstractReactiveTextSearchSpec
         CompletionException e = thrown()
         e.cause instanceof DataAccessException
         e.cause.message == "A document with id " + id + " already exists in index " + index
+    }
+
+    void "live reactive unversioned and versioned updates reject stale and deleted docs without recreating them"() {
+        given:
+        def b1 = bookSearchRepository.save(new Book("Reactive Unversioned", "Desc", "Auth", 50)).block()
+        def missing = new Book("Reactive Ghost", "Desc", "Auth", 10)
+        missing.id = UUID.randomUUID()
+        def versioned = context.getBean(ReactiveVersionedBookRepository)
+        def v1 = versioned.save(new VersionedBook("rv-1", "Reactive Initial")).block()
+
+        when:
+        b1.title = "Reactive Updated"
+        bookSearchRepository.update(b1).block()
+        bookSearchRepository.update(missing).block()
+
+        then:
+        bookSearchRepository.findById(b1.id).block().title == "Reactive Updated"
+        bookSearchRepository.findById(missing.id).blockOptional().empty
+
+        when:
+        def initialVersion = v1.version
+        def stale = new VersionedBook("rv-1", "Stale")
+        stale.version = initialVersion
+        v1.title = "Reactive v2"
+        def v2 = versioned.update(v1).block()
+
+        then:
+        v2.version == initialVersion + 1
+        versioned.findById("rv-1").block().title == "Reactive v2"
+
+        when:
+        versioned.update(stale).block()
+
+        then:
+        thrown(OptimisticLockException)
+
+        when:
+        versioned.delete(v2).block()
+        v2.title = "Reactive Ghost"
+        versioned.update(v2).block()
+
+        then:
+        thrown(OptimisticLockException)
+        versioned.findById("rv-1").blockOptional().empty
+
+        when:
+        def v3 = versioned.save(new VersionedBook("rv-2", "Reactive Batch")).block()
+        v3.title = "Reactive Batch v2"
+        versioned.updateAll([v3, v2]).collectList().block()
+
+        then:
+        thrown(OptimisticLockException)
+        versioned.findById("rv-2").block().title == "Reactive Batch v2"
+        versioned.findById("rv-1").blockOptional().empty
+
+        cleanup:
+        bookSearchRepository.deleteById(b1.id).block()
+        versioned.deleteAll().block()
     }
 }

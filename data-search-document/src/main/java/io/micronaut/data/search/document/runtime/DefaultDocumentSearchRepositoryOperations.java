@@ -20,6 +20,7 @@ import io.micronaut.context.BeanContext;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.type.Argument;
 import io.micronaut.data.exceptions.DataAccessException;
+import io.micronaut.data.exceptions.OptimisticLockException;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.runtime.AttributeConverterRegistry;
 import io.micronaut.data.model.runtime.DeleteBatchOperation;
@@ -339,13 +340,15 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
 
     @Override
     public <T> Iterable<T> updateAll(UpdateBatchOperation<T> operation) {
-        WriteBatch<T> batch = updateBatch(operation, runtimeEntityRegistry.getEntity(operation.getRootEntity()));
+        RuntimePersistentEntity<T> entity = runtimeEntityRegistry.getEntity(operation.getRootEntity());
+        WriteBatch<T> batch = updateBatch(operation, entity);
+        String versionField = versionField(entity);
         List<List<SearchTransport.BulkDocument>> requests = batch.requests();
         // one bulk request, refreshed once, per bulk-size entities rather than one request per entity
         for (int i = 0; i < requests.size(); i++) {
-            List<String> ids;
+            List<@Nullable String> ids;
             try {
-                ids = transport.bulkUpdate(batch.index(), requests.get(i), configuration.getRefresh());
+                ids = transport.bulkUpdate(batch.index(), requests.get(i), versionField, configuration.getRefresh());
             } catch (DataAccessException e) {
                 BulkIndexException partial = BulkResponses.partialFailure(e);
                 if (partial != null) {
@@ -425,18 +428,21 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
     }
 
     private <T> T updateOne(T value, RuntimePersistentEntity<T> entity) {
+        Long expectedVersion = deleteVersion(value, entity);
+        if (entity.hasVersion() && expectedVersion == null) {
+            throw new OptimisticLockException("Cannot update an entity of " + entity.getName() + " without a version");
+        }
         T current = preUpdate(value, entity);
         if (current == null) {
             return value;
         }
-        Long version = updateVersion(current, entity);
+        String versionField = versionField(entity);
         String id = documentId(current, entity);
-        if (version != null) {
-            // the external version rejects a write over a newer document
-            transport.index(indexName(entity), id, toDocument(current, entity), version, configuration.getRefresh());
-        } else if (transport.bulkUpdate(indexName(entity), List.of(new SearchTransport.BulkDocument(id, toDocument(current, entity), null, false)),
-            configuration.getRefresh()).get(0) == null) {
-            // an update does not create a document the store does not hold
+        List<@Nullable String> ids = transport.bulkUpdate(indexName(entity),
+            List.of(new SearchTransport.BulkDocument(id, toDocument(current, entity), expectedVersion, false)),
+            versionField, configuration.getRefresh());
+        if (versionField == null && ids.get(0) == null) {
+            // an unversioned update does not create a document the store does not hold
             return current;
         }
         return postUpdate(current, entity);

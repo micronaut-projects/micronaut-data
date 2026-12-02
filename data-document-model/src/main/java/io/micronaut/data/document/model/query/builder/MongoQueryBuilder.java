@@ -23,7 +23,6 @@ import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.data.annotation.Relation;
 import io.micronaut.data.annotation.TypeRole;
-import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.document.mongo.MongoAnnotations;
 import io.micronaut.data.exceptions.MappingException;
 import io.micronaut.data.model.Association;
@@ -212,7 +211,7 @@ public final class MongoQueryBuilder implements QueryBuilder {
         if (hybrid != null) {
             appendRankFusionStages(queryState, hybrid, pipeline);
         } else {
-            appendVectorSearchStage(queryState, selectQueryDefinition, pipeline);
+            appendVectorSearchStage(queryState, selectQueryDefinition, !predicateObj.isEmpty(), pipeline);
             appendSearchStages(queryState, pipeline);
         }
         if (!predicateObj.isEmpty()) {
@@ -272,8 +271,13 @@ public final class MongoQueryBuilder implements QueryBuilder {
         }
     }
 
-    /** Adds the {@code $vectorSearch} stage of a vector predicate or ordering, sized for the query's window, with its distance as a field. */
-    private void appendVectorSearchStage(QueryState queryState, SelectQueryDefinition selectQueryDefinition, List<Map<String, Object>> pipeline) {
+    /**
+     * Adds the {@code $vectorSearch} stage of a vector predicate or ordering, sized for the query's window,
+     * with its distance as a field. When a {@code $match} stage follows {@code $vectorSearch}, over-fetches
+     * up to {@value MongoSearchStages#MAX_VECTOR_CANDIDATES} candidates so post-filtering does not starve
+     * the requested limit.
+     */
+    private void appendVectorSearchStage(QueryState queryState, SelectQueryDefinition selectQueryDefinition, boolean hasPostFilter, List<Map<String, Object>> pipeline) {
         if (queryState.vectorSearch == null) {
             return;
         }
@@ -289,7 +293,10 @@ public final class MongoQueryBuilder implements QueryBuilder {
             // the limit cannot exceed numCandidates, which MongoDB caps at 10000
             throw new UnsupportedOperationException("A MongoDB vector search returns at most " + MongoSearchStages.MAX_VECTOR_CANDIDATES + " neighbours; the query asks for " + limit);
         }
-        pipeline.add(Map.of(VECTOR_SEARCH_STAGE, MongoSearchStages.vectorSearchStage(queryState.vectorSearch, (int) limit)));
+        int vectorLimit = hasPostFilter
+            ? (int) Math.min(MongoSearchStages.MAX_VECTOR_CANDIDATES, Math.max(limit * 10L, MongoSearchStages.DEFAULT_VECTOR_CANDIDATES))
+            : (int) limit;
+        pipeline.add(Map.of(VECTOR_SEARCH_STAGE, MongoSearchStages.vectorSearchStage(queryState.vectorSearch, vectorLimit)));
         if (!queryState.vectorScoreFields.isEmpty()) {
             // The distance is only available as metadata of the $vectorSearch stage
             pipeline.add(Map.of(ADD_FIELDS, MongoSearchStages.scoreFields(queryState.vectorScoreFields, MongoSearchStages.vectorDistance(queryState.getEntity()))));
