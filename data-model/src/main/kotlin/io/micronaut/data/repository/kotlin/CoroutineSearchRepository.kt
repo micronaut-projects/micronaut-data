@@ -72,4 +72,12 @@ interface CoroutineSearchRepository<E : Any, ID : Any> : GenericRepository<E, ID
      * @return The number of hits
      */
     suspend fun countHits(query: String): Long
+
+    /**
+     * Counts the entities matching the given programmatic [SearchQuery].
+     *
+     * @param query The search query
+     * @return The number of hits
+     */
+    suspend fun countHits(query: SearchQuery): Long
 }

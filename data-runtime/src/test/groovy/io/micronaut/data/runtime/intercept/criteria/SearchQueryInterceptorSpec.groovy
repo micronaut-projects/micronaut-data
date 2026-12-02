@@ -41,6 +41,7 @@ import io.micronaut.data.runtime.query.PreparedQueryResolver
 import io.micronaut.inject.ExecutableMethod
 import io.micronaut.inject.annotation.MutableAnnotationMetadata
 import jakarta.persistence.criteria.CriteriaBuilder
+import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import spock.lang.Specification
 
@@ -85,6 +86,7 @@ class SearchQueryInterceptorSpec extends Specification {
             findOne(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> execute(preparedQuery) }
             reactive() >> Stub(ReactiveRepositoryOperations) {
                 findOne(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> executeReactive(preparedQuery) }
+                findAll(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> Flux.from(executeReactive(preparedQuery)) }
             }
             async() >> Stub(AsyncRepositoryOperations) {
                 findOne(_ as PreparedQuery) >> { PreparedQuery preparedQuery -> executeAsync(preparedQuery) }
@@ -434,6 +436,43 @@ class SearchQueryInterceptorSpec extends Specification {
         variant << Variant.values()
     }
 
+    void "a #variant countHits(SearchQuery) counts text matches with minScore"() {
+        given:
+        onExecute = { String query -> 7L }
+
+        when:
+        def count = countHits(variant, SearchQuery.builder("coffee").fields("title").minScore(0.5d).build())
+
+        then:
+        count == 7L
+        executedQueries.size() == 1
+        executedQueries[0].contains('COUNT(')
+        executedQueries[0].contains('ts_rank_cd(')
+
+        where:
+        variant << Variant.values()
+    }
+
+    void "a #variant countHits(SearchQuery) for a hybrid query returns totalHits"() {
+        given:
+        def docs = ["A", "B", "C"].collect { article((long) it.charAt(0), it) }
+        onExecute = { String query ->
+            if (query.contains(VECTOR_OPERATOR)) {
+                return SearchResults.of([hit(docs[2])])
+            }
+            return SearchResults.of([hit(docs[0]), hit(docs[1])])
+        }
+
+        when:
+        def count = countHits(variant, SearchQuery.builder("coffee").vector("embedding", QUERY_VECTOR).build())
+
+        then:
+        count == 3L
+
+        where:
+        variant << Variant.values()
+    }
+
     private static SearchResult<Object> hit(Object entity) {
         return SearchResult.of(entity, new Score(1d))
     }
@@ -467,6 +506,42 @@ class SearchQueryInterceptorSpec extends Specification {
         article.id = id
         article.title = title
         return article
+    }
+
+    private long countHits(Variant variant, SearchQuery searchQuery, Class<?> entity = SearchVectorArticle) {
+        def metadata = new MutableAnnotationMetadata()
+        metadata.addDeclaredAnnotation(RepositoryConfiguration.name, [queryBuilder: new AnnotationClassValue<>(SqlQueryBuilder)])
+        metadata.addDeclaredAnnotation(Repository.name, [dialect: "POSTGRES"])
+        metadata.addDeclaredAnnotation(DataMethod.NAME, [(DataMethod.META_MEMBER_ROOT_ENTITY)   : new AnnotationClassValue<>(entity),
+                                                         (DataMethod.META_MEMBER_OPERATION_TYPE): DataMethod.OperationType.COUNT])
+        Map<String, Object> attributes = [:]
+        MethodInvocationContext<Object, Object> context = [
+                getAnnotationMetadata: { -> metadata },
+                getParameterValues   : { -> [searchQuery] as Object[] },
+                getParameters        : { -> [:] },
+                getExecutableMethod  : { -> Stub(ExecutableMethod) },
+                getName              : { -> "countHits" },
+                getReturnType        : { -> Stub(ReturnType) { getType() >> (variant == Variant.REACTIVE ? Mono : Long) } },
+                getAttributes        : { -> new MutableConvertibleValuesMap<Object>(attributes) },
+                setAttribute         : { CharSequence name, Object value -> attributes[name.toString()] = value; null },
+        ] as MethodInvocationContext
+        def key = new RepositoryMethodKey(this, Stub(ExecutableMethod))
+        switch (variant) {
+            case Variant.REACTIVE:
+                return ((Mono<Long>) new SearchQueryReactiveInterceptor(operations).intercept(key, context)).block()
+            case Variant.ASYNC:
+                return unwrapFuture((CompletableFuture<Long>) new SearchQueryAsyncInterceptor(operations).intercept(key, context))
+            default:
+                return (Long) new SearchQueryInterceptor(operations).intercept(key, context)
+        }
+    }
+
+    private static <T> T unwrapFuture(CompletableFuture<T> future) {
+        try {
+            return future.get()
+        } catch (ExecutionException | CompletionException e) {
+            throw e.cause
+        }
     }
 
     private SearchResults<Object> search(Variant variant, SearchQuery searchQuery, Pageable pageable = Pageable.UNPAGED, Class<?> entity = SearchVectorArticle) {

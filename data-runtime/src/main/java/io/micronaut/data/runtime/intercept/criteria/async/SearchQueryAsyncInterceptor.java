@@ -57,16 +57,32 @@ public class SearchQueryAsyncInterceptor extends AbstractAsyncSpecificationInter
     @Override
     public Object intercept(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         try {
-            return search(methodKey, context);
+            if (SearchQuerySupport.isCountOperation(context)) {
+                return countHits(methodKey, context)
+                    .thenApply(number -> convertNumberToReturnType(context, number));
+            }
+            return search(methodKey, context, getPageable(context));
         } catch (RuntimeException e) {
             // an invalid query completes the future exceptionally rather than throwing from the repository call
             return CompletableFuture.failedFuture(e);
         }
     }
 
-    private CompletableFuture<SearchResults<Object>> search(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
+    private CompletableFuture<Long> countHits(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         SearchQuery searchQuery = SearchQuerySupport.findSearchQuery(context);
-        Pageable pageable = getPageable(context);
+        if (searchQuery.isHybrid()) {
+            return search(methodKey, context, Pageable.from(0, 1)).thenApply(SearchResults::totalHits);
+        }
+        Class<Object> rootEntity = getRequiredRootEntity(context);
+        AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
+        return getAsyncCriteriaRepositoryOperations(methodKey, context, null)
+            .findOne(SearchQuerySupport.countCriteriaQuery(SearchQuerySupport.countQuery(cb, rootEntity, searchQuery)))
+            .thenApply(count -> count == null ? 0L : count)
+            .toCompletableFuture();
+    }
+
+    private CompletableFuture<SearchResults<Object>> search(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context, Pageable pageable) {
+        SearchQuery searchQuery = SearchQuerySupport.findSearchQuery(context);
         Class<Object> rootEntity = getRequiredRootEntity(context);
         AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
         if (!searchQuery.isHybrid()) {

@@ -84,4 +84,14 @@ public interface SearchRepository<E, ID> extends GenericRepository<E, ID> {
      * @return The number of hits
      */
     long countHits(String query);
+
+    /**
+     * Counts the entities matching the given programmatic {@link SearchQuery}.
+     *
+     * @param query The search query
+     * @return The number of hits
+     * @throws io.micronaut.data.model.search.UnsupportedSearchFeatureException if the query uses an option the
+     * store cannot honour
+     */
+    long countHits(SearchQuery query);
 }

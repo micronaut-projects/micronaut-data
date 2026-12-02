@@ -102,8 +102,13 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
     public <T> Mono<Boolean> exists(PreparedQuery<T, Boolean> preparedQuery) {
         return Mono.defer(() -> {
             DocumentStoredQuery<T, Boolean> storedQuery = storedQuery(preparedQuery);
-            String body = queryOnly(body(preparedQuery, storedQuery));
-            return call(() -> transport.count(indexName(storedQuery.getPersistentEntity()), body)).map(count -> count > 0);
+            Map<String, Object> countBody = body(preparedQuery, storedQuery);
+            String index = indexName(storedQuery.getPersistentEntity());
+            if (hasMinScoreCountBody(countBody)) {
+                return call(() -> transport.search(index, countWithMinScoreBody(countBody)))
+                    .map(hits -> hits.total() > 0);
+            }
+            return call(() -> transport.count(index, queryOnly(countBody))).map(count -> count > 0);
         });
     }
 
@@ -113,9 +118,14 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
             DocumentStoredQuery<T, R> storedQuery = storedQuery(preparedQuery);
             RuntimePersistentEntity<T> entity = storedQuery.getPersistentEntity();
             if (storedQuery.isCount()) {
-                String body = queryOnly(body(preparedQuery, storedQuery));
+                Map<String, Object> countBody = body(preparedQuery, storedQuery);
+                String index = indexName(entity);
+                if (hasMinScoreCountBody(countBody)) {
+                    return call(() -> transport.search(index, countWithMinScoreBody(countBody)))
+                        .map(hits -> (R) (Long) hits.total());
+                }
                 // the interceptor converts the count to the method's element type
-                return call(() -> transport.count(indexName(entity), body)).map(count -> (R) count);
+                return call(() -> transport.count(index, queryOnly(countBody))).map(count -> (R) count);
             }
             Map<String, Object> body = body(preparedQuery, storedQuery);
             Class<R> resultType = preparedQuery.getResultType();

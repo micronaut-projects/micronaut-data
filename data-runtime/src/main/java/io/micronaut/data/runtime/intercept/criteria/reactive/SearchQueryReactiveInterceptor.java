@@ -56,13 +56,28 @@ public class SearchQueryReactiveInterceptor extends AbstractReactiveSpecificatio
     @Override
     public Object intercept(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         // deferred, so an invalid query is an error signal rather than a throw from the repository call
-        Mono<SearchResults<Object>> results = Mono.defer(() -> search(methodKey, context));
+        if (SearchQuerySupport.isCountOperation(context)) {
+            Mono<Long> count = Mono.defer(() -> countHits(methodKey, context));
+            return Publishers.convertPublisher(conversionService, count, context.getReturnType().getType());
+        }
+        Mono<SearchResults<Object>> results = Mono.defer(() -> search(methodKey, context, getPageable(context)));
         return Publishers.convertPublisher(conversionService, results, context.getReturnType().getType());
     }
 
-    private Mono<SearchResults<Object>> search(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
+    private Mono<Long> countHits(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         SearchQuery searchQuery = SearchQuerySupport.findSearchQuery(context);
-        Pageable pageable = getPageable(context);
+        if (searchQuery.isHybrid()) {
+            return search(methodKey, context, Pageable.from(0, 1)).map(SearchResults::totalHits);
+        }
+        Class<Object> rootEntity = getRequiredRootEntity(context);
+        AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
+        return Mono.from(getReactiveCriteriaOperations(methodKey, context, null)
+            .findAll(SearchQuerySupport.countCriteriaQuery(SearchQuerySupport.countQuery(cb, rootEntity, searchQuery))))
+            .defaultIfEmpty(0L);
+    }
+
+    private Mono<SearchResults<Object>> search(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context, Pageable pageable) {
+        SearchQuery searchQuery = SearchQuerySupport.findSearchQuery(context);
         Class<Object> rootEntity = getRequiredRootEntity(context);
         AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
         if (!searchQuery.isHybrid()) {

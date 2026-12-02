@@ -45,4 +45,7 @@ public interface ReactorSearchRepository<E, ID> extends ReactiveStreamsSearchRep
 
     @Override
     Mono<Long> countHits(String query);
+
+    @Override
+    Mono<Long> countHits(SearchQuery query);
 }

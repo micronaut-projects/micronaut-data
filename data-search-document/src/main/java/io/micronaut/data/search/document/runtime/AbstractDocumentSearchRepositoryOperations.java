@@ -764,6 +764,30 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
     }
 
     /**
+     * @param body The parsed query body
+     * @return Whether the query specifies {@code min_score}, which the stores' {@code _count} API rejects
+     */
+    protected static boolean hasMinScoreCountBody(Map<String, Object> body) {
+        return body.containsKey("min_score");
+    }
+
+    /**
+     * Builds a zero-hit search request preserving {@code query} and {@code min_score} so {@code totalHits}
+     * counts only hits above the threshold without transferring documents.
+     *
+     * @param body The parsed query body
+     * @return The JSON search body
+     */
+    protected static String countWithMinScoreBody(Map<String, Object> body) {
+        Map<String, Object> countBody = new LinkedHashMap<>();
+        countBody.put(QUERY, body.getOrDefault(QUERY, Map.of("match_all", Map.of())));
+        countBody.put("min_score", body.get("min_score"));
+        countBody.put("size", 0);
+        countBody.put("track_total_hits", true);
+        return SearchJson.write(countBody);
+    }
+
+    /**
      * Applies the window and the sort of a query: its pageable, or else its limit, such as a Jakarta Data
      * {@code Limit} parameter, with its sort.
      */

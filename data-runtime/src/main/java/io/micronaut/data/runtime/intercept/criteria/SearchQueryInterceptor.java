@@ -56,8 +56,31 @@ public class SearchQueryInterceptor extends AbstractSpecificationInterceptor<Obj
 
     @Override
     public Object intercept(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
+        if (SearchQuerySupport.isCountOperation(context)) {
+            long count = countHits(methodKey, context);
+            Class<Object> returnType = context.getReturnType().getType();
+            if (returnType.isInstance(count)) {
+                return count;
+            }
+            return operations.getConversionService().convertRequired(count, context.getReturnType().asArgument());
+        }
+        return search(methodKey, context, getPageable(context));
+    }
+
+    private long countHits(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         SearchQuery searchQuery = SearchQuerySupport.findSearchQuery(context);
-        Pageable pageable = getPageable(context);
+        if (searchQuery.isHybrid()) {
+            return search(methodKey, context, Pageable.from(0, 1)).totalHits();
+        }
+        Class<Object> rootEntity = getRequiredRootEntity(context);
+        AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
+        Long count = getCriteriaRepositoryOperations(methodKey, context, null)
+            .findOne(SearchQuerySupport.countCriteriaQuery(SearchQuerySupport.countQuery(cb, rootEntity, searchQuery)));
+        return count == null ? 0L : count;
+    }
+
+    private SearchResults<Object> search(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context, Pageable pageable) {
+        SearchQuery searchQuery = SearchQuerySupport.findSearchQuery(context);
         Class<Object> rootEntity = getRequiredRootEntity(context);
         AbstractCriteriaBuilder cb = SearchQuerySupport.criteriaBuilder(criteriaBuilder, operations);
         if (!searchQuery.isHybrid()) {

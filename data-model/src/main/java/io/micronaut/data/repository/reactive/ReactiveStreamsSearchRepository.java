@@ -80,4 +80,13 @@ public interface ReactiveStreamsSearchRepository<E, ID> extends GenericRepositor
      */
     @SingleResult
     Publisher<Long> countHits(String query);
+
+    /**
+     * Counts the entities matching the given programmatic {@link SearchQuery}.
+     *
+     * @param query The search query
+     * @return A publisher of the number of hits
+     */
+    @SingleResult
+    Publisher<Long> countHits(SearchQuery query);
 }

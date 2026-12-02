@@ -232,7 +232,11 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
     public <T, R> R findOne(PreparedQuery<T, R> preparedQuery) {
         DocumentStoredQuery<T, R> storedQuery = storedQuery(preparedQuery);
         if (storedQuery.isCount()) {
-            long count = transport.count(indexName(storedQuery.getPersistentEntity()), queryOnly(body(preparedQuery, storedQuery)));
+            Map<String, Object> countBody = body(preparedQuery, storedQuery);
+            String index = indexName(storedQuery.getPersistentEntity());
+            long count = hasMinScoreCountBody(countBody)
+                ? transport.search(index, countWithMinScoreBody(countBody)).total()
+                : transport.count(index, queryOnly(countBody));
             // the result type is the count's own type; the result argument is the method's return type, a Page for
             // the count query of a paged criteria method
             return conversionService.convertRequired(count, preparedQuery.getResultType());
@@ -254,7 +258,12 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
     @Override
     public <T> boolean exists(PreparedQuery<T, Boolean> preparedQuery) {
         DocumentStoredQuery<T, Boolean> storedQuery = storedQuery(preparedQuery);
-        return transport.count(indexName(storedQuery.getPersistentEntity()), queryOnly(body(preparedQuery, storedQuery))) > 0;
+        Map<String, Object> countBody = body(preparedQuery, storedQuery);
+        String index = indexName(storedQuery.getPersistentEntity());
+        long count = hasMinScoreCountBody(countBody)
+            ? transport.search(index, countWithMinScoreBody(countBody)).total()
+            : transport.count(index, queryOnly(countBody));
+        return count > 0;
     }
 
     @Override

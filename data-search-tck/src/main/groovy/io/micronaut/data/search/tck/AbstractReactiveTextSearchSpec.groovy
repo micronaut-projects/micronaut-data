@@ -137,6 +137,8 @@ abstract class AbstractReactiveTextSearchSpec extends Specification {
 
         then:
         programmatic.results()*.entity()*.title as Set == ["The Rust Programming Language", "Programming Kotlin"] as Set
+        bookSearchRepository.countHits(SearchQuery.builder("programming").fields("title").build()).block() == 2L
+        bookSearchRepository.countHits(SearchQuery.of("nothingmatchesthis")).block() == 0L
         bookSearchRepository.search(SearchQuery.of("nothingmatchesthis")).block().results().isEmpty()
         bookSearchRepository.search(SearchQuery.of("programming"), Pageable.from(0, 1)).block().results().size() == 1
     }
@@ -147,5 +149,7 @@ abstract class AbstractReactiveTextSearchSpec extends Specification {
         asyncBookSearchRepository.search(SearchQuery.of("java")).get(30, TimeUnit.SECONDS).results().size() == 1
         asyncBookSearchRepository.search(SearchQuery.of("programming"), Pageable.from(0, 1)).get(30, TimeUnit.SECONDS).results().size() == 1
         asyncBookSearchRepository.countHits("programming").get(30, TimeUnit.SECONDS) == 2L
+        asyncBookSearchRepository.countHits(SearchQuery.of("programming")).get(30, TimeUnit.SECONDS) == 2L
+        asyncBookSearchRepository.countHits(SearchQuery.of("nothingmatchesthis")).get(30, TimeUnit.SECONDS) == 0L
     }
 }

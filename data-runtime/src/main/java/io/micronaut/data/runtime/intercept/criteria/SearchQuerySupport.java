@@ -19,6 +19,7 @@ import io.micronaut.aop.MethodInvocationContext;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.annotation.search.HybridSearchMethod;
+import io.micronaut.data.intercept.annotation.DataMethod;
 import io.micronaut.data.model.Embedded;
 import io.micronaut.data.model.Pageable;
 import io.micronaut.data.model.PersistentEntity;
@@ -219,6 +220,45 @@ public final class SearchQuerySupport {
             criteriaQuery.orderBy(scoreOrder(cb, root, score));
         }
         return criteriaQuery;
+    }
+
+    /**
+     * Builds the count query of a non-hybrid {@link SearchQuery}: the same fields, options, and minimum score
+     * threshold as {@link #textQuery}, without sorting, highlights projection, or pagination.
+     *
+     * @param cb The criteria builder
+     * @param rootEntity The entity
+     * @param searchQuery The query
+     * @return The criteria query counting the matching hits
+     */
+    public static PersistentEntityCriteriaQuery<Long> countQuery(AbstractCriteriaBuilder cb,
+                                                                 Class<Object> rootEntity,
+                                                                 SearchQuery searchQuery) {
+        PersistentEntityCriteriaQuery<Long> criteriaQuery = cb.createQuery(Long.class);
+        PersistentEntityRoot<Object> root = criteriaQuery.from(rootEntity);
+        List<Expression<?>> fields = resolveFields(root, searchQuery);
+        ParameterExpression<String> queryParameter = cb.parameter(String.class, null, searchQuery.getQuery());
+        TextMatchOptions options = textMatchOptions(root, searchQuery);
+        Predicate match = cb.textMatch(fields, queryParameter, searchQuery.getMode(), options);
+        if (searchQuery.getMinScore() != null) {
+            Expression<Double> score = cb.searchScore(fields, queryParameter, searchQuery.getMode(), options);
+            match = cb.and(match, cb.greaterThanOrEqualTo(score, cb.parameter(Double.class, null, searchQuery.getMinScore())));
+        }
+        for (String field : resolveHighlightFields(root, searchQuery)) {
+            requireSearchField(root, field);
+        }
+        criteriaQuery.select(cb.count(root));
+        criteriaQuery.where(match);
+        return criteriaQuery;
+    }
+
+    /**
+     * @param criteriaQuery A query built by {@link #countQuery}
+     * @return The same query, typed by {@link Long}
+     */
+    @SuppressWarnings("unchecked")
+    public static CriteriaQuery<Long> countCriteriaQuery(PersistentEntityCriteriaQuery<Long> criteriaQuery) {
+        return (CriteriaQuery<Long>) (CriteriaQuery<?>) criteriaQuery;
     }
 
     /**
@@ -721,6 +761,19 @@ public final class SearchQuerySupport {
             }
         }
         return fields;
+    }
+
+    /**
+     * Checks whether the repository method performs a {@link DataMethod.OperationType#COUNT} operation,
+     * such as {@code SearchRepository#countHits(SearchQuery)}.
+     *
+     * @param context The method invocation context
+     * @return {@code true} when the method's {@link DataMethod} operation type is {@code COUNT}
+     */
+    public static boolean isCountOperation(MethodInvocationContext<?, ?> context) {
+        return context.enumValue(DataMethod.class, DataMethod.META_MEMBER_OPERATION_TYPE, DataMethod.OperationType.class)
+            .map(type -> type == DataMethod.OperationType.COUNT)
+            .orElse(false);
     }
 
     /**

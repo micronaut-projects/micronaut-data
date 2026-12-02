@@ -82,8 +82,11 @@ public final class SearchRepositoryMethodMatcher implements MethodMatcher {
         if (SEARCH.equals(methodName)) {
             return matchSearch(matchContext, searchQuery);
         }
-        if (searchQuery || !TypeUtils.isValidCountReturnType(matchContext)) {
+        if (!TypeUtils.isValidCountReturnType(matchContext)) {
             return null;
+        }
+        if (searchQuery) {
+            return matchSearchCountHits(matchContext);
         }
         return matchCountHits();
     }
@@ -141,6 +144,17 @@ public final class SearchRepositoryMethodMatcher implements MethodMatcher {
             return SEARCH_QUERY_REACTIVE_INTERCEPTOR;
         }
         return SEARCH_QUERY_INTERCEPTOR;
+    }
+
+    private static MethodMatch matchSearchCountHits(MethodMatchContext matchContext) {
+        String interceptor = searchQueryInterceptor(matchContext);
+        ClassElement produced = producedResultType(matchContext);
+        ClassElement resultType = produced != null ? produced : matchContext.getReturnType();
+        return mc -> new MethodMatchInfo(
+            DataMethod.OperationType.COUNT,
+            resultType,
+            FindersUtils.getInterceptorElement(matchContext, interceptor)
+        );
     }
 
     private static MethodMatch matchCountHits() {

@@ -74,4 +74,12 @@ public interface AsyncSearchRepository<E, ID> extends GenericRepository<E, ID> {
      * @return The number of hits
      */
     CompletableFuture<Long> countHits(String query);
+
+    /**
+     * Counts the entities matching the given programmatic {@link SearchQuery}.
+     *
+     * @param query The search query
+     * @return The number of hits
+     */
+    CompletableFuture<Long> countHits(SearchQuery query);
 }

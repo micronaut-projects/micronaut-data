@@ -72,6 +72,8 @@ class KotlinTextSearchSpec extends AbstractKotlinCompilerSpec {
         expect:
         method(repository, "search", SearchQuery).stringValue(DataMethod, DataMethod.META_MEMBER_INTERCEPTOR).get() ==
             "io.micronaut.data.runtime.intercept.criteria.async.SearchQueryAsyncInterceptor"
+        method(repository, "countHits", SearchQuery).stringValue(DataMethod, DataMethod.META_MEMBER_INTERCEPTOR).get() ==
+            "io.micronaut.data.runtime.intercept.criteria.async.SearchQueryAsyncInterceptor"
     }
 
     void "a suspend SearchResults finder cannot fetch join a to-many association and take a Pageable"() {

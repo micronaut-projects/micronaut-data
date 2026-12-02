@@ -374,6 +374,11 @@ abstract class AbstractTextSearchSpec extends Specification {
         bookSearchRepository.search(SearchQuery.builder("systems").fields("description").build()).results()*.entity()*.title == ["The Rust Programming Language"]
         bookSearchRepository.search(SearchQuery.builder("programming language").mode(MatchMode.ALL).build()).results()*.entity()*.title == ["The Rust Programming Language"]
         bookSearchRepository.search(SearchQuery.builder("programming coffee").mode(MatchMode.ALL).build()).results().isEmpty()
+        bookSearchRepository.countHits(SearchQuery.of("programming")) == 2
+        bookSearchRepository.countHits(SearchQuery.of("nothingmatchesthis")) == 0
+        bookSearchRepository.countHits(SearchQuery.builder("systems").fields("title").build()) == 0
+        bookSearchRepository.countHits(SearchQuery.builder("systems").fields("description").build()) == 1
+        bookSearchRepository.countHits(SearchQuery.builder("programming language").mode(MatchMode.ALL).build()) == 1
     }
 
     void "search with a SearchQuery honours the phrase and prefix modes"() {
@@ -421,6 +426,8 @@ abstract class AbstractTextSearchSpec extends Specification {
         expect:
         bookSearchRepository.search(SearchQuery.builder("programming").minScore(top).build()).results()*.entity()*.title == ["The Rust Programming Language"]
         bookSearchRepository.search(SearchQuery.builder("programming").minScore(top * 10 + 1).build()).results().isEmpty()
+        bookSearchRepository.countHits(SearchQuery.builder("programming").minScore(top).build()) == 1
+        bookSearchRepository.countHits(SearchQuery.builder("programming").minScore(top * 10 + 1).build()) == 0
     }
 
     void "search with a SearchQuery rejects a minimum score the store cannot restrict on"() {

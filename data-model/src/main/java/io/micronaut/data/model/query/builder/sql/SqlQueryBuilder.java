@@ -51,8 +51,6 @@ import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.Srid;
 import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.annotation.search.Searchable;
-import io.micronaut.data.annotation.search.SearchWeight;
-import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.sql.JoinColumn;
 import io.micronaut.data.annotation.sql.JoinColumns;
 import io.micronaut.data.annotation.sql.SqlMembers;
