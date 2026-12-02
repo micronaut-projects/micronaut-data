@@ -1,16 +1,20 @@
 package io.micronaut.data.oracle.graph.r2dbc
 
 import io.micronaut.context.annotation.Property
+import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.graph.tck.AbstractReactiveGraphRepositorySpec
 import io.micronaut.data.graph.tck.entities.Movie
 import io.micronaut.data.graph.tck.entities.Person
 import io.micronaut.data.graph.tck.entities.Role
 import io.micronaut.test.extensions.spock.annotation.MicronautTest
+import io.micronaut.transaction.TransactionDefinition
 import io.r2dbc.spi.Connection
 import io.r2dbc.spi.ConnectionFactory
 import jakarta.inject.Inject
 import reactor.core.publisher.Flux
+import reactor.core.publisher.Mono
 
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 @MicronautTest(transactional = false)
@@ -42,6 +46,28 @@ class OracleGraphR2dbcGraphRepositorySpec extends AbstractReactiveGraphRepositor
     @Override
     boolean supportsConnectedCriteria() {
         return false
+    }
+
+    /**
+     * Oracle fails a read-only transaction with ORA-01466 while the tables it reads are newer than the snapshot it can
+     * take, which happens shortly after the schema of the spec is created.
+     */
+    @Override
+    protected void awaitReadOnlySnapshot() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+        while (true) {
+            try {
+                transactionOperations.withTransactionMono(TransactionDefinition.READ_ONLY) { status ->
+                    Mono.from(movieRepository.count())
+                }.block()
+                return
+            } catch (DataAccessException e) {
+                if (!String.valueOf(e.message).contains('ORA-01466') || System.nanoTime() > deadline) {
+                    throw e
+                }
+                Thread.sleep(500)
+            }
+        }
     }
 
     @Override

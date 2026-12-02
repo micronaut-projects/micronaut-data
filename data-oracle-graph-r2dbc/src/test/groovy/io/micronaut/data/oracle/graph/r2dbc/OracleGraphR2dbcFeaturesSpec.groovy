@@ -70,7 +70,8 @@ class OracleGraphR2dbcFeaturesSpec extends Specification {
             new SensorNode(1L, "one", null),
             new SensorNode(2L, "two", null)
         ]).collectList().block()
-        sql('INSERT INTO "SENSORS_LINKS" ("SENSORID", "LINKSID") VALUES (1, 2)')
+        // Oracle repositories do not write relationships: the edge table names its columns after the entity and the relationship
+        sql('INSERT INTO sensors_links (sensorNodeId, linksId) VALUES (1, 2)')
 
         when:
         def forward = sensorNodeGraph.findRelationshipsByLinks(1L, 2L).collectList().block()

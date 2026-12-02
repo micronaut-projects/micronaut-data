@@ -30,13 +30,13 @@ class AgeR2dbcDataSourceGraphsSpec extends Specification {
             def password = database.getRequiredProperty('r2dbc.datasources.default.password', String)
             properties = [
                 'spec.name'                                 : 'AgeR2dbcDataSourceGraphsSpec',
-                'r2dbc.datasources.reportingDb.url'         : url,
-                'r2dbc.datasources.reportingDb.username'    : username,
-                'r2dbc.datasources.reportingDb.password'    : password,
-                'r2dbc.datasources.reportingDb.db-type'     : 'postgres',
-                'r2dbc.datasources.reportingDb.dialect'     : 'POSTGRES',
+                'r2dbc.datasources.reporting.url'         : url,
+                'r2dbc.datasources.reporting.username'    : username,
+                'r2dbc.datasources.reporting.password'    : password,
+                'r2dbc.datasources.reporting.db-type'     : 'postgres',
+                'r2dbc.datasources.reporting.dialect'     : 'POSTGRES',
                 'micronaut.data.age.graph'                  : 'reactive_main_graph',
-                'micronaut.data.age.graphs.reportingDb'     : 'reactive_reporting_graph'
+                'micronaut.data.age.graphs.reporting'       : 'reactive_reporting_graph'
             ]
         } finally {
             database.close()

@@ -2472,6 +2472,8 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
      */
     protected class SqlPredicateVisitor extends ExpressionAppender implements AdvancedPredicateVisitor<PersistentPropertyPath> {
 
+        private static final String ARRAY_EMPTINESS_ONLY = "IsEmpty and IsNotEmpty on a collection are only supported for PostgreSQL and H2 arrays";
+
         protected SqlPredicateVisitor(QueryState queryState, AnnotationMetadata annotationMetadata) {
             super(queryState, annotationMetadata);
         }
@@ -2974,8 +2976,6 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
             }
             appendEmptyExpression(" IS NULL" + " " + OR + StringUtils.SPACE, " = ''", " IS EMPTY", expression);
         }
-
-        private static final String ARRAY_EMPTINESS_ONLY = "IsEmpty and IsNotEmpty on a collection are only supported for PostgreSQL and H2 arrays";
 
         /**
          * SQL has no {@code IS EMPTY}: an array column is empty when it is null or has no elements, which PostgreSQL

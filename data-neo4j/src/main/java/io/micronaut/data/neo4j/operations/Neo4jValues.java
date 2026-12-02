@@ -35,7 +35,6 @@ import java.time.Duration;
 import java.time.Period;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Decodes values returned by the Neo4j driver into driver independent graph values.

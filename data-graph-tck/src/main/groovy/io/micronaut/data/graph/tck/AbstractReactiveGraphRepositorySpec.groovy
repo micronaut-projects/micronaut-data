@@ -75,6 +75,12 @@ abstract class AbstractReactiveGraphRepositorySpec extends Specification {
         movieRepository.save(movie).block()
     }
 
+    /**
+     * Waits until a read-only transaction can read the tables of the graph. Does nothing by default.
+     */
+    protected void awaitReadOnlySnapshot() {
+    }
+
     protected Person savePerson(Person person) {
         personRepository.save(person).block()
     }
@@ -371,6 +377,7 @@ abstract class AbstractReactiveGraphRepositorySpec extends Specification {
     void "reactive read-only transaction reads committed nodes"() {
         given:
         saveMovie(new Movie("Arrival", "First contact", 2016))
+        awaitReadOnlySnapshot()
 
         when:
         def found = transactionOperations.withTransactionMono(TransactionDefinition.READ_ONLY) { status ->
