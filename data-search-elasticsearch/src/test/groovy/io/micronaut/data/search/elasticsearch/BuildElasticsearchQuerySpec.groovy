@@ -26,7 +26,7 @@ import io.micronaut.data.annotation.search.SearchFieldType;
 import io.micronaut.data.annotation.search.SearchWeight;
 import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.model.Pageable;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.repository.CrudRepository;
 import io.micronaut.data.repository.SearchRepository;
 import io.micronaut.data.search.elasticsearch.annotation.ElasticsearchRepository;

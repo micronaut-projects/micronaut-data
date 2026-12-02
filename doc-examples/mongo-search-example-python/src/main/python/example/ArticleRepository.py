@@ -1,6 +1,7 @@
 from micronaut.data.mongodb.annotation import MongoRepository
 from micronaut.data.model.vector import Vector
-from micronaut.data.model.vector.search import Score, SearchResults
+from micronaut.data.model.search import SearchResults
+from micronaut.data.model.vector.search import Score
 from micronaut.data.repository import CrudRepository, SearchRepository
 
 from example.Article import Article

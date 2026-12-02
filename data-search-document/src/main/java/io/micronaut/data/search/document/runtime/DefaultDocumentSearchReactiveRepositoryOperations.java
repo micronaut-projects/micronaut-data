@@ -29,7 +29,7 @@ import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.runtime.UpdateBatchOperation;
 import io.micronaut.data.model.runtime.UpdateOperation;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.operations.reactive.ReactorReactiveRepositoryOperations;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.date.DateTimeProvider;
@@ -117,11 +117,14 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
                 return call(() -> transport.count(indexName(entity), body)).map(count -> (R) count);
             }
             Map<String, Object> body = body(preparedQuery, storedQuery);
-            if (preparedQuery.getResultType() == SearchResults.class) {
+            Class<R> resultType = preparedQuery.getResultType();
+            if (isSearchResultsType(resultType)) {
                 applyPageable(body, preparedQuery, entity);
                 // totalHits is exact, not capped at the result window
                 body.put("track_total_hits", true);
-                return search(body, entity).map(hits -> (R) toSearchResults(hits, entity, preparedQuery));
+                return search(body, entity).map(hits -> (R) (resultType == SearchResults.class
+                    ? toSearchResults(hits, entity, preparedQuery)
+                    : toVectorSearchResults(hits, entity, preparedQuery)));
             }
             boolean checkUnique = applySingleResult(body, preparedQuery, entity);
             return search(body, entity).mapNotNull(hits -> singleResult(toEntities(hits, entity, preparedQuery), checkUnique, preparedQuery));
@@ -156,7 +159,7 @@ public final class DefaultDocumentSearchReactiveRepositoryOperations extends Abs
         return Flux.defer(() -> {
             DocumentStoredQuery<T, R> storedQuery = storedQuery(preparedQuery);
             RuntimePersistentEntity<T> entity = storedQuery.getPersistentEntity();
-            if (storedQuery.isCount() || preparedQuery.getResultType() == SearchResults.class) {
+            if (storedQuery.isCount() || isSearchResultsType(preparedQuery.getResultType())) {
                 // the reactive interceptors read a count or a SearchResults as the single element of findAll
                 return findOne(preparedQuery).flux();
             }

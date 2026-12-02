@@ -15,7 +15,7 @@ class BuildMongoTextSearchQuerySpec extends AbstractDataSpec {
 import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.SearchWeight;
 import io.micronaut.data.annotation.search.Searchable;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.mongodb.annotation.MongoRepository;
 import io.micronaut.data.repository.SearchRepository;
 
@@ -178,7 +178,7 @@ interface PostRepository extends CrudRepository<Post, String> {
         def repository = buildRepository('test.NoteRepository', """
 import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.Searchable;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.mongodb.annotation.MongoRepository;
 import io.micronaut.data.repository.SearchRepository;
 

@@ -15,7 +15,7 @@
  */
 package io.micronaut.data.search.tck.repositories;
 
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.repository.reactive.ReactorCrudRepository;
 import io.micronaut.data.repository.reactive.ReactorSearchRepository;
 import io.micronaut.data.search.tck.entities.Book;

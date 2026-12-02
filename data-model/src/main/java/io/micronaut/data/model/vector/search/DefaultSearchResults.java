@@ -23,38 +23,34 @@ import java.util.Objects;
 /**
  * Default immutable {@link SearchResults} implementation.
  *
- * <p>The total is at least the number of results: a store that counts the hits with a separate query
- * can count fewer rows than the page holds when rows are deleted in between, so a smaller total is raised
- * to the number of results rather than failing the search. A negative total is rejected.</p>
- *
  * @param <T> entity type
  * @param results matched results
- * @param totalHits total number of hits
  */
 @Experimental
-record DefaultSearchResults<T>(List<SearchResult<T>> results, long totalHits) implements SearchResults<T> {
-
-    /**
-     * @param results matched results
-     * @param totalHits total number of hits
-     */
-    DefaultSearchResults {
-        results = List.copyOf(Objects.requireNonNull(results, "results must not be null"));
-        if (totalHits < 0) {
-            throw new IllegalArgumentException("totalHits must not be negative: " + totalHits);
-        }
-        totalHits = Math.max(totalHits, results.size());
-    }
+record DefaultSearchResults<T>(List<SearchResult<T>> results) implements SearchResults<T> {
 
     /**
      * @param results matched results
      */
     DefaultSearchResults(List<SearchResult<T>> results) {
-        this(results, Objects.requireNonNull(results, "results must not be null").size());
+        this.results = List.copyOf(Objects.requireNonNull(results, "results must not be null"));
+    }
+
+    @Override
+    public int hashCode() {
+        return results.hashCode();
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (!(obj instanceof DefaultSearchResults<?> other)) {
+            return false;
+        }
+        return results.equals(other.results);
     }
 
     @Override
     public String toString() {
-        return "SearchResults[results=" + results + ", totalHits=" + totalHits + ']';
+        return "SearchResults[results=" + results + ']';
     }
 }

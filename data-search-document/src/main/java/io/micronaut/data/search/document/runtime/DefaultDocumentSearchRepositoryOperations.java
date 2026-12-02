@@ -33,7 +33,7 @@ import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.runtime.StoredQuery;
 import io.micronaut.data.model.runtime.UpdateBatchOperation;
 import io.micronaut.data.model.runtime.UpdateOperation;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.operations.async.AsyncCapableRepository;
 import io.micronaut.data.operations.async.AsyncRepositoryOperations;
 import io.micronaut.data.operations.reactive.ReactiveCapableRepository;
@@ -238,11 +238,13 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
         }
         Map<String, Object> body = body(preparedQuery, storedQuery);
         RuntimePersistentEntity<T> entity = storedQuery.getPersistentEntity();
-        if (preparedQuery.getResultType() == SearchResults.class) {
+        Class<R> resultType = preparedQuery.getResultType();
+        if (isSearchResultsType(resultType)) {
             applyPageable(body, preparedQuery, entity);
             // totalHits is exact, not capped at the result window
             body.put("track_total_hits", true);
-            return (R) toSearchResults(transport.search(indexName(entity), searchJson(body, entity)), entity, preparedQuery);
+            SearchTransport.SearchHits hits = transport.search(indexName(entity), searchJson(body, entity));
+            return (R) (resultType == SearchResults.class ? toSearchResults(hits, entity, preparedQuery) : toVectorSearchResults(hits, entity, preparedQuery));
         }
         boolean checkUnique = applySingleResult(body, preparedQuery, entity);
         return singleResult(search(body, entity, preparedQuery), checkUnique, preparedQuery);
@@ -271,7 +273,7 @@ public abstract class DefaultDocumentSearchRepositoryOperations extends Abstract
     @Override
     public <T, R> Iterable<R> findAll(PreparedQuery<T, R> preparedQuery) {
         DocumentStoredQuery<T, R> storedQuery = storedQuery(preparedQuery);
-        if (storedQuery.isCount() || preparedQuery.getResultType() == SearchResults.class) {
+        if (storedQuery.isCount() || isSearchResultsType(preparedQuery.getResultType())) {
             // A count or a SearchResults is one value built from the whole response
             R result = findOne(preparedQuery);
             return result == null ? List.of() : List.of(result);

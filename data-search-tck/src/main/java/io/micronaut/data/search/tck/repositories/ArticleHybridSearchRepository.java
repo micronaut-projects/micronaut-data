@@ -17,7 +17,7 @@ package io.micronaut.data.search.tck.repositories;
 
 import io.micronaut.data.model.Pageable;
 import io.micronaut.data.model.vector.Vector;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.repository.CrudRepository;
 import io.micronaut.data.repository.SearchRepository;
 import io.micronaut.data.search.tck.entities.Article;

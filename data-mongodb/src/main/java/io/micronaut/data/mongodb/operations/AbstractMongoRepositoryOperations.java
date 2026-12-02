@@ -60,8 +60,8 @@ import io.micronaut.data.runtime.query.PreparedQueryDecorator;
 import io.micronaut.data.runtime.query.internal.QueryResultStoredQuery;
 import io.micronaut.data.model.search.SearchQuery;
 import io.micronaut.data.model.search.TextSearchSupport;
+import io.micronaut.data.model.search.SearchResult;
 import io.micronaut.data.model.vector.search.Score;
-import io.micronaut.data.model.vector.search.SearchResult;
 import org.bson.BsonDocumentReader;
 import org.bson.codecs.Codec;
 import org.bson.codecs.DecoderContext;
@@ -389,7 +389,7 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
         }
         T entity = codec.decode(new BsonDocumentReader(document), DecoderContext.builder().build());
         entity = triggerPostLoad(entity, persistentEntity, annotationMetadata);
-        return new SearchResult<>(entity, new Score(score), null, highlights);
+        return SearchResult.of(entity, new Score(score), highlights);
     }
 
     /**

@@ -812,6 +812,9 @@ public abstract class AbstractSqlRepositoryOperations<RS, PS, Exc extends Except
      * @since 4.2.0
      */
     protected <E, R> SqlTypeMapper<RS, R> createMapper(SqlStoredQuery<E, R> preparedQuery, Class<RS> rsType) {
+        if (preparedQuery.getResultType().equals(io.micronaut.data.model.search.SearchResults.class)) {
+            return (SqlTypeMapper<RS, R>) createTextSearchResultsMapper(preparedQuery, rsType);
+        }
         if (preparedQuery.getResultType().equals(SearchResults.class)) {
             return (SqlTypeMapper<RS, R>) createSearchResultsMapper(preparedQuery, rsType);
         }
@@ -981,6 +984,37 @@ public abstract class AbstractSqlRepositoryOperations<RS, PS, Exc extends Except
             @Override
             public @NonNull SearchResults<@NonNull E> map(RS object, @NonNull Class<SearchResults<@NonNull E>> type) {
                 return mapper.mapAll(object, persistentEntity.getIntrospection().getBeanType());
+            }
+
+            @Override
+            public @Nullable Object read(RS object, @NonNull String name) {
+                throw new IllegalStateException("Not supported!");
+            }
+
+            @Override
+            public boolean hasNext(RS resultSet) {
+                return mapper.hasNext(resultSet);
+            }
+        };
+    }
+
+    /**
+     * Creates a {@link SqlTypeMapper} that maps the entire result set into a single
+     * {@link io.micronaut.data.model.search.SearchResults} instance.
+     *
+     * @param preparedQuery The SQL prepared query
+     * @param rsType The result set type (different for R2DBC and JDBC)
+     * @param <E> The entity type
+     * @return A mapper that maps the whole result set into {@link io.micronaut.data.model.search.SearchResults}
+     * @since 5.3.0
+     */
+    protected <E> SqlTypeMapper<RS, io.micronaut.data.model.search.SearchResults<E>> createTextSearchResultsMapper(SqlStoredQuery<E, ?> preparedQuery, Class<RS> rsType) {
+        RuntimePersistentEntity<E> persistentEntity = preparedQuery.getPersistentEntity();
+        SearchResultsMapper<RS, E> mapper = createSearchResultsResultMapper(preparedQuery, rsType);
+        return new SqlTypeMapper<>() {
+            @Override
+            public io.micronaut.data.model.search.@NonNull SearchResults<@NonNull E> map(RS object, @NonNull Class<io.micronaut.data.model.search.SearchResults<@NonNull E>> type) {
+                return mapper.mapAllSearchResults(object, persistentEntity.getIntrospection().getBeanType());
             }
 
             @Override

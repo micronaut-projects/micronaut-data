@@ -18,7 +18,7 @@ package io.micronaut.data.search.tck
 import io.micronaut.data.model.Pageable
 import io.micronaut.data.model.Sort
 import io.micronaut.data.model.search.SearchQuery
-import io.micronaut.data.model.vector.search.SearchResults
+import io.micronaut.data.model.search.SearchResults
 import io.micronaut.data.search.tck.entities.Article
 import io.micronaut.data.search.tck.repositories.AsyncArticleHybridSearchRepository
 import io.micronaut.data.search.tck.repositories.ReactorArticleHybridSearchRepository

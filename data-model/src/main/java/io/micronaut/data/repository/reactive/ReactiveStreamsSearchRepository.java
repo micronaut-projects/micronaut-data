@@ -19,7 +19,7 @@ import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.async.annotation.SingleResult;
 import io.micronaut.data.model.Pageable;
 import io.micronaut.data.model.search.SearchQuery;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.repository.GenericRepository;
 import org.reactivestreams.Publisher;
 

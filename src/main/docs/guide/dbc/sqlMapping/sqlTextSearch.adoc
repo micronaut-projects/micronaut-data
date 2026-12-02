@@ -24,8 +24,8 @@ A repository that extends api:data.repository.SearchRepository[] searches every 
 
 snippet::example.BookService[project-base="doc-examples/jdbc-search-example", source="main", tags="search"]
 
-<1> `search(String)` returns api:data.model.vector.search.SearchResults[], ordered by relevance with the best match first. `search(String, Pageable)` returns one page; an unsorted pageable keeps the relevance order, with the identity breaking ties between equal scores, so consecutive pages neither repeat nor skip hits, and a sort on the pageable replaces it.
-<2> Each api:data.model.vector.search.SearchResult[] holds the entity.
+<1> `search(String)` returns api:data.model.search.SearchResults[], ordered by relevance with the best match first. `search(String, Pageable)` returns one page; an unsorted pageable keeps the relevance order, with the identity breaking ties between equal scores, so consecutive pages neither repeat nor skip hits, and a sort on the pageable replaces it.
+<2> Each api:data.model.search.SearchResult[] holds the entity.
 <3> The relevance score of the hit. On PostgreSQL it is the `ts_rank_cd` rank. Scores order the results and are not comparable between stores; `SearchResults.maxScore()` helps to normalise them.
 <4> `countHits(String)` counts the matches.
 

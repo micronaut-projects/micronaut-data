@@ -469,9 +469,15 @@ public interface FindersUtils {
         return entry;
     }
 
+    static boolean isSearchResults(ClassElement type) {
+        String name = type.getName();
+        return io.micronaut.data.model.search.SearchResults.class.getName().equals(name)
+            || SearchResults.class.getName().equals(name);
+    }
+
     private static FindersUtils.InterceptorMatch resolveSyncFindInterceptor(MethodMatchContext matchContext,
                                                                      ClassElement returnType) {
-        if (SearchResults.class.getName().equals(returnType.getName())) {
+        if (isSearchResults(returnType)) {
             return new FindersUtils.InterceptorMatch(returnType, getInterceptorElement(matchContext, FindOneInterceptor.class), false);
         }
         FindInterceptorDef findInterceptorDef = matchContext.getFindInterceptors().get(returnType);
@@ -508,7 +514,7 @@ public interface FindersUtils {
     private static FindersUtils.InterceptorMatch resolveReactiveFindInterceptor(MethodMatchContext matchContext,
                                                                                 ClassElement returnType,
                                                                                 boolean singleResult) {
-        if (SearchResults.class.getName().equals(returnType.getName())) {
+        if (isSearchResults(returnType)) {
             return new FindersUtils.InterceptorMatch(
                 returnType,
                 getInterceptorElement(matchContext, FindOneReactiveInterceptor.class),
@@ -529,7 +535,7 @@ public interface FindersUtils {
     }
 
     private static FindersUtils.InterceptorMatch resolveAsyncFindInterceptor(MethodMatchContext matchContext, ClassElement asyncType) {
-        if (SearchResults.class.getName().equals(asyncType.getName())) {
+        if (isSearchResults(asyncType)) {
             return new FindersUtils.InterceptorMatch(
                 asyncType,
                 getInterceptorElement(matchContext, FindOneAsyncInterceptor.class),

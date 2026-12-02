@@ -4,7 +4,7 @@ import io.micronaut.data.search.elasticsearch.annotation.ElasticsearchRepository
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Flux;
 import io.micronaut.data.search.tck.entities.Book;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.annotation.Query;
 import io.micronaut.data.search.tck.repositories.ReactorBookSearchRepository;
 

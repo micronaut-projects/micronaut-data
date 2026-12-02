@@ -19,7 +19,7 @@ import io.micronaut.core.annotation.Blocking;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.model.Pageable;
 import io.micronaut.data.model.search.SearchQuery;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 
 /**
  * A repository that supports full-text search over the {@code @SearchField} properties of its entity.

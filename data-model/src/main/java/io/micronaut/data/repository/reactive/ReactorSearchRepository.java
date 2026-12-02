@@ -18,7 +18,7 @@ package io.micronaut.data.repository.reactive;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.model.Pageable;
 import io.micronaut.data.model.search.SearchQuery;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import reactor.core.publisher.Mono;
 
 /**

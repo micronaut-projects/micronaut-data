@@ -1,6 +1,6 @@
 from micronaut.data.annotation import Query
 from micronaut.data.search.elasticsearch.annotation import ElasticsearchRepository
-from micronaut.data.model.vector.search import SearchResults
+from micronaut.data.model.search import SearchResults
 from micronaut.data.repository import CrudRepository, SearchRepository
 
 from example.Book import Book

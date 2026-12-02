@@ -57,7 +57,7 @@ public final class VectorSearchMethodMatcher extends AbstractMethodMatcher {
         if (TypeUtils.isReactiveOrFuture(returnType)) {
             returnType = returnType.getFirstTypeArgument().orElse(returnType);
         }
-        if (!returnType.getName().equals(SearchResults.class.getName())) {
+        if (!FindersUtils.isSearchResults(returnType)) {
             return null;
         }
         return new QueryCriteriaMethodMatch(matches) {

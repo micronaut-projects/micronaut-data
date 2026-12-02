@@ -24,8 +24,8 @@ import io.micronaut.data.model.search.SearchQuery
 import io.micronaut.data.model.search.UnsupportedSearchFeatureException
 import io.micronaut.data.model.vector.Vector
 import io.micronaut.data.model.vector.search.Score
-import io.micronaut.data.model.vector.search.SearchResult
-import io.micronaut.data.model.vector.search.SearchResults
+import io.micronaut.data.model.search.SearchResult
+import io.micronaut.data.model.search.SearchResults
 import io.micronaut.data.operations.CriteriaRepositoryOperations
 import io.micronaut.data.operations.RepositoryOperations
 import io.micronaut.data.operations.async.AsyncCapableRepository
@@ -197,7 +197,7 @@ class SearchQueryInterceptorSpec extends Specification {
         def text = [article(1L, "A")]
         onExecute = { String query ->
             if (query.contains('ts_headline')) {
-                return SearchResults.of([new SearchResult<Object>(text[0], new Score(1d), [title: ["<em>A</em>"]])])
+                return SearchResults.of([SearchResult.of(text[0], new Score(1d), [title: ["<em>A</em>"]])])
             }
             return window(query, text)
         }
@@ -304,9 +304,9 @@ class SearchQueryInterceptorSpec extends Specification {
         def highlights = [title: ["<em>coffee</em>"]]
         onExecute = { String query ->
             if (query.contains(VECTOR_OPERATOR)) {
-                return SearchResults.of([new SearchResult<Object>(b, new Score(0.1d)), new SearchResult<Object>(c, new Score(0.2d))])
+                return SearchResults.of([SearchResult.of(b, new Score(0.1d)), SearchResult.of(c, new Score(0.2d))])
             }
-            return SearchResults.of([new SearchResult<Object>(a, new Score(2d), highlights), new SearchResult<Object>(b, new Score(1d), Map.of())])
+            return SearchResults.of([SearchResult.of(a, new Score(2d), highlights), SearchResult.of(b, new Score(1d), Map.of())])
         }
 
         when: 'a scores 1/61, b 1/62 + 1/61 and c 1/62, below the minimum score'
@@ -385,7 +385,7 @@ class SearchQueryInterceptorSpec extends Specification {
                 return SearchResults.of([])
             }
             if (query.contains('ts_headline')) {
-                return SearchResults.of([new SearchResult<Object>(text[0], new Score(1d), [title: ["<em>A</em>"]])])
+                return SearchResults.of([SearchResult.of(text[0], new Score(1d), [title: ["<em>A</em>"]])])
             }
             return window(query, text)
         }
@@ -435,7 +435,7 @@ class SearchQueryInterceptorSpec extends Specification {
     }
 
     private static SearchResult<Object> hit(Object entity) {
-        return new SearchResult<Object>(entity, new Score(1d))
+        return SearchResult.of(entity, new Score(1d))
     }
 
     /** The hits a query limited by its LIMIT clause returns. */

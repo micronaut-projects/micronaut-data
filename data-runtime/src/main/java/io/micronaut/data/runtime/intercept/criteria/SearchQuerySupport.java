@@ -33,13 +33,13 @@ import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import io.micronaut.data.model.search.SearchCapability;
 import io.micronaut.data.model.search.SearchQuery;
+import io.micronaut.data.model.search.SearchResult;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.model.search.TextMatchOptions;
 import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.search.UnsupportedSearchFeatureException;
 import io.micronaut.data.model.vector.Vector;
 import io.micronaut.data.model.vector.search.Score;
-import io.micronaut.data.model.vector.search.SearchResult;
-import io.micronaut.data.model.vector.search.SearchResults;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
@@ -474,7 +474,7 @@ public final class SearchQuerySupport {
         }
         List<SearchResult<Object>> results = new ArrayList<>(page.results().size());
         for (SearchResult<Object> hit : page.results()) {
-            results.add(new SearchResult<>(hit.entity(), hit.score(), highlights.getOrDefault(identity(persistentEntity, hit.entity()), Map.of())));
+            results.add(SearchResult.of(hit.entity(), hit.score(), highlights.getOrDefault(identity(persistentEntity, hit.entity()), Map.of())));
         }
         return SearchResults.of(results, page.totalHits());
     }
@@ -606,7 +606,7 @@ public final class SearchQuerySupport {
         }
         List<SearchResult<Object>> page = new ArrayList<>(to - from);
         for (FusedHit hit : fused.subList(from, to)) {
-            page.add(new SearchResult<>(hit.entity, new Score(hit.score), hit.highlights));
+            page.add(SearchResult.of(hit.entity, new Score(hit.score), hit.highlights));
         }
         return SearchResults.of(page, fused.size());
     }
@@ -616,7 +616,7 @@ public final class SearchQuerySupport {
      * @return The results, or empty results
      */
     public static SearchResults<Object> orEmpty(@Nullable SearchResults<Object> results) {
-        return results == null ? SearchResults.of(List.of()) : results;
+        return results == null ? SearchResults.empty() : results;
     }
 
     /**

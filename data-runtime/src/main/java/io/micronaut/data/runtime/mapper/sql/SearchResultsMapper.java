@@ -115,6 +115,25 @@ public final class SearchResultsMapper<R, E> {
     }
 
     /**
+     * Maps all rows from the provided result set into {@link io.micronaut.data.model.search.SearchResults}.
+     *
+     * @param rs Result set/row stream handle
+     * @param entityType Entity type to map
+     * @return Mapped search results
+     * @since 5.3.0
+     */
+    public io.micronaut.data.model.search.SearchResults<E> mapAllSearchResults(R rs, Class<E> entityType) {
+        List<io.micronaut.data.model.search.SearchResult<E>> out = new ArrayList<>();
+        while (hasNext(rs)) {
+            io.micronaut.data.model.search.SearchResult<E> searchResult = mapOneSearchResult(rs, entityType);
+            if (searchResult != null) {
+                out.add(searchResult);
+            }
+        }
+        return io.micronaut.data.model.search.SearchResults.of(out);
+    }
+
+    /**
      * @param rs Result set/row stream handle
      * @return Whether another row is available
      */
@@ -134,15 +153,37 @@ public final class SearchResultsMapper<R, E> {
         if (entity == null) {
             return null;
         }
-        Double scoreValue = resultReader.getRequiredValue(rs, scoreAlias, Double.class);
-        if (scoreValue == null) {
-            scoreValue = 0d;
+        double scoreValue = readScore(rs);
+        return new SearchResult<>(entity, new Score(scoreValue), similarity(scoreValue));
+    }
+
+    /**
+     * Maps the current row into a {@link io.micronaut.data.model.search.SearchResult}.
+     *
+     * @param rs Result set/row stream handle
+     * @param entityType Entity type to map
+     * @return mapped result or {@code null} when entity mapping yields no row data
+     * @since 5.3.0
+     */
+    public io.micronaut.data.model.search.@Nullable SearchResult<E> mapOneSearchResult(R rs, Class<E> entityType) {
+        E entity = entityMapper.map(rs, entityType);
+        if (entity == null) {
+            return null;
         }
-        Score score = new Score(scoreValue);
-        Similarity similarity = scoringFunction == null ? null : new Similarity(
+        double scoreValue = readScore(rs);
+        return io.micronaut.data.model.search.SearchResult.of(entity, new Score(scoreValue), similarity(scoreValue), readHighlights(rs));
+    }
+
+    private double readScore(R rs) {
+        Double scoreValue = resultReader.getRequiredValue(rs, scoreAlias, Double.class);
+        return scoreValue == null ? 0d : scoreValue;
+    }
+
+    @Nullable
+    private Similarity similarity(double scoreValue) {
+        return scoringFunction == null ? null : new Similarity(
             SimilarityNormalizer.forScoringFunction(scoringFunction).getSimilarity(scoreValue)
         );
-        return new SearchResult<>(entity, score, similarity, readHighlights(rs));
     }
 
     private Map<String, List<String>> readHighlights(R rs) {

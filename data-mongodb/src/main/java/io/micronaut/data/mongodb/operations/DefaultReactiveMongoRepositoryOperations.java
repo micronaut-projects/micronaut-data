@@ -435,12 +435,24 @@ public final class DefaultReactiveMongoRepositoryOperations extends AbstractMong
     private <T, R> Mono<R> findOneAggregated(ClientSession clientSession, MongoPreparedQuery<T, R> preparedQuery) {
         Class<R> resultType = preparedQuery.getResultType();
         Class<T> type = preparedQuery.getRootEntity();
-        if (resultType == SearchResults.class) {
+        if (resultType == io.micronaut.data.model.search.SearchResults.class) {
             MongoDatabase database = getDatabase(preparedQuery);
             RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
             Codec<T> codec = getCollection(database, persistentEntity, type).getCodecRegistry().get(type);
             return Flux.from(aggregate(clientSession, preparedQuery, BsonDocument.class))
                 .map(document -> toSearchResult(document, codec, preparedQuery.getAnnotationMetadata(), persistentEntity))
+                .collectList()
+                .map(results -> (R) io.micronaut.data.model.search.SearchResults.of(results));
+        }
+        if (resultType == SearchResults.class) {
+            MongoDatabase database = getDatabase(preparedQuery);
+            RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
+            Codec<T> codec = getCollection(database, persistentEntity, type).getCodecRegistry().get(type);
+            return Flux.from(aggregate(clientSession, preparedQuery, BsonDocument.class))
+                .map(document -> {
+                    var hit = toSearchResult(document, codec, preparedQuery.getAnnotationMetadata(), persistentEntity);
+                    return new io.micronaut.data.model.vector.search.SearchResult<>(hit.entity(), hit.score(), hit.similarity());
+                })
                 .collectList()
                 .map(results -> (R) SearchResults.of(results));
         }

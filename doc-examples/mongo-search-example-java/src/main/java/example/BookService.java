@@ -1,7 +1,7 @@
 package example;
 
-import io.micronaut.data.model.vector.search.SearchResult;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResult;
+import io.micronaut.data.model.search.SearchResults;
 import jakarta.inject.Singleton;
 
 import java.util.List;

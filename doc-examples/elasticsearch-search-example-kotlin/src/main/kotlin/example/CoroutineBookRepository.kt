@@ -1,6 +1,6 @@
 package example
 
-import io.micronaut.data.model.vector.search.SearchResults
+import io.micronaut.data.model.search.SearchResults
 import io.micronaut.data.repository.kotlin.CoroutineCrudRepository
 import io.micronaut.data.repository.kotlin.CoroutineSearchRepository
 import io.micronaut.data.search.elasticsearch.annotation.ElasticsearchRepository

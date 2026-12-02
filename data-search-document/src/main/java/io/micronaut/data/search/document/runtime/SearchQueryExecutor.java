@@ -16,7 +16,7 @@
 package io.micronaut.data.search.document.runtime;
 
 import io.micronaut.core.annotation.Experimental;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 
 import java.util.List;
 import java.util.Map;

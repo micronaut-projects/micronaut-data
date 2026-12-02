@@ -375,13 +375,25 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
         MongoDatabase database = getDatabase(preparedQuery);
         Class<T> type = preparedQuery.getRootEntity();
         Class<R> resultType = preparedQuery.getResultType();
+        if (resultType == io.micronaut.data.model.search.SearchResults.class) {
+            RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
+            Codec<T> codec = getCollection(database, persistentEntity, type).getCodecRegistry().get(type);
+            List<io.micronaut.data.model.search.SearchResult<T>> results = new ArrayList<>();
+            try (MongoCursor<BsonDocument> cursor = aggregate(clientSession, preparedQuery, BsonDocument.class).iterator()) {
+                while (cursor.hasNext()) {
+                    results.add(toSearchResult(cursor.next(), codec, preparedQuery.getAnnotationMetadata(), persistentEntity));
+                }
+            }
+            return (R) io.micronaut.data.model.search.SearchResults.of(results);
+        }
         if (resultType == SearchResults.class) {
             RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
             Codec<T> codec = getCollection(database, persistentEntity, type).getCodecRegistry().get(type);
             List<SearchResult<T>> results = new ArrayList<>();
             try (MongoCursor<BsonDocument> cursor = aggregate(clientSession, preparedQuery, BsonDocument.class).iterator()) {
                 while (cursor.hasNext()) {
-                    results.add(toSearchResult(cursor.next(), codec, preparedQuery.getAnnotationMetadata(), persistentEntity));
+                    var hit = toSearchResult(cursor.next(), codec, preparedQuery.getAnnotationMetadata(), persistentEntity);
+                    results.add(new SearchResult<>(hit.entity(), hit.score(), hit.similarity()));
                 }
             }
             return (R) SearchResults.of(results);

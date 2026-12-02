@@ -19,7 +19,7 @@ import io.micronaut.data.annotation.Query;
 import io.micronaut.data.model.Limit;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.repository.PageableRepository;
 import io.micronaut.data.repository.SearchRepository;
 import io.micronaut.data.search.elasticsearch.annotation.ElasticsearchRepository;

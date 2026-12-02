@@ -295,7 +295,7 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
      * Oracle rejects a {@code SCORE} outside the block of its {@code CONTAINS} (ORA-29908).
      */
     private void rejectTextSearchResultsWithJoinPagination(MethodMatchContext matchContext) {
-        if (!unwrapReactiveReturnType(matchContext.getReturnType()).getName().equals(SearchResults.class.getName())) {
+        if (!isSearchResults(unwrapReactiveReturnType(matchContext.getReturnType()))) {
             return;
         }
         List<MethodNameParser.Match> predicateMatches = matches.stream().filter(m -> m.id() == QueryMatchId.PREDICATE).toList();
@@ -656,10 +656,11 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
         PersistentPropertyPath embeddedSelection = findEmbeddedSelection(query);
         boolean dto = result.isDto() && embeddedSelection == null;
         ClassElement declaredReturnType = unwrapReactiveReturnType(matchContext.getReturnType());
-        boolean searchResults = declaredReturnType.getName().equals(SearchResults.class.getName());
+        boolean searchResults = isSearchResults(declaredReturnType);
         boolean textScoreProjected = applySearchResultsProjectionIfNeeded(matchContext, cb, query, declaredReturnType);
         // the query leaves the order to the Pageable or Sort parameter, which falls back to the score when unsorted
         boolean scoreOrderedWhenUnsorted = textScoreProjected
+            && query.getOrderList().isEmpty()
             && (matchContext.hasParameterInRole(TypeRole.SORT) || matchContext.hasParameterInRole(TypeRole.PAGEABLE));
         applyDtoProjectionIfNeeded(matchContext, query, result, persistentEntity, resultType, dto);
 
@@ -709,6 +710,12 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
         return returnType.getFirstTypeArgument().orElse(returnType);
     }
 
+    private static boolean isSearchResults(ClassElement type) {
+        String name = type.getName();
+        return io.micronaut.data.model.search.SearchResults.class.getName().equals(name)
+            || SearchResults.class.getName().equals(name);
+    }
+
     /**
      * Projects the entity and its score for a {@code SearchResults} finder.
      *
@@ -718,7 +725,7 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
                                                          SourcePersistentEntityCriteriaBuilder cb,
                                                          SourcePersistentEntityCriteriaQuery<?> query,
                                                          ClassElement declaredReturnType) {
-        if (!declaredReturnType.getName().equals(SearchResults.class.getName())) {
+        if (!isSearchResults(declaredReturnType)) {
             return false;
         }
         List<MethodNameParser.Match> predicateMatches = matches.stream().filter(m -> m.id() == QueryMatchId.PREDICATE).toList();
@@ -737,7 +744,8 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
             selections.add(root);
             selections.add(cb.searchScore(textSearch.fields(), textSearch.query(), textSearch.mode()).alias(TextSearchSupport.SCORE_ALIAS));
             // highlightable search fields are projected by default, where the store can highlight
-            boolean highlight = matchContext.getQueryBuilder().supportsSearchCapability(matchContext.getRootEntity(), SearchCapability.HIGHLIGHT);
+            boolean highlight = declaredReturnType.getName().equals(io.micronaut.data.model.search.SearchResults.class.getName())
+                && matchContext.getQueryBuilder().supportsSearchCapability(matchContext.getRootEntity(), SearchCapability.HIGHLIGHT);
             for (Expression<?> field : textSearch.fields()) {
                 if (highlight && field instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> propertyPath
                     && TextSearchSupport.isHighlightable(propertyPath.getProperty())) {
@@ -778,7 +786,7 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
         }
         VectorPredicate vectorPredicate = resolveVectorPredicate(predicateMatches);
         if (vectorPredicate == null) {
-            if (!unwrapReactiveReturnType(matchContext.getReturnType()).getName().equals(SearchResults.class.getName())) {
+            if (!isSearchResults(unwrapReactiveReturnType(matchContext.getReturnType()))) {
                 return;
             }
             TextPredicate textPredicate = resolveTextPredicate(root.getPersistentEntity(), predicateMatches);

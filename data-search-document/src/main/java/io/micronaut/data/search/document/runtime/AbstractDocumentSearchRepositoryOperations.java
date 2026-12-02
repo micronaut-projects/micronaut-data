@@ -43,12 +43,12 @@ import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import io.micronaut.data.model.runtime.StoredQuery;
+import io.micronaut.data.model.search.SearchResult;
+import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.model.vector.DoubleVector;
 import io.micronaut.data.model.vector.FloatVector;
 import io.micronaut.data.model.vector.Vector;
 import io.micronaut.data.model.vector.search.Score;
-import io.micronaut.data.model.vector.search.SearchResult;
-import io.micronaut.data.model.vector.search.SearchResults;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.date.DateTimeProvider;
 import io.micronaut.data.runtime.event.DefaultEntityEventContext;
@@ -390,9 +390,23 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
     protected final <T> SearchResults<T> toSearchResults(SearchTransport.SearchHits hits, RuntimePersistentEntity<T> entity, @Nullable PreparedQuery<T, ?> preparedQuery) {
         List<SearchResult<T>> results = new ArrayList<>(hits.hits().size());
         for (SearchTransport.SearchHit hit : hits.hits()) {
-            results.add(new SearchResult<>(toEntity(hit, entity, preparedQuery), new Score(hit.score() == null ? 0d : hit.score()), hit.highlights()));
+            results.add(SearchResult.of(toEntity(hit, entity, preparedQuery), new Score(hit.score() == null ? 0d : hit.score()), hit.highlights()));
         }
         return SearchResults.of(results, hits.total());
+    }
+
+    protected final <T> io.micronaut.data.model.vector.search.SearchResults<T> toVectorSearchResults(SearchTransport.SearchHits hits,
+                                                                                                     RuntimePersistentEntity<T> entity,
+                                                                                                     @Nullable PreparedQuery<T, ?> preparedQuery) {
+        List<io.micronaut.data.model.vector.search.SearchResult<T>> results = new ArrayList<>(hits.hits().size());
+        for (SearchTransport.SearchHit hit : hits.hits()) {
+            results.add(new io.micronaut.data.model.vector.search.SearchResult<>(toEntity(hit, entity, preparedQuery), new Score(hit.score() == null ? 0d : hit.score())));
+        }
+        return io.micronaut.data.model.vector.search.SearchResults.of(results);
+    }
+
+    protected static boolean isSearchResultsType(Class<?> resultType) {
+        return resultType == SearchResults.class || resultType == io.micronaut.data.model.vector.search.SearchResults.class;
     }
 
     // the attribute a query selects may be null, as in SQL, and is then a null element of the results
@@ -413,7 +427,7 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             }
             // a SearchResults query wraps entities; any other foreign result type is a DTO projection, read from the
             // source alone, which a @Query body may have filtered with _source to the DTO's properties
-            if (resultType != SearchResults.class && !resultType.isAssignableFrom(entity.getIntrospection().getBeanType())) {
+            if (!isSearchResultsType(resultType) && !resultType.isAssignableFrom(entity.getIntrospection().getBeanType())) {
                 try {
                     return (R) Objects.requireNonNull(jsonMapper.readValue(jsonMapper.writeValueAsBytes(source), Argument.of(resultType)));
                 } catch (IOException e) {

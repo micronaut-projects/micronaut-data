@@ -33,15 +33,6 @@ Micronaut Data R2DBC now begins read-only transactions, for example `@Transactio
 
 Run writes in a read-write transaction, or use `Propagation.REQUIRES_NEW` for a write called from a read-only transaction. The SQL Server and H2 drivers ignore the attribute, so nothing changes there. See <<jdbcConfiguration, JDBC Configuration>>.
 
-=== `SearchResult` has a fourth record component
-
-The experimental api:data.model.vector.search.SearchResult[] record, returned by vector searches since 5.0, carries the highlighted fragments of a full-text search as a fourth component, `rawHighlights`, after `entity`, `score` and `similarity`. The constructors with two and three arguments remain, so code that creates or reads a `SearchResult` through its constructors and accessors still compiles and runs. Two uses change:
-
-* A record deconstruction pattern with three components, such as `if (hit instanceof SearchResult<Book>(var book, var score, var similarity))` or the same pattern in a `switch`, no longer compiles. Add a fourth component, `SearchResult<Book>(var book, var score, var similarity, var highlights)`, or use the accessors.
-* Code that serialises a `SearchResult` through its record components, for example with a JSON mapper, also writes the `rawHighlights` property.
-
-`rawHighlights()` returns the fragments as the store returned them, not HTML-escaped. The `highlights()` method returns them HTML-escaped except for the `<em>` and `</em>` tags around the matched terms, see <<sqlTextSearch, full-text search>>.
-
 === `null` entity arguments are rejected with `IllegalArgumentException`
 
 Passing `null` as the entity or the entities to a repository method, for example `save(null)`, `update(null)`, `delete(null)` or `saveAll(null)`, now fails immediately with an `IllegalArgumentException`, consistent with a `null` ID. Previously, these methods failed with an `IllegalStateException` (for example `Cannot find parameter with role: entity`) from inside the interceptor. Asynchronous and reactive repositories report the exception through the returned `CompletionStage` or `Publisher`.

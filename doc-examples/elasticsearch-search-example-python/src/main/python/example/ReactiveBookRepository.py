@@ -1,4 +1,4 @@
-from micronaut.data.model.vector.search import SearchResults
+from micronaut.data.model.search import SearchResults
 from micronaut.data.repository.reactive import ReactorCrudRepository, ReactorSearchRepository
 from micronaut.data.search.elasticsearch.annotation import ElasticsearchRepository
 from reactor.core.publisher import Flux, Mono

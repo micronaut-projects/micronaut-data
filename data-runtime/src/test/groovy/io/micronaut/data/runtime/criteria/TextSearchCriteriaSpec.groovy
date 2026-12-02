@@ -15,7 +15,7 @@ import io.micronaut.data.model.search.SearchQuery
 import io.micronaut.data.model.search.TextMatchOptions
 import io.micronaut.data.model.search.TextSearchSupport
 import io.micronaut.data.runtime.intercept.criteria.SearchQuerySupport
-import io.micronaut.data.model.vector.search.SearchResults
+import io.micronaut.data.model.search.SearchResults
 import jakarta.persistence.criteria.Expression
 import io.micronaut.data.model.Pageable
 import io.micronaut.data.model.search.SearchCapability

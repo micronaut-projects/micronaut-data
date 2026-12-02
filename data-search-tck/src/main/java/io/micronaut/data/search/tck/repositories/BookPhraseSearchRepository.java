@@ -15,7 +15,7 @@
  */
 package io.micronaut.data.search.tck.repositories;
 
-import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.model.search.SearchResults;
 
 /**
  * Adds phrase matching for backends with {@link io.micronaut.data.model.search.SearchCapability#PHRASE}.
