@@ -296,27 +296,36 @@ public final class AgeStatements {
                 end = index;
             }
         }
-        String items = withoutOuterComments(cypher.substring(start, end));
+        String items = withoutDistinct(withoutOuterComments(cypher.substring(start, end)));
+        List<String> columns = new ArrayList<>();
+        for (String item : splitTopLevel(items, mask(items))) {
+            columns.add(columnName(withoutOuterComments(item)));
+        }
+        return columns;
+    }
+
+    private static String withoutDistinct(String items) {
         String maskedItems = mask(items);
         if (maskedItems.toUpperCase(Locale.ENGLISH).startsWith(DISTINCT)
             && (maskedItems.length() == DISTINCT.length() || !isNameCharacter(maskedItems.charAt(DISTINCT.length())))) {
-            items = withoutOuterComments(items.substring(DISTINCT.length()));
+            return withoutOuterComments(items.substring(DISTINCT.length()));
         }
-        List<String> columns = new ArrayList<>();
-        for (String item : splitTopLevel(items, mask(items))) {
-            String trimmed = withoutOuterComments(item);
-            if (trimmed.equals("*")) {
-                throw new IllegalArgumentException("RETURN * is not supported with Apache AGE, name the returned columns");
-            }
-            Matcher matcher = ALIAS.matcher(mask(trimmed));
-            if (matcher.matches()) {
-                String alias = trimmed.substring(matcher.start(2), matcher.end(2));
-                columns.add(alias.startsWith("`") ? alias.substring(1, alias.length() - 1) : alias);
-            } else {
-                columns.add(trimmed);
-            }
+        return items;
+    }
+
+    /**
+     * The name of the column of a returned item: its alias, or the expression itself when it has none.
+     */
+    private static String columnName(String item) {
+        if (item.equals("*")) {
+            throw new IllegalArgumentException("RETURN * is not supported with Apache AGE, name the returned columns");
         }
-        return columns;
+        Matcher matcher = ALIAS.matcher(mask(item));
+        if (matcher.matches()) {
+            String alias = item.substring(matcher.start(2), matcher.end(2));
+            return alias.startsWith("`") ? alias.substring(1, alias.length() - 1) : alias;
+        }
+        return item;
     }
 
     /**

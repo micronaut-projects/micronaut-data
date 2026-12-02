@@ -651,23 +651,30 @@ public class OracleGraphQueryBuilder implements GraphQueryBuilder {
         for (Association relationship : relationships) {
             PersistentEntity associated = relationship.getAssociatedEntity();
             if (GraphEntities.isRelationshipEntity(associated)) {
-                if (associated.getIdentity() != null) {
-                    identities.putIfAbsent(GraphEntities.relationshipType(relationship), associated.getIdentity());
-                }
-                if (associated.hasVersion()) {
-                    properties.putIfAbsent(GraphEntities.propertyName(associated.getVersion()), associated.getVersion());
-                }
-                for (PersistentProperty property : associated.getPersistentProperties()) {
-                    if (!(property instanceof Association)) {
-                        properties.putIfAbsent(GraphEntities.propertyName(property), property);
-                    }
-                }
+                collectStepProperties(relationship, associated, identities, properties);
             }
         }
         if (!identities.isEmpty()) {
             query.column(stepIdentity(identities), EDGE + SEPARATOR + ID_COLUMN);
         }
         properties.forEach((name, property) -> query.column(property(EDGE, property), EDGE + SEPARATOR + name));
+    }
+
+    private static void collectStepProperties(Association relationship,
+                                              PersistentEntity associated,
+                                              Map<String, PersistentProperty> identities,
+                                              Map<String, PersistentProperty> properties) {
+        if (associated.getIdentity() != null) {
+            identities.putIfAbsent(GraphEntities.relationshipType(relationship), associated.getIdentity());
+        }
+        if (associated.hasVersion()) {
+            properties.putIfAbsent(GraphEntities.propertyName(associated.getVersion()), associated.getVersion());
+        }
+        for (PersistentProperty property : associated.getPersistentProperties()) {
+            if (!(property instanceof Association)) {
+                properties.putIfAbsent(GraphEntities.propertyName(property), property);
+            }
+        }
     }
 
     private static String stepIdentity(Map<String, PersistentProperty> identities) {

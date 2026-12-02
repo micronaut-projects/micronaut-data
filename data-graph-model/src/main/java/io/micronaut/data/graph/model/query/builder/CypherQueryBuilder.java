@@ -196,7 +196,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
     /**
      * A function name, optionally qualified by a namespace, as in {@code apoc.text.join}.
      */
-    private static final java.util.regex.Pattern FUNCTION_NAME = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*");
+    private static final java.util.regex.Pattern FUNCTION_NAME = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*+(?:\\.[A-Za-z_][A-Za-z0-9_]*+)*+");
     private static final String RESULT = "result";
     private static final String MATCH_OPEN = "MATCH (";
     private static final String NOT_OPEN = "NOT (";
@@ -1539,7 +1539,7 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
         private int position;
         private int relatedVariables;
 
-        private QueryState(PersistentEntity entity, Collection<JoinPath> joinPaths) {
+        private QueryState(PersistentEntity entity, @Nullable Collection<JoinPath> joinPaths) {
             this.entity = entity;
             this.joinPaths = joinPaths == null ? List.of() : joinPaths;
         }
@@ -1607,8 +1607,9 @@ public class CypherQueryBuilder implements GraphQueryBuilder {
                 }
                 String from = variable;
                 Pattern pattern = patterns.computeIfAbsent(path.toString(), key -> newPattern(association, from));
-                if (pattern.relVariable() != null) {
-                    variable = pattern.relVariable();
+                String relVariable = pattern.relVariable();
+                if (relVariable != null) {
+                    variable = relVariable;
                     relationshipEntityPattern = pattern;
                 } else {
                     variable = pattern.nodeVariable();

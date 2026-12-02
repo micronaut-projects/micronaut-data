@@ -76,28 +76,32 @@ public final class GraphIdentityVisitor implements TypeElementVisitor<Object, Ob
             targetNode |= property.hasStereotype(TargetNode.class);
             checkSingle(property, singles, context);
             checkRelationshipType(property, context);
-            if (property.hasStereotype(TenantId.class)) {
-                context.fail("@TenantId is not supported on graph entities, as saves, updates and deletes are not restricted to the tenant: "
-                    + "use the multi-tenancy mode SCHEMA or DATASOURCE to keep a graph per tenant: " + property.getName(), property);
-            }
-            if (element.hasStereotype(RelationshipProperties.class) && property.hasAnnotation(DynamicAttributes.class)) {
-                context.fail("@DynamicAttributes is not supported on a relationship entity: " + property.getName(), property);
-            }
-            // A transient property is not stored
-            if (element.hasStereotype(Node.class)
-                && !property.hasStereotype(Transient.class)
-                && GraphEntities.LOCK_PROPERTY.equals(property.stringValue(MappedProperty.class).orElse(property.getName()))) {
-                context.fail("Property name [" + GraphEntities.LOCK_PROPERTY + "] is reserved for locking a node during versioned writes, map the property to another name: " + property.getName(), property);
-            }
-            if (property.hasStereotype(Id.class)
-                && property.hasStereotype(GeneratedValue.class)
-                && !property.hasStereotype(AutoPopulated.class)
-                && property.getType().isPrimitive()) {
-                context.fail("A database-assigned identifier cannot be primitive, use " + wrapper(property.getType().getName()) + ": " + property.getName(), property);
-            }
+            checkProperty(element, property, context);
         }
         if (element.hasStereotype(RelationshipProperties.class) && !targetNode) {
             context.fail("A @RelationshipProperties entity must declare the node at the other end of the relationship with @TargetNode: " + element.getName(), element);
+        }
+    }
+
+    private static void checkProperty(ClassElement element, PropertyElement property, VisitorContext context) {
+        if (property.hasStereotype(TenantId.class)) {
+            context.fail("@TenantId is not supported on graph entities, as saves, updates and deletes are not restricted to the tenant: "
+                + "use the multi-tenancy mode SCHEMA or DATASOURCE to keep a graph per tenant: " + property.getName(), property);
+        }
+        if (element.hasStereotype(RelationshipProperties.class) && property.hasAnnotation(DynamicAttributes.class)) {
+            context.fail("@DynamicAttributes is not supported on a relationship entity: " + property.getName(), property);
+        }
+        // A transient property is not stored
+        if (element.hasStereotype(Node.class)
+            && !property.hasStereotype(Transient.class)
+            && GraphEntities.LOCK_PROPERTY.equals(property.stringValue(MappedProperty.class).orElse(property.getName()))) {
+            context.fail("Property name [" + GraphEntities.LOCK_PROPERTY + "] is reserved for locking a node during versioned writes, map the property to another name: " + property.getName(), property);
+        }
+        if (property.hasStereotype(Id.class)
+            && property.hasStereotype(GeneratedValue.class)
+            && !property.hasStereotype(AutoPopulated.class)
+            && property.getType().isPrimitive()) {
+            context.fail("A database-assigned identifier cannot be primitive, use " + wrapper(property.getType().getName()) + ": " + property.getName(), property);
         }
     }
 

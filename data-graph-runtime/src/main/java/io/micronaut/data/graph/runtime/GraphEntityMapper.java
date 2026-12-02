@@ -19,6 +19,7 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanIntrospector;
 import io.micronaut.core.beans.BeanProperty;
+import io.micronaut.core.util.SupplierUtil;
 import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.convert.ConversionService;
 import io.micronaut.core.type.Argument;
@@ -54,6 +55,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Maps between entities and the values read from or written to a graph database.
@@ -90,7 +92,7 @@ public final class GraphEntityMapper {
 
     private final Map<String, Schemaless> schemaless = new ConcurrentHashMap<>();
 
-    private volatile @Nullable Map<String, List<Class<?>>> entitiesByDeclaredLabel;
+    private final Supplier<Map<String, List<Class<?>>>> entitiesByDeclaredLabel = SupplierUtil.memoized(this::indexDeclaredLabels);
 
     /**
      * @param entityRegistry    The entity registry
@@ -248,7 +250,7 @@ public final class GraphEntityMapper {
      * are allowed.
      */
     private void requireOwnLabel(RuntimePersistentEntity<?> entity, String label) {
-        List<Class<?>> owners = entitiesByDeclaredLabel().get(label);
+        List<Class<?>> owners = entitiesByDeclaredLabel.get().get(label);
         if (owners == null) {
             return;
         }
@@ -261,19 +263,17 @@ public final class GraphEntityMapper {
         }
     }
 
-    private Map<String, List<Class<?>>> entitiesByDeclaredLabel() {
-        Map<String, List<Class<?>>> byLabel = entitiesByDeclaredLabel;
-        if (byLabel == null) {
-            byLabel = new HashMap<>();
-            for (BeanIntrospection<Object> introspection : BeanIntrospector.SHARED.findIntrospections(Node.class)) {
-                Class<Object> type = introspection.getBeanType();
-                for (String label : GraphEntities.labels(getEntity(type))) {
-                    byLabel.computeIfAbsent(label, k -> new ArrayList<>()).add(type);
-                }
+    private Map<String, List<Class<?>>> indexDeclaredLabels() {
+        Map<String, List<Class<?>>> byLabel = new HashMap<>();
+        for (BeanIntrospection<Object> introspection : BeanIntrospector.SHARED.findIntrospections(Node.class)) {
+            Class<Object> type = introspection.getBeanType();
+            for (String label : GraphEntities.labels(getEntity(type))) {
+                byLabel.computeIfAbsent(label, k -> new ArrayList<>()).add(type);
             }
-            entitiesByDeclaredLabel = byLabel;
         }
-        return byLabel;
+        Map<String, List<Class<?>>> index = new HashMap<>();
+        byLabel.forEach((label, types) -> index.put(label, List.copyOf(types)));
+        return Map.copyOf(index);
     }
 
     /**
@@ -688,15 +688,11 @@ public final class GraphEntityMapper {
     private @Nullable Class<?> findEntityByLabels(Collection<String> labels) {
         // Labels have no order
         Set<String> key = Set.copyOf(labels);
-        Optional<Class<?>> cached = entitiesByLabels.get(key);
-        if (cached != null) {
-            return cached.orElse(null);
+        if (entitiesByLabels.size() < MAX_CACHED_LABEL_SETS || entitiesByLabels.containsKey(key)) {
+            return entitiesByLabels.computeIfAbsent(key, this::lookupEntity).orElse(null);
         }
-        if (entitiesByLabels.size() >= MAX_CACHED_LABEL_SETS) {
-            // Dynamic labels can produce many combinations: look the rest up without caching them
-            return lookupEntity(key).orElse(null);
-        }
-        return entitiesByLabels.computeIfAbsent(key, this::lookupEntity).orElse(null);
+        // Dynamic labels can produce many combinations: look the rest up without caching them
+        return lookupEntity(key).orElse(null);
     }
 
     private Optional<Class<?>> lookupEntity(Set<String> labels) {
@@ -707,19 +703,9 @@ public final class GraphEntityMapper {
                 // A node is read as an entity that can be instantiated
                 continue;
             }
-            List<String> declared = GraphEntities.labels(getEntity(type));
-            int common = 0;
-            for (String label : declared) {
-                if (labels.contains(label)) {
-                    common++;
-                }
-            }
-            if (common > 0) {
-                LabelMatch match = new LabelMatch(type, common, common == declared.size() && declared.size() == labels.size(),
-                    common == declared.size(), labels.contains(declared.get(0)), declared.size());
-                if (best == null || LabelMatch.ORDER.compare(match, best) > 0) {
-                    best = match;
-                }
+            LabelMatch match = LabelMatch.of(type, GraphEntities.labels(getEntity(type)), labels);
+            if (match != null && (best == null || LabelMatch.ORDER.compare(match, best) > 0)) {
+                best = match;
             }
         }
         return best == null ? Optional.empty() : Optional.of(best.type());
@@ -742,6 +728,21 @@ public final class GraphEntityMapper {
             .thenComparing(LabelMatch::allDeclared)
             .thenComparing(LabelMatch::primary)
             .thenComparing(Comparator.comparingInt(LabelMatch::declared).reversed());
+
+        /**
+         * @param type     The entity type
+         * @param declared The labels the entity declares
+         * @param labels   The labels of the node
+         * @return The match, or null if the node carries none of the labels of the entity
+         */
+        static @Nullable LabelMatch of(Class<?> type, List<String> declared, Set<String> labels) {
+            int common = (int) declared.stream().filter(labels::contains).count();
+            if (common == 0) {
+                return null;
+            }
+            return new LabelMatch(type, common, common == declared.size() && declared.size() == labels.size(),
+                common == declared.size(), labels.contains(declared.get(0)), declared.size());
+        }
     }
 
     /**
