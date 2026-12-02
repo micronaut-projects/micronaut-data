@@ -28,5 +28,7 @@ public interface BookPrefixSearchRepository extends BookPhraseSearchRepository {
 
     List<Book> findByTitleSearchPrefix(String query);
 
+    List<Book> findByTitleSearchFuzzy(String query);
+
     SearchResults<Book> searchBySearch(String query, Score minScore);
 }

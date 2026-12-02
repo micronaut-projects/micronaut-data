@@ -4,17 +4,29 @@ import groovy.transform.Memoized
 import io.micronaut.data.model.vector.FloatVector
 import io.micronaut.data.model.vector.Vector
 import io.micronaut.data.model.vector.search.Score
-import io.micronaut.data.search.tck.AbstractHybridSearchSpec
+import io.micronaut.data.search.tck.AbstractReactiveHybridSearchSpec
 
 /**
  * Runs the hybrid search TCK against MongoDB Search and {@code $vectorSearch} on the Atlas local deployment.
  */
-class MongoAtlasHybridSearchSpec extends AbstractHybridSearchSpec implements MongoAtlasLocal {
+class MongoAtlasHybridSearchSpec extends AbstractReactiveHybridSearchSpec implements MongoAtlasLocal {
 
     @Memoized
     @Override
     def getArticleRepository() {
         return context.getBean(MongoAtlasArticleHybridSearchRepository)
+    }
+
+    @Memoized
+    @Override
+    def getReactiveArticleRepository() {
+        return context.getBean(MongoAtlasReactorArticleHybridSearchRepository)
+    }
+
+    @Memoized
+    @Override
+    def getAsyncArticleRepository() {
+        return context.getBean(MongoAtlasAsyncArticleHybridSearchRepository)
     }
 
     @Override

@@ -76,6 +76,14 @@ abstract class AbstractTextSearchSpec extends Specification {
     }
 
     /**
+     * Waits until asynchronously replicated updates become visible to text queries.
+     */
+    void awaitSearchVisibility(Closure<Boolean> condition) {
+        awaitIndexing()
+        assert condition.call()
+    }
+
+    /**
      * @return The capabilities the backend supports beyond term matching and score ordering
      */
     Set<SearchCapability> capabilities() {
@@ -758,5 +766,124 @@ abstract class AbstractTextSearchSpec extends Specification {
         // to 'flatbread' and no longer matches the literal token
         bookSearchRepository.search("world").results()*.entity()*.title == ["Breads of the World"]
         bookSearchRepository.search("flatbreads").results().isEmpty()
+    }
+
+    void "derived SearchFuzzy tolerates a typo"() {
+        assumeTrue(capabilities().contains(SearchCapability.FUZZY))
+        assumeTrue(!bookSearchRepository.respondsTo("findByTitleSearchFuzzy").isEmpty())
+
+        expect:
+        bookSearchRepository.findByTitleSearchFuzzy("kotln")*.title == ["Programming Kotlin"]
+        bookSearchRepository.findByTitleSearchFuzzy("zzzzzz").isEmpty()
+    }
+
+    void "search handles metacharacters and injection-like payloads safely"() {
+        when:
+        def queries = [
+                '"coffee" (bread)',
+                '{java} [rust] : ; \\',
+                'coffee OR -',
+                "' OR '1'='1'",
+                "' AND '1'='1'; --",
+                '"unclosed phrase',
+                '()'
+        ]
+
+        then:
+        queries.each { q ->
+            assert bookSearchRepository.search(q).results().size() >= 0
+            assert bookSearchRepository.countHits(q) >= 0L
+            assert bookSearchRepository.search(SearchQuery.of(q)).results().size() >= 0
+            assert bookSearchRepository.countHits(SearchQuery.of(q)) >= 0L
+        }
+        bookSearchRepository.count() == 5L
+    }
+
+    void "updating or deleting an entity updates search visibility"() {
+        given:
+        def added = bookSearchRepository.save(newBook("Unique Quasar Notes", "Astronomical parallax observations", "Hubble", 210))
+        awaitIndexing()
+
+        expect:
+        bookSearchRepository.countHits(SearchQuery.of("parallax")) == 1L
+        bookSearchRepository.search("parallax").results()*.entity()*.title == ["Unique Quasar Notes"]
+
+        when:
+        added.description = "Nebula spectroscopy techniques"
+        added = bookSearchRepository.update(added)
+        awaitSearchVisibility {
+            bookSearchRepository.countHits(SearchQuery.of("parallax")) == 0L &&
+                    bookSearchRepository.countHits(SearchQuery.of("spectroscopy")) == 1L
+        }
+
+        then:
+        bookSearchRepository.countHits(SearchQuery.of("parallax")) == 0L
+        bookSearchRepository.countHits(SearchQuery.of("spectroscopy")) == 1L
+        bookSearchRepository.search("spectroscopy").results()*.entity()*.title == ["Unique Quasar Notes"]
+
+        when:
+        bookSearchRepository.delete(added)
+        awaitSearchVisibility {
+            bookSearchRepository.countHits(SearchQuery.of("spectroscopy")) == 0L
+        }
+
+        then:
+        bookSearchRepository.countHits(SearchQuery.of("spectroscopy")) == 0L
+        bookSearchRepository.search("spectroscopy").results().isEmpty()
+    }
+
+    void "search validates invalid queries and options"() {
+        expect:
+        bookSearchRepository.search(SearchQuery.of("   ")).results().isEmpty()
+
+        when:
+        SearchQuery.builder("programming").fuzzy(-1).build()
+
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        SearchQuery.builder("programming").minScore(-0.1d).build()
+
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        SearchQuery.builder("programming").boost("title", 0d).build()
+
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        bookSearchRepository.search(SearchQuery.builder("programming").fields("nonexistent").build())
+
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        if (capabilities().contains(SearchCapability.HIGHLIGHT)) {
+            bookSearchRepository.search(SearchQuery.builder("programming").highlight("nonexistent").build())
+        } else {
+            throw new IllegalArgumentException("highlight skipped")
+        }
+
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        bookSearchRepository.search(SearchQuery.builder("programming").boost("nonexistent", 2d).build())
+
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        if (nativeProgrammingWithoutKotlinQuery() == null) {
+            bookSearchRepository.search(SearchQuery.builder("programming").syntax(SearchSyntax.NATIVE).build())
+        } else {
+            throw new UnsupportedOperationException("native supported")
+        }
+
+        then:
+        thrown(UnsupportedOperationException)
     }
 }

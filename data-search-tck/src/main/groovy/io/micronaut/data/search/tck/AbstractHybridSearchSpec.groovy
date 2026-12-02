@@ -232,4 +232,11 @@ abstract class AbstractHybridSearchSpec extends Specification {
         second.results()[0].highlights().isEmpty()
         second.totalHits() == 4
     }
+
+    void "countHits(SearchQuery) counts hybrid hits matching candidates and minScore"() {
+        expect:
+        articleRepository.countHits(SearchQuery.builder("bread").vector("embedding", COFFEE_LIKE).build()) == 4L
+        articleRepository.countHits(SearchQuery.builder("bread").vector("embedding", COFFEE_LIKE).candidates(1).build()) == 2L
+        articleRepository.countHits(SearchQuery.builder("bread").vector("embedding", COFFEE_LIKE).minScore(0.03).build()) == 1L
+    }
 }

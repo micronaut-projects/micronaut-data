@@ -51,6 +51,19 @@ trait MongoAtlasLocal implements TestPropertyProvider {
     }
 
     /**
+     * Polls until an asynchronous Atlas Search index reflects an updated document.
+     */
+    void awaitSearchCondition(Closure<Boolean> condition, Duration timeout = Duration.ofSeconds(30)) {
+        long deadline = System.nanoTime() + timeout.toNanos()
+        while (!condition.call()) {
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException("The search index did not reflect the update within ${timeout}")
+            }
+            Thread.sleep(250)
+        }
+    }
+
+    /**
      * Polls until the vector search index returns exactly the ids the collection holds.
      */
     void awaitVectorIndex(String collection, String path, int dimensions, Duration timeout = Duration.ofSeconds(90)) {

@@ -34,4 +34,9 @@ class MongoAtlasReactiveTextSearchSpec extends AbstractReactiveTextSearchSpec im
     void awaitIndexing() {
         awaitSearchIndex()
     }
+
+    @Override
+    void awaitSearchVisibility(Closure<Boolean> condition) {
+        awaitSearchCondition(condition)
+    }
 }

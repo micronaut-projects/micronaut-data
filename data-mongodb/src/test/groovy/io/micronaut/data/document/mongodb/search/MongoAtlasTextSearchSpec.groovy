@@ -34,6 +34,11 @@ class MongoAtlasTextSearchSpec extends AbstractTextSearchSpec implements MongoAt
     }
 
     @Override
+    void awaitSearchVisibility(Closure<Boolean> condition) {
+        awaitSearchCondition(condition)
+    }
+
+    @Override
     String noStemmingLanguage() {
         // the analyzer is fixed per index
         return null

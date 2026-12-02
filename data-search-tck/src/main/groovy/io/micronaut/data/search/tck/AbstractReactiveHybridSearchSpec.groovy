@@ -37,9 +37,9 @@ abstract class AbstractReactiveHybridSearchSpec extends AbstractHybridSearchSpec
 
     static final List<String> FUSED_TITLES = ["Baking Bread", "Cooking with Coffee", "Coffee Roasting", "Java Concurrency"]
 
-    abstract ReactorArticleHybridSearchRepository getReactiveArticleRepository()
+    abstract def getReactiveArticleRepository()
 
-    abstract AsyncArticleHybridSearchRepository getAsyncArticleRepository()
+    abstract def getAsyncArticleRepository()
 
     void "the #variant hybrid search fuses and highlights the same ranking as the blocking one"() {
         given:
@@ -105,7 +105,22 @@ abstract class AbstractReactiveHybridSearchSpec extends AbstractHybridSearchSpec
         "async"    | "future"
     }
 
-    private SearchResults<Article> search(String variant, SearchQuery query, Pageable pageable) {
+    void "a #variant countHits(SearchQuery) matches the blocking hybrid count"() {
+        given:
+        def query = SearchQuery.builder("bread").vector("embedding", COFFEE_LIKE).build()
+        def bounded = SearchQuery.builder("bread").vector("embedding", COFFEE_LIKE).candidates(1).build()
+        def thresholded = SearchQuery.builder("bread").vector("embedding", COFFEE_LIKE).minScore(0.03).build()
+
+        expect:
+        awaitCount(callCount(variant, query)) == articleRepository.countHits(query)
+        awaitCount(callCount(variant, bounded)) == 2L
+        awaitCount(callCount(variant, thresholded)) == 1L
+
+        where:
+        variant << ["reactive", "async"]
+    }
+
+    private SearchResults<?> search(String variant, SearchQuery query, Pageable pageable) {
         return await(call(variant, query, pageable))
     }
 
@@ -116,12 +131,30 @@ abstract class AbstractReactiveHybridSearchSpec extends AbstractHybridSearchSpec
         return asyncArticleRepository.search(query, pageable)
     }
 
-    private static SearchResults<Article> await(Object pending) {
+    private Object callCount(String variant, SearchQuery query) {
+        if (variant == "reactive") {
+            return reactiveArticleRepository.countHits(query)
+        }
+        return asyncArticleRepository.countHits(query)
+    }
+
+    private static SearchResults<?> await(Object pending) {
         if (pending instanceof Mono) {
-            return ((Mono<SearchResults<Article>>) pending).block()
+            return ((Mono<SearchResults<?>>) pending).block()
         }
         try {
-            return ((CompletableFuture<SearchResults<Article>>) pending).get(30, TimeUnit.SECONDS)
+            return ((CompletableFuture<SearchResults<?>>) pending).get(30, TimeUnit.SECONDS)
+        } catch (ExecutionException e) {
+            throw e.cause
+        }
+    }
+
+    private static long awaitCount(Object pending) {
+        if (pending instanceof Mono) {
+            return ((Mono<Long>) pending).block()
+        }
+        try {
+            return ((CompletableFuture<Long>) pending).get(30, TimeUnit.SECONDS)
         } catch (ExecutionException e) {
             throw e.cause
         }

@@ -18,14 +18,19 @@ package io.micronaut.data.search.tck
 import io.micronaut.context.ApplicationContext
 import io.micronaut.data.search.tck.entities.Book
 import io.micronaut.data.model.Pageable
+import io.micronaut.data.model.search.SearchCapability
 import io.micronaut.data.model.search.SearchQuery
+import io.micronaut.data.runtime.search.SearchCapabilities
 import io.micronaut.data.search.tck.repositories.AsyncBookSearchRepository
 import io.micronaut.data.search.tck.repositories.ReactorBookSearchRepository
 
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
+
+import static org.junit.jupiter.api.Assumptions.assumeTrue
 
 /**
  * The reactive full-text search test kit: a backend passes it by implementing
@@ -60,6 +65,14 @@ abstract class AbstractReactiveTextSearchSpec extends Specification {
      * Waits until the backend has indexed every saved entity, for stores that index asynchronously.
      */
     void awaitIndexing() {
+    }
+
+    /**
+     * Waits until asynchronously replicated updates become visible to text queries.
+     */
+    void awaitSearchVisibility(Closure<Boolean> condition) {
+        awaitIndexing()
+        assert condition.call()
     }
 
     void setup() {
@@ -151,5 +164,82 @@ abstract class AbstractReactiveTextSearchSpec extends Specification {
         asyncBookSearchRepository.countHits("programming").get(30, TimeUnit.SECONDS) == 2L
         asyncBookSearchRepository.countHits(SearchQuery.of("programming")).get(30, TimeUnit.SECONDS) == 2L
         asyncBookSearchRepository.countHits(SearchQuery.of("nothingmatchesthis")).get(30, TimeUnit.SECONDS) == 0L
+    }
+
+    void "reactive and async searches handle metacharacters safely"() {
+        expect:
+        ['"programming" (kotlin)', '{rust} [java] : ; \\', 'kotlin OR -', "' OR '1'='1'", "' AND '1'='1'; --"].every { q ->
+            bookSearchRepository.search(SearchQuery.of(q)).block().results().size() >= 0 &&
+                    bookSearchRepository.countHits(SearchQuery.of(q)).block() >= 0L &&
+                    asyncBookSearchRepository.search(SearchQuery.of(q)).get(30, TimeUnit.SECONDS).results().size() >= 0 &&
+                    asyncBookSearchRepository.countHits(SearchQuery.of(q)).get(30, TimeUnit.SECONDS) >= 0L
+        }
+    }
+
+    void "reactive search returns escaped and raw highlights"() {
+        assumeTrue(context.getBean(SearchCapabilities).supports(newBook("a", "b", "c", 1).getClass(), SearchCapability.HIGHLIGHT))
+
+        given:
+        bookSearchRepository.save(newBook("Markup Notes", "Saffron at AT&T uses <b>bold</b> markup", "Writer", 10)).block()
+        awaitIndexing()
+
+        when:
+        def result = bookSearchRepository.search(SearchQuery.builder("saffron").highlight("description").build()).block().results()[0]
+        def fragment = result.rawHighlights()["description"][0]
+        def escaped = result.highlights()["description"][0]
+
+        then:
+        fragment.contains("AT&T uses ")
+        fragment.toLowerCase().contains("<em>saffron</em>")
+        !fragment.contains("&amp;")
+        !fragment.contains("&lt;")
+        escaped.contains("AT&amp;T uses ")
+        escaped.toLowerCase().contains("<em>saffron</em>")
+        !escaped.contains("<b>")
+    }
+
+    void "reactive update and delete update search visibility"() {
+        given:
+        def added = bookSearchRepository.save(newBook("Unique Quasar Notes", "Astronomical parallax observations", "Hubble", 210)).block()
+        awaitIndexing()
+
+        expect:
+        bookSearchRepository.countHits(SearchQuery.of("parallax")).block() == 1L
+
+        when:
+        added.description = "Nebula spectroscopy techniques"
+        added = bookSearchRepository.update(added).block()
+        awaitSearchVisibility {
+            bookSearchRepository.countHits(SearchQuery.of("parallax")).block() == 0L &&
+                    bookSearchRepository.countHits(SearchQuery.of("spectroscopy")).block() == 1L
+        }
+
+        then:
+        bookSearchRepository.countHits(SearchQuery.of("parallax")).block() == 0L
+        bookSearchRepository.countHits(SearchQuery.of("spectroscopy")).block() == 1L
+
+        when:
+        bookSearchRepository.delete(added).block()
+        awaitSearchVisibility {
+            bookSearchRepository.countHits(SearchQuery.of("spectroscopy")).block() == 0L
+        }
+
+        then:
+        bookSearchRepository.countHits(SearchQuery.of("spectroscopy")).block() == 0L
+    }
+
+    void "reactive and async invalid search options fail with error signals"() {
+        when:
+        bookSearchRepository.search(SearchQuery.builder("programming").fields("nonexistent").build()).block()
+
+        then:
+        thrown(IllegalArgumentException)
+
+        when:
+        asyncBookSearchRepository.search(SearchQuery.builder("programming").fields("nonexistent").build()).get(30, TimeUnit.SECONDS)
+
+        then:
+        def e = thrown(ExecutionException)
+        e.cause instanceof IllegalArgumentException
     }
 }

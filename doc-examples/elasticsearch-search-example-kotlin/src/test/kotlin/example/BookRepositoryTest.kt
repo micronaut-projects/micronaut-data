@@ -59,6 +59,7 @@ class BookRepositoryTest : TestPropertyProvider {
         assertEquals(2, results.totalHits())
         assertTrue(results.results()[0].score().value() >= results.results()[1].score().value())
         assertEquals(2, bookRepository.countHits("coffee"))
+        assertEquals(1, bookRepository.countHits(SearchQuery.builder("roaster").build()))
         assertEquals(listOf("Baking Bread"), bookService.titlesMatching("bread OR sourdough"))
         assertEquals(1, bookRepository.search("coffee -desserts").totalHits())
     }
@@ -70,6 +71,7 @@ class BookRepositoryTest : TestPropertyProvider {
         assertEquals(3, reactiveBookRepository.count().block())
         assertEquals(2, reactiveBookRepository.search("coffee").block()!!.totalHits())
         assertEquals(2, reactiveBookRepository.countHits("coffee").block())
+        assertEquals(1, reactiveBookRepository.countHits(SearchQuery.builder("roaster").build()).block())
     }
 
     @Test
@@ -81,6 +83,8 @@ class BookRepositoryTest : TestPropertyProvider {
         assertEquals(1, coroutineBookRepository.search("coffee", io.micronaut.data.model.Pageable.from(0, 1)).results().size)
         assertEquals(1, coroutineBookRepository.search(SearchQuery.builder("roaster").build()).totalHits())
         assertEquals(2, coroutineBookRepository.countHits("coffee"))
+        assertEquals(1, coroutineBookRepository.countHits(SearchQuery.builder("roaster").build()))
+        assertEquals(0, coroutineBookRepository.countHits(SearchQuery.of("nothingmatchesthis")))
     }
 
     @Test
