@@ -20,11 +20,16 @@ import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.data.model.search.MatchMode;
 import io.micronaut.data.model.search.SearchQueryParser;
 import io.micronaut.data.model.search.SearchTerm;
+import io.micronaut.data.model.search.UnsupportedSearchFeatureException;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.StringJoiner;
+import java.util.regex.Pattern;
 
 /**
  * Converts a search string in the portable grammar into PostgreSQL {@code tsquery} syntax for a
@@ -43,6 +48,7 @@ public abstract class PostgresTsQueryConverter implements TextSearchQueryConvert
 
     // a lexeme and its negation: false for every document, whatever it contains
     private static final String MATCH_NOTHING = "'mn_no_match_0' & !'mn_no_match_0'";
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     /**
      * @param mode The match mode
@@ -77,12 +83,37 @@ public abstract class PostgresTsQueryConverter implements TextSearchQueryConvert
      * @return The terms, empty when there are none
      */
     public static String renderFuzzy(@Nullable String query, boolean negated) {
+        List<List<SearchTerm>> groups = SearchQueryParser.parse(query);
+        if (groups.size() > 1) {
+            Set<String> firstNegated = null;
+            for (List<SearchTerm> group : groups) {
+                Set<String> groupNegated = new LinkedHashSet<>();
+                for (SearchTerm term : group) {
+                    if (term.negated()) {
+                        for (String word : WHITESPACE.split(term.text().trim())) {
+                            if (!word.isEmpty()) {
+                                groupNegated.add(word.toLowerCase(Locale.ROOT));
+                            }
+                        }
+                    }
+                }
+                if (firstNegated == null) {
+                    firstNegated = groupNegated;
+                } else if (!firstNegated.equals(groupNegated)) {
+                    throw new UnsupportedSearchFeatureException("PostgreSQL pg_trgm fuzzy search",
+                        "the OR alternatives exclude different terms, and fuzzy term lists have no grouping to scope an exclusion to its alternative");
+                }
+            }
+        }
         StringJoiner terms = new StringJoiner(" ");
-        for (SearchTerm term : SearchQueryParser.terms(query)) {
-            if (term.negated() == negated) {
-                for (String word : term.text().trim().split("\\s+")) {
-                    if (!word.isEmpty()) {
-                        terms.add(word);
+        Set<String> seenNegated = negated ? new LinkedHashSet<>() : null;
+        for (List<SearchTerm> group : groups) {
+            for (SearchTerm term : group) {
+                if (term.negated() == negated) {
+                    for (String word : WHITESPACE.split(term.text().trim())) {
+                        if (!word.isEmpty() && (seenNegated == null || seenNegated.add(word.toLowerCase(Locale.ROOT)))) {
+                            terms.add(word);
+                        }
                     }
                 }
             }

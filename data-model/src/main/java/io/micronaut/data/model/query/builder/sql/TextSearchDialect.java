@@ -18,7 +18,9 @@ package io.micronaut.data.model.query.builder.sql;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.SearchWeight;
+import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.PersistentProperty;
+import io.micronaut.data.model.jpa.criteria.PersistentPropertyPath;
 import io.micronaut.data.model.query.builder.QueryParameterBinding;
 import io.micronaut.data.model.runtime.convert.OracleTextQueryConverter;
 import io.micronaut.data.model.runtime.convert.PostgresTsQueryConverter;
@@ -185,12 +187,26 @@ public interface TextSearchDialect {
      */
     static String resolveLanguage(List<Expression<?>> fields) {
         for (Expression<?> field : fields) {
-            PersistentProperty property = asProperty(field);
-            if (property != null) {
-                return TextSearchSupport.requireLanguageName(TextSearchSupport.resolveLanguage(property.getOwner()));
+            PersistentEntity owner = rootEntity(field);
+            if (owner != null) {
+                return TextSearchSupport.requireLanguageName(TextSearchSupport.resolveLanguage(owner));
             }
         }
         return DEFAULT_LANGUAGE;
+    }
+
+    /**
+     * @param field A field expression
+     * @return The root persistent entity owning the path, or {@code null}
+     */
+    private static @Nullable PersistentEntity rootEntity(Expression<?> field) {
+        if (field instanceof PersistentPropertyPath<?> propertyPath) {
+            if (!propertyPath.getPropertyPath().getAssociations().isEmpty()) {
+                return propertyPath.getPropertyPath().getAssociations().get(0).getOwner();
+            }
+            return propertyPath.getProperty().getOwner();
+        }
+        return null;
     }
 
     /**
@@ -214,7 +230,7 @@ public interface TextSearchDialect {
      * @return The persistent property it refers to, or {@code null}
      */
     static @Nullable PersistentProperty asProperty(Expression<?> field) {
-        if (field instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> propertyPath) {
+        if (field instanceof PersistentPropertyPath<?> propertyPath) {
             return propertyPath.getProperty();
         }
         return null;
@@ -1078,15 +1094,9 @@ public interface TextSearchDialect {
                 if (weight != null) {
                     query.append("setweight(");
                 }
-                query.append("to_tsvector(").append(config).append(',');
-                if (multiple) {
-                    query.append("coalesce(");
-                    fieldRenderers.get(i).accept(query);
-                    query.append(",''))");
-                } else {
-                    fieldRenderers.get(i).accept(query);
-                    query.append(')');
-                }
+                query.append("to_tsvector(").append(config).append(",coalesce(");
+                fieldRenderers.get(i).accept(query);
+                query.append(",''))");
                 if (weight != null) {
                     query.append(",'").append(weight.postgresLabel()).append("')");
                 }

@@ -418,7 +418,7 @@ public final class SearchQuery {
             if (!Double.isFinite(minScore) || minScore < 0) {
                 throw new IllegalArgumentException("The minimum score must be a finite number of 0 or more: " + minScore);
             }
-            this.minScore = minScore;
+            this.minScore = minScore == 0.0 ? 0.0 : minScore;
             return this;
         }
 
@@ -436,7 +436,8 @@ public final class SearchQuery {
          * @return This builder
          */
         public Builder language(String language) {
-            this.language = Objects.requireNonNull(language, "language must not be null");
+            Objects.requireNonNull(language, "language must not be null");
+            this.language = language.isBlank() ? null : language;
             return this;
         }
 
@@ -486,7 +487,7 @@ public final class SearchQuery {
             if (!Double.isFinite(weight) || weight < 0) {
                 throw new IllegalArgumentException(name + " must be a finite number of at least 0, got " + weight);
             }
-            return weight;
+            return weight == 0.0 ? 0.0 : weight;
         }
 
         /**

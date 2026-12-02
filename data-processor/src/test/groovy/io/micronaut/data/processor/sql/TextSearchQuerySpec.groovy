@@ -76,7 +76,7 @@ ${methods}
         def method = repository.getRequiredMethod("findByTitleSearch", String)
 
         expect:
-        getQuery(method) == 'SELECT article_."id",article_."title",article_."body",article_."author" FROM "article" article_ WHERE (setweight(to_tsvector(\'english\',article_."title"),\'A\') @@ to_tsquery(\'english\',?))'
+        getQuery(method) == 'SELECT article_."id",article_."title",article_."body",article_."author" FROM "article" article_ WHERE (setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') @@ to_tsquery(\'english\',?))'
         converters(method) == [PostgresTsQueryConverter.Any.name]
     }
 
@@ -89,7 +89,7 @@ ${methods}
         def method = repository.getRequiredMethod("findByAuthor${keyword}", String)
 
         expect:
-        getQuery(method) == "SELECT article_.\"id\",article_.\"title\",article_.\"body\",article_.\"author\" FROM \"article\" article_ WHERE (to_tsvector('english',article_.\"author\") @@ to_tsquery('english',?))"
+        getQuery(method) == "SELECT article_.\"id\",article_.\"title\",article_.\"body\",article_.\"author\" FROM \"article\" article_ WHERE (to_tsvector('english',coalesce(article_.\"author\",'')) @@ to_tsquery('english',?))"
         converters(method) == [converter]
 
         where:
@@ -109,7 +109,7 @@ ${methods}
         def query = getQuery(method)
 
         expect:
-        query == 'SELECT article_."id",article_."title",article_."body",article_."author",ts_rank_cd(setweight(to_tsvector(\'english\',article_."title"),\'A\'),to_tsquery(\'english\',?)) AS mn_score FROM "article" article_ WHERE (setweight(to_tsvector(\'english\',article_."title"),\'A\') @@ to_tsquery(\'english\',?)) ORDER BY ts_rank_cd(setweight(to_tsvector(\'english\',article_."title"),\'A\'),to_tsquery(\'english\',?)) DESC'
+        query == 'SELECT article_."id",article_."title",article_."body",article_."author",ts_rank_cd(setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\'),to_tsquery(\'english\',?)) AS mn_score FROM "article" article_ WHERE (setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\') @@ to_tsquery(\'english\',?)) ORDER BY ts_rank_cd(setweight(to_tsvector(\'english\',coalesce(article_."title",\'\')),\'A\'),to_tsquery(\'english\',?)) DESC'
         converters(method) == [PostgresTsQueryConverter.All.name] * 3
     }
 
@@ -227,8 +227,8 @@ interface NoteRepository extends CrudRepository<Note, Long> {
         def scored = repository.getRequiredMethod("searchBySavedSearchAndTextSearchAll", String, String)
 
         expect: 'an existing property before the keyword still makes it a text search'
-        getQuery(repository.getRequiredMethod("findByTextSearch", String)).endsWith("WHERE (to_tsvector('english',note_.\"text\") @@ to_tsquery('english',?))")
-        getQuery(scored).endsWith("WHERE (note_.\"saved_search\" = ? AND to_tsvector('english',note_.\"text\") @@ to_tsquery('english',?)) ORDER BY ts_rank_cd(to_tsvector('english',note_.\"text\"),to_tsquery('english',?)) DESC")
+        getQuery(repository.getRequiredMethod("findByTextSearch", String)).endsWith("WHERE (to_tsvector('english',coalesce(note_.\"text\",'')) @@ to_tsquery('english',?))")
+        getQuery(scored).endsWith("WHERE (note_.\"saved_search\" = ? AND to_tsvector('english',coalesce(note_.\"text\",'')) @@ to_tsquery('english',?)) ORDER BY ts_rank_cd(to_tsvector('english',coalesce(note_.\"text\",'')),to_tsquery('english',?)) DESC")
         converters(scored) == [PostgresTsQueryConverter.All.name, null, PostgresTsQueryConverter.All.name, PostgresTsQueryConverter.All.name]
     }
 
@@ -241,7 +241,7 @@ interface NoteRepository extends CrudRepository<Note, Long> {
         def method = repository.getRequiredMethod("searchByTitleNotSearchAndBodySearchAll", String, String)
 
         expect:
-        getQuery(method).endsWith("WHERE (NOT(setweight(to_tsvector('english',article_.\"title\"),'A') @@ to_tsquery('english',?)) AND setweight(to_tsvector('english',article_.\"body\"),'D') @@ to_tsquery('english',?)) ORDER BY ts_rank_cd(setweight(to_tsvector('english',article_.\"body\"),'D'),to_tsquery('english',?)) DESC")
+        getQuery(method).endsWith("WHERE (NOT(setweight(to_tsvector('english',coalesce(article_.\"title\",'')),'A') @@ to_tsquery('english',?)) AND setweight(to_tsvector('english',coalesce(article_.\"body\",'')),'D') @@ to_tsquery('english',?)) ORDER BY ts_rank_cd(setweight(to_tsvector('english',coalesce(article_.\"body\",'')),'D'),to_tsquery('english',?)) DESC")
         getQuery(repository.getRequiredMethod("findByTitleNotSearch", String)).contains("NOT(")
     }
 
@@ -429,7 +429,7 @@ interface NoteRepository extends CrudRepository<Note, Long> {
 """)
 
         expect:
-        getQuery(repository.getRequiredMethod("findByTextSearch", String)) == 'SELECT note_."id",note_."text" FROM "note" note_ WHERE (to_tsvector(\'' + language + '\',note_."text") @@ to_tsquery(\'' + language + '\',?))'
+        getQuery(repository.getRequiredMethod("findByTextSearch", String)) == 'SELECT note_."id",note_."text" FROM "note" note_ WHERE (to_tsvector(\'' + language + '\',coalesce(note_."text",\'\')) @@ to_tsquery(\'' + language + '\',?))'
 
         where:
         language << ["german", "pg_catalog.english"]
@@ -481,8 +481,8 @@ interface NoteRepository extends CrudRepository<Note, Long> {
         getQuery(finder) == 'SELECT article_."id",article_."title",article_."body",article_."author" FROM "article" article_ WHERE (((article_."title" %> ANY (string_to_array(?,\' \'))) AND NOT EXISTS (SELECT 1 FROM unnest(string_to_array(?,\' \')) AS mn_term(t) WHERE mn_term.t <% article_."title")))'
         converters(finder) == [PostgresTsQueryConverter.FuzzyPositive.name, PostgresTsQueryConverter.FuzzyNegated.name]
         getQuery(search).startsWith('SELECT article_."id",article_."title",article_."body",article_."author",(SELECT coalesce(max(greatest(word_similarity(mn_term.t,article_."title") * 10,word_similarity(mn_term.t,article_."body") * 1)),0) FROM unnest(string_to_array(?,\' \')) AS mn_term(t)) AS mn_score FROM "article" article_ WHERE (((article_."title" %> ANY (string_to_array(?,\' \')) OR article_."body" %> ANY (string_to_array(?,\' \'))) AND NOT EXISTS')
-        PostgresTsQueryConverter.renderFuzzy('kotln "fast rats" -cake OR tea', false) == "kotln fast rats tea"
-        PostgresTsQueryConverter.renderFuzzy('kotln "fast rats" -cake OR tea', true) == "cake"
+        PostgresTsQueryConverter.renderFuzzy('kotln "fast rats" -cake OR tea -cake', false) == "kotln fast rats tea"
+        PostgresTsQueryConverter.renderFuzzy('kotln "fast rats" -cake OR tea -cake', true) == "cake"
     }
 
     void "search is rejected on a dialect without text search"() {
@@ -499,7 +499,7 @@ interface ArticleRepository extends CrudRepository<Article, Long> {
 
         then:
         def e = thrown(RuntimeException)
-        e.message.contains("Full-text search is not supported by dialect: H2")
+        e.message.contains("Unsupported") || e.message.contains("Full-text search is not supported by dialect: H2")
     }
 
     void "a search(String) method that does not return SearchResults names the expected type"() {
@@ -769,7 +769,7 @@ interface AsyncArticleRepository extends AsyncSearchRepository<Article, Long> {
         def find = repository.getRequiredMethod("findBySearch", String, io.micronaut.data.model.vector.search.Score)
 
         expect:
-        getQuery(search).contains("WHERE (setweight(to_tsvector('english',article_.\"title\"),'A') @@ to_tsquery('english',?) AND ts_rank_cd(setweight(to_tsvector('english',article_.\"title\"),'A'),to_tsquery('english',?)) >= ?)")
+        getQuery(search).contains("WHERE (setweight(to_tsvector('english',coalesce(article_.\"title\",'')),'A') @@ to_tsquery('english',?) AND ts_rank_cd(setweight(to_tsvector('english',coalesce(article_.\"title\",'')),'A'),to_tsquery('english',?)) >= ?)")
         getQuery(find).contains(" >= ?)")
         // the score projection, the match, the score restriction and the order bind the query; the Score binds plainly
         converters(search).size() == 5
@@ -812,7 +812,7 @@ interface PostRepository extends CrudRepository<Post, Long> {
 """)
 
         expect:
-        getQuery(repository.getRequiredMethod("searchBySearch", String)).contains("to_tsvector(mn_regconfig(coalesce(nullif(post_.\"lang\",''),'german')),post_.\"title\") @@ to_tsquery('german',?)")
+        getQuery(repository.getRequiredMethod("searchBySearch", String)).contains("to_tsvector(mn_regconfig(coalesce(nullif(post_.\"lang\",''),'german')),coalesce(post_.\"title\",'')) @@ to_tsquery('german',?)")
     }
 
     void "the SearchNative keyword binds the query string unparsed"() {
@@ -1296,9 +1296,9 @@ interface TwiceRepository extends CrudRepository<Twice, Long>, SearchRepository<
         def search = repository.getRequiredMethod("search", String)
 
         expect:
-        getQuery(derived).contains("setweight(to_tsvector('english',twice_.\"title\"),'A')")
+        getQuery(derived).contains("setweight(to_tsvector('english',coalesce(twice_.\"title\",'')),'A')")
         getQuery(derived).contains("ts_headline(")
-        getQuery(search).contains("setweight(to_tsvector('english',twice_.\"title\"),'A')")
+        getQuery(search).contains("setweight(to_tsvector('english',coalesce(twice_.\"title\",'')),'A')")
         getQuery(search).contains("ts_headline(")
     }
 

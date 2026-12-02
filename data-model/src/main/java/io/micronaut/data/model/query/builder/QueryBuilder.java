@@ -114,11 +114,11 @@ public interface QueryBuilder {
      *
      * @param entity     The entity
      * @param capability The capability
-     * @return Whether the capability is supported, {@code true} by default
+     * @return Whether the capability is supported, {@code false} by default
      * @since 5.3.0
      */
     default boolean supportsSearchCapability(PersistentEntity entity, SearchCapability capability) {
-        return true;
+        return false;
     }
 
     /**

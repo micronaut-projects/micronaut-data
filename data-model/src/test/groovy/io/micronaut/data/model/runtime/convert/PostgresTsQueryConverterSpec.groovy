@@ -49,4 +49,15 @@ class PostgresTsQueryConverterSpec extends Specification {
         PostgresTsQueryConverter.converterFor(MatchMode.FUZZY) == PostgresTsQueryConverter.FuzzyPositive.name
         PostgresTsQueryConverter.fuzzyConverterFor(true) == PostgresTsQueryConverter.FuzzyNegated.name
     }
+
+    void "fuzzy mode rejects OR groups that negate different terms"() {
+        expect:
+        PostgresTsQueryConverter.renderFuzzy("tea -decaf OR coffee -decaf", true) == "decaf"
+
+        when:
+        PostgresTsQueryConverter.renderFuzzy("tea OR coffee -decaf", false)
+
+        then:
+        thrown(io.micronaut.data.model.search.UnsupportedSearchFeatureException)
+    }
 }

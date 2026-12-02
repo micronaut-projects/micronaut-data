@@ -32,7 +32,7 @@ import spock.lang.Specification
 
 class TextSearchScoreOrderSpec extends Specification {
 
-    private static final String QUERY = 'SELECT mapped_book_."id",mapped_book_."title",mapped_book_."pages",ts_rank_cd(to_tsvector(\'english\',mapped_book_."title"),to_tsquery(\'english\',?)) AS mn_score FROM "mapped_book" mapped_book_ WHERE (to_tsvector(\'english\',mapped_book_."title") @@ to_tsquery(\'english\',?))'
+    private static final String QUERY = 'SELECT mapped_book_."id",mapped_book_."title",mapped_book_."pages",ts_rank_cd(to_tsvector(\'english\',coalesce(mapped_book_."title",\'\')),to_tsquery(\'english\',?)) AS mn_score FROM "mapped_book" mapped_book_ WHERE (to_tsvector(\'english\',coalesce(mapped_book_."title",\'\')) @@ to_tsquery(\'english\',?))'
 
     void "an unsorted pageable orders a text search by its score, then by its identity to break ties"() {
         when:
@@ -63,6 +63,38 @@ class TextSearchScoreOrderSpec extends Specification {
         pageable             | suffix
         Pageable.from(0, 10) | ' LIMIT 10'
         Pageable.unpaged()   | ''
+    }
+
+    void "PAGEABLE_REQUIRED with Pageable.unpaged() keeps score ordering without pagination"() {
+        given:
+        def entity = new RuntimePersistentEntity<MappedBook>(MappedBook)
+        def binding = Stub(QueryParameterBinding) {
+            getParameterIndex() >> -1
+            getValue() >> Pageable.unpaged()
+            getRole() >> io.micronaut.data.annotation.TypeRole.PAGEABLE_REQUIRED
+            getTableAlias() >> 'mapped_book_'
+            isExpandable() >> true
+        }
+        SqlStoredQuery<MappedBook, MappedBook> storedQuery = Stub(SqlStoredQuery) {
+            getQuery() >> QUERY
+            getExpandableQueryParts() >> ([QUERY, ''] as String[])
+            getQueryBindings() >> [binding]
+            isExpandableQuery() >> true
+            getDialect() >> Dialect.POSTGRES
+            getQueryBuilder() >> new SqlQueryBuilder(Dialect.POSTGRES)
+            getPersistentEntity() >> entity
+            getRootEntity() >> MappedBook
+            getAnnotationMetadata() >> AnnotationMetadata.EMPTY_METADATA
+            isScoreOrderedWhenUnsorted() >> true
+            isTextSearch() >> true
+        }
+
+        when:
+        def prepared = new DefaultSqlPreparedQuery<>(storedQuery)
+        prepared.prepare(null)
+
+        then:
+        prepared.query == QUERY + ' ORDER BY mn_score DESC,mapped_book_."id" ASC'
     }
 
     void "a search ordered by relevance rejects an unsorted cursored page"() {

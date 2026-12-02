@@ -48,6 +48,7 @@ import io.micronaut.data.model.PersistentProperty;
 import io.micronaut.data.model.PersistentPropertyPath;
 import io.micronaut.data.model.Sort;
 import io.micronaut.data.model.geo.Geometry;
+import io.micronaut.data.model.search.UnsupportedSearchFeatureException;
 import io.micronaut.data.model.jpa.criteria.ExpressionType;
 import io.micronaut.data.model.jpa.criteria.IExpression;
 import io.micronaut.data.model.jpa.criteria.IPredicate;
@@ -2849,7 +2850,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         public void visitTextMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode, TextMatchOptions options) {
             TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
             if (dialect == null) {
-                throw new UnsupportedOperationException("Full-text search is not supported by dialect: " + getDialect());
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
             }
             dialect.appendTextMatch(query, fields, queryExpression, mode, options, textSearchTarget(annotationMetadata, persistentEntity, tableAlias).withLabels(queryState.getTextSearchLabels()), this::appendExpression, this::appendConvertedParameter);
         }
@@ -3242,7 +3243,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         protected final void appendSearchScore(List<Expression<?>> expressions) {
             TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
             if (dialect == null) {
-                throw new UnsupportedOperationException("Full-text search is not supported by dialect: " + getDialect());
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
             }
             TextSearchSupport.ScoreArguments arguments = TextSearchSupport.scoreArguments(expressions);
             dialect.appendSearchScore(query, arguments.fields(), arguments.query(), arguments.mode(), arguments.options(), textSearchTarget(annotationMetadata, persistentEntity, tableAlias).withLabels(queryState.getTextSearchLabels()), this::appendExpression, this::appendConvertedParameter);
@@ -4089,7 +4090,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         private void appendSearchScore(List<Expression<?>> expressions) {
             TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
             if (dialect == null) {
-                throw new UnsupportedOperationException("Full-text search is not supported by dialect: " + getDialect());
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
             }
             TextSearchSupport.ScoreArguments arguments = TextSearchSupport.scoreArguments(expressions);
             String currentColumnAlias = columnAlias;
@@ -4113,7 +4114,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         private void appendSearchHighlight(List<Expression<?>> expressions) {
             TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
             if (dialect == null) {
-                throw new UnsupportedOperationException("Full-text search is not supported by dialect: " + getDialect());
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
             }
             // the field, the query and the mode, then the options when set
             TextSearchSupport.ScoreArguments arguments = TextSearchSupport.scoreArguments(expressions);

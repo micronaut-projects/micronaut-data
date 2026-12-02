@@ -175,6 +175,11 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
     private static final int HIGHLIGHT_FRAGMENT_SIZE = 100;
 
     @Override
+    public boolean supportsSearchCapability(PersistentEntity entity, SearchCapability capability) {
+        return true;
+    }
+
+    @Override
     @SuppressWarnings("NullAway")
     public QueryResult buildInsert(AnnotationMetadata repositoryMetadata, InsertQueryDefinition definition) {
         // Entities are indexed through the repository operations, not through a stored insert query

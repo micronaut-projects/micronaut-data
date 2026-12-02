@@ -239,6 +239,8 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                     Pageable pageable = getPageableParameter(parameter);
                     if (!pageable.isUnpaged()) {
                         appendPageable(q, pageable, pageable.getLimit(), pageable.getSort(), parameter.getTableAlias(), inx);
+                    } else if (pageable.getSort().isSorted() || sqlStoredQuery.isScoreOrderedWhenUnsorted()) {
+                        appendSort(pageable.getSort(), q, sqlStoredQuery.getQueryBuilder(), parameter.getTableAlias());
                     }
                 } else if (TypeRole.PAGEABLE.equals(parameter.getRole())) {
                     Pageable pageable = getPageableParameter(parameter);

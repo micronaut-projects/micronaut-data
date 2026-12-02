@@ -49,6 +49,7 @@ import io.micronaut.data.annotation.MappedProperty;
 import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.Srid;
+import io.micronaut.data.model.search.SearchCapability;
 import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.annotation.sql.JoinColumn;
@@ -1256,10 +1257,16 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
      * @return The statements, empty when the entity is not searchable or the dialect needs no index
      * @since 5.3.0
      */
+    @Override
+    public boolean supportsSearchCapability(PersistentEntity entity, SearchCapability capability) {
+        TextSearchDialect textSearchDialect = TextSearchDialect.forDialect(dialect);
+        return textSearchDialect != null && textSearchDialect.capabilities().contains(capability);
+    }
+
     @Experimental
     public List<String> buildCreateSearchIndexStatements(PersistentEntity entity) {
         List<String> statements = new ArrayList<>();
-        if (DataAnnotationUtils.hasJsonEntityRepresentationAnnotation(entity.getAnnotationMetadata())) {
+        if (isSearchableJsonEntity(entity)) {
             addJsonEntityCreateStatements(new ArrayList<>(), statements, entity);
             return statements;
         }
@@ -1285,7 +1292,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             return List.of();
         }
         boolean escape = shouldEscape(entity);
-        if (DataAnnotationUtils.hasJsonEntityRepresentationAnnotation(entity.getAnnotationMetadata())) {
+        if (isSearchableJsonEntity(entity)) {
             return List.of(qualifiedIndexName(entity, searchIndexName(entity, escape), escape));
         }
         return textSearchDialect.searchIndexNames(qualifiedIndexName(entity, searchIndexName(entity, escape), escape), searchColumns(entity, escape));
@@ -1417,7 +1424,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         String trigramIndex = null;
         if (TextSearchSupport.isSearchFieldFuzzy(field.getAnnotationMetadata())) {
             // kept within PostgreSQL's 63 bytes with a hash suffix, so long names do not collide after truncation
-            String name = normalizeAlias("idx_" + prepareNames(tableName) + "_" + prepareNames(column) + "_trgm");
+            String name = normalizeAlias("idx_" + searchIndexTableName(tableName, escape) + "_" + prepareNames(column) + "_trgm");
             trigramIndex = escape ? quote(name) : name;
         }
         return new TextSearchDialect.SearchColumn(

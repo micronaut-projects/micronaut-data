@@ -166,4 +166,18 @@ class SearchQuerySpec extends Specification {
         expect:
         SearchQuery.of("secret words").toString() == "SearchQuery{queryLength=12, fields=[], mode=ANY}"
     }
+
+    void "signed zero weights and blank language are normalized"() {
+        given:
+        def vector = Vector.of([1f, 0f] as float[])
+        def q1 = SearchQuery.builder("coffee").vector("embedding", vector).textWeight(-0.0d).minScore(-0.0d).language("   ").build()
+        def q2 = SearchQuery.builder("coffee").vector("embedding", vector).textWeight(0.0d).minScore(0.0d).build()
+
+        expect:
+        q1 == q2
+        q1.hashCode() == q2.hashCode()
+        q1.language == null
+        Double.doubleToRawLongBits(q1.textWeight) == Double.doubleToRawLongBits(0.0d)
+        Double.doubleToRawLongBits(q1.minScore) == Double.doubleToRawLongBits(0.0d)
+    }
 }

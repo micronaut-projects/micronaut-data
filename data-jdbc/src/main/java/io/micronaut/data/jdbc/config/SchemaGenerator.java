@@ -272,6 +272,11 @@ public class SchemaGenerator {
                     }
                     try (PreparedStatement ps = connection.prepareStatement(sql)) {
                         ps.executeUpdate();
+                    } catch (SQLException e) {
+                        if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                            DataSettings.QUERY_LOG.debug("Batch create unsuccessful, creating tables one by one: {}", e.getMessage());
+                        }
+                        executeCreateOneByOne(connection, builder, dialect, propertyPlaceholderResolver, entities);
                     }
                     break;
                 default:
@@ -299,31 +304,39 @@ public class SchemaGenerator {
                         }
                     }
                 case CREATE:
-                    String[] sql = builder.buildCreateTableStatements(definitionProviders, entities, dialect);
-                    for (String stmt : sql) {
-                        stmt = resolveSql(propertyPlaceholderResolver, stmt);
-                        if (DataSettings.QUERY_LOG.isDebugEnabled()) {
-                            DataSettings.QUERY_LOG.debug("Executing CREATE statement: \n{}", stmt);
-                        }
-                        try {
-                            // DDL has no parameters, a plain statement avoids the driver parsing it for bind markers,
-                            // which the Oracle driver gets wrong for some duality view definitions
-                            try (Statement s = connection.createStatement()) {
-                                s.execute(stmt);
-                            }
-                        } catch (SQLException e) {
-                            if (DataSettings.QUERY_LOG.isWarnEnabled()) {
-                                DataSettings.QUERY_LOG.warn("CREATE Statement Unsuccessful: " + e.getMessage());
-                                if (stmt.contains("CTX_DDL.CREATE_POLICY")) {
-                                    // otherwise nothing says so until the first highlight fails with DRG-10502
-                                    DataSettings.QUERY_LOG.warn("The Oracle Text policy the search highlights use was not created: the datasource user needs the CTXAPP role or EXECUTE on CTXSYS.CTX_DDL");
-                                }
-                            }
-                        }
-                    }
+                    executeCreateOneByOne(connection, builder, dialect, propertyPlaceholderResolver, entities);
                     break;
                 default:
                     // do nothing
+            }
+        }
+    }
+
+    private void executeCreateOneByOne(Connection connection,
+                                       SqlQueryBuilder builder,
+                                       Dialect dialect,
+                                       PropertyPlaceholderResolver propertyPlaceholderResolver,
+                                       PersistentEntity[] entities) {
+        String[] sql = builder.buildCreateTableStatements(definitionProviders, entities, dialect);
+        for (String stmt : sql) {
+            stmt = resolveSql(propertyPlaceholderResolver, stmt);
+            if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                DataSettings.QUERY_LOG.debug("Executing CREATE statement: \n{}", stmt);
+            }
+            try {
+                // DDL has no parameters, a plain statement avoids the driver parsing it for bind markers,
+                // which the Oracle driver gets wrong for some duality view definitions
+                try (Statement s = connection.createStatement()) {
+                    s.execute(stmt);
+                }
+            } catch (SQLException e) {
+                if (DataSettings.QUERY_LOG.isWarnEnabled()) {
+                    DataSettings.QUERY_LOG.warn("CREATE Statement Unsuccessful: " + e.getMessage());
+                    if (stmt.contains("CTX_DDL.CREATE_POLICY")) {
+                        // otherwise nothing says so until the first highlight fails with DRG-10502
+                        DataSettings.QUERY_LOG.warn("The Oracle Text policy the search highlights use was not created: the datasource user needs the CTXAPP role or EXECUTE on CTXSYS.CTX_DDL");
+                    }
+                }
             }
         }
     }

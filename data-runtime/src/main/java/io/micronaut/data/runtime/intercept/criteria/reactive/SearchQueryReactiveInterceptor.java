@@ -44,6 +44,8 @@ import java.util.List;
 @Internal
 public class SearchQueryReactiveInterceptor extends AbstractReactiveSpecificationInterceptor<Object, Object> {
 
+    private static final Mono<SearchResults<Object>> EMPTY_RESULTS = Mono.just(SearchResults.of(List.of()));
+
     /**
      * Default constructor.
      *
@@ -107,8 +109,8 @@ public class SearchQueryReactiveInterceptor extends AbstractReactiveSpecificatio
         Mono<SearchResults<Object>> vector = prepareVectorSearch(methodKey, context, persistentEntity, searchQuery, window);
         // one ranking after the other: in a transaction both share one connection, which cannot run two statements at once
         // a ranking of weight 0 scores no hit, so it does not run unless it supplies the highlights
-        Mono<SearchResults<Object>> textHits = SearchQuerySupport.runsTextRanking(persistentEntity, searchQuery, highlightPage) ? text : Mono.just(SearchQuerySupport.orEmpty(null));
-        Mono<SearchResults<Object>> vectorHits = SearchQuerySupport.runsVectorRanking(searchQuery) ? vector : Mono.just(SearchQuerySupport.orEmpty(null));
+        Mono<SearchResults<Object>> textHits = SearchQuerySupport.runsTextRanking(persistentEntity, searchQuery, highlightPage) ? text : EMPTY_RESULTS;
+        Mono<SearchResults<Object>> vectorHits = SearchQuerySupport.runsVectorRanking(searchQuery) ? vector : EMPTY_RESULTS;
         Mono<SearchResults<Object>> fused = textHits.flatMap(t -> vectorHits.map(v -> SearchQuerySupport.fuse(persistentEntity, t, v, searchQuery, pageable)));
         if (!highlightPage) {
             return fused;

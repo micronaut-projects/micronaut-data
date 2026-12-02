@@ -175,7 +175,7 @@ public final class SearchQueryParser {
          * Consumes a {@code -} directly followed by a term.
          */
         boolean consumeNegation() {
-            if (peek() == '-' && position + 1 < query.length() && !isSeparator(query.charAt(position + 1))) {
+            if (peek() == '-' && position + 1 < query.length() && !isSeparator(query.charAt(position + 1)) && query.charAt(position + 1) != '-') {
                 position++;
                 return true;
             }

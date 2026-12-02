@@ -32,6 +32,7 @@ import io.micronaut.data.annotation.MappedProperty;
 import io.micronaut.data.annotation.Relation;
 import io.micronaut.data.annotation.Sharded;
 import io.micronaut.data.annotation.TypeDef;
+import io.micronaut.data.annotation.search.Language;
 import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.SearchIndexSettings;
 import io.micronaut.data.annotation.search.SearchMapping;
@@ -214,7 +215,23 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
      * @param properties Its persistent properties, with their mapping defaults computed
      */
     private static void validateSearchFields(SourcePersistentEntity entity, List<SourcePersistentProperty> properties) {
+        SourcePersistentProperty languageProperty = null;
         for (SourcePersistentProperty property : properties) {
+            if (property.hasAnnotation(Language.class)) {
+                if (!entity.hasAnnotation(Searchable.class)) {
+                    throw new ProcessingException(property.getPropertyElement(), "@Language property [" + property.getName() + "] of ["
+                        + entity.getName() + "] requires @Searchable on the entity");
+                }
+                if (property instanceof Association || property.getDataType() != DataType.STRING) {
+                    throw new ProcessingException(property.getPropertyElement(), "@Language property [" + property.getName() + "] of ["
+                        + entity.getName() + "] must be a String property, but its type is " + property.getTypeName());
+                }
+                if (languageProperty != null) {
+                    throw new ProcessingException(property.getPropertyElement(), "Entity [" + entity.getName()
+                        + "] may declare at most one @Language property, found both [" + languageProperty.getName() + "] and [" + property.getName() + "]");
+                }
+                languageProperty = property;
+            }
             if (!TextSearchSupport.isSearchField(property.getAnnotationMetadata())) {
                 continue;
             }
@@ -254,7 +271,7 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
 
     private static void requireJsonObject(Element element, String json, String what) {
         if (json.isBlank()) {
-            return;
+            throw new ProcessingException(element, "The " + what + " must not be blank");
         }
         String error = JsonObjectSyntax.objectError(json);
         if (error != null) {

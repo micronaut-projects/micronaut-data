@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.StringJoiner;
+import java.util.regex.Pattern;
 
 /**
  * Converts a search string in the portable grammar into Oracle Text {@code CONTAINS} query syntax for a
@@ -58,6 +59,9 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
      * one-letter prefix expands to more terms than Oracle Text's wildcard limit allows (DRG-51030).
      */
     public static final int MIN_PREFIX_LENGTH = 2;
+
+    private static final Pattern NON_WORD = Pattern.compile("[^\\p{L}\\p{N}]");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     /** The shortest word Oracle Text expands with {@code fuzzy}. */
     private static final int MIN_FUZZY_LENGTH = 3;
@@ -197,10 +201,10 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
             String phrase = escape(query.replace("\"", ""));
             return phrase == null ? MATCH_NOTHING : phrase;
         }
-        List<List<SearchTerm>> groups = alternatives(query);
-        Set<String> common = commonNegated(groups);
+        List<List<SearchTerm>> groups = alternatives(query, mode);
+        Set<String> common = commonNegated(groups, mode);
         if (part == Part.NEGATED) {
-            return renderNegated(groups, common);
+            return renderNegated(groups, common, mode);
         }
         // the positive part of a multi-field search leaves the terms every alternative negates to the
         // exclusion over all fields, and narrows each field's query with the other negated terms
@@ -216,13 +220,12 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
     }
 
     /**
-     * The {@code OR} alternatives of a query that can match a row: those with a positive term. The test does
-     * not depend on the mode, so the positive and the negated converters of one search agree on the count.
+     * The {@code OR} alternatives of a query that can match a row: those with at least one renderable positive term.
      */
-    private static List<List<SearchTerm>> alternatives(String query) {
+    private static List<List<SearchTerm>> alternatives(String query, MatchMode mode) {
         List<List<SearchTerm>> groups = new ArrayList<>();
         for (List<SearchTerm> group : SearchQueryParser.parse(query)) {
-            if (group.stream().anyMatch(term -> !term.negated() && escape(term.text()) != null)) {
+            if (group.stream().anyMatch(term -> !term.negated() && renderTerm(term, mode) != null)) {
                 groups.add(group);
             }
         }
@@ -230,18 +233,18 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
     }
 
     /**
-     * The negated terms that every alternative of a query has, as escaped and lower-cased terms. A row with
+     * The negated terms that every alternative of a query has, rendered and lower-cased. A row with
      * one of them in any search field fails every alternative, so a multi-field search excludes it over all
      * fields, as it does each negated term of a single-alternative query.
      */
-    private static Set<String> commonNegated(List<List<SearchTerm>> groups) {
+    private static Set<String> commonNegated(List<List<SearchTerm>> groups, MatchMode mode) {
         Set<String> common = null;
         for (List<SearchTerm> group : groups) {
             Set<String> negated = new LinkedHashSet<>();
             for (SearchTerm term : group) {
-                String escaped = escape(term.text());
-                if (term.negated() && escaped != null) {
-                    negated.add(escaped.toLowerCase(Locale.ROOT));
+                String rendered = term.negated() ? renderTerm(term, mode) : null;
+                if (rendered != null) {
+                    negated.add(rendered.toLowerCase(Locale.ROOT));
                 }
             }
             if (common == null) {
@@ -257,17 +260,17 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
      * The negated terms of every alternative as one disjunction, for the exclusion of a multi-field search;
      * a term that only some alternatives negate narrows those alternatives per field in the positive part.
      */
-    private static String renderNegated(List<List<SearchTerm>> groups, Set<String> common) {
+    private static String renderNegated(List<List<SearchTerm>> groups, Set<String> common, MatchMode mode) {
         if (common.isEmpty()) {
             return MATCH_NOTHING;
         }
         StringJoiner negated = new StringJoiner(" | ");
         Set<String> added = new LinkedHashSet<>();
         for (SearchTerm term : groups.get(0)) {
-            String escaped = escape(term.text());
-            if (term.negated() && escaped != null && common.contains(escaped.toLowerCase(Locale.ROOT))
-                && added.add(escaped.toLowerCase(Locale.ROOT))) {
-                negated.add(escaped);
+            String rendered = term.negated() ? renderTerm(term, mode) : null;
+            if (rendered != null && common.contains(rendered.toLowerCase(Locale.ROOT))
+                && added.add(rendered.toLowerCase(Locale.ROOT))) {
+                negated.add(rendered);
             }
         }
         return negated.toString();
@@ -317,7 +320,7 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
         if (mode == MatchMode.PREFIX && term.phrase() && !term.negated()) {
             return renderPrefixPhrase(term.text());
         }
-        if (term.phrase() || term.negated() || mode == MatchMode.ANY || mode == MatchMode.ALL) {
+        if (term.phrase() || mode == MatchMode.ANY || mode == MatchMode.ALL || (term.negated() && mode != MatchMode.PREFIX)) {
             return escape(term.text());
         }
         String word = word(term.text());
@@ -342,7 +345,7 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
     @Nullable
     private static String renderPrefixPhrase(String phrase) {
         StringJoiner words = new StringJoiner(" ");
-        for (String part : phrase.trim().split("\\s+")) {
+        for (String part : WHITESPACE.split(phrase.trim())) {
             String word = word(part);
             if (word != null) {
                 words.add(prefix(word));
@@ -354,7 +357,7 @@ public abstract class OracleTextQueryConverter implements TextSearchQueryConvert
     /** The letters and digits of a term; an underscore is Oracle Text's single-character wildcard, so it goes with the other symbols. */
     @Nullable
     private static String word(String text) {
-        String word = text.replaceAll("[^\\p{L}\\p{N}]", "");
+        String word = NON_WORD.matcher(text).replaceAll("");
         return word.isEmpty() ? null : word;
     }
 

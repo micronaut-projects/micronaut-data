@@ -178,15 +178,15 @@ class TextSearchCriteriaSpec extends Specification {
         def entityLanguage = postgresQuery(SearchQuery.of("bakers"))
 
         then:
-        entityLanguage.contains("WHERE (to_tsvector(mn_regconfig(coalesce(nullif(search_language_article_.\"lang\",''),'english')),search_language_article_.\"title\") @@ to_tsquery('english',?))")
+        entityLanguage.contains("WHERE (to_tsvector(mn_regconfig(coalesce(nullif(search_language_article_.\"lang\",''),'english')),coalesce(search_language_article_.\"title\",'')) @@ to_tsquery('english',?))")
 
         when: "an override analyses the rows with the configuration of the query terms"
         def overridden = postgresQuery(SearchQuery.builder("bakers").language("simple").build())
 
         then:
         !overridden.contains("coalesce(search_language_article_.\"lang\"")
-        overridden.contains("ts_rank_cd(to_tsvector('simple',search_language_article_.\"title\"),to_tsquery('simple',?))")
-        overridden.contains("WHERE (to_tsvector('simple',search_language_article_.\"title\") @@ to_tsquery('simple',?))")
+        overridden.contains("ts_rank_cd(to_tsvector('simple',coalesce(search_language_article_.\"title\",'')),to_tsquery('simple',?))")
+        overridden.contains("WHERE (to_tsvector('simple',coalesce(search_language_article_.\"title\",'')) @@ to_tsquery('simple',?))")
     }
 
     void "a PostgreSQL fuzzy match rejects a language override, as trigrams have no configuration"() {
@@ -233,7 +233,7 @@ class TextSearchCriteriaSpec extends Specification {
         build(Dialect.H2)
 
         then:
-        thrown(UnsupportedOperationException)
+        thrown(UnsupportedSearchFeatureException)
     }
 
     void "the highlight alias helper finds every projected search field once, in projection order"() {

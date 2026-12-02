@@ -149,7 +149,13 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
         if (SparseVector.class.isAssignableFrom(type)) {
             throw new IllegalArgumentException("Sparse vectors need a database with a vector type");
         }
-        return type.cast(vectorOf(toDoubles(persistedValue)));
+        if (type == FloatVector.class) {
+            return type.cast(Vector.of(toFloats(persistedValue)));
+        }
+        if (type == ByteVector.class) {
+            return type.cast(Vector.of(toBytes(persistedValue)));
+        }
+        return type.cast(Vector.of(toDoubles(persistedValue)));
     }
 
     /** The plain numbers of an array or a collection as doubles. */
@@ -178,6 +184,9 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
         if (persistedValue instanceof Number[] array) {
             double[] doubles = new double[array.length];
             for (int i = 0; i < array.length; i++) {
+                if (array[i] == null) {
+                    throw new IllegalArgumentException("Cannot read a vector containing a null element");
+                }
                 doubles[i] = array[i].doubleValue();
             }
             return doubles;
@@ -185,23 +194,81 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
         throw new IllegalArgumentException("Cannot read a vector from " + persistedValue.getClass().getName());
     }
 
-    /** A vector of the converter's type holding the doubles. */
-    private Vector vectorOf(double[] doubles) {
-        if (type == FloatVector.class) {
-            float[] floats = new float[doubles.length];
-            for (int i = 0; i < doubles.length; i++) {
-                floats[i] = (float) doubles[i];
-            }
-            return Vector.of(floats);
+    private static float[] toFloats(Object persistedValue) {
+        if (persistedValue instanceof float[] array) {
+            return array;
         }
-        if (type == ByteVector.class) {
-            byte[] bytes = new byte[doubles.length];
-            for (int i = 0; i < doubles.length; i++) {
-                bytes[i] = (byte) doubles[i];
+        if (persistedValue instanceof double[] array) {
+            float[] floats = new float[array.length];
+            for (int i = 0; i < array.length; i++) {
+                floats[i] = (float) array[i];
             }
-            return Vector.of(bytes);
+            return floats;
         }
-        return Vector.of(doubles);
+        if (persistedValue instanceof Collection<?> collection) {
+            float[] floats = new float[collection.size()];
+            int i = 0;
+            for (Object element : collection) {
+                if (!(element instanceof Number number)) {
+                    throw new IllegalArgumentException("Cannot read a vector from " + element);
+                }
+                floats[i++] = number.floatValue();
+            }
+            return floats;
+        }
+        if (persistedValue instanceof Number[] array) {
+            float[] floats = new float[array.length];
+            for (int i = 0; i < array.length; i++) {
+                if (array[i] == null) {
+                    throw new IllegalArgumentException("Cannot read a vector containing a null element");
+                }
+                floats[i] = array[i].floatValue();
+            }
+            return floats;
+        }
+        throw new IllegalArgumentException("Cannot read a vector from " + persistedValue.getClass().getName());
+    }
+
+    private static byte[] toBytes(Object persistedValue) {
+        if (persistedValue instanceof byte[] array) {
+            return array;
+        }
+        if (persistedValue instanceof float[] array) {
+            byte[] bytes = new byte[array.length];
+            for (int i = 0; i < array.length; i++) {
+                bytes[i] = (byte) array[i];
+            }
+            return bytes;
+        }
+        if (persistedValue instanceof double[] array) {
+            byte[] bytes = new byte[array.length];
+            for (int i = 0; i < array.length; i++) {
+                bytes[i] = (byte) array[i];
+            }
+            return bytes;
+        }
+        if (persistedValue instanceof Collection<?> collection) {
+            byte[] bytes = new byte[collection.size()];
+            int i = 0;
+            for (Object element : collection) {
+                if (!(element instanceof Number number)) {
+                    throw new IllegalArgumentException("Cannot read a vector from " + element);
+                }
+                bytes[i++] = number.byteValue();
+            }
+            return bytes;
+        }
+        if (persistedValue instanceof Number[] array) {
+            byte[] bytes = new byte[array.length];
+            for (int i = 0; i < array.length; i++) {
+                if (array[i] == null) {
+                    throw new IllegalArgumentException("Cannot read a vector containing a null element");
+                }
+                bytes[i] = array[i].byteValue();
+            }
+            return bytes;
+        }
+        throw new IllegalArgumentException("Cannot read a vector from " + persistedValue.getClass().getName());
     }
 
     @Override

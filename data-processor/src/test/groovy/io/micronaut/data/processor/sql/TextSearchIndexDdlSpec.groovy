@@ -31,7 +31,7 @@ class TextSearchIndexDdlSpec extends AbstractDataSpec {
         def statements = new SqlQueryBuilder(Dialect.POSTGRES).buildCreateTableStatements(entity)
 
         then:
-        statements.last() == 'CREATE INDEX IF NOT EXISTS "book_text_idx" ON "book" USING GIN (to_tsvector(\'english\',"title"));'
+        statements.last() == 'CREATE INDEX IF NOT EXISTS "book_text_idx" ON "book" USING GIN (to_tsvector(\'english\',coalesce("title",\'\')));'
     }
 
     void "@Searchable(name) prefixes the Oracle CONTEXT index of each search field"() {
@@ -386,7 +386,102 @@ class TwiceDdl {
         def statements = new SqlQueryBuilder(Dialect.POSTGRES).buildCreateTableStatements(entity) as List<String>
 
         then:
-        statements.any { it.contains("USING GIN (setweight(to_tsvector('english',\"title\"),'A'))") }
+        statements.any { it.contains("USING GIN (setweight(to_tsvector('english',coalesce(\"title\",'')),'A'))") }
         statements.any { it.contains('gin_trgm_ops') }
+    }
+
+    void "quoted mixed-case tables keep distinct trigram index names and PostgreSQL skips Oracle JSON DDL"() {
+        given:
+        def upper = buildEntity('test.Book', '''
+import io.micronaut.data.annotation.*;
+import io.micronaut.data.annotation.search.*;
+
+@MappedEntity("Book")
+@Searchable
+class Book {
+    @Id @GeneratedValue
+    private Long id;
+    @SearchField(fuzzy = true)
+    private String title;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+}
+''')
+        def lower = buildEntity('test.book', '''
+import io.micronaut.data.annotation.*;
+import io.micronaut.data.annotation.search.*;
+
+@MappedEntity("book")
+@Searchable
+class book {
+    @Id @GeneratedValue
+    private Long id;
+    @SearchField(fuzzy = true)
+    private String title;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+}
+''')
+        def pg = new SqlQueryBuilder(Dialect.POSTGRES)
+
+        expect:
+        pg.searchIndexNames(upper) != pg.searchIndexNames(lower)
+    }
+
+    void "compile-time validation rejects invalid @Language and blank @SearchIndexSettings or @SearchMapping"() {
+        when:
+        buildEntity('test.NonStringLanguage', '''
+import io.micronaut.data.annotation.*;
+import io.micronaut.data.annotation.search.*;
+
+@MappedEntity
+@Searchable
+class NonStringLanguage {
+    @Id @GeneratedValue
+    private Long id;
+    @SearchField
+    private String title;
+    @Language
+    private int lang;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+    public int getLang() { return lang; }
+    public void setLang(int lang) { this.lang = lang; }
+}
+''')
+
+        then:
+        def e1 = thrown(RuntimeException)
+        e1.message.contains("@Language property [lang]")
+
+        when:
+        buildEntity('test.BlankSettings', '''
+import io.micronaut.data.annotation.*;
+import io.micronaut.data.annotation.search.*;
+
+@MappedEntity
+@Searchable
+@SearchIndexSettings("   ")
+class BlankSettings {
+    @Id @GeneratedValue
+    private Long id;
+    @SearchField
+    private String title;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+}
+''')
+
+        then:
+        def e2 = thrown(RuntimeException)
+        e2.message.contains("must not be blank")
     }
 }
