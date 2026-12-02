@@ -44,7 +44,7 @@ import java.util.regex.Pattern;
  * Paths with an index weight are boosted with the {@code score} option.
  *
  * @author Graeme Rocher
- * @since 5.3
+ * @since 5.3.0
  */
 @Internal
 public final class MongoSearchOperators {

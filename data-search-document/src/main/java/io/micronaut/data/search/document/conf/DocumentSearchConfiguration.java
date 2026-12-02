@@ -73,6 +73,8 @@ public class DocumentSearchConfiguration {
     }
 
     /**
+     * Prefix added to every index name for per-environment naming.
+     *
      * @param indexPrefix A prefix added to every index name. It is trusted configuration that goes into
      *                    request paths; the resulting names are checked against the index naming rules
      */
@@ -88,6 +90,8 @@ public class DocumentSearchConfiguration {
     }
 
     /**
+     * Policy controlling how writes become visible to searches (defaults to WAIT_FOR).
+     *
      * @param refresh How writes are made visible to searches
      */
     public void setRefresh(Refresh refresh) {
@@ -111,6 +115,8 @@ public class DocumentSearchConfiguration {
     }
 
     /**
+     * How indexes of searchable entities are generated on startup: CREATE (default), CREATE_DROP, or NONE.
+     *
      * @param schemaGenerate How the indexes are generated on startup
      */
     public void setSchemaGenerate(SchemaGenerate schemaGenerate) {
@@ -118,6 +124,8 @@ public class DocumentSearchConfiguration {
     }
 
     /**
+     * Whether indexes of searchable entities are created on startup (defaults to true).
+     *
      * @param createIndexes Whether indexes are created on startup
      */
     public void setCreateIndexes(boolean createIndexes) {
@@ -133,6 +141,8 @@ public class DocumentSearchConfiguration {
     }
 
     /**
+     * Maximum number of hits fetched by a query without a Pageable or limit (defaults to 10000).
+     *
      * @param maxResults The most hits an unpaged query fetches; a lower value bounds the memory a query
      *                   can use, a higher one needs a larger {@code index.max_result_window} on the index
      */
@@ -154,6 +164,8 @@ public class DocumentSearchConfiguration {
     }
 
     /**
+     * Maximum number of nearest neighbours returned by an unpaged vector search (defaults to 100, at most max-results).
+     *
      * @param vectorMaxResults The most nearest neighbours an unpaged vector search returns, at least 1
      */
     public void setVectorMaxResults(int vectorMaxResults) {
@@ -172,6 +184,8 @@ public class DocumentSearchConfiguration {
     }
 
     /**
+     * Whether a single-result query fails with NonUniqueResultException when more than one document matches (defaults to false).
+     *
      * @param uniqueResultOnFindOne Whether a query for one entity fails when it matches more than one
      *                              document, which fetches a second hit to find out
      */
@@ -188,6 +202,8 @@ public class DocumentSearchConfiguration {
     }
 
     /**
+     * Maximum number of documents sent in a single bulk write request (defaults to 1000).
+     *
      * @param bulkSize The largest number of documents of one bulk request, at least 1
      */
     public void setBulkSize(int bulkSize) {

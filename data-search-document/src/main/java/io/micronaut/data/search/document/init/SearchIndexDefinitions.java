@@ -17,7 +17,6 @@ package io.micronaut.data.search.document.init;
 
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.type.Argument;
-import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.SearchFieldType;
 import io.micronaut.data.annotation.search.SearchIndexSettings;
 import io.micronaut.data.annotation.search.SearchMapping;

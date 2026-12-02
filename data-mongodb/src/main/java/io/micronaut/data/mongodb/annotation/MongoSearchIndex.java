@@ -36,7 +36,7 @@ import java.lang.annotation.Target;
  * as a {@code string} field analyzed with the {@link #analyzer()}.</p>
  *
  * @author Graeme Rocher
- * @since 5.3
+ * @since 5.3.0
  */
 @Retention(RetentionPolicy.RUNTIME)
 @Documented

@@ -33,7 +33,6 @@ import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.data.mongodb.annotation.MongoSearchIndex;
 import com.mongodb.client.model.Indexes;
 import io.micronaut.data.annotation.search.Language;
-import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.SearchWeight;
 import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.model.search.TextSearchSupport;

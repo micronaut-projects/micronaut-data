@@ -38,7 +38,7 @@ import java.util.Map;
  * Aggregation stages the {@link MongoQueryBuilder} adds around a MongoDB Search ({@code $search}) stage.
  *
  * @author Graeme Rocher
- * @since 5.3
+ * @since 5.3.0
  */
 @Internal
 final class MongoSearchStages {
