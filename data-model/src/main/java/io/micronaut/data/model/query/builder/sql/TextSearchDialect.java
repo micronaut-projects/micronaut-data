@@ -295,7 +295,7 @@ public interface TextSearchDialect {
         if (property == null) {
             return null;
         }
-        return property.getAnnotationMetadata().enumValue(SearchField.class, SearchField.MEMBER_WEIGHT, SearchWeight.class).orElse(null);
+        return TextSearchSupport.searchFieldWeight(property.getAnnotationMetadata());
     }
 
     /**
@@ -1181,7 +1181,7 @@ public interface TextSearchDialect {
         private static void requireContextIndexes(List<Expression<?>> fields) {
             for (Expression<?> field : fields) {
                 if (field instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> propertyPath
-                    && !propertyPath.getProperty().getAnnotationMetadata().hasAnnotation(SearchField.class)) {
+                    && !TextSearchSupport.isSearchField(propertyPath.getProperty().getAnnotationMetadata())) {
                     throw new IllegalArgumentException("Property [" + propertyPath.getPathAsString() + "] of " + propertyPath.getProperty().getOwner().getName()
                         + " is not a @SearchField property: Oracle Text searches only the columns with a CONTEXT index, "
                         + "which are created for the @SearchField properties");

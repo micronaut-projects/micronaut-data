@@ -369,9 +369,8 @@ public class AbstractMongoCollectionsCreator<Dtbs> {
         }
         Map<String, Integer> weights = new LinkedHashMap<>();
         for (PersistentProperty field : fields) {
-            int weight = field.getAnnotationMetadata().enumValue(SearchField.class, SearchField.MEMBER_WEIGHT, SearchWeight.class)
-                .map(SearchWeight::numericWeight)
-                .orElse(1);
+            SearchWeight searchWeight = TextSearchSupport.searchFieldWeight(field.getAnnotationMetadata());
+            int weight = searchWeight == null ? 1 : searchWeight.numericWeight();
             weights.put(persistedFieldName(field), weight);
         }
         String languageOverride = entity.getPersistentProperties().stream()

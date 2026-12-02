@@ -1820,7 +1820,7 @@ public final class MongoQueryBuilder implements QueryBuilder {
         private void requireIndexedSearchField(Expression<?> field) {
             PersistentPropertyPath propertyPath = requireProperty(field).getPropertyPath();
             if (!propertyPath.getAssociations().isEmpty()
-                || !propertyPath.getProperty().getAnnotationMetadata().hasAnnotation(SearchField.class)) {
+                || !TextSearchSupport.isSearchField(propertyPath.getProperty().getAnnotationMetadata())) {
                 throw new IllegalArgumentException("MongoDB $text can only search the @SearchField properties of "
                     + persistentEntity.getName() + ", which form its text index, but [" + propertyPath.getPath()
                     + "] is not one of them");
@@ -1856,10 +1856,8 @@ public final class MongoQueryBuilder implements QueryBuilder {
                 if (boost != null) {
                     weight = boost;
                 } else {
-                    weight = propertyPath.getProperty().getAnnotationMetadata()
-                        .enumValue(SearchField.class, SearchField.MEMBER_WEIGHT, SearchWeight.class)
-                        .map(SearchWeight::numericWeight)
-                        .orElse(1);
+                    SearchWeight resolvedWeight = TextSearchSupport.searchFieldWeight(propertyPath.getProperty().getAnnotationMetadata());
+                    weight = resolvedWeight == null ? 1 : resolvedWeight.numericWeight();
                 }
                 if (weight.doubleValue() != 1d) {
                     boosts.put(path, weight);

@@ -155,7 +155,7 @@ public final class HybridSearchMethodMatcher implements MethodMatcher {
         }
         String property = NameUtils.decapitalize(textProperty);
         SourcePersistentProperty field = entity.getPropertyByName(property);
-        if (field == null || !field.hasAnnotation(SearchField.class)) {
+        if (field == null || !TextSearchSupport.isSearchField(field.getAnnotationMetadata())) {
             throw new ProcessingException(method, FORM + "; " + property + " is not a @SearchField property of " + entity.getSimpleName() + ".");
         }
         return new String[]{property};

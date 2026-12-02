@@ -15,9 +15,13 @@
  */
 package io.micronaut.data.model.search;
 
+import io.micronaut.core.annotation.AnnotationMetadata;
+import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.annotation.search.Language;
 import io.micronaut.data.annotation.search.SearchField;
+import io.micronaut.data.annotation.search.SearchFieldType;
+import io.micronaut.data.annotation.search.SearchWeight;
 import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.model.query.builder.DelegatingQueryParameterBinding;
 import io.micronaut.data.model.query.builder.QueryParameterBinding;
@@ -121,11 +125,105 @@ public final class TextSearchSupport {
     public static List<PersistentProperty> searchFields(PersistentEntity entity) {
         List<PersistentProperty> fields = new ArrayList<>();
         for (PersistentProperty property : entity.getPersistentProperties()) {
-            if (property.getAnnotationMetadata().hasAnnotation(SearchField.class)) {
+            if (isSearchField(property.getAnnotationMetadata())) {
                 fields.add(property);
             }
         }
         return fields;
+    }
+
+    /**
+     * @param metadata The annotation metadata of a property
+     * @return Whether the property carries at least one {@link SearchField} annotation
+     */
+    public static boolean isSearchField(AnnotationMetadata metadata) {
+        return !metadata.getAnnotationValuesByType(SearchField.class).isEmpty();
+    }
+
+    /**
+     * @param metadata The annotation metadata of a property
+     * @return All {@link SearchField} annotations on the property, in declaration order
+     */
+    public static List<AnnotationValue<SearchField>> searchFieldAnnotations(AnnotationMetadata metadata) {
+        return metadata.getAnnotationValuesByType(SearchField.class);
+    }
+
+    /**
+     * @param metadata The annotation metadata of a property
+     * @return The resolved {@link SearchField#weight()}, or {@code null} when none is declared
+     */
+    @Nullable
+    public static SearchWeight searchFieldWeight(AnnotationMetadata metadata) {
+        SearchWeight resolved = null;
+        for (AnnotationValue<SearchField> av : searchFieldAnnotations(metadata)) {
+            SearchWeight weight = av.enumValue(SearchField.MEMBER_WEIGHT, SearchWeight.class).orElse(null);
+            if (weight != null) {
+                if (weight != SearchWeight.MEDIUM) {
+                    return weight;
+                }
+                if (resolved == null) {
+                    resolved = weight;
+                }
+            }
+        }
+        return resolved;
+    }
+
+    /**
+     * @param metadata The annotation metadata of a property
+     * @return Whether any {@link SearchField} annotation on the property sets {@code fuzzy = true}
+     */
+    public static boolean isSearchFieldFuzzy(AnnotationMetadata metadata) {
+        for (AnnotationValue<SearchField> av : searchFieldAnnotations(metadata)) {
+            if (av.booleanValue(SearchField.MEMBER_FUZZY).orElse(false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @param metadata The annotation metadata of a property
+     * @return Whether any {@link SearchField} annotation on the property sets {@code highlightable = true}
+     */
+    public static boolean isSearchFieldHighlightable(AnnotationMetadata metadata) {
+        for (AnnotationValue<SearchField> av : searchFieldAnnotations(metadata)) {
+            if (av.booleanValue(SearchField.MEMBER_HIGHLIGHTABLE).orElse(false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @param metadata The annotation metadata of a property
+     * @return The first non-empty {@link SearchField#analyzer()}, or {@code null}
+     */
+    @Nullable
+    public static String searchFieldAnalyzer(AnnotationMetadata metadata) {
+        for (AnnotationValue<SearchField> av : searchFieldAnnotations(metadata)) {
+            String analyzer = av.stringValue("analyzer").orElse(null);
+            if (analyzer != null && !analyzer.isEmpty()) {
+                return analyzer;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param metadata The annotation metadata of a property
+     * @return The {@link SearchFieldType} of each {@link SearchField} annotation on the property
+     */
+    public static List<SearchFieldType> searchFieldTypes(AnnotationMetadata metadata) {
+        List<AnnotationValue<SearchField>> annotations = searchFieldAnnotations(metadata);
+        if (annotations.isEmpty()) {
+            return List.of();
+        }
+        List<SearchFieldType> types = new ArrayList<>(annotations.size());
+        for (AnnotationValue<SearchField> av : annotations) {
+            types.add(av.enumValue(SearchField.MEMBER_TYPE, SearchFieldType.class).orElse(SearchFieldType.TEXT));
+        }
+        return List.copyOf(types);
     }
 
     /**
@@ -208,7 +306,7 @@ public final class TextSearchSupport {
      * @return Whether it is a {@code @SearchField(highlightable = true)}
      */
     public static boolean isHighlightable(PersistentProperty property) {
-        return property.getAnnotationMetadata().booleanValue(SearchField.class, SearchField.MEMBER_HIGHLIGHTABLE).orElse(false);
+        return isSearchFieldHighlightable(property.getAnnotationMetadata());
     }
 
     /**

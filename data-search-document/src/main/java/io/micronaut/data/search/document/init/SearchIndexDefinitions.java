@@ -218,22 +218,27 @@ public final class SearchIndexDefinitions {
 
     /** The mapping of a {@code @SearchField}: keyword, search-as-you-type or analysed text with a keyword sub-field. */
     private static Map<String, Object> searchFieldMapping(PersistentProperty property, String analyzer) {
-        SearchFieldType type = property.getAnnotationMetadata().enumValue(SearchField.class, SearchField.MEMBER_TYPE, SearchFieldType.class).orElse(SearchFieldType.TEXT);
-        String declaredAnalyzer = property.getAnnotationMetadata().stringValue(SearchField.class, ANALYZER).filter(a -> !a.isEmpty()).orElse(analyzer);
+        List<SearchFieldType> types = TextSearchSupport.searchFieldTypes(property.getAnnotationMetadata());
+        String declaredAnalyzer = TextSearchSupport.searchFieldAnalyzer(property.getAnnotationMetadata());
+        String effectiveAnalyzer = declaredAnalyzer != null ? declaredAnalyzer : analyzer;
+        boolean hasText = types.contains(SearchFieldType.TEXT) || types.isEmpty();
+        boolean hasAutocomplete = types.contains(SearchFieldType.AUTOCOMPLETE);
+        if (!hasText && !hasAutocomplete) {
+            return Map.of(TYPE, KEYWORD);
+        }
         Map<String, Object> field = new LinkedHashMap<>();
-        switch (type) {
-            case KEYWORD -> field.put(TYPE, KEYWORD);
-            case AUTOCOMPLETE -> {
-                field.put(TYPE, "search_as_you_type");
-                field.put(ANALYZER, declaredAnalyzer);
-                // exact matches and sorts use the keyword sub-field, as for an analysed text field
-                field.put(FIELDS, KEYWORD_SUB_FIELD);
-            }
-            default -> {
-                field.put(TYPE, "text");
-                field.put(ANALYZER, declaredAnalyzer);
-                field.put(FIELDS, KEYWORD_SUB_FIELD);
-            }
+        field.put(TYPE, hasText ? "text" : "search_as_you_type");
+        field.put(ANALYZER, effectiveAnalyzer);
+        if (hasText && hasAutocomplete) {
+            Map<String, Object> subFields = new LinkedHashMap<>(KEYWORD_SUB_FIELD);
+            Map<String, Object> autocomplete = new LinkedHashMap<>();
+            autocomplete.put(TYPE, "search_as_you_type");
+            autocomplete.put(ANALYZER, effectiveAnalyzer);
+            subFields.put("autocomplete", autocomplete);
+            field.put(FIELDS, subFields);
+        } else {
+            // exact matches and sorts use the keyword sub-field
+            field.put(FIELDS, KEYWORD_SUB_FIELD);
         }
         return field;
     }

@@ -360,4 +360,33 @@ class KeyDoc {
         new SqlQueryBuilder(Dialect.ORACLE).buildCreateTableStatements(entity).find { it.startsWith('CREATE UNIQUE INDEX') } ==
                 'CREATE UNIQUE INDEX "IDX_KEY_DOC_ID" ON "KEY_DOC" (JSON_VALUE("DATA",\'$."doc-id"\' ERROR ON ERROR NULL ON EMPTY));'
     }
+
+    void "a property with repeated @SearchField generates weighted and trigram DDL"() {
+        given:
+        def entity = buildEntity('test.TwiceDdl', '''
+import io.micronaut.data.annotation.search.*;
+
+@MappedEntity("twice_ddl")
+@Searchable
+class TwiceDdl {
+    @Id
+    @GeneratedValue
+    private Long id;
+    @SearchField(weight = SearchWeight.HIGH)
+    @SearchField(type = SearchFieldType.KEYWORD, fuzzy = true)
+    private String title;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+}
+''')
+
+        when:
+        def statements = new SqlQueryBuilder(Dialect.POSTGRES).buildCreateTableStatements(entity) as List<String>
+
+        then:
+        statements.any { it.contains("USING GIN (setweight(to_tsvector('english',\"title\"),'A'))") }
+        statements.any { it.contains('gin_trgm_ops') }
+    }
 }

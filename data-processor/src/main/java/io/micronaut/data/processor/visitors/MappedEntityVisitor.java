@@ -43,6 +43,7 @@ import io.micronaut.data.model.Association;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.PersistentProperty;
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils;
+import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.runtime.convert.AttributeConverter;
 import io.micronaut.data.processor.model.SourcePersistentEntity;
 import io.micronaut.data.processor.model.SourcePersistentProperty;
@@ -214,7 +215,7 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
      */
     private static void validateSearchFields(SourcePersistentEntity entity, List<SourcePersistentProperty> properties) {
         for (SourcePersistentProperty property : properties) {
-            if (!property.hasAnnotation(SearchField.class)) {
+            if (!TextSearchSupport.isSearchField(property.getAnnotationMetadata())) {
                 continue;
             }
             if (!entity.hasAnnotation(Searchable.class)) {

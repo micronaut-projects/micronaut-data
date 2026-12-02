@@ -496,11 +496,12 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
      * @return Whether the property is an analysed text search field
      */
     public static boolean isAnalysed(PersistentProperty property) {
-        SearchFieldType type = property.getAnnotationMetadata().enumValue(SearchField.class, SearchField.MEMBER_TYPE, SearchFieldType.class).orElse(null);
-        if (type == null) {
-            return property.getAnnotationMetadata().hasAnnotation(SearchField.class);
+        for (SearchFieldType type : TextSearchSupport.searchFieldTypes(property.getAnnotationMetadata())) {
+            if (type != SearchFieldType.KEYWORD) {
+                return true;
+            }
         }
-        return type != SearchFieldType.KEYWORD;
+        return false;
     }
 
     private static final class Bindings {
@@ -901,7 +902,7 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
                 PersistentPropertyPath propertyPath = requireProperty(field).getPropertyPath();
                 // a query-time boost replaces the index-time weight of the field
                 Double boost = options.boostFor(propertyPath.getPath());
-                SearchWeight weight = propertyPath.getProperty().getAnnotationMetadata().enumValue(SearchField.class, SearchField.MEMBER_WEIGHT, SearchWeight.class).orElse(null);
+                SearchWeight weight = TextSearchSupport.searchFieldWeight(propertyPath.getProperty().getAnnotationMetadata());
                 if (boost != null) {
                     fieldNames.add(fieldName(propertyPath) + "^" + boost);
                 } else {

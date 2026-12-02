@@ -1417,14 +1417,14 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     private TextSearchDialect.SearchColumn searchColumn(PersistentProperty field, String tableName, NamingStrategy namingStrategy, boolean escape) {
         String column = namingStrategy.mappedName(Collections.emptyList(), field);
         String trigramIndex = null;
-        if (field.getAnnotationMetadata().booleanValue(SearchField.class, SearchField.MEMBER_FUZZY).orElse(false)) {
+        if (TextSearchSupport.isSearchFieldFuzzy(field.getAnnotationMetadata())) {
             // kept within PostgreSQL's 63 bytes with a hash suffix, so long names do not collide after truncation
             String name = normalizeAlias("idx_" + prepareNames(tableName) + "_" + prepareNames(column) + "_trgm");
             trigramIndex = escape ? quote(name) : name;
         }
         return new TextSearchDialect.SearchColumn(
             escape ? quote(column) : column,
-            field.getAnnotationMetadata().enumValue(SearchField.class, SearchField.MEMBER_WEIGHT, SearchWeight.class).orElse(null),
+            TextSearchSupport.searchFieldWeight(field.getAnnotationMetadata()),
             trigramIndex
         );
     }

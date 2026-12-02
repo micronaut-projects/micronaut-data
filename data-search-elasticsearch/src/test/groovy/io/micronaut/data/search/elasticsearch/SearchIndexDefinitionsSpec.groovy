@@ -63,4 +63,35 @@ class SearchIndexDefinitionsSpec extends Specification {
         then:
         body.contains('"settings":{"analysis":{"filter":{"shingles":{"type":"shingle"}},"analyzer":{"folded":{"tokenizer":"standard","filter":["lowercase","asciifolding"]}}},"number_of_shards":2}')
     }
+
+    void "a property can repeat @SearchField to combine text, keyword and autocomplete"() {
+        given:
+        def entity = new RuntimePersistentEntity<MultiMappedBook>(MultiMappedBook)
+
+        when:
+        def body = SearchIndexDefinitions.mappingFor(entity, null)
+        def fields = mappedFields(body)
+
+        then:
+        fields.title == [type: "text", analyzer: "english", fields: [
+            keyword: [type: "keyword", ignore_above: 8191],
+            autocomplete: [type: "search_as_you_type", analyzer: "english"]
+        ]]
+        fields.code == [type: "text", analyzer: "english", fields: [keyword: [type: "keyword", ignore_above: 8191]]]
+        io.micronaut.data.search.document.query.DocumentSearchQueryBuilder.isAnalysed(entity.getPropertyByName("title"))
+        io.micronaut.data.search.document.query.DocumentSearchQueryBuilder.isAnalysed(entity.getPropertyByName("code"))
+    }
+
+    @io.micronaut.data.annotation.MappedEntity
+    @io.micronaut.data.annotation.search.Searchable
+    static class MultiMappedBook {
+        @io.micronaut.data.annotation.Id
+        String id
+        @io.micronaut.data.annotation.search.SearchField(type = io.micronaut.data.annotation.search.SearchFieldType.TEXT)
+        @io.micronaut.data.annotation.search.SearchField(type = io.micronaut.data.annotation.search.SearchFieldType.AUTOCOMPLETE)
+        String title
+        @io.micronaut.data.annotation.search.SearchField(type = io.micronaut.data.annotation.search.SearchFieldType.TEXT)
+        @io.micronaut.data.annotation.search.SearchField(type = io.micronaut.data.annotation.search.SearchFieldType.KEYWORD)
+        String code
+    }
 }

@@ -1257,14 +1257,17 @@ interface KeyDocRepository extends CrudRepository<KeyDoc, Long> {
         e.message.contains("its JSON key [first-name] is not made of letters, digits and underscores")
     }
 
-    void "a property carries one @SearchField"() {
-        when:
-        buildRepository('test.TwiceRepository', """
+    void "a property can repeat @SearchField and keeps weight, fuzzy and highlightable"() {
+        given:
+        def repository = buildRepository('test.TwiceRepository', """
 import io.micronaut.data.jdbc.annotation.JdbcRepository;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.annotation.search.SearchField;
 import io.micronaut.data.annotation.search.SearchFieldType;
+import io.micronaut.data.annotation.search.SearchWeight;
 import io.micronaut.data.annotation.search.Searchable;
+import io.micronaut.data.model.search.SearchResults;
+import io.micronaut.data.repository.SearchRepository;
 
 @MappedEntity
 @Searchable
@@ -1272,8 +1275,8 @@ class Twice {
     @Id
     @GeneratedValue
     private Long id;
-    @SearchField
-    @SearchField(type = SearchFieldType.KEYWORD)
+    @SearchField(weight = SearchWeight.HIGH, highlightable = true)
+    @SearchField(type = SearchFieldType.KEYWORD, fuzzy = true)
     private String title;
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -1282,14 +1285,18 @@ class Twice {
 }
 
 @JdbcRepository(dialect = Dialect.POSTGRES)
-interface TwiceRepository extends CrudRepository<Twice, Long> {
-    List<Twice> findByTitleSearch(String q);
+interface TwiceRepository extends CrudRepository<Twice, Long>, SearchRepository<Twice, Long> {
+    SearchResults<Twice> searchByTitleSearch(String q);
 }
 """)
+        def derived = repository.getRequiredMethod("searchByTitleSearch", String)
+        def search = repository.getRequiredMethod("search", String)
 
-        then:
-        def e = thrown(RuntimeException)
-        e.message.contains("not a repeatable annotation")
+        expect:
+        getQuery(derived).contains("setweight(to_tsvector('english',twice_.\"title\"),'A')")
+        getQuery(derived).contains("ts_headline(")
+        getQuery(search).contains("setweight(to_tsvector('english',twice_.\"title\"),'A')")
+        getQuery(search).contains("ts_headline(")
     }
 
     void "the reactive streams search methods emit a single result"() {
