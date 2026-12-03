@@ -13853,6 +13853,10 @@ if there is no timeout specified at the transaction level, in seconds.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/mongodb/conf/MongoDataConfiguration.html#getDriverType()" class="member-name-link">getDriverType()</a> - Method in class io.micronaut.data.mongodb.conf.<a href="io/micronaut/data/mongodb/conf/MongoDataConfiguration.html" title="class in io.micronaut.data.mongodb.conf">MongoDataConfiguration</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/data/runtime/operations/internal/sql/DefaultSqlStoredQuery.html#getDtoPersistentEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">getDtoPersistentEntity(AnnotationMetadata, RuntimePersistentEntity, RuntimePersistentEntity)</a> - Method in class io.micronaut.data.runtime.operations.internal.sql.<a href="io/micronaut/data/runtime/operations/internal/sql/DefaultSqlStoredQuery.html" title="class in io.micronaut.data.runtime.operations.internal.sql">DefaultSqlStoredQuery</a></dt>
+<dd>
+<div class="block">Returns the DTO entity stored by <a href="io/micronaut/data/runtime/operations/internal/sql/DefaultSqlStoredQuery.html#setDtoPersistentEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity)"><code>DefaultSqlStoredQuery.setDtoPersistentEntity(AnnotationMetadata, RuntimePersistentEntity, RuntimePersistentEntity, RuntimePersistentEntity)</code></a> for the same instances of its inputs.</div>
+</dd>
 <dt><a href="io/micronaut/data/processor/visitors/finders/AbstractCriteriaMethodMatch.html#getDtoProjectionProperties(io.micronaut.data.processor.model.SourcePersistentEntity,io.micronaut.inject.ast.MethodElement,io.micronaut.inject.ast.ClassElement)" class="member-name-link">getDtoProjectionProperties(SourcePersistentEntity, MethodElement, ClassElement)</a> - Method in class io.micronaut.data.processor.visitors.finders.<a href="io/micronaut/data/processor/visitors/finders/AbstractCriteriaMethodMatch.html" title="class in io.micronaut.data.processor.visitors.finders">AbstractCriteriaMethodMatch</a></dt>
 <dd>
 <div class="block">Find DTO properties.</div>
@@ -16553,6 +16557,11 @@ i.e.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/model/runtime/QueryParameterBinding.html#getRequiredPropertyPath()" class="member-name-link">getRequiredPropertyPath()</a> - Method in interface io.micronaut.data.model.runtime.<a href="io/micronaut/data/model/runtime/QueryParameterBinding.html" title="interface in io.micronaut.data.model.runtime">QueryParameterBinding</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/data/runtime/operations/internal/query/DefaultBindableParametersStoredQuery.html#getRequiredPropertyPath(int)" class="member-name-link">getRequiredPropertyPath(int)</a> - Method in class io.micronaut.data.runtime.operations.internal.query.<a href="io/micronaut/data/runtime/operations/internal/query/DefaultBindableParametersStoredQuery.html" title="class in io.micronaut.data.runtime.operations.internal.query">DefaultBindableParametersStoredQuery</a></dt>
+<dd>
+<div class="block">Returns the property path of the query binding at the given index of <a href="io/micronaut/data/model/runtime/StoredQuery.html#getQueryBindings()"><code>StoredQuery.getQueryBindings()</code></a>, resolved
+once for this stored query.</div>
+</dd>
 <dt><a href="io/micronaut/data/runtime/operations/internal/query/DefaultBindableParametersStoredQuery.html#getRequiredPropertyPath(io.micronaut.data.model.runtime.QueryParameterBinding,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">getRequiredPropertyPath(QueryParameterBinding, RuntimePersistentEntity)</a> - Method in class io.micronaut.data.runtime.operations.internal.query.<a href="io/micronaut/data/runtime/operations/internal/query/DefaultBindableParametersStoredQuery.html" title="class in io.micronaut.data.runtime.operations.internal.query">DefaultBindableParametersStoredQuery</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/r2dbc/mapper/ColumnNameR2dbcResultReader.html#getRequiredRawValue(io.r2dbc.spi.Row,java.lang.String)" class="member-name-link">getRequiredRawValue(Row, String)</a> - Method in class io.micronaut.data.r2dbc.mapper.<a href="io/micronaut/data/r2dbc/mapper/ColumnNameR2dbcResultReader.html" title="class in io.micronaut.data.r2dbc.mapper">ColumnNameR2dbcResultReader</a></dt>
@@ -31339,6 +31348,10 @@ if there is no timeout specified at the transaction level, in seconds.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/mongodb/conf/MongoDataConfiguration.html#setDriverType(io.micronaut.data.mongodb.conf.MongoDataConfiguration.DriverType)" class="member-name-link">setDriverType(MongoDataConfiguration.DriverType)</a> - Method in class io.micronaut.data.mongodb.conf.<a href="io/micronaut/data/mongodb/conf/MongoDataConfiguration.html" title="class in io.micronaut.data.mongodb.conf">MongoDataConfiguration</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/data/runtime/operations/internal/sql/DefaultSqlStoredQuery.html#setDtoPersistentEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">setDtoPersistentEntity(AnnotationMetadata, RuntimePersistentEntity, RuntimePersistentEntity, RuntimePersistentEntity)</a> - Method in class io.micronaut.data.runtime.operations.internal.sql.<a href="io/micronaut/data/runtime/operations/internal/sql/DefaultSqlStoredQuery.html" title="class in io.micronaut.data.runtime.operations.internal.sql">DefaultSqlStoredQuery</a></dt>
+<dd>
+<div class="block">Stores the DTO entity built for this query from the given inputs.</div>
+</dd>
 <dt><a href="io/micronaut/data/tck/entities/JsonData.html#setDuration(java.time.Duration)" class="member-name-link">setDuration(Duration)</a> - Method in class io.micronaut.data.tck.entities.<a href="io/micronaut/data/tck/entities/JsonData.html" title="class in io.micronaut.data.tck.entities">JsonData</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/tck/entities/SampleData.html#setDuration(java.time.Duration)" class="member-name-link">setDuration(Duration)</a> - Method in class io.micronaut.data.tck.entities.<a href="io/micronaut/data/tck/entities/SampleData.html" title="class in io.micronaut.data.tck.entities">SampleData</a></dt>

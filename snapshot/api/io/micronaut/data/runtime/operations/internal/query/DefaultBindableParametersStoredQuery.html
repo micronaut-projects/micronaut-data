@@ -70,6 +70,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#bindParameters(io.micronaut.data.runtime.operations.internal.query.BindableParametersStoredQuery.Binder,io.micronaut.aop.InvocationContext,E,java.util.Map)" tabindex="0">bindParameters(BindableParametersStoredQuery.Binder, InvocationContext, E, Map)</a></li>
 <li><a href="#bindParameter(io.micronaut.data.runtime.operations.internal.query.BindableParametersStoredQuery.Binder,io.micronaut.aop.InvocationContext,E,java.util.Map,io.micronaut.data.model.runtime.QueryParameterBinding)" tabindex="0">bindParameter(BindableParametersStoredQuery.Binder, InvocationContext, E, Map, QueryParameterBinding)</a></li>
 <li><a href="#getRequiredPropertyPath(io.micronaut.data.model.runtime.QueryParameterBinding,io.micronaut.data.model.runtime.RuntimePersistentEntity)" tabindex="0">getRequiredPropertyPath(QueryParameterBinding, RuntimePersistentEntity)</a></li>
+<li><a href="#getRequiredPropertyPath(int)" tabindex="0">getRequiredPropertyPath(int)</a></li>
 </ol>
 </li>
 </ol>
@@ -178,13 +179,19 @@ implements <a href="BindableParametersStoredQuery.html" title="interface in io.m
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a><wbr>&lt;<a href="#type-param-E" title="type parameter in DefaultBindableParametersStoredQuery">E</a>&gt;</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getPersistentEntity()" class="member-name-link">getPersistentEntity</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final &lt;T&gt;&nbsp;<a href="../../../../model/PersistentPropertyPath.html" title="class in io.micronaut.data.model">PersistentPropertyPath</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getRequiredPropertyPath(io.micronaut.data.model.runtime.QueryParameterBinding,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">getRequiredPropertyPath</a><wbr>(<a href="../../../../model/runtime/QueryParameterBinding.html" title="interface in io.micronaut.data.model.runtime">QueryParameterBinding</a>&nbsp;queryParameterBinding,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final <a href="../../../../model/PersistentPropertyPath.html" title="class in io.micronaut.data.model">PersistentPropertyPath</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getRequiredPropertyPath(int)" class="member-name-link">getRequiredPropertyPath</a><wbr>(int&nbsp;bindingIndex)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Returns the property path of the query binding at the given index of <a href="../../../../model/runtime/StoredQuery.html#getQueryBindings()"><code>StoredQuery.getQueryBindings()</code></a>, resolved
+once for this stored query.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final &lt;T&gt;&nbsp;<a href="../../../../model/PersistentPropertyPath.html" title="class in io.micronaut.data.model">PersistentPropertyPath</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getRequiredPropertyPath(io.micronaut.data.model.runtime.QueryParameterBinding,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">getRequiredPropertyPath</a><wbr>(<a href="../../../../model/runtime/QueryParameterBinding.html" title="interface in io.micronaut.data.model.runtime">QueryParameterBinding</a>&nbsp;queryParameterBinding,
  <a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;T&gt;&nbsp;persistentEntity)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../../../model/runtime/StoredQuery.html" title="interface in io.micronaut.data.model.runtime">StoredQuery</a><wbr>&lt;<a href="#type-param-E" title="type parameter in DefaultBindableParametersStoredQuery">E</a>,<wbr><a href="#type-param-R" title="type parameter in DefaultBindableParametersStoredQuery">R</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getStoredQueryDelegate()" class="member-name-link">getStoredQueryDelegate</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../../../model/runtime/StoredQuery.html" title="interface in io.micronaut.data.model.runtime">StoredQuery</a><wbr>&lt;<a href="#type-param-E" title="type parameter in DefaultBindableParametersStoredQuery">E</a>,<wbr><a href="#type-param-R" title="type parameter in DefaultBindableParametersStoredQuery">R</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getStoredQueryDelegate()" class="member-name-link">getStoredQueryDelegate</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 </div>
 </div>
 </div>
@@ -303,6 +310,22 @@ implements <a href="BindableParametersStoredQuery.html" title="interface in io.m
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">protected final</span>&nbsp;<span class="type-parameters">&lt;T&gt;</span>&nbsp;<span class="return-type"><a href="../../../../model/PersistentPropertyPath.html" title="class in io.micronaut.data.model">PersistentPropertyPath</a></span>&nbsp;<span class="element-name">getRequiredPropertyPath</span><wbr><span class="parameters">(<a href="../../../../model/runtime/QueryParameterBinding.html" title="interface in io.micronaut.data.model.runtime">QueryParameterBinding</a>&nbsp;queryParameterBinding,
  <a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;T&gt;&nbsp;persistentEntity)</span></div>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getRequiredPropertyPath(int)">
+<h3>getRequiredPropertyPath</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected final</span>&nbsp;<span class="return-type"><a href="../../../../model/PersistentPropertyPath.html" title="class in io.micronaut.data.model">PersistentPropertyPath</a></span>&nbsp;<span class="element-name">getRequiredPropertyPath</span><wbr><span class="parameters">(int&nbsp;bindingIndex)</span></div>
+<div class="block">Returns the property path of the query binding at the given index of <a href="../../../../model/runtime/StoredQuery.html#getQueryBindings()"><code>StoredQuery.getQueryBindings()</code></a>, resolved
+once for this stored query.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>bindingIndex</code> - The index of the binding</dd>
+<dt>Returns:</dt>
+<dd>The property path</dd>
+</dl>
 </div>
 </section>
 </li>
