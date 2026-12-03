@@ -18,6 +18,7 @@ package io.micronaut.data.search.document.init;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Experimental;
+import io.micronaut.core.util.SupplierUtil;
 import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
@@ -27,12 +28,12 @@ import io.micronaut.data.runtime.search.SearchIndexOperations;
 import io.micronaut.data.search.document.runtime.DocumentSearchRepositoryOperations;
 import io.micronaut.data.search.document.runtime.SearchTransport;
 import jakarta.inject.Singleton;
-import org.jspecify.annotations.Nullable;
 
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * {@link SearchIndexOperations} of the document search stores: the index of an entity holds its documents,
@@ -53,14 +54,13 @@ public final class DocumentSearchIndexOperations implements SearchIndexOperation
 
     private final List<DocumentSearchRepositoryOperations> operations;
     private final RuntimeEntityRegistry runtimeEntityRegistry;
-    private final BeanContext beanContext;
     // resolved on first use, once the repositories and their operations are defined
-    private volatile @Nullable Map<Class<?>, List<DocumentSearchRepositoryOperations>> targets;
+    private final Supplier<Map<Class<?>, List<DocumentSearchRepositoryOperations>>> targets;
 
     DocumentSearchIndexOperations(List<DocumentSearchRepositoryOperations> operations, RuntimeEntityRegistry runtimeEntityRegistry, BeanContext beanContext) {
         this.operations = operations;
         this.runtimeEntityRegistry = runtimeEntityRegistry;
-        this.beanContext = beanContext;
+        this.targets = SupplierUtil.memoized(() -> SearchIndexTargets.resolve(beanContext, operations));
     }
 
     @Override
@@ -113,11 +113,6 @@ public final class DocumentSearchIndexOperations implements SearchIndexOperation
      * entity no document search repository stores.
      */
     private List<DocumentSearchRepositoryOperations> operationsFor(Class<?> entityType) {
-        Map<Class<?>, List<DocumentSearchRepositoryOperations>> resolved = targets;
-        if (resolved == null) {
-            resolved = SearchIndexTargets.resolve(beanContext, operations);
-            targets = resolved;
-        }
-        return resolved.getOrDefault(entityType, operations);
+        return targets.get().getOrDefault(entityType, operations);
     }
 }

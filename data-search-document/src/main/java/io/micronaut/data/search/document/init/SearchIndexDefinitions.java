@@ -98,9 +98,22 @@ public final class SearchIndexDefinitions {
             Map<String, Object> declaredMapping = declaredMapping(property);
             properties.put(property.getName(), declaredMapping != null ? declaredMapping : searchFieldMapping(property, analyzer));
         }
-        // The other string properties are compared exactly by the derived queries, so they are
-        // keywords rather than the analyzed text a dynamic mapping would give them; the id is one of
-        // them, as the cursored pages sort on it as a tiebreaker
+        addOtherMappings(entity, properties);
+        Map<String, Object> body = new LinkedHashMap<>();
+        Map<String, Object> settings = indexSettings(entity, transport);
+        if (!settings.isEmpty()) {
+            body.put("settings", settings);
+        }
+        body.put("mappings", Map.of("properties", properties));
+        return SearchJson.write(body);
+    }
+
+    /**
+     * The other string properties are compared exactly by the derived queries, so they are keywords rather than the
+     * analyzed text a dynamic mapping would give them; the id is one of them, as the cursored pages sort on it as a
+     * tiebreaker.
+     */
+    private static void addOtherMappings(PersistentEntity entity, Map<String, Object> properties) {
         List<PersistentProperty> others = new ArrayList<>(entity.getPersistentProperties());
         if (entity.getIdentity() != null) {
             others.add(entity.getIdentity());
@@ -117,7 +130,9 @@ public final class SearchIndexDefinitions {
                 }
             }
         }
-        Map<String, Object> body = new LinkedHashMap<>();
+    }
+
+    private static Map<String, Object> indexSettings(PersistentEntity entity, @Nullable SearchTransport transport) {
         Map<String, Object> settings = new LinkedHashMap<>();
         if (transport != null) {
             settings.putAll(transport.indexSettings());
@@ -130,11 +145,7 @@ public final class SearchIndexDefinitions {
         entity.getAnnotationMetadata().stringValue(SearchIndexSettings.class)
             .filter(json -> !json.isBlank())
             .ifPresent(json -> deepMerge(settings, readJson(json, "@SearchIndexSettings of " + entity.getName())));
-        if (!settings.isEmpty()) {
-            body.put("settings", settings);
-        }
-        body.put("mappings", Map.of("properties", properties));
-        return SearchJson.write(body);
+        return settings;
     }
 
     /**

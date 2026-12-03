@@ -88,6 +88,8 @@ import java.util.concurrent.ConcurrentHashMap;
 abstract class AbstractDocumentSearchRepositoryOperations extends AbstractRepositoryOperations {
 
     protected static final String QUERY = "query";
+    private static final String MATCH_ALL = "match_all";
+    private static final String MIN_SCORE = "min_score";
     private static final String ORDER = "order";
     private static final String ASC = "asc";
     private static final String DESC = "desc";
@@ -385,7 +387,7 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
     protected final <T, R> List<R> toEntities(SearchTransport.SearchHits hits, RuntimePersistentEntity<T> entity, @Nullable PreparedQuery<T, R> preparedQuery) {
         List<R> results = new ArrayList<>(hits.hits().size());
         for (SearchTransport.SearchHit hit : hits.hits()) {
-            results.add(toEntity(hit, entity, preparedQuery));
+            results.add(toResult(hit, entity, preparedQuery));
         }
         return results;
     }
@@ -412,9 +414,26 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         return resultType == SearchResults.class || resultType == io.micronaut.data.model.vector.search.SearchResults.class;
     }
 
-    // the attribute a query selects may be null, as in SQL, and is then a null element of the results
-    @SuppressWarnings("NullAway")
+    /**
+     * The entity, or the DTO of a projection, that a hit holds.
+     *
+     * @param hit The hit
+     * @param entity The entity
+     * @param preparedQuery The query, {@code null} for a read by id
+     * @param <T> The entity type
+     * @param <R> The result type
+     * @return The result
+     */
     protected final <T, R> R toEntity(SearchTransport.SearchHit hit, RuntimePersistentEntity<T> entity, @Nullable PreparedQuery<T, ?> preparedQuery) {
+        R result = toResult(hit, entity, preparedQuery);
+        if (result == null) {
+            throw new DataAccessException("The search hit " + hit.id() + " of " + entity.getName() + " selected no value");
+        }
+        return result;
+    }
+
+    // the attribute a query selects may be null, as in SQL, and is then a null element of the results
+    private <T, R> @Nullable R toResult(SearchTransport.SearchHit hit, RuntimePersistentEntity<T> entity, @Nullable PreparedQuery<T, ?> preparedQuery) {
         Map<String, Object> source = new LinkedHashMap<>(hit.source());
         RuntimePersistentProperty<T> identity = requireIdentity(entity);
         source.putIfAbsent(identity.getName(), hit.id());
@@ -447,7 +466,6 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         return (R) value;
     }
 
-    @Nullable
     private static List<String> projectionsOf(PreparedQuery<?, ?> preparedQuery) {
         return preparedQuery instanceof DefaultPreparedQuery<?, ?> defaultPreparedQuery
             && defaultPreparedQuery.getStoredQueryDelegate() instanceof DocumentStoredQuery<?, ?> storedQuery
@@ -468,33 +486,19 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
 
     @Nullable
     private <T> Object project(Map<String, Object> source, RuntimePersistentEntity<T> entity, List<String> projections, Class<?> resultType) {
-        if (projections.size() == 1) {
+        if (projections.size() == 1 && isWholePropertySelection(entity, projections.get(0), resultType)) {
             // one property, such as SELECT tags of a String[] tags, is its whole value, never a one-element tuple:
             // read as the property's own type, which the interceptor converts to the declared result
-            Argument<?> propertyArgument = propertyArgument(entity, projections.get(0));
-            if (propertyArgument != null && (isPropertyOfType(propertyArgument, resultType)
-                || !resultType.isArray() && BeanIntrospector.SHARED.findIntrospection(resultType).isEmpty())) {
-                return projectedValue(source, entity, projections.get(0), propertyArgument);
-            }
+            return projectedValue(source, entity, projections.get(0), Objects.requireNonNull(propertyArgument(entity, projections.get(0))));
         }
         if (resultType.isArray()) {
-            Class<?> componentType = resultType.getComponentType();
-            Object array = Array.newInstance(componentType, projections.size());
-            Argument<?> componentArgument = Argument.of(componentType);
-            for (int i = 0; i < projections.size(); i++) {
-                Object value = projectedValue(source, entity, projections.get(i), componentArgument);
-                if (value == null && componentType.isPrimitive()) {
-                    value = primitiveDefault(componentType);
-                }
-                Array.set(array, i, value);
-            }
-            return array;
+            return projectArray(source, entity, projections, resultType.getComponentType());
         }
         BeanIntrospection<?> introspection = BeanIntrospector.SHARED.findIntrospection(resultType).orElse(null);
-        if (projections.size() == 1 && introspection == null) {
-            return projectedValue(source, entity, projections.get(0), Argument.of(resultType));
-        }
         if (introspection == null) {
+            if (projections.size() == 1) {
+                return projectedValue(source, entity, projections.get(0), Argument.of(resultType));
+            }
             throw new DataAccessException("Cannot project " + projections + " of " + entity.getName()
                 + " into " + resultType.getName() + ": no BeanIntrospection is registered");
         }
@@ -502,31 +506,51 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         if (constructorArgs.length == projections.size()) {
             Object[] values = new Object[constructorArgs.length];
             for (int i = 0; i < constructorArgs.length; i++) {
-                Object value = projectedValue(source, entity, projections.get(i), constructorArgs[i]);
-                if (value == null && constructorArgs[i].getType().isPrimitive()) {
-                    value = primitiveDefault(constructorArgs[i].getType());
-                }
-                values[i] = value;
+                values[i] = orPrimitiveDefault(projectedValue(source, entity, projections.get(i), constructorArgs[i]), constructorArgs[i].getType());
             }
             return introspection.instantiate(values);
         }
         if (constructorArgs.length == 0) {
-            Object instance = introspection.instantiate();
-            for (String path : projections) {
-                int dot = path.lastIndexOf('.');
-                String propName = dot >= 0 ? path.substring(dot + 1) : path;
-                introspection.getProperty(propName).ifPresent(prop -> {
-                    BeanProperty<Object, Object> beanProp = (BeanProperty<Object, Object>) prop;
-                    Object value = projectedValue(source, entity, path, beanProp.asArgument());
-                    if (value != null && !beanProp.isReadOnly()) {
-                        beanProp.set(instance, value);
-                    }
-                });
-            }
-            return instance;
+            return projectProperties(source, entity, projections, introspection);
         }
         throw new DataAccessException("Cannot project " + projections.size() + " attributes into "
             + resultType.getName() + " constructor taking " + constructorArgs.length + " arguments");
+    }
+
+    private static boolean isWholePropertySelection(RuntimePersistentEntity<?> entity, String path, Class<?> resultType) {
+        Argument<?> propertyArgument = propertyArgument(entity, path);
+        return propertyArgument != null && (isPropertyOfType(propertyArgument, resultType)
+            || !resultType.isArray() && BeanIntrospector.SHARED.findIntrospection(resultType).isEmpty());
+    }
+
+    private <T> Object projectArray(Map<String, Object> source, RuntimePersistentEntity<T> entity, List<String> projections, Class<?> componentType) {
+        Object array = Array.newInstance(componentType, projections.size());
+        Argument<?> componentArgument = Argument.of(componentType);
+        for (int i = 0; i < projections.size(); i++) {
+            Array.set(array, i, orPrimitiveDefault(projectedValue(source, entity, projections.get(i), componentArgument), componentType));
+        }
+        return array;
+    }
+
+    /** A DTO without constructor arguments: each selected attribute is set on the property of its name. */
+    private <T> Object projectProperties(Map<String, Object> source, RuntimePersistentEntity<T> entity, List<String> projections, BeanIntrospection<?> introspection) {
+        Object instance = introspection.instantiate();
+        for (String path : projections) {
+            int dot = path.lastIndexOf('.');
+            String propName = dot >= 0 ? path.substring(dot + 1) : path;
+            introspection.getProperty(propName).ifPresent(prop -> {
+                BeanProperty<Object, Object> beanProp = (BeanProperty<Object, Object>) prop;
+                Object value = projectedValue(source, entity, path, beanProp.asArgument());
+                if (value != null && !beanProp.isReadOnly()) {
+                    beanProp.set(instance, value);
+                }
+            });
+        }
+        return instance;
+    }
+
+    private @Nullable Object orPrimitiveDefault(@Nullable Object value, Class<?> type) {
+        return value == null && type.isPrimitive() ? primitiveDefault(type) : value;
     }
 
     /**
@@ -689,12 +713,6 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
      */
     private static @Nullable Object convertNumber(Number number, Class<?> targetType) {
         Class<?> type = ReflectionUtils.getWrapperType(targetType);
-        if (type == Long.class) {
-            return exact(number).longValueExact();
-        }
-        if (type == Integer.class) {
-            return exact(number).intValueExact();
-        }
         if (type == Double.class) {
             return number.doubleValue();
         }
@@ -705,37 +723,35 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             }
             return value;
         }
+        if (type == BigDecimal.class) {
+            return number instanceof BigDecimal || number instanceof BigInteger || isIntegral(number)
+                ? exact(number)
+                : BigDecimal.valueOf(number.doubleValue());
+        }
+        if (type == BigInteger.class) {
+            return number instanceof BigInteger bi ? bi : exact(number).toBigIntegerExact();
+        }
+        return convertIntegral(number, type);
+    }
+
+    private static @Nullable Object convertIntegral(Number number, Class<?> type) {
+        if (type == Long.class) {
+            return exact(number).longValueExact();
+        }
+        if (type == Integer.class) {
+            return exact(number).intValueExact();
+        }
         if (type == Short.class) {
             return exact(number).shortValueExact();
         }
         if (type == Byte.class) {
             return exact(number).byteValueExact();
         }
-        if (type == BigDecimal.class) {
-            if (number instanceof BigDecimal bd) {
-                return bd;
-            }
-            if (number instanceof BigInteger bi) {
-                return new BigDecimal(bi);
-            }
-            if (number instanceof Long || number instanceof Integer || number instanceof Short || number instanceof Byte) {
-                return BigDecimal.valueOf(number.longValue());
-            }
-            return BigDecimal.valueOf(number.doubleValue());
-        }
-        if (type == BigInteger.class) {
-            if (number instanceof BigInteger bi) {
-                return bi;
-            }
-            if (number instanceof Long || number instanceof Integer || number instanceof Short || number instanceof Byte) {
-                return BigInteger.valueOf(number.longValue());
-            }
-            if (number instanceof BigDecimal bd) {
-                return bd.toBigIntegerExact();
-            }
-            return exact(number).toBigIntegerExact();
-        }
         return null;
+    }
+
+    private static boolean isIntegral(Number number) {
+        return number instanceof Long || number instanceof Integer || number instanceof Short || number instanceof Byte;
     }
 
     private static BigDecimal exact(Number number) {
@@ -745,7 +761,7 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         if (number instanceof BigInteger bi) {
             return new BigDecimal(bi);
         }
-        if (number instanceof Long || number instanceof Integer || number instanceof Short || number instanceof Byte) {
+        if (isIntegral(number)) {
             return BigDecimal.valueOf(number.longValue());
         }
         // a double or float: its exact decimal value, which throws NumberFormatException for NaN and infinity
@@ -854,12 +870,12 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
 
     protected static Map<String, Object> matchAll() {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put(QUERY, Map.of("match_all", Map.of()));
+        body.put(QUERY, Map.of(MATCH_ALL, Map.of()));
         return body;
     }
 
     protected static String queryOnly(Map<String, Object> body) {
-        return SearchJson.write(Map.of(QUERY, body.getOrDefault(QUERY, Map.of("match_all", Map.of()))));
+        return SearchJson.write(Map.of(QUERY, body.getOrDefault(QUERY, Map.of(MATCH_ALL, Map.of()))));
     }
 
     /**
@@ -867,7 +883,7 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
      * @return Whether the query specifies {@code min_score}, which the stores' {@code _count} API rejects
      */
     protected static boolean hasMinScoreCountBody(Map<String, Object> body) {
-        return body.containsKey("min_score");
+        return body.containsKey(MIN_SCORE);
     }
 
     /**
@@ -879,8 +895,8 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
      */
     protected static String countWithMinScoreBody(Map<String, Object> body) {
         Map<String, Object> countBody = new LinkedHashMap<>();
-        countBody.put(QUERY, body.getOrDefault(QUERY, Map.of("match_all", Map.of())));
-        countBody.put("min_score", body.get("min_score"));
+        countBody.put(QUERY, body.getOrDefault(QUERY, Map.of(MATCH_ALL, Map.of())));
+        countBody.put(MIN_SCORE, body.get(MIN_SCORE));
         countBody.put("size", 0);
         countBody.put("track_total_hits", true);
         return SearchJson.write(countBody);

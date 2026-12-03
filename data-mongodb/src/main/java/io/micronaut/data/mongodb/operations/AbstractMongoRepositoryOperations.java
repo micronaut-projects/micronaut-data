@@ -182,9 +182,11 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
             return new DataAccessException("MongoDB $search, $vectorSearch, and $rankFusion aggregations cannot run inside a multi-document transaction (error 263): "
                 + commandException.getErrorMessage(), failure);
         }
-        return failure instanceof RuntimeException runtimeException
-            ? runtimeException
-            : new DataAccessException(failure.getMessage() == null ? "MongoDB search failed" : failure.getMessage(), failure);
+        if (failure instanceof RuntimeException runtimeException) {
+            return runtimeException;
+        }
+        String message = failure == null ? null : failure.getMessage();
+        return new DataAccessException(message == null ? "MongoDB search failed" : message, failure);
     }
 
     protected final ReplaceOptions getReplaceOptions(AnnotationMetadata annotationMetadata) {

@@ -1838,11 +1838,8 @@ public final class MongoQueryBuilder implements QueryBuilder {
             }
         }
 
-        /** Records the {@code $search} stage of a {@code @MongoSearchIndex} entity; the operator is rendered at runtime, see {@link #SEARCH_OPERATOR_PLACEHOLDER}. */
-        private void visitSearchIndexMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode, TextMatchOptions options) {
-            if (!(queryExpression instanceof BindingParameter bindingParameter)) {
-                throw new IllegalStateException("A full-text search query must be a parameter, got: " + queryExpression);
-            }
+        /** Rejects the options and query shapes a {@code $search} stage cannot hold. */
+        private void checkSearchIndexMatch(TextMatchOptions options) {
             if (options.fuzziness() > MAX_FUZZINESS) {
                 throw new UnsupportedSearchFeatureException(SearchCapability.FUZZINESS, "MongoDB Search fuzzy matching beyond " + MAX_FUZZINESS + " edits");
             }
@@ -1856,33 +1853,49 @@ public final class MongoQueryBuilder implements QueryBuilder {
                 // the $search stage runs ahead of the $match, so it can neither be an alternative nor be negated
                 throw new UnsupportedOperationException("MongoDB $search cannot be combined with OR or negated, as the $search stage filters every document before the other conditions.");
             }
+        }
+
+        /** Rejects a searched path the index does not hold: a non-search field of a static index, or one across a reference. */
+        private void checkSearchPath(PersistentPropertyPath propertyPath, boolean dynamic) {
+            if (!dynamic && (!propertyPath.getAssociations().isEmpty()
+                || !TextSearchSupport.isSearchField(propertyPath.getProperty().getAnnotationMetadata()))) {
+                throw new IllegalArgumentException("MongoDB $search can only search the @SearchField properties of "
+                    + queryState.getEntity().getName() + " when @MongoSearchIndex(dynamic = false), but [" + propertyPath.getPath()
+                    + "] is not one of them");
+            }
+            for (Association association : propertyPath.getAssociations()) {
+                if (!association.isEmbedded()) {
+                    throw new IllegalArgumentException("MongoDB $search cannot search across association path [" + propertyPath.getPath()
+                        + "] on " + queryState.getEntity().getName());
+                }
+            }
+        }
+
+        /** The boost of a searched path: the query's own, else the {@code @SearchField} weight, else 1. */
+        private static Number searchWeight(PersistentPropertyPath propertyPath, TextMatchOptions options) {
+            Double boost = options.boostFor(propertyPath.getPath());
+            if (boost != null) {
+                return boost;
+            }
+            SearchWeight resolvedWeight = TextSearchSupport.searchFieldWeight(propertyPath.getProperty().getAnnotationMetadata());
+            return resolvedWeight == null ? 1 : resolvedWeight.numericWeight();
+        }
+
+        /** Records the {@code $search} stage of a {@code @MongoSearchIndex} entity; the operator is rendered at runtime, see {@link #SEARCH_OPERATOR_PLACEHOLDER}. */
+        private void visitSearchIndexMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode, TextMatchOptions options) {
+            if (!(queryExpression instanceof BindingParameter bindingParameter)) {
+                throw new IllegalStateException("A full-text search query must be a parameter, got: " + queryExpression);
+            }
+            checkSearchIndexMatch(options);
             boolean dynamic = queryState.getEntity().getAnnotationMetadata().booleanValue(MongoAnnotations.SEARCH_INDEX, "dynamic").orElse(false);
             List<String> paths = new ArrayList<>(fields.size());
             Map<String, Object> boosts = new LinkedHashMap<>();
             for (Expression<?> field : fields) {
                 PersistentPropertyPath propertyPath = requireProperty(field).getPropertyPath();
-                if (!dynamic && (!propertyPath.getAssociations().isEmpty()
-                    || !TextSearchSupport.isSearchField(propertyPath.getProperty().getAnnotationMetadata()))) {
-                    throw new IllegalArgumentException("MongoDB $search can only search the @SearchField properties of "
-                        + queryState.getEntity().getName() + " when @MongoSearchIndex(dynamic = false), but [" + propertyPath.getPath()
-                        + "] is not one of them");
-                }
-                for (Association association : propertyPath.getAssociations()) {
-                    if (!association.isEmbedded()) {
-                        throw new IllegalArgumentException("MongoDB $search cannot search across association path [" + propertyPath.getPath()
-                            + "] on " + queryState.getEntity().getName());
-                    }
-                }
+                checkSearchPath(propertyPath, dynamic);
                 String path = getPropertyPersistName(propertyPath);
                 paths.add(path);
-                Double boost = options.boostFor(propertyPath.getPath());
-                Number weight;
-                if (boost != null) {
-                    weight = boost;
-                } else {
-                    SearchWeight resolvedWeight = TextSearchSupport.searchFieldWeight(propertyPath.getProperty().getAnnotationMetadata());
-                    weight = resolvedWeight == null ? 1 : resolvedWeight.numericWeight();
-                }
+                Number weight = searchWeight(propertyPath, options);
                 if (weight.doubleValue() != 1d) {
                     boosts.put(path, weight);
                 }

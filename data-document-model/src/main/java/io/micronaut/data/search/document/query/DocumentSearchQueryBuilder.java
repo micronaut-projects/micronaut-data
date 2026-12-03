@@ -200,23 +200,9 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
             // a COUNT projection, such as the Jakarta Data query SELECT count(this), runs as a count request
             body.put(COUNT_MARKER, true);
         }
-        if (selection instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> projected) {
-            body.put(PROJECTION_MARKER, projected.getPropertyPath().getPath());
-        } else if (selection instanceof CompoundSelection<?> compound && !compound.getCompoundSelectionItems().isEmpty()) {
-            List<String> paths = new ArrayList<>(compound.getCompoundSelectionItems().size());
-            boolean allPaths = true;
-            for (Selection<?> item : compound.getCompoundSelectionItems()) {
-                Object unwrapped = unwrapSelection(item);
-                if (unwrapped instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> projected) {
-                    paths.add(projected.getPropertyPath().getPath());
-                } else {
-                    allPaths = false;
-                    break;
-                }
-            }
-            if (allPaths) {
-                body.put(PROJECTION_MARKER, paths);
-            }
+        Object projection = projectionOf(selection);
+        if (projection != null) {
+            body.put(PROJECTION_MARKER, projection);
         }
         String unsupported = unsupportedSelection(definition);
         if (unsupported != null) {
@@ -226,6 +212,32 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
             body.put("min_score", visitor.minScore);
         }
         addHighlight(definition, body);
+        addSortAndPage(definition, body);
+        return QueryResult.of(SearchJson.write(body), bindings.list);
+    }
+
+    /**
+     * The selected paths a projection reads from each hit: one path, the paths of a selection of attributes
+     * only, or {@code null} for the entity or another selection.
+     */
+    private static @Nullable Object projectionOf(@Nullable Object selection) {
+        if (selection instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> projected) {
+            return projected.getPropertyPath().getPath();
+        }
+        if (!(selection instanceof CompoundSelection<?> compound) || compound.getCompoundSelectionItems().isEmpty()) {
+            return null;
+        }
+        List<String> paths = new ArrayList<>(compound.getCompoundSelectionItems().size());
+        for (Selection<?> item : compound.getCompoundSelectionItems()) {
+            if (!(unwrapSelection(item) instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> projected)) {
+                return null;
+            }
+            paths.add(projected.getPropertyPath().getPath());
+        }
+        return paths;
+    }
+
+    private void addSortAndPage(SelectQueryDefinition definition, Map<String, Object> body) {
         List<Map<String, Object>> sort = new ArrayList<>();
         for (Order order : definition.order()) {
             sort.add(sortEntry(order));
@@ -239,7 +251,6 @@ public final class DocumentSearchQueryBuilder implements QueryBuilder {
         if (definition.limit() != -1) {
             body.put("size", definition.limit());
         }
-        return QueryResult.of(SearchJson.write(body), bindings.list);
     }
 
     @Override

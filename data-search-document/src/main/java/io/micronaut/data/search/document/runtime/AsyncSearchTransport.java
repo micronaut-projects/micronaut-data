@@ -17,7 +17,6 @@ package io.micronaut.data.search.document.runtime;
 
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.data.exceptions.DataAccessException;
-import io.micronaut.data.exceptions.OptimisticLockException;
 import io.micronaut.data.search.document.conf.DocumentSearchConfiguration;
 import org.jspecify.annotations.Nullable;
 

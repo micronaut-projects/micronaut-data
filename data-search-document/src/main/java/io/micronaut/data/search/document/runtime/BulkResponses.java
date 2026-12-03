@@ -131,24 +131,13 @@ public final class BulkResponses {
         boolean conflict = false;
         for (int i = 0; i < items.size(); i++) {
             I item = items.get(i);
-            String reason = error.apply(item);
-            int itemStatus = status.applyAsInt(item);
-            String itemResult = result.apply(item);
-            if (missingAllowed && itemStatus == 404) {
-                // an update or delete of a document the store does not hold changes nothing
-                ids.add(null);
-            } else if (reason != null) {
-                if (itemStatus == 409 || (versioned && itemStatus == 404)) {
-                    conflict = true;
-                }
-                failures.add("item " + i + " (id " + id.apply(item) + "): " + reason);
-                ids.add(null);
-            } else if (versioned && "noop".equals(itemResult)) {
-                conflict = true;
-                failures.add("item " + i + " (id " + id.apply(item) + "): version conflict");
+            ItemOutcome outcome = outcome(item, error, status, result, missingAllowed, versioned);
+            if (outcome.failure() != null) {
+                failures.add("item " + i + " (id " + id.apply(item) + "): " + outcome.failure());
+                conflict |= outcome.conflict();
                 ids.add(null);
             } else {
-                ids.add(id.apply(item));
+                ids.add(outcome.written() ? id.apply(item) : null);
             }
         }
         if (!failures.isEmpty()) {
@@ -158,6 +147,23 @@ public final class BulkResponses {
             throw conflict ? new OptimisticLockException(message, failure) : failure;
         }
         return ids;
+    }
+
+    private static <I> ItemOutcome outcome(I item, Function<I, @Nullable String> error, ToIntFunction<I> status,
+                                           Function<I, @Nullable String> result, boolean missingAllowed, boolean versioned) {
+        String reason = error.apply(item);
+        int itemStatus = status.applyAsInt(item);
+        if (missingAllowed && itemStatus == 404) {
+            // an update or delete of a document the store does not hold changes nothing
+            return new ItemOutcome(false, null, false);
+        }
+        if (reason != null) {
+            return new ItemOutcome(false, reason, itemStatus == 409 || (versioned && itemStatus == 404));
+        }
+        if (versioned && "noop".equals(result.apply(item))) {
+            return new ItemOutcome(false, "version conflict", true);
+        }
+        return new ItemOutcome(true, null, false);
     }
 
     /**
@@ -195,5 +201,13 @@ public final class BulkResponses {
         return failure instanceof OptimisticLockException && failure.getCause() instanceof BulkIndexException bulkIndexException
             ? bulkIndexException
             : null;
+    }
+
+    /**
+     * @param written Whether the store wrote the item
+     * @param failure Why the store rejected the item, or {@code null}
+     * @param conflict Whether the rejection is a version conflict
+     */
+    private record ItemOutcome(boolean written, @Nullable String failure, boolean conflict) {
     }
 }

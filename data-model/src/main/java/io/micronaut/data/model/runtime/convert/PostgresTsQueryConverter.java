@@ -85,40 +85,55 @@ public abstract class PostgresTsQueryConverter implements TextSearchQueryConvert
     public static String renderFuzzy(@Nullable String query, boolean negated) {
         List<List<SearchTerm>> groups = SearchQueryParser.parse(query);
         if (groups.size() > 1) {
-            Set<String> firstNegated = null;
-            for (List<SearchTerm> group : groups) {
-                Set<String> groupNegated = new LinkedHashSet<>();
-                for (SearchTerm term : group) {
-                    if (term.negated()) {
-                        for (String word : WHITESPACE.split(term.text().trim())) {
-                            if (!word.isEmpty()) {
-                                groupNegated.add(word.toLowerCase(Locale.ROOT));
-                            }
-                        }
-                    }
-                }
-                if (firstNegated == null) {
-                    firstNegated = groupNegated;
-                } else if (!firstNegated.equals(groupNegated)) {
-                    throw new UnsupportedSearchFeatureException("PostgreSQL pg_trgm fuzzy search",
-                        "the OR alternatives exclude different terms, and fuzzy term lists have no grouping to scope an exclusion to its alternative");
-                }
-            }
+            checkSameExclusions(groups);
         }
         StringJoiner terms = new StringJoiner(" ");
         Set<String> seenNegated = negated ? new LinkedHashSet<>() : null;
         for (List<SearchTerm> group : groups) {
             for (SearchTerm term : group) {
                 if (term.negated() == negated) {
-                    for (String word : WHITESPACE.split(term.text().trim())) {
-                        if (!word.isEmpty() && (seenNegated == null || seenNegated.add(word.toLowerCase(Locale.ROOT)))) {
-                            terms.add(word);
-                        }
-                    }
+                    addWords(terms, term, seenNegated);
                 }
             }
         }
         return terms.toString();
+    }
+
+    /** Fuzzy term lists have no grouping, so every OR alternative must exclude the same words. */
+    private static void checkSameExclusions(List<List<SearchTerm>> groups) {
+        Set<String> firstNegated = null;
+        for (List<SearchTerm> group : groups) {
+            Set<String> groupNegated = negatedWords(group);
+            if (firstNegated == null) {
+                firstNegated = groupNegated;
+            } else if (!firstNegated.equals(groupNegated)) {
+                throw new UnsupportedSearchFeatureException("PostgreSQL pg_trgm fuzzy search",
+                    "the OR alternatives exclude different terms, and fuzzy term lists have no grouping to scope an exclusion to its alternative");
+            }
+        }
+    }
+
+    private static Set<String> negatedWords(List<SearchTerm> group) {
+        Set<String> words = new LinkedHashSet<>();
+        for (SearchTerm term : group) {
+            if (term.negated()) {
+                for (String word : WHITESPACE.split(term.text().trim())) {
+                    if (!word.isEmpty()) {
+                        words.add(word.toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+        }
+        return words;
+    }
+
+    /** Adds the words of a term, each negated word once whatever its case. */
+    private static void addWords(StringJoiner terms, SearchTerm term, @Nullable Set<String> seenNegated) {
+        for (String word : WHITESPACE.split(term.text().trim())) {
+            if (!word.isEmpty() && (seenNegated == null || seenNegated.add(word.toLowerCase(Locale.ROOT)))) {
+                terms.add(word);
+            }
+        }
     }
 
     /**

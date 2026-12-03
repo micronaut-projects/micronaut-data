@@ -55,9 +55,9 @@ final class MongoSearchStages {
      * The cosine distance of a {@code $vectorSearch} hit: the stage scores a hit as {@code (1 + cosine) / 2},
      * so the distance {@code 1 - cosine} is {@code 2 - 2 * score}, the measure the other stores return.
      */
-    static final Map<String, Object> VECTOR_DISTANCE = Map.of("$subtract", List.of(2, Map.of("$multiply", List.of(2, Map.of(META, "vectorSearchScore")))));
+    static final Map<String, Object> VECTOR_DISTANCE = Map.of("$subtract", List.of(2, Map.of("$multiply", List.of(2, Map.of(META, MongoSearchStages.VECTOR_SEARCH_SCORE)))));
     // euclidean: score = 1 / (1 + distance), so distance = 1 / score - 1; guard zero/negative score
-    static final Map<String, Object> EUCLIDEAN_DISTANCE = Map.of("$cond", euclideanGuard());
+    static final Map<String, Object> EUCLIDEAN_DISTANCE = Map.of(MongoSearchStages.COND, euclideanGuard());
     /**
      * The reciprocal rank fusion score of a {@code $rankFusion} hit.
      */
@@ -71,6 +71,8 @@ final class MongoSearchStages {
      */
     static final int MAX_VECTOR_CANDIDATES = 10000;
     static final int DEFAULT_VECTOR_CANDIDATES = 100;
+    private static final String VECTOR_SEARCH_SCORE = "vectorSearchScore";
+    private static final String COND = "$cond";
     private static final String RANK_FUSION_STAGE = "$rankFusion";
     private static final String LIMIT = "limit";
     private static final String HIGHLIGHT_START = "<em>";
@@ -87,8 +89,8 @@ final class MongoSearchStages {
 
     private static Map<String, Object> euclideanGuard() {
         Map<String, Object> cond = new LinkedHashMap<>(3);
-        cond.put("if", Map.of("$gt", List.of(Map.of(META, "vectorSearchScore"), 0)));
-        cond.put("then", Map.of("$subtract", List.of(Map.of("$divide", List.of(1, Map.of(META, "vectorSearchScore"))), 1)));
+        cond.put("if", Map.of("$gt", List.of(Map.of(META, VECTOR_SEARCH_SCORE), 0)));
+        cond.put("then", Map.of("$subtract", List.of(Map.of("$divide", List.of(1, Map.of(META, VECTOR_SEARCH_SCORE))), 1)));
         cond.put("else", Double.MAX_VALUE);
         return Collections.unmodifiableMap(cond);
     }
@@ -177,7 +179,7 @@ final class MongoSearchStages {
             INITIAL_VALUE, "",
             "in", Map.of(CONCAT, List.of(
                 VALUE,
-                Map.of("$cond", List.of(
+                Map.of(COND, List.of(
                     Map.of("$eq", List.of("$$this.type", "hit")),
                     Map.of(CONCAT, List.of(HIGHLIGHT_START, "$$this.value", HIGHLIGHT_END)),
                     "$$this.value"
@@ -194,7 +196,7 @@ final class MongoSearchStages {
             INITIAL_VALUE, "",
             "in", Map.of(CONCAT, List.of(
                 VALUE,
-                Map.of("$cond", List.of(Map.of("$eq", List.of(VALUE, "")), "", HIGHLIGHT_SEPARATOR)),
+                Map.of(COND, List.of(Map.of("$eq", List.of(VALUE, "")), "", HIGHLIGHT_SEPARATOR)),
                 texts
             ))
         ));

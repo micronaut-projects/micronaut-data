@@ -66,35 +66,48 @@ final class SearchIndexTargets {
         Set<Class<?>> otherStores = new HashSet<>();
         Set<Class<?>> documentStores = new HashSet<>();
         for (BeanDefinition<?> definition : beanContext.getBeanDefinitions(Qualifiers.byStereotype(Repository.class))) {
-            Class<?> operationsType = definition.classValue(RepositoryConfiguration.class, "operations").orElse(null);
-            boolean documentStore = operationsType != null && DocumentSearchRepositoryOperations.class.isAssignableFrom(operationsType);
-            DocumentSearchRepositoryOperations operations = null;
-            if (operationsType != null && documentStore) {
-                operations = operationsOf(beanContext, operationsType.asSubclass(DocumentSearchRepositoryOperations.class), definition);
+            addRepository(beanContext, definition, targets, otherStores, documentStores);
+        }
+        for (BeanIntrospection<Object> introspection : BeanIntrospector.SHARED.findIntrospections(MappedEntity.class)) {
+            Class<Object> type = introspection.getBeanType();
+            if (introspection.hasAnnotation(Searchable.class) && !otherStores.contains(type) && !documentStores.contains(type)
+                && isConcreteTopLevel(type)) {
+                targets.put(type, all);
             }
-            for (ExecutableMethod<?, ?> method : definition.getExecutableMethods()) {
-                Class<?> rootEntity = method.classValue(DataMethod.class, DataMethod.META_MEMBER_ROOT_ENTITY).orElse(null);
-                if (rootEntity == null) {
-                    continue;
-                }
-                if (!documentStore) {
-                    otherStores.add(rootEntity);
-                    continue;
-                }
+        }
+        return targets;
+    }
+
+    private static boolean isConcreteTopLevel(Class<?> type) {
+        return !type.getName().contains("$") && !Modifier.isAbstract(type.getModifiers());
+    }
+
+    /**
+     * Adds the root entities of a repository: to the targets of its operations when it is a document search
+     * repository, to the entities of the other stores otherwise.
+     */
+    private static void addRepository(BeanContext beanContext, BeanDefinition<?> definition,
+                                      Map<Class<?>, List<DocumentSearchRepositoryOperations>> targets,
+                                      Set<Class<?>> otherStores, Set<Class<?>> documentStores) {
+        Class<?> operationsType = definition.classValue(RepositoryConfiguration.class, "operations").orElse(null);
+        boolean documentStore = operationsType != null && DocumentSearchRepositoryOperations.class.isAssignableFrom(operationsType);
+        DocumentSearchRepositoryOperations operations = operationsType != null && documentStore
+            ? operationsOf(beanContext, operationsType.asSubclass(DocumentSearchRepositoryOperations.class), definition)
+            : null;
+        for (ExecutableMethod<?, ?> method : definition.getExecutableMethods()) {
+            Class<?> rootEntity = method.classValue(DataMethod.class, DataMethod.META_MEMBER_ROOT_ENTITY).orElse(null);
+            if (rootEntity == null) {
+                continue;
+            }
+            if (!documentStore) {
+                otherStores.add(rootEntity);
+            } else {
                 documentStores.add(rootEntity);
                 if (operations != null) {
                     addTarget(targets, rootEntity, operations);
                 }
             }
         }
-        for (BeanIntrospection<Object> introspection : BeanIntrospector.SHARED.findIntrospections(MappedEntity.class)) {
-            Class<Object> type = introspection.getBeanType();
-            if (introspection.hasAnnotation(Searchable.class) && !otherStores.contains(type) && !documentStores.contains(type)
-                && !type.getName().contains("$") && !Modifier.isAbstract(type.getModifiers())) {
-                targets.put(type, all);
-            }
-        }
-        return targets;
     }
 
     private static void addTarget(Map<Class<?>, List<DocumentSearchRepositoryOperations>> targets, Class<?> type, DocumentSearchRepositoryOperations operations) {

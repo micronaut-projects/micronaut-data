@@ -331,15 +331,7 @@ public class SchemaGenerator {
                                                      Dialect dialect,
                                                      PropertyPlaceholderResolver propertyPlaceholderResolver,
                                                      PersistentEntity[] entities) {
-        Set<String> searchStatements = new HashSet<>();
-        for (PersistentEntity entity : entities) {
-            if (!entity.getAnnotationMetadata().hasAnnotation(Searchable.class)) {
-                continue;
-            }
-            for (String statement : builder.buildCreateSearchIndexStatements(entity, definitionProviders)) {
-                searchStatements.add(resolveSql(propertyPlaceholderResolver, statement));
-            }
-        }
+        Set<String> searchStatements = searchStatements(builder, propertyPlaceholderResolver, entities);
         List<SQLException> failures = new ArrayList<>();
         String[] sql = builder.buildCreateTableStatements(definitionProviders, entities, dialect);
         for (String stmt : sql) {
@@ -357,16 +349,33 @@ public class SchemaGenerator {
                 if (!searchStatements.contains(stmt)) {
                     failures.add(e);
                 }
-                if (DataSettings.QUERY_LOG.isWarnEnabled()) {
-                    DataSettings.QUERY_LOG.warn("CREATE Statement Unsuccessful: " + e.getMessage());
-                    if (stmt.contains("CTX_DDL.CREATE_POLICY")) {
-                        // otherwise nothing says so until the first highlight fails with DRG-10502
-                        DataSettings.QUERY_LOG.warn("The Oracle Text policy the search highlights use was not created: the datasource user needs the CTXAPP role or EXECUTE on CTXSYS.CTX_DDL");
-                    }
-                }
+                logCreateFailure(stmt, e);
             }
         }
         return failures;
+    }
+
+    /** The search DDL of the searchable entities, which schema generation may fail to run with a warning only. */
+    private Set<String> searchStatements(SqlQueryBuilder builder, PropertyPlaceholderResolver propertyPlaceholderResolver, PersistentEntity[] entities) {
+        Set<String> statements = new HashSet<>();
+        for (PersistentEntity entity : entities) {
+            if (entity.getAnnotationMetadata().hasAnnotation(Searchable.class)) {
+                for (String statement : builder.buildCreateSearchIndexStatements(entity, definitionProviders)) {
+                    statements.add(resolveSql(propertyPlaceholderResolver, statement));
+                }
+            }
+        }
+        return statements;
+    }
+
+    private static void logCreateFailure(String statement, SQLException e) {
+        if (DataSettings.QUERY_LOG.isWarnEnabled()) {
+            DataSettings.QUERY_LOG.warn("CREATE Statement Unsuccessful: " + e.getMessage());
+            if (statement.contains("CTX_DDL.CREATE_POLICY")) {
+                // otherwise nothing says so until the first highlight fails with DRG-10502
+                DataSettings.QUERY_LOG.warn("The Oracle Text policy the search highlights use was not created: the datasource user needs the CTXAPP role or EXECUTE on CTXSYS.CTX_DDL");
+            }
+        }
     }
 
     @SuppressWarnings("java:S3776")

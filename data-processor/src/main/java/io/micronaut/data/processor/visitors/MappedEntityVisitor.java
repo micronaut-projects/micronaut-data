@@ -218,32 +218,40 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
         SourcePersistentProperty languageProperty = null;
         for (SourcePersistentProperty property : properties) {
             if (property.hasAnnotation(Language.class)) {
-                if (!entity.hasAnnotation(Searchable.class)) {
-                    throw new ProcessingException(property.getPropertyElement(), "@Language property [" + property.getName() + "] of ["
-                        + entity.getName() + "] requires @Searchable on the entity");
-                }
-                if (property instanceof Association || property.getDataType() != DataType.STRING) {
-                    throw new ProcessingException(property.getPropertyElement(), "@Language property [" + property.getName() + "] of ["
-                        + entity.getName() + "] must be a String property, but its type is " + property.getTypeName());
-                }
-                if (languageProperty != null) {
-                    throw new ProcessingException(property.getPropertyElement(), "Entity [" + entity.getName()
-                        + "] may declare at most one @Language property, found both [" + languageProperty.getName() + "] and [" + property.getName() + "]");
-                }
+                validateLanguageProperty(entity, property, languageProperty);
                 languageProperty = property;
             }
-            if (!TextSearchSupport.isSearchField(property.getAnnotationMetadata())) {
-                continue;
+            if (TextSearchSupport.isSearchField(property.getAnnotationMetadata())) {
+                validateSearchField(entity, property);
             }
-            if (!entity.hasAnnotation(Searchable.class)) {
-                throw new ProcessingException(property.getPropertyElement(), "@SearchField property [" + property.getName() + "] of ["
-                    + entity.getName() + "] is never searched: annotate the entity with @Searchable, or remove @SearchField");
-            }
-            if (property instanceof Association || property.getDataType() != DataType.STRING) {
-                throw new ProcessingException(property.getPropertyElement(), "@SearchField property [" + property.getName() + "] of ["
-                    + entity.getName() + "] must be a text property, such as a String, because search fields are indexed as text, but its type is "
-                    + property.getTypeName());
-            }
+        }
+    }
+
+    private static void validateLanguageProperty(SourcePersistentEntity entity, SourcePersistentProperty property,
+                                                 @Nullable SourcePersistentProperty previous) {
+        if (!entity.hasAnnotation(Searchable.class)) {
+            throw new ProcessingException(property.getPropertyElement(), "@Language property [" + property.getName() + "] of ["
+                + entity.getName() + "] requires @Searchable on the entity");
+        }
+        if (property instanceof Association || property.getDataType() != DataType.STRING) {
+            throw new ProcessingException(property.getPropertyElement(), "@Language property [" + property.getName() + "] of ["
+                + entity.getName() + "] must be a String property, but its type is " + property.getTypeName());
+        }
+        if (previous != null) {
+            throw new ProcessingException(property.getPropertyElement(), "Entity [" + entity.getName()
+                + "] may declare at most one @Language property, found both [" + previous.getName() + "] and [" + property.getName() + "]");
+        }
+    }
+
+    private static void validateSearchField(SourcePersistentEntity entity, SourcePersistentProperty property) {
+        if (!entity.hasAnnotation(Searchable.class)) {
+            throw new ProcessingException(property.getPropertyElement(), "@SearchField property [" + property.getName() + "] of ["
+                + entity.getName() + "] is never searched: annotate the entity with @Searchable, or remove @SearchField");
+        }
+        if (property instanceof Association || property.getDataType() != DataType.STRING) {
+            throw new ProcessingException(property.getPropertyElement(), "@SearchField property [" + property.getName() + "] of ["
+                + entity.getName() + "] must be a text property, such as a String, because search fields are indexed as text, but its type is "
+                + property.getTypeName());
         }
     }
 

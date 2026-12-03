@@ -37,6 +37,8 @@ import java.util.Map;
  */
 public abstract class DocumentSearchFilterExtension implements ExecutionCondition {
 
+    private static final String UPDATE_QUERIES_UNSUPPORTED = "Update queries are not supported by document search stores";
+
     private static final Map<Class<?>, String> DISABLED_CLASSES = Map.of(
         StatefulPersistenceEntityTests.class, "Micronaut Data does not implement Jakarta Data stateful repositories",
         // Both deploy the Catalog repository, which uses jakarta.persistence.query.NativeQuery from Jakarta Persistence 4.0
@@ -45,15 +47,15 @@ public abstract class DocumentSearchFilterExtension implements ExecutionConditio
         // Micronaut Data delivers lifecycle events to ApplicationEventListener beans rather than CDI observers
         JakartaEventBuiltInRepositoryTest.class, "Jakarta Data lifecycle events are observed via CDI",
         JakartaEventCustomRepositoryTest.class, "Jakarta Data lifecycle events are observed via CDI",
-        JakartaQueryUpdateTests.class, "Update queries are not supported by document search stores",
+        JakartaQueryUpdateTests.class, UPDATE_QUERIES_UNSUPPORTED,
         ExpressionTests.class, "Functions such as LEFT, CONCAT, LENGTH and casts are not supported by document search stores",
         SortByExpressionTests.class, "Ordering by an expression is not supported by document search stores"
     );
 
     private static final Map<Class<?>, Map<String, String>> DISABLED_METHODS = Map.of(
         EntityTests.class, Map.of(
-            "testUpdateQueryWithWhereClause", "Update queries are not supported by document search stores",
-            "testUpdateQueryWithoutWhereClause", "Update queries are not supported by document search stores"
+            "testUpdateQueryWithWhereClause", UPDATE_QUERIES_UNSUPPORTED,
+            "testUpdateQueryWithoutWhereClause", UPDATE_QUERIES_UNSUPPORTED
         )
     );
 

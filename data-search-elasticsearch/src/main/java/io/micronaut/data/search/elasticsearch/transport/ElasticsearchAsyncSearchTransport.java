@@ -62,6 +62,7 @@ import java.util.function.Supplier;
 @Internal
 public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTransport {
 
+    private static final String STORE = "Elasticsearch";
     private static final boolean REST_CLIENT_PRESENT = ClassUtils.isPresent("org.elasticsearch.client.ResponseException", ElasticsearchAsyncSearchTransport.class.getClassLoader());
     // the low-level client of the rest5 transport, a dependency of the Java client that an application on the RestClient may exclude
     private static final boolean REST5_CLIENT_PRESENT = ClassUtils.isPresent("co.elastic.clients.transport.rest5_client.low_level.ResponseException", ElasticsearchAsyncSearchTransport.class.getClassLoader());
@@ -199,7 +200,7 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     }
 
     static List<String> bulkIds(BulkResponse response) {
-        return BulkResponses.ids("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+        return BulkResponses.ids(STORE, response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
     }
 
     @Override
@@ -268,11 +269,11 @@ public final class ElasticsearchAsyncSearchTransport implements AsyncSearchTrans
     }
 
     static List<@Nullable String> updatedIds(BulkResponse response, boolean versioned) {
-        return BulkResponses.updatedIds("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status, BulkResponseItem::result, versioned);
+        return BulkResponses.updatedIds(STORE, response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status, BulkResponseItem::result, versioned);
     }
 
     static List<Boolean> deleted(BulkResponse response) {
-        return BulkResponses.deleted("Elasticsearch", response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
+        return BulkResponses.deleted(STORE, response.items(), ElasticsearchAsyncSearchTransport::errorReason, BulkResponseItem::id, BulkResponseItem::status);
     }
 
     @Nullable
