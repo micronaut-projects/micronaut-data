@@ -216,6 +216,10 @@ public final class MongoQueryBuilder implements QueryBuilder {
         }
         if (!predicateObj.isEmpty()) {
             pipeline.add(Map.of(MATCH, predicateObj));
+            if (hybrid == null && queryState.vectorSearch != null && selectQueryDefinition.limit() <= 0) {
+                // the vector stage over-fetched candidates for the filter: keep the nearest the unpaged query returns
+                pipeline.add(Map.of("$limit", DEFAULT_VECTOR_LIMIT));
+            }
         }
         if (!addFieldsObj.isEmpty()) {
             pipeline.add(Map.of(ADD_FIELDS, addFieldsObj));

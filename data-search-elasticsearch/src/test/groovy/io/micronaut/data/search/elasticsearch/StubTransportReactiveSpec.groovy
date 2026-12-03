@@ -723,6 +723,45 @@ class StubTransportReactiveSpec extends Specification {
         }
 
         @Override
+        List<String> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents, @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+            if (versionField == null) {
+                return bulkUpdate(index, documents, refresh)
+            }
+            return replaceAtVersion(index, documents, versionField, "sync:")
+        }
+
+        /**
+         * Replaces each document only when it exists at its expected version, atomically as the stores do.
+         */
+        synchronized List<String> replaceAtVersion(String index, List<SearchTransport.BulkDocument> documents, String versionField, String prefix) {
+            List<String> ids = []
+            for (SearchTransport.BulkDocument document : documents) {
+                try {
+                    calls.add(prefix + "get")
+                    SearchHit current = hit(index, document.id())
+                    if (current == null) {
+                        throw new OptimisticLockException("Document " + document.id() + " does not exist in index " + index)
+                    }
+                    Object actual = current.source().get(versionField)
+                    if (document.version() == null || !(actual instanceof Number) || ((Number) actual).longValue() != document.version()) {
+                        throw new OptimisticLockException("Version conflict for document " + document.id() + " in index " + index)
+                    }
+                    Object next = document.source().get(versionField)
+                    calls.add(prefix + "index")
+                    ids << put(index, document.id(), document.source(), next instanceof Number ? ((Number) next).longValue() : document.version() + 1)
+                } catch (RuntimeException e) {
+                    List<String> written = new ArrayList<>(ids)
+                    while (written.size() < documents.size()) {
+                        written.add(null)
+                    }
+                    def failure = new BulkIndexException("Indexing document " + ids.size() + " of " + documents.size() + " failed: " + e.message, written, e)
+                    throw e instanceof OptimisticLockException ? new OptimisticLockException(failure.message, failure) : failure
+                }
+            }
+            return ids
+        }
+
+        @Override
         Map<String, Object> get(String index, String id) {
             calls.add("sync:get")
             return docs(index).get(id)
@@ -811,6 +850,18 @@ class StubTransportReactiveSpec extends Specification {
         @Override
         CompletionStage<Optional<SearchTransport.SearchHit>> getHit(String index, String id) {
             return done("get", Optional.ofNullable(store.hit(index, id)))
+        }
+
+        @Override
+        CompletionStage<List<String>> bulkUpdate(String index, List<SearchTransport.BulkDocument> documents, @Nullable String versionField, DocumentSearchConfiguration.Refresh refresh) {
+            if (versionField == null) {
+                return bulkUpdate(index, documents, refresh)
+            }
+            try {
+                return CompletableFuture.completedFuture(store.replaceAtVersion(index, documents, versionField, "async:"))
+            } catch (RuntimeException e) {
+                return CompletableFuture.failedFuture(e)
+            }
         }
 
         @Override

@@ -156,7 +156,8 @@ public interface AsyncSearchTransport {
 
     /**
      * The non-blocking form of {@link SearchTransport#bulkUpdate(String, List, String, DocumentSearchConfiguration.Refresh)};
-     * the default sends one request per document in sequence and stops at the first failure.
+     * the default completes a versioned update with {@link UnsupportedOperationException}, as a transport must
+     * replace an existing document at its expected version atomically.
      *
      * @param index The index name
      * @param documents The documents, in order
@@ -169,30 +170,8 @@ public interface AsyncSearchTransport {
         if (versionField == null) {
             return bulkUpdate(index, documents, refresh);
         }
-        List<@Nullable String> ids = new ArrayList<>(documents.size());
-        CompletionStage<List<@Nullable String>> written = CompletableFuture.completedFuture(ids);
-        for (SearchTransport.BulkDocument document : documents) {
-            String id = java.util.Objects.requireNonNull(document.id(), "id");
-            written = written.thenCompose(list -> getHit(index, id).thenCompose(hit -> {
-                if (hit.isEmpty()) {
-                    return CompletableFuture.<@Nullable String>failedFuture(
-                        new OptimisticLockException("Document " + id + " does not exist in index " + index));
-                }
-                Object actualVersion = hit.get().source().get(versionField);
-                Long expectedVersion = document.version();
-                if (expectedVersion == null || !(actualVersion instanceof Number actualNumber) || actualNumber.longValue() != expectedVersion) {
-                    return CompletableFuture.<@Nullable String>failedFuture(
-                        new OptimisticLockException("Version conflict for document " + id + " in index " + index));
-                }
-                Object nextVersion = document.source().get(versionField);
-                Long updatedVersion = nextVersion instanceof Number n ? n.longValue() : expectedVersion + 1;
-                return index(index, id, document.source(), updatedVersion, refresh);
-            }).thenApply(updated -> {
-                list.add(updated);
-                return list;
-            }));
-        }
-        return stopOnFailure(written, ids, documents.size());
+        // reading the stored version and then indexing is not atomic: a delete in between would be undone
+        return CompletableFuture.failedFuture(new UnsupportedOperationException(SearchTransport.VERSIONED_UPDATE_UNSUPPORTED + getClass().getName()));
     }
 
     /**

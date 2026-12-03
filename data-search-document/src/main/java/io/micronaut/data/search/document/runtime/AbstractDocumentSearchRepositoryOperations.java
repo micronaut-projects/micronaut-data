@@ -455,8 +455,28 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             : List.of();
     }
 
+    private static @Nullable Argument<?> propertyArgument(RuntimePersistentEntity<?> entity, String path) {
+        io.micronaut.data.model.PersistentPropertyPath propertyPath = entity.getPropertyPath(path);
+        return propertyPath != null && propertyPath.getProperty() instanceof RuntimePersistentProperty<?> runtimeProp
+            ? runtimeProp.getArgument()
+            : null;
+    }
+
+    private static boolean isPropertyOfType(Argument<?> propertyArgument, Class<?> resultType) {
+        return ReflectionUtils.getWrapperType(resultType).isAssignableFrom(ReflectionUtils.getWrapperType(propertyArgument.getType()));
+    }
+
     @Nullable
     private <T> Object project(Map<String, Object> source, RuntimePersistentEntity<T> entity, List<String> projections, Class<?> resultType) {
+        if (projections.size() == 1) {
+            // one property, such as SELECT tags of a String[] tags, is its whole value, never a one-element tuple:
+            // read as the property's own type, which the interceptor converts to the declared result
+            Argument<?> propertyArgument = propertyArgument(entity, projections.get(0));
+            if (propertyArgument != null && (isPropertyOfType(propertyArgument, resultType)
+                || !resultType.isArray() && BeanIntrospector.SHARED.findIntrospection(resultType).isEmpty())) {
+                return projectedValue(source, entity, projections.get(0), propertyArgument);
+            }
+        }
         if (resultType.isArray()) {
             Class<?> componentType = resultType.getComponentType();
             Object array = Array.newInstance(componentType, projections.size());
@@ -471,15 +491,8 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             return array;
         }
         BeanIntrospection<?> introspection = BeanIntrospector.SHARED.findIntrospection(resultType).orElse(null);
-        if (projections.size() == 1) {
-            String path = projections.get(0);
-            io.micronaut.data.model.PersistentPropertyPath propertyPath = entity.getPropertyPath(path);
-            boolean directTypeMatch = propertyPath != null
-                && propertyPath.getProperty() instanceof RuntimePersistentProperty<?> runtimeProp
-                && ReflectionUtils.getWrapperType(resultType).isAssignableFrom(ReflectionUtils.getWrapperType(runtimeProp.getType()));
-            if (introspection == null || directTypeMatch) {
-                return projectedValue(source, entity, path, Argument.of(resultType));
-            }
+        if (projections.size() == 1 && introspection == null) {
+            return projectedValue(source, entity, projections.get(0), Argument.of(resultType));
         }
         if (introspection == null) {
             throw new DataAccessException("Cannot project " + projections + " of " + entity.getName()
@@ -650,7 +663,14 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
             return raw;
         }
         if (raw instanceof Number number) {
-            Object converted = convertNumber(number, property.getType());
+            Object converted;
+            try {
+                converted = convertNumber(number, property.getType());
+            } catch (ArithmeticException | NumberFormatException e) {
+                // a stored value the property cannot hold is a mapping error, not a silently wrapped number
+                throw new DataAccessException("Cannot read the value " + number + " of property " + property.getName()
+                    + " as " + property.getType().getName() + ": " + e.getMessage(), e);
+            }
             if (converted != null) {
                 return converted;
             }
@@ -661,25 +681,35 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
         return jsonMapper.readValue(jsonMapper.writeValueAsBytes(raw), property.getArgument());
     }
 
+    /**
+     * Converts a number read from a document to a numeric property type. An integral type takes the value only
+     * when it is a whole number in its range, and a float only when it is finite as a float.
+     *
+     * @throws ArithmeticException When the value is out of range or has a fraction the type would lose
+     */
     private static @Nullable Object convertNumber(Number number, Class<?> targetType) {
         Class<?> type = ReflectionUtils.getWrapperType(targetType);
         if (type == Long.class) {
-            return number.longValue();
+            return exact(number).longValueExact();
         }
         if (type == Integer.class) {
-            return number.intValue();
+            return exact(number).intValueExact();
         }
         if (type == Double.class) {
             return number.doubleValue();
         }
         if (type == Float.class) {
-            return number.floatValue();
+            float value = number.floatValue();
+            if (Float.isInfinite(value) && !Double.isInfinite(number.doubleValue())) {
+                throw new ArithmeticException("out of the range of a float");
+            }
+            return value;
         }
         if (type == Short.class) {
-            return number.shortValue();
+            return exact(number).shortValueExact();
         }
         if (type == Byte.class) {
-            return number.byteValue();
+            return exact(number).byteValueExact();
         }
         if (type == BigDecimal.class) {
             if (number instanceof BigDecimal bd) {
@@ -701,10 +731,25 @@ abstract class AbstractDocumentSearchRepositoryOperations extends AbstractReposi
                 return BigInteger.valueOf(number.longValue());
             }
             if (number instanceof BigDecimal bd) {
-                return bd.toBigInteger();
+                return bd.toBigIntegerExact();
             }
+            return exact(number).toBigIntegerExact();
         }
         return null;
+    }
+
+    private static BigDecimal exact(Number number) {
+        if (number instanceof BigDecimal bd) {
+            return bd;
+        }
+        if (number instanceof BigInteger bi) {
+            return new BigDecimal(bi);
+        }
+        if (number instanceof Long || number instanceof Integer || number instanceof Short || number instanceof Byte) {
+            return BigDecimal.valueOf(number.longValue());
+        }
+        // a double or float: its exact decimal value, which throws NumberFormatException for NaN and infinity
+        return new BigDecimal(number.toString());
     }
 
     /** The value a primitive constructor argument gets when the document has none, as Java initialises a field. */

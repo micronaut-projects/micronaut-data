@@ -36,6 +36,11 @@ import java.util.Objects;
 public interface SearchTransport {
 
     /**
+     * The message of a versioned update the transport cannot run atomically, followed by the transport class.
+     */
+    String VERSIONED_UPDATE_UNSUPPORTED = "Versioned updates need an atomic replace of an existing document at its expected version, which this transport does not implement: ";
+
+    /**
      * The Painless script of a bulk update that replaces the source of a stored document with the
      * {@value #REPLACE_SOURCE_PARAMETER} parameter; the update API rejects it for a missing document.
      */
@@ -184,7 +189,9 @@ public interface SearchTransport {
      * when the stored {@code versionField} matches; missing (deleted) documents and version mismatches
      * fail with {@link OptimisticLockException} (caused by {@link BulkIndexException} when the bulk request
      * rejects items). When {@code versionField} is {@code null}, delegates to
-     * {@link #bulkUpdate(String, List, DocumentSearchConfiguration.Refresh)}.
+     * {@link #bulkUpdate(String, List, DocumentSearchConfiguration.Refresh)}. A versioned update must replace a
+     * document only if it exists at the expected version, in one atomic operation of the store, so the default
+     * throws {@link UnsupportedOperationException} for it.
      *
      * @param index The index name
      * @param documents The documents, in order
@@ -196,27 +203,8 @@ public interface SearchTransport {
         if (versionField == null) {
             return bulkUpdate(index, documents, refresh);
         }
-        List<@Nullable String> ids = new java.util.ArrayList<>(documents.size());
-        for (BulkDocument document : documents) {
-            String id = Objects.requireNonNull(document.id(), "id");
-            try {
-                SearchHit hit = getHit(index, id);
-                if (hit == null) {
-                    throw new OptimisticLockException("Document " + id + " does not exist in index " + index);
-                }
-                Object actualVersion = hit.source().get(versionField);
-                Long expectedVersion = document.version();
-                if (expectedVersion == null || !(actualVersion instanceof Number actualNumber) || actualNumber.longValue() != expectedVersion) {
-                    throw new OptimisticLockException("Version conflict for document " + id + " in index " + index);
-                }
-                Object nextVersion = document.source().get(versionField);
-                Long updatedVersion = nextVersion instanceof Number n ? n.longValue() : expectedVersion + 1;
-                ids.add(index(index, id, document.source(), updatedVersion, refresh));
-            } catch (RuntimeException e) {
-                throw BulkResponses.stopped(ids, documents.size(), e);
-            }
-        }
-        return ids;
+        // reading the stored version and then indexing is not atomic: a delete in between would be undone
+        throw new UnsupportedOperationException(VERSIONED_UPDATE_UNSUPPORTED + getClass().getName());
     }
 
     /**

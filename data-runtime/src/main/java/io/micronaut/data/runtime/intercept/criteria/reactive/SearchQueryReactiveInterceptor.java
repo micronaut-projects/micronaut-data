@@ -27,12 +27,14 @@ import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.search.SearchQuery;
 import io.micronaut.data.model.search.SearchResults;
 import io.micronaut.data.operations.RepositoryOperations;
+import io.micronaut.core.type.Argument;
 import io.micronaut.data.operations.reactive.ReactiveCriteriaRepositoryOperations;
 import io.micronaut.data.runtime.intercept.criteria.AbstractPreparedQueryCriteriaRepositoryOperations;
 import io.micronaut.data.runtime.intercept.criteria.SearchQuerySupport;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The reactive implementation of {@code search(SearchQuery)}: the same criteria queries as the blocking
@@ -59,7 +61,13 @@ public class SearchQueryReactiveInterceptor extends AbstractReactiveSpecificatio
     public Object intercept(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         // deferred, so an invalid query is an error signal rather than a throw from the repository call
         if (SearchQuerySupport.isCountOperation(context)) {
-            Mono<Long> count = Mono.defer(() -> countHits(methodKey, context));
+            Mono<?> count = Mono.defer(() -> countHits(methodKey, context));
+            // the count is a Long: emit it as the declared element type, such as the Integer of Mono<Integer>
+            Optional<Argument<?>> element = context.getReturnType().getFirstTypeVariable();
+            if (element.isPresent() && !element.get().getType().isAssignableFrom(Long.class)) {
+                Argument<?> type = element.get();
+                count = count.map(number -> conversionService.convertRequired(number, type));
+            }
             return Publishers.convertPublisher(conversionService, count, context.getReturnType().getType());
         }
         Mono<SearchResults<Object>> results = Mono.defer(() -> search(methodKey, context, getPageable(context)));

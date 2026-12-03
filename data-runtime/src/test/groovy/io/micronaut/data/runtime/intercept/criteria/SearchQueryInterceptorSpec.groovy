@@ -30,6 +30,7 @@ import io.micronaut.data.operations.CriteriaRepositoryOperations
 import io.micronaut.data.operations.RepositoryOperations
 import io.micronaut.data.operations.async.AsyncCapableRepository
 import io.micronaut.data.operations.async.AsyncRepositoryOperations
+import io.micronaut.core.type.Argument
 import io.micronaut.data.operations.reactive.ReactiveCapableRepository
 import io.micronaut.data.operations.reactive.ReactiveRepositoryOperations
 import io.micronaut.data.runtime.criteria.RuntimeCriteriaBuilder
@@ -451,6 +452,36 @@ class SearchQueryInterceptorSpec extends Specification {
 
         where:
         variant << Variant.values()
+    }
+
+    void "a reactive countHits(SearchQuery) declared as Mono<Integer> emits an Integer"() {
+        given:
+        onExecute = { String query -> 7L }
+        def metadata = new MutableAnnotationMetadata()
+        metadata.addDeclaredAnnotation(RepositoryConfiguration.name, [queryBuilder: new AnnotationClassValue<>(SqlQueryBuilder)])
+        metadata.addDeclaredAnnotation(Repository.name, [dialect: "POSTGRES"])
+        metadata.addDeclaredAnnotation(DataMethod.NAME, [(DataMethod.META_MEMBER_ROOT_ENTITY)   : new AnnotationClassValue<>(SearchVectorArticle),
+                                                         (DataMethod.META_MEMBER_OPERATION_TYPE): DataMethod.OperationType.COUNT])
+        Map<String, Object> attributes = [:]
+        MethodInvocationContext<Object, Object> context = [
+                getAnnotationMetadata: { -> metadata },
+                getParameterValues   : { -> [SearchQuery.builder("coffee").fields("title").build()] as Object[] },
+                getParameters        : { -> [:] },
+                getExecutableMethod  : { -> Stub(ExecutableMethod) },
+                getName              : { -> "countHits" },
+                getReturnType        : { -> Stub(ReturnType) {
+                    getType() >> Mono
+                    getFirstTypeVariable() >> Optional.of(Argument.of(Integer))
+                } },
+                getAttributes        : { -> new MutableConvertibleValuesMap<Object>(attributes) },
+                setAttribute         : { CharSequence name, Object value -> attributes[name.toString()] = value; null },
+        ] as MethodInvocationContext
+
+        when:
+        Integer count = ((Mono<Integer>) new SearchQueryReactiveInterceptor(operations).intercept(new RepositoryMethodKey(this, Stub(ExecutableMethod)), context)).block()
+
+        then:
+        count == 7
     }
 
     void "a #variant countHits(SearchQuery) for a hybrid query returns totalHits"() {

@@ -861,27 +861,29 @@ abstract class AbstractTextSearchSpec extends Specification {
         thrown(IllegalArgumentException)
 
         when:
-        if (capabilities().contains(SearchCapability.HIGHLIGHT)) {
-            bookSearchRepository.search(SearchQuery.builder("programming").highlight("nonexistent").build())
-        } else {
-            throw new IllegalArgumentException("highlight skipped")
-        }
-
-        then:
-        thrown(IllegalArgumentException)
-
-        when:
         bookSearchRepository.search(SearchQuery.builder("programming").boost("nonexistent", 2d).build())
 
         then:
         thrown(IllegalArgumentException)
+    }
+
+    void "search rejects highlighting a field that does not exist"() {
+        given:
+        assumeTrue(capabilities().contains(SearchCapability.HIGHLIGHT), "the store does not highlight")
 
         when:
-        if (nativeProgrammingWithoutKotlinQuery() == null) {
-            bookSearchRepository.search(SearchQuery.builder("programming").syntax(SearchSyntax.NATIVE).build())
-        } else {
-            throw new UnsupportedOperationException("native supported")
-        }
+        bookSearchRepository.search(SearchQuery.builder("programming").highlight("nonexistent").build())
+
+        then:
+        thrown(IllegalArgumentException)
+    }
+
+    void "search rejects the native syntax on a store without one"() {
+        given:
+        assumeTrue(nativeProgrammingWithoutKotlinQuery() == null, "the store supports the native syntax")
+
+        when:
+        bookSearchRepository.search(SearchQuery.builder("programming").syntax(SearchSyntax.NATIVE).build())
 
         then:
         thrown(UnsupportedOperationException)

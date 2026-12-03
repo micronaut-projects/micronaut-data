@@ -111,9 +111,9 @@ ${methods}
 """)
         def distance = '{$subtract:[2,{$multiply:[2,{$meta:\'vectorSearchScore\'}]}]}'
 
-        expect:
+        expect: "an unpaged query over-fetches candidates for the distance filter and keeps the 100 nearest"
         TestUtils.getQuery(repository.getRequiredMethod("searchByEmbeddingNear", io.micronaut.data.model.vector.Vector, io.micronaut.data.model.vector.search.Score)).startsWith(
-                '[{$vectorSearch:{index:\'vector\',path:\'embedding\',queryVector:{$mn_qp:0},numCandidates:10000,limit:1000}},{$addFields:{mn_score:' + distance + '}},{$match:{mn_score:{$lte:{$mn_qp:1}}}},')
+                '[{$vectorSearch:{index:\'vector\',path:\'embedding\',queryVector:{$mn_qp:0},numCandidates:10000,limit:1000}},{$addFields:{mn_score:' + distance + '}},{$match:{mn_score:{$lte:{$mn_qp:1}}}},{$limit:100}')
         def top5 = TestUtils.getQuery(repository.getRequiredMethod("findTop5ByEmbeddingNear", io.micronaut.data.model.vector.Vector, Double))
         top5.startsWith(
                 '[{$vectorSearch:{index:\'vector\',path:\'embedding\',queryVector:{$mn_qp:0},numCandidates:1000,limit:100}},{$addFields:{mn_score:' + distance + '}},{$match:{mn_score:{$lte:{$mn_qp:1}}}},')

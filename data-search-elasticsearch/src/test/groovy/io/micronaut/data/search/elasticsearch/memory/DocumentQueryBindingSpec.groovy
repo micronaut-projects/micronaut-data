@@ -36,6 +36,9 @@ class DocumentQueryBindingSpec extends Specification {
     @Inject
     StrictNoteRepository strictNotes
 
+    @Inject
+    LabelledRepository labelled
+
     void setup() {
         transport.clear()
     }
@@ -78,6 +81,41 @@ class DocumentQueryBindingSpec extends Specification {
         expect:
         counters.findValueByValueGreaterThan(1) == [5]
         transport.lastBody().startsWith('{"query":{"range":{"value":{"gt":1}}}')
+    }
+
+    void "selecting one array-valued property returns the whole array of each hit"() {
+        given:
+        transport.indexes.computeIfAbsent("test_labelled", { [:] })["l1"] = [id: "l1", name: "first", labels: ["a", "b", "c"]]
+
+        when:
+        def labels = labelled.findLabelsByName("first")
+
+        then:
+        labels.size() == 1
+        labels[0] == ["a", "b", "c"] as String[]
+    }
+
+    void "a stored number the property cannot hold is a mapping error, not a wrapped value"() {
+        given:
+        transport.indexes.computeIfAbsent("test_counters", { [:] })["8"] = [id: 8L, value: stored]
+
+        when:
+        counters.findByValueGreaterThan(1)
+
+        then:
+        def e = thrown(io.micronaut.data.exceptions.DataAccessException)
+        e.message.contains("Cannot read the value " + stored + " of property value as java.lang.Integer")
+
+        where:
+        stored << [3_000_000_000L, 5.5d]
+    }
+
+    void "a whole stored number of another width is read as the property type"() {
+        given:
+        transport.indexes.computeIfAbsent("test_counters", { [:] })["9"] = [id: 9L, value: 5.0d]
+
+        expect:
+        counters.findByValueGreaterThan(1)*.value() == [5]
     }
 
     void "a DTO projection is read from the source alone, without reading the entity"() {
