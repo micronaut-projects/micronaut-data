@@ -1249,6 +1249,12 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         return jsonColumn.toUpperCase(Locale.ROOT);
     }
 
+    @Override
+    public boolean supportsSearchCapability(PersistentEntity entity, SearchCapability capability) {
+        TextSearchDialect textSearchDialect = TextSearchDialect.forDialect(dialect);
+        return textSearchDialect != null && textSearchDialect.capabilities().contains(capability);
+    }
+
     /**
      * The statements creating the full-text search indexes of a {@link Searchable} entity, for a runtime
      * {@code create} after the schema exists.
@@ -1257,12 +1263,6 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
      * @return The statements, empty when the entity is not searchable or the dialect needs no index
      * @since 5.3.0
      */
-    @Override
-    public boolean supportsSearchCapability(PersistentEntity entity, SearchCapability capability) {
-        TextSearchDialect textSearchDialect = TextSearchDialect.forDialect(dialect);
-        return textSearchDialect != null && textSearchDialect.capabilities().contains(capability);
-    }
-
     @Experimental
     public List<String> buildCreateSearchIndexStatements(PersistentEntity entity) {
         List<String> statements = new ArrayList<>();
