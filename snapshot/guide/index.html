@@ -24,7 +24,7 @@
         }
     </script>
     <style type="text/css">
-        .lang-java { display: block }; .lang-python { display: block }; .lang-kotlin { display: block }; .lang-groovy { display: block }; .lang-scala { display: block }; 
+        
     </style>
 </head>
 
@@ -16842,18 +16842,18 @@ class TeacherSubView {
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-sql hljs" data-lang="sql">CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW STUDENT_VIEW AS
+<pre class="highlightjs highlight"><code class="language-sql hljs" data-lang="sql">CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW "STUDENT_VIEW" AS
     SELECT JSON {
-        '_id' : S.ID, <i class="conum" data-value="1"></i><b>(1)</b>
-        'name' : S.NAME, <i class="conum" data-value="2"></i><b>(2)</b>
+        '_id' : S."ID", <i class="conum" data-value="1"></i><b>(1)</b>
+        'name' : S."NAME", <i class="conum" data-value="2"></i><b>(2)</b>
         'schedule' : [SELECT JSON { <i class="conum" data-value="3"></i><b>(3)</b>
-            'id' : SC.ID
+            'id' : SC."ID"
         }
-        FROM TBL_STUDENT_CLASSES SC
+        FROM "TBL_STUDENT_CLASSES" SC
         WITH UPDATE INSERT DELETE <i class="conum" data-value="4"></i><b>(4)</b>
         WHERE S."ID" = SC."STUDENT_ID" <i class="conum" data-value="5"></i><b>(5)</b>
         ]}
-    FROM TBL_STUDENT S
+    FROM "TBL_STUDENT" S
     WITH UPDATE INSERT DELETE <i class="conum" data-value="6"></i><b>(6)</b></code></pre>
 </div>
 </div>
@@ -17238,6 +17238,12 @@ Using <code>@Version</code> is not supported in Json Duality View mapped classes
 <ul>
 <li>
 <p>Schema generation creates a duality view with <code>CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW</code> after the tables it reads. Classes annotated with <code>@JsonSubView</code> are part of their parent view and get no DDL of their own. For production databases, create the views with a migration tool.</p>
+</li>
+<li>
+<p>When a view and the tables it reads are in different schemas, the schemas need to exist and the owner of the view needs privileges on those tables. Schema generation grants no privileges, and it creates a schema only when an entity declares it, not when only a view or a join table does.</p>
+</li>
+<li>
+<p>A join table that is also mapped as an entity with its own key can&#8217;t be read through the association that names it in <a href="../api/io/micronaut/data/annotation/sql/JoinTable.html">@JoinTable</a>. For example, when <code>TBL_STUDENT_CLASSES</code> is the join table of <code>Student.classes</code> and also the table of a <code>StudentClass</code> entity with an <code>ID</code> column, a sub view of <code>Class</code> in the <code>classes</code> array reads the join table without its <code>ID</code>, and creating the view fails with <code>ORA-40607</code>. Map the join table entity as the sub view instead, as <code>StudentScheduleSubView</code> does with <code>StudentClass</code>, and nest <code>Class</code> in it.</p>
 </li>
 </ul>
 </div>
