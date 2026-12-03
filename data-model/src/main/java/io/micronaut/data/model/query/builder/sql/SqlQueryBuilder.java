@@ -1265,6 +1265,20 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
      */
     @Experimental
     public List<String> buildCreateSearchIndexStatements(PersistentEntity entity) {
+        return buildCreateSearchIndexStatements(entity, List.of());
+    }
+
+    /**
+     * The statements creating the full-text search indexes of a {@link Searchable} entity, with the column
+     * definitions of the given providers, such as the type of a vector column.
+     *
+     * @param entity The entity
+     * @param definitionProviders The column definition providers
+     * @return The statements, empty when the entity is not searchable or the dialect needs no index
+     * @since 5.3.0
+     */
+    @Experimental
+    public List<String> buildCreateSearchIndexStatements(PersistentEntity entity, List<DefinitionProvider> definitionProviders) {
         List<String> statements = new ArrayList<>();
         if (isSearchableJsonEntity(entity)) {
             addJsonEntityCreateStatements(new ArrayList<>(), statements, entity);
@@ -1272,7 +1286,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         }
         boolean escape = shouldEscape(entity);
         String schema = SqlQueryBuilderUtils.getSchemaName(entity);
-        for (SqlTableMapping table : SqlSchemaUtils.getSqlTableMappings(List.of(), entity, dialect)) {
+        for (SqlTableMapping table : SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, dialect)) {
             createSearchIndexStatement(entity, table, schema, escape, statements);
         }
         return statements;

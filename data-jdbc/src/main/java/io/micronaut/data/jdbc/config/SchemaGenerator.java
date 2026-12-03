@@ -336,7 +336,7 @@ public class SchemaGenerator {
             if (!entity.getAnnotationMetadata().hasAnnotation(Searchable.class)) {
                 continue;
             }
-            for (String statement : builder.buildCreateSearchIndexStatements(entity)) {
+            for (String statement : builder.buildCreateSearchIndexStatements(entity, definitionProviders)) {
                 searchStatements.add(resolveSql(propertyPlaceholderResolver, statement));
             }
         }
