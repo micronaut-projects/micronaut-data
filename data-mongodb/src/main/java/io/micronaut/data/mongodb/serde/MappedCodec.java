@@ -71,6 +71,10 @@ class MappedCodec<T> implements Codec<T> {
     @Nullable
     private final String identitySerializedName;
     private final boolean stringIdAsObjectId;
+    // Created on first encode, not while the registry is still building codecs
+    @SuppressWarnings("java:S3077") // the codec is stateless
+    @Nullable
+    private volatile BsonDocumentCodec documentCodec;
 
     /**
      * Default constructor.
@@ -132,7 +136,12 @@ class MappedCodec<T> implements Codec<T> {
                 BsonDocument document = new BsonDocument();
                 serializer.serialize(new BsonWriterEncoder(documentWriter(new BsonDocumentWriter(document)), LimitingStream.DEFAULT_LIMITS), this.encoderContext, argument, value);
                 removeNullManyAssociations(document);
-                new BsonDocumentCodec(codecRegistry).encode(writer, document, encoderContext);
+                BsonDocumentCodec codec = documentCodec;
+                if (codec == null) {
+                    codec = new BsonDocumentCodec(codecRegistry);
+                    documentCodec = codec;
+                }
+                codec.encode(writer, document, encoderContext);
             }
         } catch (IOException e) {
             throw new DataAccessException("Cannot serialize: " + value, e);
