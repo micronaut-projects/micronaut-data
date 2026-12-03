@@ -41,8 +41,9 @@ import io.micronaut.data.annotation.Join;
 import io.micronaut.data.annotation.Relation;
 import io.micronaut.data.annotation.JsonView;
 import io.micronaut.data.annotation.JsonSubView;
+import io.micronaut.data.annotation.JsonViewField;
+import io.micronaut.data.annotation.JsonViewGenerated;
 import io.micronaut.data.annotation.MappedProperty;
-import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.Srid;
 import io.micronaut.data.annotation.sql.JoinColumn;
@@ -69,6 +70,7 @@ import io.micronaut.data.model.runtime.convert.SqlIndexDefinitionProvider;
 import io.micronaut.data.model.schema.sql.SqlColumnMapping;
 import io.micronaut.data.model.schema.sql.SqlIndexMapping;
 import io.micronaut.data.model.schema.sql.SqlSequenceMapping;
+import io.micronaut.data.model.schema.sql.SqlTableDistribution;
 import io.micronaut.data.model.schema.sql.SqlTableMapping;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
@@ -81,6 +83,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.Iterator;
 import java.util.List;
@@ -567,7 +570,11 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             }
         }
 
-        for (SqlTableMapping table : sqlTableMappingByTableName.values()) {
+        // A child table of a sharded table family needs its root table to exist
+        List<SqlTableMapping> orderedTables = sqlTableMappingByTableName.values().stream()
+            .sorted(Comparator.comparing(table -> table.distribution() != null && table.distribution().parent() != null))
+            .toList();
+        for (SqlTableMapping table : orderedTables) {
             Boolean shouldEscapeDialect = shouldEscapeDialect(dialect);
             boolean escape = Objects.requireNonNullElseGet(shouldEscapeDialect, table::escape);
             addTableCreateStatements(createStatements, table, table.schema(), escape);
@@ -610,17 +617,13 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             return;
         }
         PersistentEntity entity = entityOptional.get();
-        String viewName = viewEntity.getPersistedName();
-        if (viewEntity.getAnnotationMetadata().hasAnnotation(MappedEntity.class)) {
-            String schema = viewEntity.getAnnotationMetadata().stringValue(MappedEntity.class, "schema").get();
-            viewName = schema + "." + viewName;
-        }
+        // Named like the queries and the DROP statement name the view: with its schema, and quoted unless escaping is off
         StringBuilder sb = new StringBuilder("CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW ")
-            .append(viewName)
+            .append(getTableName(viewEntity))
             .append(AS_CLAUSE)
             .append(SELECT_JSON_CLAUSE)
             .append(OPEN_CURLY_BRACKET);
-        createJsonViewQuery(sb, viewEntity, entity, true);
+        createJsonViewQuery(sb, viewEntity, entity, true, true);
         createStatements.add(sb.toString());
     }
 
@@ -629,105 +632,238 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         return annotationMetadata.hasAnnotation(JsonAnyGetter.class) || annotationMetadata.hasAnnotation(JsonAnySetter.class);
     }
 
-    private void createJsonViewQuery(StringBuilder sb, PersistentEntity viewEntity, PersistentEntity entity, boolean isTopLevel) {
+    // deleteAllowed is false where the table can't take the DELETE annotation even when the view declares it
+    private void createJsonViewQuery(StringBuilder sb, PersistentEntity viewEntity, PersistentEntity entity, boolean isTopLevel, boolean deleteAllowed) {
         String alias = entity.getAliasName();
-
-        List<PersistentProperty> identities = viewEntity.getIdentityProperties();
-        Iterator<PersistentProperty> it = identities.iterator();
 
         List<PersistentProperty> allColumns = (List<PersistentProperty>) viewEntity.getPersistentProperties();
         List<PersistentProperty> columns = allColumns.stream().filter(column -> column.getDataType() != DataType.OBJECT || isFlexColumn(column)).toList();
 
-        while (it.hasNext()) {
-            PersistentProperty identity = it.next();
-            String viewPropertyName = identity.getAnnotationMetadata().stringValue(SERDE_CONFIG_ANNOTATION, "property")
-                .orElse(identity.getAnnotationMetadata().stringValue(JSON_PROPERTY_ANNOTATION)
-                    .orElse(identity.getName()));
-            String entityPersistedPropertyName = "";
-            if (identity.getAnnotationMetadata().hasAnnotation(MappedProperty.class)) {
-                entityPersistedPropertyName = identity.getPersistedName();
-            } else if (identity.getAnnotationMetadata().hasAnnotation(EmbeddedId.class)) {
-                processEmbeddedIdPropertyForJsonView(sb, entity, identity, alias, it, columns, isTopLevel);
-                continue;
-            } else {
-                PersistentProperty property = entity.getPropertyByName(viewPropertyName);
-                if (property != null) {
-                    entityPersistedPropertyName = property.getPersistedName();
-                }
-            }
-            sb.append("'")
-                .append(viewPropertyName)
-                .append("': ")
-                .append(alias)
-                .append(DOT)
-                .append(entityPersistedPropertyName);
-            if (it.hasNext() || !columns.isEmpty()) {
-                sb.append(COMMA)
-                    .append(SPACE);
-            }
-        }
+        appendJsonViewIdentities(sb, viewEntity, entity, alias, columns, isTopLevel);
 
-        it = columns.iterator();
+        Iterator<PersistentProperty> it = columns.iterator();
         while (it.hasNext()) {
-            createJsonViewColumnQuery(sb, it.next(), entity, alias);
+            createJsonViewColumnQuery(sb, it.next(), entity, alias, List.of());
             if (it.hasNext()) {
                 sb.append(COMMA)
                     .append(SPACE);
             }
         }
+        Class<? extends Annotation> viewAnnotation = viewEntity.getAnnotationMetadata().hasAnnotation(JsonView.class) ? JsonView.class : JsonSubView.class;
+        appendJsonViewHiddenFields(sb, viewEntity, viewAnnotation, entity, alias);
         sb.append(CLOSE_CURLY_BRACKET)
             .append(FROM_CLAUSE)
-            .append(entity.getPersistedName())
+            .append(getTableName(entity))
             .append(SPACE)
-            .append(alias)
-            .append(WITH_CLAUSE);
-        JsonView.Operation[] supportedOperations = getViewSupportedOperations(viewEntity);
-        for (JsonView.Operation operation: supportedOperations) {
-            sb.append(operation).append(SPACE);
+            .append(alias);
+        appendJsonViewTableAnnotations(sb, viewEntity, viewAnnotation, deleteAllowed);
+        if (isTopLevel) {
+            viewEntity.getAnnotationMetadata().stringValue(JsonView.class, "where").ifPresent(where ->
+                sb.append(WHERE_CLAUSE)
+                    .append(where.replaceAll(ALIAS_REPLACE_QUOTED, alias + DOT))
+                    .append(" WITH CHECK OPTION")
+            );
         }
     }
 
-    private void createJsonViewColumnQuery(StringBuilder sb, PersistentProperty column, PersistentEntity entity, String alias) {
+    // Appends the id fields of a view or sub view, each followed by a comma when more fields come after it
+    private void appendJsonViewIdentities(StringBuilder sb,
+                                          PersistentEntity viewEntity,
+                                          PersistentEntity entity,
+                                          String alias,
+                                          List<PersistentProperty> columns,
+                                          boolean isTopLevel) {
+        Iterator<PersistentProperty> it = viewEntity.getIdentityProperties().iterator();
+        while (it.hasNext()) {
+            PersistentProperty identity = it.next();
+            String viewPropertyName = identity.getAnnotationMetadata().stringValue(SERDE_CONFIG_ANNOTATION, "property")
+                .orElse(identity.getAnnotationMetadata().stringValue(JSON_PROPERTY_ANNOTATION)
+                    .orElse(identity.getName()));
+            if (!identity.getAnnotationMetadata().hasAnnotation(MappedProperty.class)
+                && identity.getAnnotationMetadata().hasAnnotation(EmbeddedId.class)) {
+                processEmbeddedIdPropertyForJsonView(sb, entity, identity, alias, it, columns, isTopLevel);
+                continue;
+            }
+            String column = Objects.requireNonNullElse(jsonViewColumnName(identity, viewPropertyName, entity, List.of()), "");
+            sb.append("'")
+                .append(viewPropertyName)
+                .append("': ")
+                .append(jsonViewColumn(alias, column, entity));
+            if (it.hasNext() || !columns.isEmpty()) {
+                sb.append(COMMA)
+                    .append(SPACE);
+            }
+        }
+    }
+
+    // Appends the hidden fields of a view or sub view, each preceded by a comma
+    private void appendJsonViewHiddenFields(StringBuilder sb,
+                                            PersistentEntity viewEntity,
+                                            Class<? extends Annotation> viewAnnotation,
+                                            PersistentEntity entity,
+                                            String alias) {
+        for (String hiddenPropertyName : viewEntity.getAnnotationMetadata().stringValues(viewAnnotation, "hidden")) {
+            PersistentProperty hiddenProperty = entity.getPropertyByName(hiddenPropertyName);
+            if (hiddenProperty == null) {
+                throw new IllegalStateException("Hidden field [" + hiddenPropertyName + "] of JSON view " + viewEntity.getName() + " is not a property of entity " + entity.getName());
+            }
+            sb.append(COMMA)
+                .append(SPACE)
+                .append("'")
+                .append(hiddenPropertyName)
+                .append("': ")
+                .append(jsonViewColumn(alias, hiddenProperty.getPersistedName(), entity))
+                .append(" HIDDEN");
+        }
+    }
+
+    // Appends the WITH clause of a table in a view: the declared operations and NOCHECK
+    // deleteAllowed is false where the table can't take the DELETE annotation even when the view declares it
+    private void appendJsonViewTableAnnotations(StringBuilder sb,
+                                                PersistentEntity viewEntity,
+                                                Class<? extends Annotation> viewAnnotation,
+                                                boolean deleteAllowed) {
+        StringBuilder tableAnnotations = new StringBuilder();
+        for (JsonView.Operation operation: getViewSupportedOperations(viewEntity)) {
+            if (operation != JsonView.Operation.DELETE || deleteAllowed) {
+                tableAnnotations.append(operation).append(SPACE);
+            }
+        }
+        if (!viewEntity.getAnnotationMetadata().booleanValue(viewAnnotation, "etagCheck").orElse(true)) {
+            tableAnnotations.append("NOCHECK ");
+        }
+        // Oracle rejects a WITH that has no annotation after it
+        if (!tableAnnotations.isEmpty()) {
+            sb.append(WITH_CLAUSE).append(tableAnnotations);
+        }
+    }
+
+    // A column of the entity's table as the view reads it: after the alias of the table, and quoted like schema
+    // generation quotes it, so that names such as reserved words work
+    private String jsonViewColumn(String alias, String column, PersistentEntity entity) {
+        return alias + DOT + (shouldEscape(entity) ? quote(column) : column);
+    }
+
+    // The column a property of a view or sub view reads: the one its @MappedProperty names, otherwise the column of the
+    // entity property at the same path, named like schema generation names it, by the entity's naming strategy and with
+    // the prefix of the embedded objects on the path. The processor adds @MappedProperty without a name to most
+    // properties, so only a name given to it counts.
+    // embeddedPath has the names of the embedded properties that contain the property, from the entity down
+    private @Nullable String jsonViewColumnName(PersistentProperty viewProperty,
+                                                String jsonPropertyName,
+                                                PersistentEntity entity,
+                                                List<String> embeddedPath) {
+        AnnotationMetadata annotationMetadata = viewProperty.getAnnotationMetadata();
+        if (annotationMetadata.stringValue(MappedProperty.class).filter(StringUtils::isNotEmpty).isPresent()) {
+            return viewProperty.getPersistedName();
+        }
+        PersistentPropertyPath entityPath = entityPropertyPath(entity, embeddedPath, viewProperty.getName());
+        if (entityPath == null) {
+            entityPath = entityPropertyPath(entity, embeddedPath, jsonPropertyName);
+        }
+        if (entityPath != null) {
+            return getMappedName(entity.getNamingStrategy(), entityPath);
+        }
+        return annotationMetadata.hasAnnotation(MappedProperty.class) ? viewProperty.getPersistedName() : null;
+    }
+
+    // The entity property at the same path as the view property. A view can group properties into embedded objects that
+    // the entity doesn't have: those levels are not on the entity's path, the levels the entity has are.
+    private static @Nullable PersistentPropertyPath entityPropertyPath(PersistentEntity entity, List<String> embeddedPath, String propertyName) {
+        List<String> path = new ArrayList<>(embeddedPath.size() + 1);
+        PersistentEntity owner = entity;
+        for (String embeddedName : embeddedPath) {
+            if (owner.getPropertyByName(embeddedName) instanceof Association association && association.isEmbedded()) {
+                path.add(embeddedName);
+                owner = association.getAssociatedEntity();
+            }
+        }
+        path.add(propertyName);
+        return entity.getPropertyPath(path.toArray(new String[0]));
+    }
+
+    private void createJsonViewColumnQuery(StringBuilder sb,
+                                           PersistentProperty column,
+                                           PersistentEntity entity,
+                                           String alias,
+                                           List<String> embeddedPath) {
         AnnotationMetadata annotationMetadata = column.getAnnotationMetadata();
         String columnPropertyName = annotationMetadata.stringValue(SERDE_CONFIG_ANNOTATION, "property")
             .orElse(annotationMetadata.stringValue(JSON_PROPERTY_ANNOTATION)
                 .orElse(column.getName()));
         if (column instanceof Association association) {
-            processAssociation(sb, association, entity, columnPropertyName);
+            processAssociation(sb, association, entity, columnPropertyName, embeddedPath);
+        } else if (annotationMetadata.hasAnnotation(JsonViewGenerated.class)) {
+            createJsonViewGeneratedColumnQuery(sb, column, columnPropertyName, alias);
         } else if (column.getDataType() != DataType.OBJECT) {
-            String entityPersistedPropertyName;
-            if (annotationMetadata.hasAnnotation(MappedProperty.class)) {
-                entityPersistedPropertyName = column.getPersistedName();
-            } else {
-                PersistentProperty property = entity.getPropertyByName(columnPropertyName);
-                if (property == null) {
-                    return;
-                }
-                entityPersistedPropertyName = property.getPersistedName();
+            String entityColumn = jsonViewColumnName(column, columnPropertyName, entity, embeddedPath);
+            if (entityColumn == null) {
+                return;
             }
             sb.append("'")
                 .append(columnPropertyName)
                 .append("': ")
-                .append(alias)
-                .append(DOT)
-                .append(entityPersistedPropertyName);
+                .append(jsonViewColumn(alias, entityColumn, entity));
+            appendJsonViewFieldAnnotations(sb, annotationMetadata);
         } else {
             if (isFlexColumn(column)) {
-                sb.append(alias)
-                    .append(DOT)
-                    .append(column.getPersistedName())
+                String entityColumn = Objects.requireNonNullElse(
+                    jsonViewColumnName(column, columnPropertyName, entity, embeddedPath), column.getPersistedName());
+                sb.append(jsonViewColumn(alias, entityColumn, entity))
                     .append(AS_CLAUSE)
                     .append(FLEX_COLUMN);
             }
         }
     }
 
-    private String createJsonEmbeddedProperties(PersistentEntity entity, Association association) {
+    /**
+     * Appends the {@code WITH NOUPDATE} and {@code NOCHECK} annotations of a {@link JsonViewField}.
+     */
+    private static void appendJsonViewFieldAnnotations(StringBuilder sb, AnnotationMetadata annotationMetadata) {
+        boolean updatable = annotationMetadata.booleanValue(JsonViewField.class, "updatable").orElse(true);
+        boolean etagCheck = annotationMetadata.booleanValue(JsonViewField.class, "etagCheck").orElse(true);
+        if (updatable && etagCheck) {
+            return;
+        }
+        sb.append(WITH_CLAUSE.stripTrailing());
+        if (!updatable) {
+            sb.append(" NOUPDATE");
+        }
+        if (!etagCheck) {
+            sb.append(" NOCHECK");
+        }
+    }
+
+    private void createJsonViewGeneratedColumnQuery(StringBuilder sb, PersistentProperty column, String columnPropertyName, String alias) {
+        AnnotationMetadata annotationMetadata = column.getAnnotationMetadata();
+        String path = annotationMetadata.stringValue(JsonViewGenerated.class, "path").orElse(null);
+        String sql = annotationMetadata.stringValue(JsonViewGenerated.class, "sql").orElse(null);
+        if ((path == null) == (sql == null)) {
+            throw new IllegalStateException("Generated field [" + column.getName() + "] of JSON view " + column.getOwner().getName() + " must specify exactly one of path or sql");
+        }
+        sb.append("'")
+            .append(columnPropertyName)
+            .append("': GENERATED USING ");
+        if (path != null) {
+            sb.append("PATH '")
+                .append(path.replace("'", "''"))
+                .append("'");
+        } else {
+            sb.append(OPEN_BRACKET)
+                .append(sql.replaceAll(ALIAS_REPLACE_QUOTED, alias + DOT))
+                .append(CLOSE_BRACKET);
+        }
+    }
+
+    // embeddedPath has the names of the embedded properties that contain this one, which the columns of its properties are named after
+    private String createJsonEmbeddedProperties(PersistentEntity entity, Association association, List<String> embeddedPath) {
         PersistentEntity embedded = association.getAssociatedEntity();
+        List<String> propertiesPath = new ArrayList<>(embeddedPath);
+        propertiesPath.add(association.getName());
         StringBuilder sb = new StringBuilder();
         Iterator<PersistentProperty> properties = ((Collection<PersistentProperty>) embedded.getPersistentProperties()).iterator();
         while (properties.hasNext()) {
-            createJsonViewColumnQuery(sb, properties.next(), entity, entity.getAliasName());
+            createJsonViewColumnQuery(sb, properties.next(), entity, entity.getAliasName(), propertiesPath);
             if (properties.hasNext()) {
                 sb.append(COMMA).append(SPACE);
             }
@@ -743,7 +879,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         }
         PersistentEntity associatedEntity = associatedEntityOptional.get();
         StringBuilder sb = new StringBuilder(SELECT_JSON_CLAUSE).append(OPEN_CURLY_BRACKET);
-        createJsonViewQuery(sb, associatedViewEntity, associatedEntity, false);
+        createJsonViewQuery(sb, associatedViewEntity, associatedEntity, false, true);
 
         PersistentEntity associationOwner = association.getOwner();
         PersistentEntity associationOwnerEntity = null;
@@ -783,9 +919,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             sb.append("'")
                 .append(propertyName)
                 .append("': ")
-                .append(alias)
-                .append(DOT)
-                .append(propertyPersistedName);
+                .append(jsonViewColumn(alias, propertyPersistedName, entity));
             if (i != fields.length - 1) {
                 sb.append(COMMA)
                     .append(SPACE);
@@ -800,7 +934,11 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         }
     }
 
-    private void processAssociation(StringBuilder sb, Association association, PersistentEntity entity, String columnPropertyName) {
+    private void processAssociation(StringBuilder sb,
+                                    Association association,
+                                    PersistentEntity entity,
+                                    String columnPropertyName,
+                                    List<String> embeddedPath) {
         Relation.Kind kind = association.getKind();
         Optional<PersistentEntity> associatedEntityOptional = getJsonSubViewEntity(association.getAssociatedEntity());
         if (kind != Kind.EMBEDDED && associatedEntityOptional.isEmpty()) {
@@ -824,7 +962,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             }
             case EMBEDDED -> {
                 if (association.getAnnotationMetadata().hasAnnotation(JsonUnwrapped.class)) {
-                    sb.append(createJsonEmbeddedProperties(entity, association));
+                    sb.append(createJsonEmbeddedProperties(entity, association, embeddedPath));
                 } else {
                     sb.append("'")
                         .append(columnPropertyName)
@@ -832,44 +970,18 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                         .append(OPEN_BRACKET)
                         .append("JSON ")
                         .append(OPEN_CURLY_BRACKET)
-                        .append(createJsonEmbeddedProperties(entity, association))
+                        .append(createJsonEmbeddedProperties(entity, association, embeddedPath))
                         .append(CLOSE_CURLY_BRACKET)
                         .append(CLOSE_BRACKET);
                 }
             }
             case ONE_TO_MANY, MANY_TO_MANY -> {
                 PersistentEntity associatedEntity = associatedEntityOptional.get();
-                if (SqlQueryBuilderUtils.isForeignKeyWithJoinTable(association) && hasEmbeddedId(associatedEntity)) {
-                    sb.append(SPACE)
-                        .append("UNNEST ")
-                        .append(OPEN_BRACKET)
-                        .append(SELECT_JSON_CLAUSE)
-                        .append(OPEN_CURLY_BRACKET);
-                    sb.append("'")
-                        .append(columnPropertyName)
-                        .append("': [")
-                        .append(createJsonSubViewQuery(association))
-                        .append("]");
-                    sb.append(CLOSE_CURLY_BRACKET);
-
-                    Association joinAssociation = (Association) entity.getPropertyByName(association.getName());
-                    if (joinAssociation == null) {
-                        throw new IllegalStateException("Join association missing");
-                    }
-
-                    String joinTableName = joinAssociation.getAnnotationMetadata()
-                        .stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, "name")
-                        .orElseGet(() -> getMappedName(entity.getNamingStrategy(), joinAssociation));
-
-                    sb.append(FROM_CLAUSE)
-                        .append(joinTableName)
-                        .append(SPACE)
-                        .append("WITH UPDATE INSERT DELETE");
-
-                    PersistentAssociationPath joinAssociationPath = createAssociationPath(entity, association);
-                    QueryState queryState = createQueryState(association.getAssociatedEntity());
-                    buildJoin(JoinType.LEFT.name(), sb, queryState, joinAssociationPath, entity, joinAssociation.getAssociatedEntity().getAliasName(), entity.getAliasName());
-                    sb.append(CLOSE_BRACKET);
+                Association entityAssociation = createAssociationPath(entity, association).getAssociation();
+                // A sub view can also map the join table itself as an entity, then the join table is the array
+                if (readsJoinTable(entityAssociation)
+                    && entityAssociation.getAssociatedEntity().getName().equals(associatedEntity.getName())) {
+                    appendJoinTableArray(sb, association, entityAssociation, entity, associatedEntity, columnPropertyName);
                 } else {
                     sb.append("'")
                         .append(columnPropertyName)
@@ -884,8 +996,84 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         }
     }
 
-    private boolean hasEmbeddedId(PersistentEntity entity) {
-        return entity.getIdentity().getAnnotationMetadata().hasAnnotation(EmbeddedId.class);
+    // Whether the association goes through a join table: it owns one, or it is the mappedBy side of a many-to-many
+    // whose other side owns one
+    private static boolean readsJoinTable(Association association) {
+        if (SqlQueryBuilderUtils.isForeignKeyWithJoinTable(association)) {
+            return true;
+        }
+        return association.getKind() == Relation.Kind.MANY_TO_MANY
+            && association.getInverseSide().map(SqlQueryBuilderUtils::isForeignKeyWithJoinTable).orElse(false);
+    }
+
+    // Appends a to-many association that goes through a join table as an array with one element per join table row.
+    // Each level of a duality view reads one table, so the join table needs a level of its own. UNNEST keeps that
+    // level out of the document, so each element holds the fields of the associated row.
+    // The associated table is nested as a single object, and Oracle rejects the DELETE annotation on such a table
+    // unless a foreign key links it to its parent (ORA-42693, since 23.26.4). The generated schema has no foreign
+    // keys, so the associated table never gets DELETE.
+    private void appendJoinTableArray(StringBuilder sb,
+                                      Association association,
+                                      Association entityAssociation,
+                                      PersistentEntity entity,
+                                      PersistentEntity associatedEntity,
+                                      String columnPropertyName) {
+        Optional<Association> inverseSide = entityAssociation.getInverseSide().map(Function.identity());
+        Association owningAssociation = inverseSide.orElse(entityAssociation);
+        boolean isAssociationOwner = inverseSide.isEmpty();
+        // Name the join table and its columns like schema generation does, with the naming strategy of the entity
+        // that owns the join table, and the id columns of each entity with that entity's own naming strategy
+        NamingStrategy joinTableNamingStrategy = owningAssociation.getOwner().getNamingStrategy();
+        AnnotationMetadata annotationMetadata = owningAssociation.getAnnotationMetadata();
+        PersistentEntity targetEntity = entityAssociation.getAssociatedEntity();
+        // Schema generation creates the join table in the schema of @JoinTable, or else of the entity that owns it,
+        // and quotes it and its columns like that entity's table. Each column of a join condition is quoted like the
+        // table it belongs to.
+        PersistentEntity joinTableOwner = owningAssociation.getOwner();
+        boolean escapeJoinTable = shouldEscape(joinTableOwner);
+
+        List<String> ownerColumns = quoteColumns(shouldEscape(entity),
+            resolveJoinTableAssociatedColumns(annotationMetadata, isAssociationOwner, entity, entity.getNamingStrategy()));
+        List<String> ownerJoinTableColumns = quoteColumns(escapeJoinTable,
+            SqlQueryBuilderUtils.resolveJoinTableJoinColumns(annotationMetadata, isAssociationOwner, entity, joinTableNamingStrategy));
+        List<String> targetColumns = quoteColumns(shouldEscape(targetEntity),
+            resolveJoinTableAssociatedColumns(annotationMetadata, !isAssociationOwner, targetEntity, targetEntity.getNamingStrategy()));
+        List<String> targetJoinTableColumns = quoteColumns(escapeJoinTable,
+            SqlQueryBuilderUtils.resolveJoinTableJoinColumns(annotationMetadata, !isAssociationOwner, targetEntity, joinTableNamingStrategy));
+        String joinTableName = annotationMetadata
+            .stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, "name")
+            .orElseGet(() -> getMappedName(joinTableNamingStrategy, owningAssociation));
+        String joinTableSchema = annotationMetadata
+            .stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, SqlMembers.SCHEMA)
+            .filter(StringUtils::isNotEmpty)
+            .orElseGet(() -> SqlQueryBuilderUtils.getSchemaName(joinTableOwner));
+        String joinTable = getObjectName(joinTableSchema, joinTableName, escapeJoinTable, true);
+        String joinTableQualifier = escapeJoinTable ? quote(joinTableName, true) : joinTableName;
+
+        sb.append("'")
+            .append(columnPropertyName)
+            .append("': [")
+            .append(SELECT_JSON_CLAUSE)
+            .append(OPEN_CURLY_BRACKET)
+            .append("UNNEST ")
+            .append(OPEN_BRACKET)
+            .append(SELECT_JSON_CLAUSE)
+            .append(OPEN_CURLY_BRACKET);
+        createJsonViewQuery(sb, association.getAssociatedEntity(), associatedEntity, false, false);
+        sb.append(WHERE_CLAUSE);
+        buildJoinColumnMatchPart(sb, associatedEntity.getAliasName(), joinTableQualifier, targetJoinTableColumns, targetColumns);
+        sb.append(CLOSE_BRACKET)
+            .append(CLOSE_CURLY_BRACKET)
+            .append(FROM_CLAUSE)
+            .append(joinTable)
+            .append(" WITH UPDATE INSERT DELETE")
+            .append(WHERE_CLAUSE);
+        buildJoinColumnMatchPart(sb, joinTableQualifier, entity.getAliasName(), ownerColumns, ownerJoinTableColumns);
+        sb.append("]");
+    }
+
+    private List<String> quoteColumns(boolean escape, List<String> columns) {
+        return escape ? columns.stream().map(this::quote).toList() : columns;
     }
 
     private void addTable(SqlTableMapping table, Map<String, SqlTableMapping> sqlTableMappingByTableName) {
@@ -975,13 +1163,17 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         }
 
         String tableName = getObjectName(schema, table.name(), escape, true);
-        StringBuilder builder = new StringBuilder("CREATE TABLE ").append(ifNotExists()).append(tableName).append(" (");
+        SqlTableDistribution distribution = dialect == Dialect.ORACLE ? table.distribution() : null;
+        StringBuilder builder = new StringBuilder(createTableKeywords(distribution)).append(ifNotExists()).append(tableName).append(" (");
         builder.append(String.join(",", columns));
         if (generatePkAfterColumns) {
             builder.append(", PRIMARY KEY(").append(String.join(",", primaryColumnsName)).append(')');
         }
         if (dialect == Dialect.ORACLE) {
             builder.append(")");
+            if (distribution != null) {
+                appendDistributionClauses(builder, distribution, escape);
+            }
         } else {
             builder.append(");");
         }
@@ -991,6 +1183,33 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         }
         createAuxiliaryStatements(table, createStatements);
         createIndexStatements(table, tableName, escape, createStatements);
+    }
+
+    private static String createTableKeywords(@Nullable SqlTableDistribution distribution) {
+        if (distribution == null) {
+            return "CREATE TABLE ";
+        }
+        return switch (distribution.type()) {
+            case SHARDED -> "CREATE SHARDED TABLE ";
+            case DUPLICATED -> "CREATE DUPLICATED TABLE ";
+        };
+    }
+
+    private void appendDistributionClauses(StringBuilder builder, SqlTableDistribution distribution, boolean escape) {
+        if (distribution.type() == SqlTableDistribution.Type.SHARDED) {
+            SqlTableDistribution.ParentTable parent = distribution.parent();
+            if (parent != null) {
+                builder.append(" PARENT ").append(getObjectName(parent.schema(), parent.name(), parent.escape(), true));
+            }
+            builder.append(" PARTITION BY CONSISTENT HASH (")
+                .append(distribution.keyColumns().stream().map(column -> escape ? quote(column) : column).collect(Collectors.joining(",")))
+                .append(") PARTITIONS AUTO");
+            if (StringUtils.isNotEmpty(distribution.tablespace())) {
+                builder.append(" TABLESPACE SET ").append(distribution.tablespace());
+            }
+        } else if (StringUtils.isNotEmpty(distribution.tablespace())) {
+            builder.append(" TABLESPACE ").append(distribution.tablespace());
+        }
     }
 
     private String appendReservableAndCheckConstraints(String column, SqlColumnMapping tableColumn, boolean escape) {
@@ -1083,7 +1302,8 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                 escape,
                 this::quote,
                 indexMapping,
-                dialect
+                dialect,
+                supportsIfExists()
             );
         }
 
@@ -1105,6 +1325,11 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             indexBuilder.append(")");
             if (indexMapping.spatial()) {
                 indexBuilder.append(" INDEXTYPE IS MDSYS.SPATIAL_INDEX");
+            }
+            SqlTableDistribution distribution = tableMapping.distribution();
+            if (distribution != null && distribution.type() == SqlTableDistribution.Type.SHARDED) {
+                // Oracle rejects global indexes on sharded tables
+                indexBuilder.append(" LOCAL");
             }
         } else if (dialect == Dialect.SQL_SERVER) {
             indexBuilder.append(")");
@@ -1134,6 +1359,15 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         return indexBuilder.toString();
     }
 
+    private static String shardedSequenceClauses(SqlSequenceMapping sequence) {
+        // A sharded sequence can use every digit of MAXVALUE, and the default of 28 digits doesn't fit the column of a Java number
+        return switch (sequence.dataType()) {
+            case LONG -> " MAXVALUE 999999999999999999 SHARD";
+            case INTEGER -> " MAXVALUE 999999999 SHARD";
+            default -> " SHARD";
+        };
+    }
+
     private String createSequenceStmt(SqlTableMapping table, SqlSequenceMapping sequence, boolean escape) {
         String sequenceName = getObjectName(table.schema(), resolveSequenceName(table, sequence), escape, true);
         final boolean isSqlServer = dialect == Dialect.SQL_SERVER;
@@ -1145,6 +1379,10 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         createSequenceStmt += " MINVALUE 1 START WITH 1";
         if (dialect == Dialect.ORACLE) {
             createSequenceStmt += " CACHE 100 NOCYCLE";
+            SqlTableDistribution distribution = table.distribution();
+            if (distribution != null && distribution.type() == SqlTableDistribution.Type.SHARDED) {
+                createSequenceStmt += shardedSequenceClauses(sequence);
+            }
         } else {
             if (isSqlServer) {
                 createSequenceStmt += " INCREMENT BY 1";
@@ -2063,6 +2301,10 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                       PersistentPropertyPath rightPropertyPath) {
 
         final boolean escape = shouldEscape(associationOwner);
+        boolean jsonView = queryState.baseQueryDefinition().persistentEntity().getAnnotationMetadata().hasAnnotation(JsonSubView.class);
+        // In a JSON view, the columns of the associated table are quoted like that table, the way schema generation
+        // creates it. Other queries keep quoting both sides like the owner's table.
+        final boolean escapeAssociated = jsonView ? shouldEscape(associatedEntity) : escape;
         List<String> onLeftColumns = new ArrayList<>();
         List<String> onRightColumns = new ArrayList<>();
 
@@ -2106,7 +2348,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                 onRightColumns.add(column);
             });
         }
-        if (queryState.baseQueryDefinition().persistentEntity().getAnnotationMetadata().hasAnnotation(JsonSubView.class)) {
+        if (jsonView) {
             sb.append(WHERE_CLAUSE);
         }
         join(sb,
@@ -2116,7 +2358,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             rightTableAlias,
             leftTableAlias,
             escape ? onLeftColumns.stream().map(this::quote).toList() : onLeftColumns,
-            escape ? onRightColumns.stream().map(this::quote).toList() : onRightColumns);
+            escapeAssociated ? onRightColumns.stream().map(this::quote).toList() : onRightColumns);
     }
 
     private void join(StringBuilder builder,
