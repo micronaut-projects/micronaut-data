@@ -17,6 +17,33 @@ There are other labels that are useful for changelog generation:
 
 Issues with the above labels will show up in their own section in the changelog.
 
+The issue-type workflow (`.github/workflows/issue-type.yml`) sets the `type:` label of each new issue, and again when
+its title or description is edited, with TypeSafe's Jev and the `[issues]` rules of `.github/risk-tiers.global.toml`.
+It sets a label only when Jev is at least 60% sure, never sets `type: breaking`, and keeps a `type:` label that a person
+added: to correct the type, relabel the issue. Bots' issues are skipped. To label issues that were opened before the
+workflow existed, run it by hand from the Actions tab: it classifies the newest open issues without a `type:` label,
+`limit` at a time, as a dry run unless you untick it, and asks Jev the type only, so nobody is assigned. Its summary
+gives the `after` value that continues past the last issue it looked at.
+
+For an issue opened by someone who is not a maintainer (an owner, organisation member or collaborator), the same Jev
+request asks whether the issue is safe for the agents to work on: a genuine report, rather than text that instructs an
+AI, asks to run scripts or downloads, or asks for secrets. A safe issue is assigned to the repository's lead
+maintainers, listed as `[issues] lead_maintainers` in the repository's `.github/risk-tiers.toml`, else the owners of
+`*` in CODEOWNERS. Agents start work on such an issue only once a maintainer adds `status: acknowledged`. Nobody is
+assigned to an unsafe issue, and people triage it as before. Maintainers' issues need no acknowledgement.
+
+Your queue of safe issues waiting for `status: acknowledged` is a search: open issues assigned to you, with a `type:`
+the agents work on, that neither you opened nor anyone has started on. Across the organisation, for reading:
+
+```
+org:micronaut-projects is:issue is:open created:>=2026-11-30 assignee:@me -author:@me label:"type: bug","type: regression","type: docs","type: task","type: dependency-upgrade" -label:"status: acknowledged" -label:"status: awaiting feedback" -label:"status: validated" -label:"status: in progress"
+```
+
+To acknowledge in bulk, run the same search without `org:` in a repository's Issues tab, select the issues, and add
+the label from the Label menu. The workflow assigns lead maintainers only after a successful safety check, and
+`created:>=2026-11-30` leaves out issues opened before it existed, which were never checked. Still read each issue
+before you tick it: one that someone assigned by hand, for example after the workflow failed, matches the search too.
+
 Sometimes, before accepting bugs, we need to ask more information to the requester, or need to validate ourselves that it
 is actually a bug. There are some labels to help with these situations:
 
@@ -28,7 +55,7 @@ Note that when the blockers are cleared, the awaiting labels need to be manually
 around this:
 
 * `status: validated`: the issue is ready to be being worked on.
-* `status: acknowledged` (possibly duplicate?).
+* `status: acknowledged`: a maintainer accepted the issue for work, before it is validated.
 * `status: in progress`: (could be removed, we assign issues to mark them being worked on)
 
 There are sometimes where we are not sure whether we want or can solve an issue. The labels about this are:
@@ -41,11 +68,10 @@ There are sometimes where we are not sure whether we want or can solve an issue.
 There are also a bunch of `relates-to` labels that can be used to further categorize issues. This is helpful in projects
 with a lot of issues, or projects where different people work on different parts or modules.
 
-The majority of the issues are defined in the
-[management](https://github.com/micronaut-projects/management/blob/master/labels.tf) repo, and propagated via Terraform.
-If you want new labels:
+The shared labels, with their colours and descriptions, are defined in `.github/labels.json` of the template repo
+and applied to every repo by the nightly org sync (see "Org sync" below). If you want new labels:
 
-* If they can be beneficial to several repos, send a pull request to the management repo.
+* If they can be beneficial to several repos, send a pull request that adds them to `.github/labels.json`.
 * If they are repo-specific, just go ahead and create them with the GitHub UI.
 
 Finally, issues (especially bugs) should be prioritized with either `priority: high`, `priority: medium` or
@@ -177,29 +203,65 @@ A row that still lists several options, or is missing, counts as not declared.
   The labels are the classification of record, and Jev's tier is only a first guess. The AI reviewer double-checks
   it, and to reclassify a pull request the reviewer or a maintainer just relabels it, up or down. The workflow keeps
   any `risk-tier:` or `ai-use:` label that someone else added and only replaces its own.
+
+  The same Jev request also picks the pull request's `type:` label, so typing costs no extra call. Jev chooses
+  among the `[types.criteria]` of the global rules (`bug`, `improvement`, `enhancement`, `docs`,
+  `dependency-upgrade` and `task`), and the workflow sets the label only when that choice reaches
+  `[types] min_probability` (60%): an unsure answer leaves no `type:` label. `type: breaking` is never a choice,
+  since it makes a pull request T2; maintainers set it. The question is left out while the pull request has a
+  `type:` label that someone else added, and that label then wins: the workflow removes its own. Renovate pull
+  requests get `type: dependency-upgrade` without Jev, and other bots no type. A reused answer from before the type
+  question existed leaves the `type:` labels as they are.
 * **API or behaviour change**: `yes` when public API or user-visible behaviour changes. `yes` means T2.
 
-Every pull request gets an AI first pass before human review, reported as the "AI first pass" check. The AI reviewer
-comments and requests changes, but it never approves: approval stays with maintainers.
+Every pull request gets an AI review before human review. The AI reviewer
+comments, requests changes, and approves pull requests it finds nothing blocking in. Its approval is enough only for
+T0 (see below); T1 and T2 still need a maintainer.
 
 ### Review policy
 
 The `review-policy` check says whether a pull request has the reviews its tier needs. It runs in `risk-tier.yml` after
 the labels are set, and again in `review-policy.yml` on every submitted or dismissed review:
 
-* T0: no person's review. The AI first pass is enough, and the pull request may merge itself.
+* T0: no person's review. The AI reviewer's approval is enough, and in the repos of the T0 auto-merge pilot the pull
+  request merges itself (see below). When the AI reviewer only comments or asks for changes, a maintainer's approval
+  takes its place.
 * T1: one approval from a maintainer.
 * T2: one approval from a maintainer and, for each changed file that the repo's `CODEOWNERS` assigns, an approval from
   one of its owners. Repos without `CODEOWNERS` need any maintainer.
 
+Every tier also waits for the AI review: a review by one of `[review] ai_reviewers` on the latest commit, with
+any verdict. Its last approval or change request counts, so its replies in review threads do not take it back. A review
+of an earlier commit still counts while the pull request makes exactly the same changes, as after a clean merge of a
+base branch that did not touch the pull request's files, which the AI reviewer does not review again. If it does not
+review a new push, mention it on the pull request. When the AI reviewer declines a commit, completing its check as
+neutral with no review (as it does for a change too large to review), a maintainer's approval stands in for the AI pass
+in every tier, T0 included, and the pull request never merges on its own. The AI reviewer's change requests never block T1 or T2, since a person reviews those anyway. Pull requests
+by bots, which the AI reviewer skips, need no AI pass. `require_ai_pass = false` in a repo's rules turns this off.
+
+The AI reviewer cannot review the pull requests it opens itself, such as the Engineer agent's fixes. On those, its
+check run on the head commit, named in `[review] ai_checks` ("AI review"), is its verdict: success counts as its
+approval, so a T0 one needs no person and may merge on its own; failure blocks every tier until a new push passes it.
+T1 and T2 still need their maintainer or code owner. The check must name that pull request alone: when another open
+pull request shares its head commit, a maintainer's approval stands in for it. The AI reviewer submits a
+comment-only review with its findings after the check finishes, and that review re-runs `review-policy`, which then
+reads the verdict.
+
+Pull requests by the accounts in `[review] skip_authors` (micronaut-build) need no review at all: the files sync pull
+requests it opens carry changes that were reviewed in the template. The check passes for them and requests nobody,
+whatever their tier, unless a maintainer has requested changes. Their tier label is still set.
+
 A maintainer is anyone in `[review] maintainers`, or anyone with write access to the repo. The list is in the global
 rules, and a repo's own rules can replace it. A change
-request from a maintainer blocks every tier until it is dismissed or followed by an approval. When no one has been asked
-to review a T1 or T2 pull request yet, the check requests the maintainer with the fewest open review requests in the
-organisation, never the author. GitHub requests code owners by itself, so a T2 pull request in a repo with `CODEOWNERS`
-goes to its owners.
+request from a maintainer blocks every tier until it is dismissed or followed by an approval. People are asked last. Once the AI
+review of the latest commit is in without a change request (on the AI reviewer's own pull requests, once its check
+passed), and nobody has been asked yet, the check requests the `[review] team` (micronaut-projects/maintainers) on T1
+and T2 pull requests. The team's GitHub auto-assignment then picks one member by load, never the author. T0 asks nobody.
+GitHub requests code owners by itself when a pull request is ready, so a T2 pull request in a repo with `CODEOWNERS`
+goes to its owners, and the team is not asked on top. On pull requests from forks the review event's token is read-only,
+so the AI reviewer requests the team there.
 
-Only T2 areas go in `CODEOWNERS`, so that the rotation spreads the rest. Its owners are people, not teams: the
+Only T2 areas go in `CODEOWNERS`, so that the team spreads the rest. Its owners are people, not teams: the
 workflow's token cannot read team membership, so any maintainer's approval covers a team's files. On a T2 pull request,
 the check notes changed files under the repo's T2 paths that `CODEOWNERS` leaves without an owner.
 
@@ -214,6 +276,43 @@ push, edit or label change.
 External contributors do not have to fill in the declaration. If it is left empty, the AI reviewer asks once and sets the
 tier itself, and the pull request is not blocked on the AI use field.
 
+#### T0 auto-merge
+
+Every half hour, `t0-automerge.yml` in the template repo merges the open T0 pull requests of the repos listed under
+`[automerge] repositories` in `.github/risk-tiers.global.toml`: core, data, security and serialization for now. Only
+the template's list counts, so a repo cannot add itself. A pull request merges, squashed, as micronaut-build, when:
+
+* its only tier label is `risk-tier: T0`, added by the risk-tier check or by a maintainer other than the author, and
+  it is not a draft;
+* its author has write access and is not a bot (Renovate and the files sync merge their own pull requests), or it is
+  one of `[review] ai_reviewers`, opened by an agent;
+* it changes nothing on the fixed T2 paths, such as workflows, the build scripts or the tier rules;
+* nobody but the author has requested changes;
+* the AI reviewer's last verdict, by one of `[review] ai_reviewers`, approves its head commit, or an earlier commit
+  with exactly the same changes. A comment is not an approval, and a push after the approval waits for a new one. On
+  the AI reviewer's own pull requests, its `[review] ai_checks` check run on the head commit succeeded instead;
+* `risk-tier` and `review-policy` succeeded (skipped or neutral is not enough), the checks that the branch's rulesets or
+  classic protection require passed, each from the app they name, and every other check and commit status on the head
+  commit passed. The checks are read again just before merging.
+
+It reads the pull request and its reviews again just before merging, and waits for the next run if anything changed.
+When it cannot read a permission or a check, it leaves the pull request open. Anything else waits for the next run or
+stays open for a maintainer, and the job summary says why. To stop it in a
+repo, remove the repo from the list, or have a maintainer relabel the pull request. Run the workflow by hand with
+`dry_run` to see what it would merge.
+
+#### KPI 2
+
+KPI 2 is the share of merged pull requests where people found a correctness defect after the AI pass. Its target, 7%,
+decides when T1 can go AI-only. Every Monday, `kpi-report.yml` in the template measures the week before, for every
+public repo (private ones stay out of the public report and away from Jev): for each merged pull request that a bot did not open and that one of `[review] ai_reviewers` reviewed, Jev reads
+the AI reviewer's comments and the comments people made after its first review, in reviews, review threads and the
+conversation, each with its time. It counts the pull request when they point out a correctness defect that no AI
+comment made before them had raised, with a probability of at least `[kpi] correctness_at`.
+Pull requests with no comments after the AI pass count as no finding, without asking Jev. The job summary has the
+share overall and per tier, and the pull requests it counted, so that a maintainer can check them. Run it by hand for
+other dates, or locally with `risk-tier.py kpi2 --since ... --until ... --no-jev` to count the pull requests that would need classifying, with no share.
+
 ### Automated pull requests
 
 #### Dependency upgrades
@@ -223,8 +322,22 @@ All Micronaut repos have 2 dependency upgrade checking mechanism:
 1. Renovate: it has the advantage that it performs dependency upgrades not only on build dependencies, but also on
    GitHub Actions workflows. On the other hand, its biggest downside is that it's unable to find newer versions for
    those defined in `gradle.properties`. It will also send different PRs for the same version upgrade if the artifact ID
-   is different. For example, if you have `com.example:client:1.0` and `com.example:server:1.0`, and a new 1.1 version
-   arrives for both, it will send 2 PRs, where they should both be upgraded at the same time.
+   is different. To keep that down, the shared rules group Gradle and Maven updates by kind: one
+   pull request for all patch updates, which Renovate merges itself once every check on it has passed (`platformAutomerge`
+   is off, so a repository without required checks never merges before CI), and one pull request per Maven group
+   ID for minor updates, so unrelated libraries never ship together. Those need a maintainer's review. Patch updates
+   of 0.x versions go with the minor updates of their group ID. Major updates are also grouped per group ID, in pull
+   requests separate from the minor ones, since a library family usually has to move to a new major at once.
+   Micronaut modules keep their own group, and so do GitHub Actions.
+
+   The rules live in `.github/renovate-global.json`, only in this template and never synced. The synced
+   `.github/renovate.json` only extends it (`local>micronaut-projects/micronaut-project-template//.github/renovate-global`),
+   and Renovate reads the template's `master` on every run, so a merged change reaches every repository at its next
+   Renovate run. A repository that needs more keeps the `extends` line, adds its own settings after it, and keeps a
+   `.github/renovate.json.lock` beside the file so the sync leaves it alone. Its `packageRules` come after the shared
+   ones and win where both match, and its other settings replace the shared values, while later changes to the shared
+   rules still reach it. Repositories outside the files sync can use the same one-line file. Changes to the shared
+   rules are T2.
 
 2. To overcome those disadvantages, we have our own dependency upgrade solution based on the
    [Gradle Use Latest Versions Plugin](https://github.com/patrikerdes/gradle-use-latest-versions-plugin). It runs daily
@@ -249,7 +362,9 @@ Renovate and our workflow will keep sending PRs. You should also create an issue
 
 We have a [template repo](https://github.com/micronaut-projects/micronaut-project-template) that we use as the single
 source of truth for certain files. It is used as a template to create new repos, and changes to certain files in the
-template repo will get propagated automatically. The files propagated are:
+template repo will get propagated automatically to every repository listed in `files-sync.yml`. Add a repository
+created from the template to that list, by its name without `micronaut-`, or under `other_repos` when its name does
+not start with `micronaut-`. The files propagated are:
 
 * Workflow files (`.github/workflows/*`). They are copied using rsync:
   * `central-sync.yml`.
@@ -261,7 +376,7 @@ template repo will get propagated automatically. The files propagated are:
   * `release.yml`.
   * `sonatype.yml`.
 
-* Renovate configuration (`.github/renovate.json`).
+* Renovate configuration (`.github/renovate.json`), which extends the template's shared rules.
 * Claude Code project settings (`.claude/settings.json`), which turn off Claude Code's pull request footer and
   commit session link, keeping the `Co-Authored-By` trailer. A repository that needs its own settings keeps a `.claude/settings.json.lock` beside the file.
 * Gradle wrapper.
@@ -270,34 +385,11 @@ template repo will get propagated automatically. The files propagated are:
   `MAINTAINING.md`, `config/HEADER` and `config/spotless.license.java`.
 * Checkstyle's `config/checkstyle/checkstyle.xml` and `config/checkstyle/suppressions.xml`.
 
-The same workflow also syncs issue and pull request labels. `.github/labels.json` in the template repo lists each
-shared label with its colour and description. Every run creates the missing ones and updates the colour and description
-of existing ones in each repo. A label can list `aliases`, such as GitHub's default `bug` for `type: bug`: an alias
-found in a repo is renamed to the shared label, or, when both exist, its issues and pull requests get the shared label
-and the alias is deleted. Other repo-specific labels are left alone. To rename a shared label, change its `name` and
-add the old name to its `aliases`. `labels.json` itself is not copied to other repos; the sync runs
-`.github/scripts/sync-labels.sh`, which takes `--dry-run`.
-
 The sync opens an "Update common files" pull request in each repo. Every hour, `sync-automerge.yml` in the template repo
 squash-merges each one that targets the default branch and whose checks passed, whatever its risk tier: the required
 checks when the branch has any, all checks otherwise. Pull requests with failing checks, or that a branch rule refuses
 (for example one requiring an approving review that micronaut-build cannot bypass), stay open for a maintainer, and the
 run's summary lists them.
-
-Branch protection is synced like labels, from `.github/rulesets.json` in the template repo (not copied) through
-`.github/scripts/sync-rulesets.sh`, which also takes `--dry-run`. Each run creates or updates three repository rulesets:
-
-* "Micronaut branches" blocks deleting and force-pushing the default branch and every `x.y.x` branch.
-* "Micronaut required checks" requires `Java CI passed` and `license/cla` on the default branch. `Java CI passed` is
-  the last job of the synced `gradle.yml`, and fails when any other Java CI job fails, so changing the JDK matrix never
-  breaks the rule. The ruleset is only applied once the repo's `gradle.yml` has that job, so a repo whose sync pull
-  request is not merged, or that keeps its own `gradle.yml`, is not blocked.
-* "Micronaut review policy" requires the `review-policy` check (see "Review policy") on the default branch, once the
-  repo's `risk-tier.yml` has that job. The check passes in repos that do not enforce the policy.
-
-Organisation and repository admins can bypass all three. Other rulesets and classic branch protection rules of a repo are
-left alone, and the strictest rule applies. Managing rulesets needs admin on the repo, so the `GH_TOKEN` of the files
-sync needs it too.
 
 Regarding the Gradle wrapper, the template repo checks every week if there is a new Gradle version. If there is, it will
 upgrade the wrapper in the template repo itself, and via the files sync workflow this gets propagated to all repos. This
@@ -318,6 +410,44 @@ aren't lost. When merging them, keep `gradle.yml` and `graalvm-latest.yml` in st
 reusable workflow, so taking only one of the two either stops the native tests or breaks Java CI.
 
 Note that it is perfectly possible to have new workflows that aren't part of the sync process.
+
+#### Org sync
+
+Files are only synced to the modules listed in `files-sync.yml`, which share the template's Gradle build. Settings are
+synced to every repository of the organisation that is not archived: every night, `org-sync.yml` in the template repo
+applies the shared rulesets and labels to each one, changing them directly rather than through a pull request. Run it
+by hand for one repository, or with "dry run" to see what it would change. A repository opts out with the topic
+`org-sync-no-rulesets` or `org-sync-no-labels`, which only its admins can set. The temporary private forks of security
+advisories (`*-ghsa-*`) are always skipped, and private repositories get no rulesets, because GitHub's Free plan has no
+branch rules for them. When fewer than 500 calls of the token's hourly GitHub API quota are left, the run waits for it to
+reset, so it never uses up the quota that releases and the other syncs share.
+
+Labels: `.github/labels.json` in the template repo lists each
+shared label with its colour and description. Every run creates the missing ones and updates the colour and description
+of existing ones in each repo when they differ. A label can list `aliases`, such as GitHub's default `bug` for `type: bug`: an alias
+found in a repo is renamed to the shared label, or, when both exist, its issues and pull requests get the shared label
+and the alias is deleted. Other repo-specific labels are left alone. To rename a shared label, change its `name` and
+add the old name to its `aliases`. `labels.json` itself is not copied to other repos; the sync runs
+`.github/scripts/sync-labels.sh`, which takes `--dry-run` and retries each GitHub call three times before failing.
+
+Branch protection is synced from `.github/rulesets.json` in the template repo (not copied) through
+`.github/scripts/sync-rulesets.sh`, which takes `--prune` and `--dry-run`. It creates or updates three repository
+rulesets:
+
+* "Micronaut branches" blocks deleting and force-pushing the default branch and every `x.y.x` branch.
+* "Micronaut required checks" requires `Java CI passed` and `license/cla` on the default branch. `Java CI passed` is
+  the last job of the synced `gradle.yml`, and fails when any other Java CI job fails, so changing the JDK matrix never
+  breaks the rule. The ruleset is only applied once the repo's `gradle.yml` has that job, so a repo whose sync pull
+  request is not merged, or that keeps its own `gradle.yml`, is not blocked.
+* "Micronaut review policy" requires the `review-policy` check (see "Review policy") on the default branch, once the
+  repo's `risk-tier.yml` has that job. The check passes in repos that do not enforce the policy.
+
+Organisation and repository admins can bypass all three. These are the only branch rules: the sync deletes every other
+ruleset of a repo and every classic branch protection rule, so a rule added by hand in one repo is gone the next
+night. So that a repo never loses its required checks, it keeps its old rules while one of them requires status checks
+and "Micronaut required checks" does not apply yet. A repo with its own CI gets there by adding a job named
+`Java CI passed` to its `gradle.yml`. Change the rules in `rulesets.json` instead. Managing rulesets needs admin on the repo, so the `GH_TOKEN` of the
+sync needs it in every repository.
 
 ## Releases
 
