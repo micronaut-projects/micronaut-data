@@ -128,9 +128,9 @@ final class DevelopmentSchemaReloader {
         List<DefinitionProvider> definitionProviders = new ArrayList<>(beanContext.getBeansOfType(DefinitionProvider.class));
         for (DataJdbcConfiguration configuration : configurations) {
             SqlQueryBuilder builder = new SqlQueryBuilder(configuration.getDialect(), configuration.getDialectOptions().getVersion());
-            Map<String, RuntimePersistentEntity<Object>> currentTables = tables(configuration, builder, after, currentIntrospector);
+            Map<String, RuntimePersistentEntity<Object>> currentTables = tables(configuration, after, currentIntrospector);
             // a removed table is kept, as the schema generation of an application that starts keeps it
-            for (Map.Entry<String, RuntimePersistentEntity<Object>> previous : tables(configuration, builder, before, previousIntrospector).entrySet()) {
+            for (Map.Entry<String, RuntimePersistentEntity<Object>> previous : tables(configuration, before, previousIntrospector).entrySet()) {
                 RuntimePersistentEntity<Object> current = currentTables.get(previous.getKey());
                 if (current == null) {
                     continue;
@@ -154,9 +154,10 @@ final class DevelopmentSchemaReloader {
     }
 
     /**
-     * The entities of a generation that a configuration creates tables for, by qualified table name.
+     * The entities of a generation that a configuration creates tables for, by schema and table name. The names are
+     * not quoted: an entity whose table is escaped in one generation and not in the other keeps the same table.
      */
-    private static Map<String, RuntimePersistentEntity<Object>> tables(DataJdbcConfiguration configuration, SqlQueryBuilder builder,
+    private static Map<String, RuntimePersistentEntity<Object>> tables(DataJdbcConfiguration configuration,
                                                                       Map<String, BeanIntrospection<Object>> entities,
                                                                       BeanIntrospector introspector) {
         Map<String, RuntimePersistentEntity<Object>> tables = new LinkedHashMap<>();
@@ -166,12 +167,17 @@ final class DevelopmentSchemaReloader {
             }
             try {
                 RuntimePersistentEntity<Object> persistentEntity = new GenerationEntity<>(entity.getValue(), introspector);
-                tables.putIfAbsent(builder.getTableName(persistentEntity), persistentEntity);
+                tables.putIfAbsent(tableKey(persistentEntity), persistentEntity);
             } catch (RuntimeException | LinkageError e) {
                 LOG.debug("Cannot read the table of entity {}", entity.getKey(), e);
             }
         }
         return tables;
+    }
+
+    private static String tableKey(RuntimePersistentEntity<Object> entity) {
+        String schema = entity.getAnnotationMetadata().stringValue(MappedEntity.class, "schema").orElse("");
+        return schema + '.' + entity.getPersistedName();
     }
 
     /**
