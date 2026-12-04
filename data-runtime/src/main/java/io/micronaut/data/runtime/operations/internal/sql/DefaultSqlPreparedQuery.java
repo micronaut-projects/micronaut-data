@@ -43,6 +43,7 @@ import io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
 import io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport;
+import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.vector.search.ScoringFunction;
 import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.QueryParameterBinding;
@@ -75,6 +76,8 @@ import static io.micronaut.data.runtime.query.internal.DefaultPreparedQuery.getP
 @Internal
 public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPreparedQuery<E, R> implements SqlPreparedQuery<E, R>, DelegatePreparedQuery<E, R> {
 
+    // the relevance score a full-text SearchResults query projects, best match first
+    private static final String SCORE_ORDER_BY = AbstractSqlLikeQueryBuilder.ORDER_BY_CLAUSE + TextSearchSupport.SCORE_ALIAS + " DESC";
     private static final Argument<ScoringFunction> SCORING_FUNCTION_ARGUMENT = Argument.of(ScoringFunction.class);
 
     @Nullable
@@ -183,6 +186,11 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
     }
 
     @Override
+    public boolean isTextSearch() {
+        return sqlStoredQuery.isTextSearch();
+    }
+
+    @Override
     public Dialect getDialect() {
         return sqlStoredQuery.getDialect();
     }
@@ -239,6 +247,8 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                     Pageable pageable = getPageableParameter(parameter);
                     if (!pageable.isUnpaged()) {
                         appendPageable(q, pageable, pageable.getLimit(), pageable.getSort(), parameter.getTableAlias(), inx);
+                    } else if (pageable.getSort().isSorted() || sqlStoredQuery.isScoreOrderedWhenUnsorted()) {
+                        appendSort(pageable.getSort(), q, sqlStoredQuery.getQueryBuilder(), parameter.getTableAlias());
                     }
                 } else if (TypeRole.PAGEABLE.equals(parameter.getRole())) {
                     Pageable pageable = getPageableParameter(parameter);
@@ -348,21 +358,30 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
         // Create a sort for the cursored pagination. The sort must produce a unique
         // sorting on the rows. Therefore, we make sure id is present in it.
         List<Order> orders = new ArrayList<>(sort.getOrderBy());
-        for (PersistentProperty idProperty: persistentEntity.getIdentityProperties()) {
-            PersistentEntityUtils.traversePersistentProperties(idProperty, (associations, property) -> {
-                String prefix = String.join(".", associations.stream().map(Association::getName).toList());
-                String propertyName = property.getName();
-                String name = StringUtils.isEmpty(prefix) ? propertyName : prefix + "." + propertyName;
-                if (orders.stream().noneMatch(o -> o.getProperty().equals(name))) {
-                    orders.add(Order.asc(name));
-                }
-            });
-        }
+        orders.addAll(identityOrders(persistentEntity, orders));
         sort = Sort.of(orders);
         if (isBackwards) {
             return reverseSort(sort);
         }
         return sort;
+    }
+
+    /**
+     * The ascending orders of the identity properties of an entity that the given orders do not sort by yet.
+     */
+    private static List<Order> identityOrders(PersistentEntity persistentEntity, List<Order> existing) {
+        List<Order> orders = new ArrayList<>();
+        for (PersistentProperty idProperty: persistentEntity.getIdentityProperties()) {
+            PersistentEntityUtils.traversePersistentProperties(idProperty, (associations, property) -> {
+                String prefix = String.join(".", associations.stream().map(Association::getName).toList());
+                String propertyName = property.getName();
+                String name = StringUtils.isEmpty(prefix) ? propertyName : prefix + "." + propertyName;
+                if (existing.stream().noneMatch(o -> o.getProperty().equals(name)) && orders.stream().noneMatch(o -> o.getProperty().equals(name))) {
+                    orders.add(Order.asc(name));
+                }
+            });
+        }
+        return orders;
     }
 
     public static CursoredPageable enhancePageable(CursoredPageable cursored, PersistentEntity persistentEntity) {
@@ -371,7 +390,7 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
 
     @Override
     public void attachPageable(Pageable pageable, Limit limit, Sort sort) {
-        if (pageable.isUnpaged() && !pageable.isSorted() || bindPageableOrSort) {
+        if (pageable.isUnpaged() && !pageable.isSorted() && !sqlStoredQuery.isScoreOrderedWhenUnsorted() || bindPageableOrSort) {
             return;
         }
         StringBuilder builder = new StringBuilder();
@@ -397,6 +416,11 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                                 int paramIndex) {
         SqlQueryBuilder queryBuilder = sqlStoredQuery.getQueryBuilder();
         if (pageable instanceof CursoredPageable cursored) {
+            if (!cursored.isSorted() && sqlStoredQuery.isScoreOrderedWhenUnsorted()) {
+                // the cursor continues after the sort values of entity properties, which the score is not
+                throw new IllegalArgumentException("A search ordered by relevance cannot be paged with an unsorted cursor: "
+                    + "the cursor sorts by the identifier instead of the score. Use an offset Pageable, or sort the cursored page by entity properties");
+            }
             cursored = enhancePageable(cursored, getPersistentEntity());
             query.append(buildCursorPagination(cursored, paramIndex, tableAlias));
             appendSort(cursored.getSort(), query, queryBuilder, tableAlias);
@@ -420,6 +444,16 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
         RuntimePersistentEntity<E> persistentEntity = getPersistentEntity();
         if (sort.isSorted()) {
             added.append(queryBuilder.buildOrderBy("", persistentEntity, sqlStoredQuery.getAnnotationMetadata(), sort, isNative(), tableAlias));
+        } else if (sqlStoredQuery.isScoreOrderedWhenUnsorted()) {
+            // a full-text search left its relevance order to the unsorted Pageable or Sort parameter
+            added.append(SCORE_ORDER_BY);
+            // the identity breaks ties, so rows of equal score neither repeat nor go missing across offset pages
+            List<Order> tieBreakers = identityOrders(persistentEntity, List.of());
+            if (!tieBreakers.isEmpty()) {
+                String identityOrder = queryBuilder.buildOrderBy("", persistentEntity, sqlStoredQuery.getAnnotationMetadata(), Sort.of(tieBreakers), isNative(), tableAlias);
+                int start = identityOrder.indexOf(AbstractSqlLikeQueryBuilder.ORDER_BY_CLAUSE);
+                added.append(',').append(identityOrder.substring(start + AbstractSqlLikeQueryBuilder.ORDER_BY_CLAUSE.length()));
+            }
         } else if (isSqlServerWithoutOrderBy(query, sqlStoredQuery.getDialect())) {
             // SQL server requires order by
             sort = sortById(persistentEntity);

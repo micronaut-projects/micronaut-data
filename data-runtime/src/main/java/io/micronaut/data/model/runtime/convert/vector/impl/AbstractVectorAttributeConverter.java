@@ -29,6 +29,8 @@ import io.micronaut.data.runtime.mapper.ResultReader;
 import io.micronaut.data.model.runtime.convert.ResultReaderAttributeConverter;
 import io.micronaut.data.model.runtime.convert.vector.VectorTypeConverter;
 import io.micronaut.data.model.vector.SparseVector;
+import io.micronaut.data.model.vector.ByteVector;
+import io.micronaut.data.model.vector.FloatVector;
 import io.micronaut.data.model.vector.Vector;
 import io.micronaut.core.type.Argument;
 import jakarta.persistence.Column;
@@ -36,6 +38,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -88,7 +92,13 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
             return null;
         }
         final DatabaseType databaseType = extractDatabaseType(context);
-        VectorTypeConverter<?> vectorTypeConverter = databaseType != null ? selectWriteConverter(databaseType, extractDataAccessType(context), entityValue) : null;
+        if (databaseType == null) {
+            // no database: a document store or a JSON mapper serializes the plain numbers
+            @SuppressWarnings("unchecked")
+            Y array = (Y) toNumbers(entityValue);
+            return array;
+        }
+        VectorTypeConverter<?> vectorTypeConverter = selectWriteConverter(databaseType, extractDataAccessType(context), entityValue);
         if (vectorTypeConverter != null) {
             @SuppressWarnings("unchecked")
             Y result = (Y) vectorTypeConverter.convert(entityValue);
@@ -103,13 +113,138 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
             return null;
         }
         final DatabaseType databaseType = extractDatabaseType(context);
-        VectorTypeConverter<Y> vectorTypeConverter = databaseType != null ? (VectorTypeConverter<Y>) selectReadConverter(databaseType, extractDataAccessType(context), persistedValue, type) : null;
+        if (databaseType == null) {
+            return fromNumbers(persistedValue);
+        }
+        VectorTypeConverter<Y> vectorTypeConverter = (VectorTypeConverter<Y>) selectReadConverter(databaseType, extractDataAccessType(context), persistedValue, type);
         if (vectorTypeConverter != null) {
             @SuppressWarnings("unchecked")
             X result = (X) vectorTypeConverter.convert(persistedValue, (Class<Vector>) type);
             return result;
         }
         throw unsupported(databaseType, extractDataAccessType(context));
+    }
+
+    /**
+     * The plain numbers of a vector, for a store without a vector type: {@code float[]} for a
+     * {@link FloatVector}, {@code double[]} otherwise. Sparse vectors have no plain form.
+     */
+    private Object toNumbers(X entityValue) {
+        if (entityValue instanceof SparseVector) {
+            throw new IllegalArgumentException("Sparse vectors need a database with a vector type");
+        }
+        if (entityValue instanceof FloatVector floatVector) {
+            return floatVector.toFloatArray();
+        }
+        return entityValue.toDoubleArray();
+    }
+
+    /**
+     * Rebuilds a vector of the converter's type from plain numbers: an array, or a collection of numbers
+     * as a JSON mapper reads it.
+     */
+    private X fromNumbers(Y persistedValue) {
+        if (type.isInstance(persistedValue)) {
+            return type.cast(persistedValue);
+        }
+        if (SparseVector.class.isAssignableFrom(type)) {
+            throw new IllegalArgumentException("Sparse vectors need a database with a vector type");
+        }
+        if (type == FloatVector.class) {
+            return type.cast(Vector.of(toFloats(persistedValue)));
+        }
+        if (type == ByteVector.class) {
+            return type.cast(Vector.of(toBytes(persistedValue)));
+        }
+        return type.cast(Vector.of(toDoubles(persistedValue)));
+    }
+
+    /** The plain numbers of an array or a collection as doubles. */
+    private static double[] toDoubles(Object persistedValue) {
+        if (persistedValue instanceof double[] array) {
+            return array;
+        }
+        if (persistedValue instanceof float[] array) {
+            double[] doubles = new double[array.length];
+            for (int i = 0; i < array.length; i++) {
+                doubles[i] = array[i];
+            }
+            return doubles;
+        }
+        List<Number> numbers = numberElements(persistedValue);
+        double[] doubles = new double[numbers.size()];
+        for (int i = 0; i < doubles.length; i++) {
+            doubles[i] = numbers.get(i).doubleValue();
+        }
+        return doubles;
+    }
+
+    private static float[] toFloats(Object persistedValue) {
+        if (persistedValue instanceof float[] array) {
+            return array;
+        }
+        if (persistedValue instanceof double[] array) {
+            float[] floats = new float[array.length];
+            for (int i = 0; i < array.length; i++) {
+                floats[i] = (float) array[i];
+            }
+            return floats;
+        }
+        List<Number> numbers = numberElements(persistedValue);
+        float[] floats = new float[numbers.size()];
+        for (int i = 0; i < floats.length; i++) {
+            floats[i] = numbers.get(i).floatValue();
+        }
+        return floats;
+    }
+
+    private static byte[] toBytes(Object persistedValue) {
+        if (persistedValue instanceof byte[] array) {
+            return array;
+        }
+        if (persistedValue instanceof float[] array) {
+            byte[] bytes = new byte[array.length];
+            for (int i = 0; i < array.length; i++) {
+                bytes[i] = (byte) array[i];
+            }
+            return bytes;
+        }
+        if (persistedValue instanceof double[] array) {
+            byte[] bytes = new byte[array.length];
+            for (int i = 0; i < array.length; i++) {
+                bytes[i] = (byte) array[i];
+            }
+            return bytes;
+        }
+        List<Number> numbers = numberElements(persistedValue);
+        byte[] bytes = new byte[numbers.size()];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = numbers.get(i).byteValue();
+        }
+        return bytes;
+    }
+
+    /** The elements of a collection or a {@code Number[]}, each one a number. */
+    private static List<Number> numberElements(Object persistedValue) {
+        Collection<?> elements;
+        if (persistedValue instanceof Collection<?> collection) {
+            elements = collection;
+        } else if (persistedValue instanceof Number[] array) {
+            elements = Arrays.asList(array);
+        } else {
+            throw new IllegalArgumentException("Cannot read a vector from " + persistedValue.getClass().getName());
+        }
+        List<Number> numbers = new ArrayList<>(elements.size());
+        for (Object element : elements) {
+            if (element == null) {
+                throw new IllegalArgumentException("Cannot read a vector containing a null element");
+            }
+            if (!(element instanceof Number number)) {
+                throw new IllegalArgumentException("Cannot read a vector from " + element);
+            }
+            numbers.add(number);
+        }
+        return numbers;
     }
 
     @Override

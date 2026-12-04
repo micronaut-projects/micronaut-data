@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.document.serde.defaults;
 
+import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.type.Argument;
 import io.micronaut.data.annotation.MappedProperty;
@@ -38,6 +39,7 @@ import java.io.IOException;
  * @author Denis Stepanov
  * @since 3.9.0
  */
+@Internal
 @Singleton
 final class DefaultCustomConverterDeserializer implements CustomConverterDeserializer, CustomizableDeserializer<Object> {
 
@@ -56,7 +58,8 @@ final class DefaultCustomConverterDeserializer implements CustomConverterDeseria
             .orElseThrow(IllegalStateException::new);
         Argument<Object> convertedType = Argument.of(converterPersistedType);
         AttributeConverter<Object, Object> converter = attributeConverterRegistry.getConverter(converterClass);
-        Deserializer<?> deserializer = decoderContext.findDeserializer(convertedType);
+        // specialize for the persisted type, which may be Object when the converter declares none
+        Deserializer<?> deserializer = decoderContext.findDeserializer(convertedType).createSpecific(decoderContext, convertedType);
         return new Deserializer<>() {
             @Override
             public Object deserialize(Decoder decoder, DecoderContext decoderContext, Argument<? super Object> type) throws IOException {

@@ -790,12 +790,13 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         public <T, R> Mono<R> findOne(@NonNull PreparedQuery<T, R> pq) {
             SqlPreparedQuery<T, R> preparedQuery = getSqlPreparedQuery(pq);
             return executeReadMono(preparedQuery, connection -> {
-                boolean isSearchResults = preparedQuery.getResultType().equals(SearchResults.class);
+                boolean isTextSearchResults = preparedQuery.getResultType().equals(io.micronaut.data.model.search.SearchResults.class);
+                boolean isSearchResults = isTextSearchResults || preparedQuery.getResultType().equals(SearchResults.class);
                 Statement statement = prepareStatement(connection::createStatement, preparedQuery, false, !isSearchResults);
                 preparedQuery.bindParameters(new R2dbcParameterBinder(connection, statement, preparedQuery));
 
                 if (isSearchResults) {
-                    return executeAndMapSearchResults(statement, preparedQuery);
+                    return executeAndMapSearchResults(statement, preparedQuery, isTextSearchResults);
                 }
 
                 SqlTypeMapper<Row, R> mapper = createMapper(preparedQuery, Row.class);
@@ -816,18 +817,19 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         }
 
         @SuppressWarnings("unchecked")
-        private <T, R> Mono<R> executeAndMapSearchResults(Statement statement, SqlPreparedQuery<T, R> preparedQuery) {
+        private <T, R> Mono<R> executeAndMapSearchResults(Statement statement, SqlPreparedQuery<T, R> preparedQuery, boolean textSearchResults) {
             RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
             SearchResultsMapper<Row, T> searchResultsMapper = createSearchResultsResultMapper(preparedQuery, Row.class);
             Class<T> entityType = persistentEntity.getIntrospection().getBeanType();
 
-            return executeAndMapEachRowNullable(statement, row -> {
-                SearchResult<T> searchResult = searchResultsMapper.mapOne(row, entityType);
-                if (searchResult == null) {
-                    return null;
-                }
-                return searchResult;
-            }).collectList().map(results -> (R) SearchResults.of(results));
+            if (textSearchResults) {
+                return executeAndMapEachRowNullable(statement, row -> searchResultsMapper.mapOneSearchResult(row, entityType))
+                    .collectList()
+                    .map(results -> (R) io.micronaut.data.model.search.SearchResults.of(results));
+            }
+            return executeAndMapEachRowNullable(statement, row -> searchResultsMapper.mapOne(row, entityType))
+                .collectList()
+                .map(results -> (R) SearchResults.of(results));
         }
 
         @NonNull
