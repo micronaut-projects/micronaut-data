@@ -37,11 +37,11 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Keeps the schema that {@link SchemaGenerator} generates in step with the entities in development mode, as far as
@@ -74,6 +74,7 @@ import java.util.Map;
 final class DevelopmentSchemaReloader {
 
     private static final Logger LOG = LoggerFactory.getLogger(DevelopmentSchemaReloader.class);
+    private static final Pattern CREATE_TABLE = Pattern.compile("\\bCREATE\\s+(?:SHARDED\\s+|DUPLICATED\\s+)?TABLE\\b", Pattern.CASE_INSENSITIVE);
 
     private final BeanContext beanContext;
 
@@ -107,8 +108,9 @@ final class DevelopmentSchemaReloader {
     }
 
     /**
-     * Warns about the entities whose table definition differs between the two generations, whose tables a schema
-     * generation in create mode keeps as they were.
+     * Warns about the tables whose definition differs between the two generations, which a schema generation in
+     * create mode keeps as they were. A table is matched by its qualified name, whichever entity maps to it, and only
+     * the statements that create it are compared: create mode applies an index or a view that changed.
      *
      * @param configurations The configurations that generate their schema in create mode
      * @param oldLoader The loader of the running generation
@@ -126,29 +128,65 @@ final class DevelopmentSchemaReloader {
         List<DefinitionProvider> definitionProviders = new ArrayList<>(beanContext.getBeansOfType(DefinitionProvider.class));
         for (DataJdbcConfiguration configuration : configurations) {
             SqlQueryBuilder builder = new SqlQueryBuilder(configuration.getDialect(), configuration.getDialectOptions().getVersion());
-            for (Map.Entry<String, BeanIntrospection<Object>> entry : before.entrySet()) {
-                BeanIntrospection<Object> current = after.get(entry.getKey());
-                // a removed entity keeps its table, as the schema generation of an application that starts does
-                if (current == null || !inPackages(configuration, entry.getKey())) {
+            Map<String, RuntimePersistentEntity<Object>> currentTables = tables(configuration, builder, after, currentIntrospector);
+            // a removed table is kept, as the schema generation of an application that starts keeps it
+            for (Map.Entry<String, RuntimePersistentEntity<Object>> previous : tables(configuration, builder, before, previousIntrospector).entrySet()) {
+                RuntimePersistentEntity<Object> current = currentTables.get(previous.getKey());
+                if (current == null) {
                     continue;
                 }
+                RuntimePersistentEntity<Object> previousEntity = previous.getValue();
                 try {
-                    RuntimePersistentEntity<Object> previousEntity = new GenerationEntity<>(entry.getValue(), previousIntrospector);
-                    if (!Arrays.equals(builder.buildCreateTableStatements(previousEntity, definitionProviders),
-                        builder.buildCreateTableStatements(new GenerationEntity<>(current, currentIntrospector), definitionProviders))) {
+                    if (!tableStatements(builder, previousEntity, definitionProviders).equals(tableStatements(builder, current, definitionProviders))) {
                         LOG.warn("""
                             The table [{}] of entity {} changed, but data source [{}] generates its schema in CREATE mode, \
                             which only creates missing tables: a database that outlives the application keeps the previous table. \
                             To have the schema follow entity changes in development, set datasources.{}.schema-generate=CREATE_DROP \
                             in application-dev.properties (this drops and recreates the tables, and their rows, on each restart), \
                             or drop the table yourself.""",
-                            previousEntity.getPersistedName(), entry.getKey(), configuration.getName(), configuration.getName());
+                            current.getPersistedName(), current.getName(), configuration.getName(), configuration.getName());
                     }
                 } catch (RuntimeException | LinkageError e) {
-                    LOG.debug("Cannot compare the table of entity {}", entry.getKey(), e);
+                    LOG.debug("Cannot compare the table of entity {}", current.getName(), e);
                 }
             }
         }
+    }
+
+    /**
+     * The entities of a generation that a configuration creates tables for, by qualified table name.
+     */
+    private static Map<String, RuntimePersistentEntity<Object>> tables(DataJdbcConfiguration configuration, SqlQueryBuilder builder,
+                                                                      Map<String, BeanIntrospection<Object>> entities,
+                                                                      BeanIntrospector introspector) {
+        Map<String, RuntimePersistentEntity<Object>> tables = new LinkedHashMap<>();
+        for (Map.Entry<String, BeanIntrospection<Object>> entity : entities.entrySet()) {
+            if (!inPackages(configuration, entity.getKey())) {
+                continue;
+            }
+            try {
+                RuntimePersistentEntity<Object> persistentEntity = new GenerationEntity<>(entity.getValue(), introspector);
+                tables.putIfAbsent(builder.getTableName(persistentEntity), persistentEntity);
+            } catch (RuntimeException | LinkageError e) {
+                LOG.debug("Cannot read the table of entity {}", entity.getKey(), e);
+            }
+        }
+        return tables;
+    }
+
+    /**
+     * The statements that create the tables of an entity, without those of its indexes, sequences and views, which
+     * create mode applies.
+     */
+    private static List<String> tableStatements(SqlQueryBuilder builder, RuntimePersistentEntity<Object> entity,
+                                                List<DefinitionProvider> definitionProviders) {
+        List<String> statements = new ArrayList<>();
+        for (String statement : builder.buildCreateTableStatements(entity, definitionProviders)) {
+            if (CREATE_TABLE.matcher(statement).find()) {
+                statements.add(statement);
+            }
+        }
+        return statements;
     }
 
     private static boolean inPackages(DataJdbcConfiguration configuration, String className) {
