@@ -32,11 +32,11 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * What the development schema reloaders of the SQL modules share: which tables changed between two generations of
@@ -50,12 +50,19 @@ public final class DevelopmentSchemaChanges {
 
     private static final Logger LOG = LoggerFactory.getLogger(DevelopmentSchemaChanges.class);
 
+    /**
+     * A statement that creates a table, which create mode skips for a table that exists, unlike the statements of
+     * indexes, sequences and views, which it applies.
+     */
+    private static final Pattern CREATE_TABLE = Pattern.compile("\\bCREATE\\s+(?:SHARDED\\s+|DUPLICATED\\s+)?TABLE\\b", Pattern.CASE_INSENSITIVE);
+
     private DevelopmentSchemaChanges() {
     }
 
     /**
-     * The entities whose {@code CREATE TABLE} statements differ between the two generations, for a data source with
-     * the given packages. A removed entity keeps its table, as the schema generation of an application that starts
+     * The tables whose {@code CREATE TABLE} statements differ between the two generations, for a data source with
+     * the given packages. Tables are matched by schema and table name, so an entity renamed to one that keeps its
+     * table is compared with it. A removed table is kept, as the schema generation of an application that starts
      * does, and is not reported. The entities are read with the introspector of their own generation: the shared
      * introspector would remember a retired generation's introspections, and keep its classes reachable.
      *
@@ -77,22 +84,19 @@ public final class DevelopmentSchemaChanges {
         }
         BeanIntrospector previousIntrospector = BeanIntrospector.forClassLoader(oldLoader);
         BeanIntrospector currentIntrospector = BeanIntrospector.forClassLoader(newLoader);
-        Map<String, BeanIntrospection<Object>> before = entities(previousIntrospector);
-        Map<String, BeanIntrospection<Object>> after = entities(currentIntrospector);
+        Map<String, RuntimePersistentEntity<Object>> currentTables = tables(entities(currentIntrospector), packages, currentIntrospector);
         List<ChangedTable> changed = new ArrayList<>();
-        for (Map.Entry<String, BeanIntrospection<Object>> entry : before.entrySet()) {
-            BeanIntrospection<Object> current = after.get(entry.getKey());
-            if (current == null || !inPackages(packages, entry.getKey())) {
+        for (Map.Entry<String, RuntimePersistentEntity<Object>> previous : tables(entities(previousIntrospector), packages, previousIntrospector).entrySet()) {
+            RuntimePersistentEntity<Object> current = currentTables.get(previous.getKey());
+            if (current == null) {
                 continue;
             }
             try {
-                RuntimePersistentEntity<Object> previousEntity = new GenerationEntity<>(entry.getValue(), previousIntrospector);
-                if (!Arrays.equals(builder.buildCreateTableStatements(previousEntity, definitionProviders),
-                    builder.buildCreateTableStatements(new GenerationEntity<>(current, currentIntrospector), definitionProviders))) {
-                    changed.add(new ChangedTable(entry.getKey(), previousEntity.getPersistedName()));
+                if (!tableStatements(builder, previous.getValue(), definitionProviders).equals(tableStatements(builder, current, definitionProviders))) {
+                    changed.add(new ChangedTable(current.getName(), current.getPersistedName()));
                 }
             } catch (RuntimeException | LinkageError e) {
-                LOG.debug("Cannot compare the table of entity {}", entry.getKey(), e);
+                LOG.debug("Cannot compare the table of entity {}", current.getName(), e);
             }
         }
         return changed;
@@ -123,6 +127,48 @@ public final class DevelopmentSchemaChanges {
         for (Object generator : generators) {
             context.recreate(generator);
         }
+    }
+
+    /**
+     * The entities of a generation that a data source creates tables for, by schema and table name. The names are
+     * not quoted: an entity whose table is escaped in one generation and not in the other keeps the same table.
+     */
+    private static Map<String, RuntimePersistentEntity<Object>> tables(Map<String, BeanIntrospection<Object>> entities,
+                                                                      List<String> packages,
+                                                                      BeanIntrospector introspector) {
+        Map<String, RuntimePersistentEntity<Object>> tables = new LinkedHashMap<>();
+        for (Map.Entry<String, BeanIntrospection<Object>> entity : entities.entrySet()) {
+            if (!inPackages(packages, entity.getKey())) {
+                continue;
+            }
+            try {
+                RuntimePersistentEntity<Object> persistentEntity = new GenerationEntity<>(entity.getValue(), introspector);
+                tables.putIfAbsent(tableKey(persistentEntity), persistentEntity);
+            } catch (RuntimeException | LinkageError e) {
+                LOG.debug("Cannot read the table of entity {}", entity.getKey(), e);
+            }
+        }
+        return tables;
+    }
+
+    private static String tableKey(RuntimePersistentEntity<Object> entity) {
+        String schema = entity.getAnnotationMetadata().stringValue(MappedEntity.class, "schema").orElse("");
+        return schema + '.' + entity.getPersistedName();
+    }
+
+    /**
+     * The statements that create the tables of an entity, without those of its indexes, sequences and views, which
+     * create mode applies.
+     */
+    private static List<String> tableStatements(SqlQueryBuilder builder, RuntimePersistentEntity<Object> entity,
+                                                List<DefinitionProvider> definitionProviders) {
+        List<String> statements = new ArrayList<>();
+        for (String statement : builder.buildCreateTableStatements(entity, definitionProviders)) {
+            if (CREATE_TABLE.matcher(statement).find()) {
+                statements.add(statement);
+            }
+        }
+        return statements;
     }
 
     private static boolean inPackages(List<String> packages, String className) {

@@ -125,6 +125,16 @@ final class DevelopmentDataReloader {
         DataInterceptorResolver.class
     );
 
+    /**
+     * The beans that hold the entity event listeners as they were created. The interceptor resolver is recreated with
+     * the event registry: its interceptors hold the repository operations, which they look up rather than receive, so
+     * the dependency graph does not destroy them with the operations that received the registry.
+     */
+    private static final List<Class<?>> EVENT_BEANS = List.of(
+        EntityEventRegistry.class,
+        DataInterceptorResolver.class
+    );
+
     private final BeanContext beanContext;
 
     /**
@@ -150,9 +160,11 @@ final class DevelopmentDataReloader {
             recreate(types, "a reload retired a classloader");
             return;
         }
+        // one introspector for the event: each one reads the introspections of the generation again
+        BeanIntrospector introspector = BeanIntrospector.forClassLoader(change.newLoader());
         for (ClassChange classChange : change.changes()) {
             String className = classChange.className();
-            if (isDataClass(className, change.newLoader())) {
+            if (isDataClass(className, introspector)) {
                 recreate(MODEL_BEANS, className + " changed");
                 return;
             }
@@ -168,13 +180,13 @@ final class DevelopmentDataReloader {
     @SuppressWarnings("rawtypes")
     private void onEntityEventListenerDefinitions(BeanDefinitionChange<EntityEventListener> change) {
         if (!change.initial() && (!change.added().isEmpty() || !change.removed().isEmpty())) {
-            recreate(List.of(EntityEventRegistry.class), "the entity event listener definitions changed");
+            recreate(EVENT_BEANS, "the entity event listener definitions changed");
         }
     }
 
     private void onEntityEventMethods(ExecutableMethodChange<EntityEventMapping> change) {
         if (!change.initial() && (!change.added().isEmpty() || !change.removed().isEmpty())) {
-            recreate(List.of(EntityEventRegistry.class), "the entity event methods changed");
+            recreate(EVENT_BEANS, "the entity event methods changed");
         }
     }
 
@@ -183,13 +195,13 @@ final class DevelopmentDataReloader {
      * repository or an entity event listener.
      *
      * @param className The changed class
-     * @param loader The loader of the new generation
+     * @param introspector The introspector of the new generation
      * @return Whether the beans of Micronaut Data may hold what it replaced
      */
-    private boolean isDataClass(String className, ClassLoader loader) {
+    private boolean isDataClass(String className, BeanIntrospector introspector) {
         String origin = originOf(className);
-        return isEntity(className, loader)
-            || (origin != null && isEntity(origin, loader))
+        return isEntity(className, introspector)
+            || (origin != null && isEntity(origin, introspector))
             || isDataBean(className)
             || (origin != null && isDataBean(origin));
     }
@@ -213,13 +225,16 @@ final class DevelopmentDataReloader {
         return className.substring(0, lastDot + 1) + origin;
     }
 
-    private static boolean isEntity(String className, ClassLoader loader) {
+    private static boolean isEntity(String className, BeanIntrospector introspector) {
         try {
-            Class<?> type = Class.forName(className, false, loader);
-            Optional<? extends BeanIntrospection<?>> introspection = BeanIntrospector.forClassLoader(loader).findIntrospection(type);
+            Optional<Class<?>> type = introspector.findIntrospectedType(className);
+            if (type.isEmpty()) {
+                return false;
+            }
+            Optional<? extends BeanIntrospection<?>> introspection = introspector.findIntrospection(type.get());
             return introspection.isPresent()
                 && (introspection.get().hasStereotype(MappedEntity.class) || introspection.get().hasStereotype(Embeddable.class));
-        } catch (ClassNotFoundException | LinkageError | RuntimeException e) {
+        } catch (LinkageError | RuntimeException e) {
             // removed, or not loadable on its own: no entity of the new generation is built from it
             return false;
         }

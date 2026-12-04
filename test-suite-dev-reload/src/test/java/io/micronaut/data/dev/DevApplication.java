@@ -223,6 +223,97 @@ final class DevApplication {
     }
 
     /**
+     * The book renamed to a publication that keeps the table of the book and gains a column, with the repository and
+     * the service that use it.
+     *
+     * @param harness The harness
+     */
+    static void renamedWithAColumn(ReloadHarness harness) {
+        harness.deleteSource(BOOK);
+        harness.source("example.Publication", """
+            package example;
+
+            import io.micronaut.data.annotation.GeneratedValue;
+            import io.micronaut.data.annotation.Id;
+            import io.micronaut.data.annotation.MappedEntity;
+
+            @MappedEntity("book")
+            public class Publication {
+                @Id
+                @GeneratedValue
+                private Long id;
+                private String title;
+                private int pages;
+
+                public Long getId() { return id; }
+                public void setId(Long id) { this.id = id; }
+                public String getTitle() { return title; }
+                public void setTitle(String title) { this.title = title; }
+                public int getPages() { return pages; }
+                public void setPages(int pages) { this.pages = pages; }
+            }
+            """);
+        harness.source(REPOSITORY, """
+            package example;
+
+            import io.micronaut.data.jdbc.annotation.JdbcRepository;
+            import io.micronaut.data.model.query.builder.sql.Dialect;
+            import io.micronaut.data.repository.CrudRepository;
+
+            @JdbcRepository(dialect = Dialect.H2)
+            public interface BookRepository extends CrudRepository<Publication, Long> {
+            }
+            """);
+        harness.source(LIBRARY, """
+            package example;
+
+            @jakarta.inject.Singleton
+            public class Library {
+                private final BookRepository books;
+
+                public Library(BookRepository books) {
+                    this.books = books;
+                }
+
+                public long count() {
+                    return books.count();
+                }
+            }
+            """);
+    }
+
+    /**
+     * The book of the first version with an index on its title, which create mode applies to the table it keeps.
+     *
+     * @param harness The harness
+     */
+    static void indexed(ReloadHarness harness) {
+        harness.source(BOOK, """
+            package example;
+
+            import io.micronaut.data.annotation.GeneratedValue;
+            import io.micronaut.data.annotation.Id;
+            import io.micronaut.data.annotation.Index;
+            import io.micronaut.data.annotation.Indexes;
+            import io.micronaut.data.annotation.MappedEntity;
+
+            @MappedEntity
+            @Indexes(@Index(name = "book_title", columns = "title"))
+            public class Book {
+                @Id
+                @GeneratedValue
+                private Long id;
+                private String title;
+
+                public Long getId() { return id; }
+                public void setId(Long id) { this.id = id; }
+                public String getTitle() { return title; }
+                public void setTitle(String title) { this.title = title; }
+            }
+            """);
+    }
+
+    /**
      * Saves a book and reads it back through the first version.
      *
      * @param harness The harness, on generation one

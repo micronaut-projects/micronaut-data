@@ -37,6 +37,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -184,6 +185,46 @@ class JdbcRestartReloadTest {
             harness.reload();
             assertEquals(2, harness.generation());
             assertTrue(appender.list.stream().noneMatch(event -> event.getLevel() == Level.WARN), () -> appender.list.toString());
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void createModeWarnsAboutATableThatARenamedEntityKeepsAndChanges() {
+        List<String> warnings = createModeWarnings(DevApplication::renamedWithAColumn);
+        assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
+        assertTrue(warnings.get(0).contains("[book]"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("example.Publication"), warnings.get(0));
+    }
+
+    @Test
+    void createModeWarnsAboutNothingWhenOnlyAnIndexChanged() {
+        List<String> warnings = createModeWarnings(DevApplication::indexed);
+        assertEquals(List.of(), warnings);
+    }
+
+    /**
+     * @return The warnings of the schema reloader as the first version changes, on a database that outlives the pool
+     */
+    private List<String> createModeWarnings(Consumer<ReloadHarness> change) {
+        Logger logger = (Logger) LoggerFactory.getLogger(SCHEMA_RELOADER);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
+            database(harness, "CREATE", true);
+            DevApplication.first(harness);
+            harness.start();
+            DevApplication.useFirstGeneration(harness);
+
+            change.accept(harness);
+            harness.reload();
+            assertEquals(2, harness.generation());
+            return appender.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
         } finally {
             logger.detachAppender(appender);
         }

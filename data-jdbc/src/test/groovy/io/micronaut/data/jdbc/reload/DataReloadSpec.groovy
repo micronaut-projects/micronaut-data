@@ -5,6 +5,8 @@ import io.micronaut.context.RuntimeBeanDefinition
 import io.micronaut.context.reload.ClassChange
 import io.micronaut.context.reload.ClassChangeEvent
 import io.micronaut.context.reload.ReloadStrategy
+import io.micronaut.data.event.EntityEventContext
+import io.micronaut.data.event.EntityEventListener
 import io.micronaut.data.jdbc.config.SchemaGenerator
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry
@@ -131,6 +133,35 @@ class DataReloadSpec extends Specification {
 
         and:
         context.getBean(ReloadLibrary).count('One') == 1
+
+        cleanup:
+        context.close()
+    }
+
+    void "in development mode an entity event listener registered once the event registry is in use receives the next persistence events"() {
+        given:
+        ApplicationContext context = devContext(true)
+        ReloadLibrary library = context.getBean(ReloadLibrary)
+        library.add('One')
+        EntityEventRegistry registry = context.getBean(EntityEventRegistry)
+        DataInterceptorResolver resolver = context.getBean(DataInterceptorResolver)
+        List<Object> persisted = []
+        EntityEventListener<Object> listener = new EntityEventListener<Object>() {
+            @Override
+            boolean prePersist(EntityEventContext<Object> eventContext) {
+                persisted << eventContext.entity
+                return true
+            }
+        }
+
+        when: 'a listener definition is registered, as development mode registers one that a reload adds'
+        context.registerBeanDefinition(RuntimeBeanDefinition.builder(EntityEventListener, { -> listener }).singleton(true).build())
+        context.getBean(ReloadLibrary).add('Two')
+
+        then: 'the event registry, which knows the listeners from when it was created, and the interceptor resolver, whose interceptors look up the operations, are replaced, and the new listener is called'
+        !context.getBean(EntityEventRegistry).is(registry)
+        !context.getBean(DataInterceptorResolver).is(resolver)
+        persisted.size() == 1
 
         cleanup:
         context.close()
