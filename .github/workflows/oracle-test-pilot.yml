@@ -62,7 +62,7 @@ jobs:
           cache-read-only: true
 
       - name: Pre-Build Steps
-        uses: micronaut-projects/github-actions/graalvm/pre-build@bd80048acde40b1c50534529f8160b0a6a19d63b # master
+        uses: micronaut-projects/github-actions/graalvm/pre-build@900cb794221efe2b99525efe0055bcac8dcc3d58 # master
         id: pre-build
         with:
           distribution: 'graalvm'
@@ -119,7 +119,7 @@ jobs:
           user: ${{ matrix.native_test_task }}
 
       - name: Post-Build Steps
-        uses: micronaut-projects/github-actions/graalvm/post-build@bd80048acde40b1c50534529f8160b0a6a19d63b # master
+        uses: micronaut-projects/github-actions/graalvm/post-build@900cb794221efe2b99525efe0055bcac8dcc3d58 # master
         id: post-build
         with:
           java: ${{ matrix.java }}
