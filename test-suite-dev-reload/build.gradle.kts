@@ -10,10 +10,6 @@ dependencies {
     testImplementation(mn.micronaut.inject.java)
     testImplementation(projects.micronautDataProcessor)
 
-    // core defines its development access filter whenever micronaut-http is present, and that filter needs the router;
-    // an application with micronaut-http and no router fails to resolve beans in development mode. Remove once core
-    // also requires the router for the filter
-    testRuntimeOnly(mn.micronaut.router)
     testRuntimeOnly(mnSql.micronaut.jdbc.hikari)
     testRuntimeOnly(mnSql.h2)
 
@@ -26,7 +22,4 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    // the schema generator finds the entities with BeanIntrospector.SHARED, which sees the reloadable tier of the
-    // development runtime only through the context class loader; the runtime does not set this yet
-    systemProperty("micronaut.introspections.use.context.classloader", "true")
 }
