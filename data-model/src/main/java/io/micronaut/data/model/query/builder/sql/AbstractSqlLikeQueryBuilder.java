@@ -2472,6 +2472,8 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
      */
     protected class SqlPredicateVisitor extends ExpressionAppender implements AdvancedPredicateVisitor<PersistentPropertyPath> {
 
+        private static final String ARRAY_EMPTINESS_ONLY = "IsEmpty and IsNotEmpty on a collection are only supported for PostgreSQL and H2 arrays";
+
         protected SqlPredicateVisitor(QueryState queryState, AnnotationMetadata annotationMetadata) {
             super(queryState, annotationMetadata);
         }
@@ -2969,11 +2971,41 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
 
         @Override
         public void visitIsEmpty(Expression<?> expression) {
+            if (appendSqlArrayEmptiness(expression, true)) {
+                return;
+            }
             appendEmptyExpression(" IS NULL" + " " + OR + StringUtils.SPACE, " = ''", " IS EMPTY", expression);
+        }
+
+        /**
+         * SQL has no {@code IS EMPTY}: an array column is empty when it is null or has no elements, which PostgreSQL
+         * and H2 check with {@code cardinality}. It accepts nothing but arrays, so a collection stored another way, such
+         * as JSON, is rejected, as are collections on other dialects, which were rejected before arrays were supported.
+         */
+        private boolean appendSqlArrayEmptiness(Expression<?> expression, boolean empty) {
+            if (!computePropertyPaths() || !CriteriaUtils.isCollectionExpression(expression)) {
+                return false;
+            }
+            if (getDialect() != Dialect.POSTGRES && getDialect() != Dialect.H2) {
+                throw new IllegalArgumentException(ARRAY_EMPTINESS_ONLY + ", not for the dialect " + getDialect());
+            }
+            PersistentProperty property = requireProperty(expression).getPropertyPath().getProperty();
+            if (!property.getDataType().isArray()) {
+                throw new IllegalArgumentException(ARRAY_EMPTINESS_ONLY + ", the property [" + property.getName() + "] has the data type " + property.getDataType());
+            }
+            query.append('(');
+            appendExpression(expression);
+            query.append(empty ? " IS NULL OR cardinality(" : " IS NOT NULL AND cardinality(");
+            appendExpression(expression);
+            query.append(empty ? ") = 0)" : ") > 0)");
+            return true;
         }
 
         @Override
         public void visitIsNotEmpty(Expression<?> expression) {
+            if (appendSqlArrayEmptiness(expression, false)) {
+                return;
+            }
             if (getDialect() == Dialect.ORACLE) {
                 PersistentPropertyPath propertyPath = requireProperty(expression).getPropertyPath();
                 // Oracle treats blank and null the same

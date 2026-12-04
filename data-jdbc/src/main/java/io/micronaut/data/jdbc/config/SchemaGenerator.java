@@ -24,7 +24,6 @@ import io.micronaut.context.exceptions.NoSuchBeanException;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanIntrospector;
-import io.micronaut.core.util.ArrayUtils;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.data.annotation.JsonSubView;
@@ -39,6 +38,7 @@ import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.query.builder.sql.IdentifierNamingStrategy;
 import io.micronaut.data.model.query.builder.sql.SqlDialectOptions;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
+import jakarta.inject.Inject;
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils;
 import io.micronaut.data.model.query.builder.sql.validation.SqlTableMappingValidator;
 import io.micronaut.data.model.runtime.convert.DefinitionProvider;
@@ -48,6 +48,8 @@ import io.micronaut.data.model.schema.sql.metadata.SqlColumnMetadata;
 import io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata;
 import io.micronaut.data.runtime.config.DataSettings;
 import io.micronaut.data.runtime.config.SchemaGenerate;
+import io.micronaut.data.runtime.schema.SchemaContext;
+import io.micronaut.data.runtime.schema.SchemaContributions;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource;
 
@@ -65,10 +67,12 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Comparator;
@@ -91,6 +95,7 @@ public class SchemaGenerator {
     private final Map<Dialect, SqlTableMappingValidator> dialectSqlTableMappingValidatorMap;
     private final PropertyPlaceholderResolver propertyPlaceholderResolver;
     private final List<DefinitionProvider> definitionProviders;
+    private final List<JdbcSchemaContributor> schemaContributors;
 
     /**
      * Constructors a schema generator for the given configurations.
@@ -106,6 +111,28 @@ public class SchemaGenerator {
                            List<SqlTableMappingValidator> sqlTableMappingValidators,
                            Environment environment,
                            List<DefinitionProvider> definitionProviders) {
+        this(configurations, schemaHandler, sqlTableMappingValidators, environment, definitionProviders, List.of());
+    }
+
+    /**
+     * Constructors a schema generator for the given configurations.
+     *
+     * @param configurations              The configurations
+     * @param schemaHandler               The schema handler
+     * @param sqlTableMappingValidators   The list of {@link SqlTableMappingValidator} instances
+     * @param environment                 The environment
+     * @param definitionProviders         Providers of vendor-specific SQL definitions (columns and indexes) used during schema generation
+     * @param schemaContributors          Contributors that generate the schema of some entities, such as the tables and property graphs of graph entities
+     * @since 5.3.0
+     */
+    @Inject
+    public SchemaGenerator(List<DataJdbcConfiguration> configurations,
+                           JdbcSchemaHandler schemaHandler,
+                           List<SqlTableMappingValidator> sqlTableMappingValidators,
+                           Environment environment,
+                           List<DefinitionProvider> definitionProviders,
+                           List<JdbcSchemaContributor> schemaContributors) {
+        this.schemaContributors = schemaContributors == null ? Collections.emptyList() : schemaContributors;
         this.configurations = configurations == null ? Collections.emptyList() : configurations;
         this.schemaHandler = schemaHandler;
         this.propertyPlaceholderResolver = environment.getPlaceholderResolver();
@@ -137,69 +164,137 @@ public class SchemaGenerator {
                 }
                 continue;
             }
-            Dialect dialect = configuration.getDialect();
-            String name = configuration.getName();
-            List<String> packages = configuration.getPackages();
-
-            Collection<BeanIntrospection<Object>> introspections;
-            if (CollectionUtils.isNotEmpty(packages)) {
-                introspections = BeanIntrospector.SHARED.findIntrospections(MappedEntity.class, packages.toArray(new String[0]));
-            } else {
-                introspections = BeanIntrospector.SHARED.findIntrospections(MappedEntity.class);
+            PersistentEntity[] entities = findEntities(configuration, runtimeEntityRegistry);
+            SchemaContributions contributions = contributions(configuration, configuration.getDialectOptions().getVersion(), entities);
+            if (!contributions.isEmpty()) {
+                createOrValidateSchema(beanLocator, configuration, entities, contributions);
             }
-            PersistentEntity[] entities = introspections.stream()
-                // filter out inner / internal / abstract(MappedSuperClass) classes
-                .filter(i -> !i.getBeanType().getName().contains("$"))
-                .filter(i -> !Modifier.isAbstract(i.getBeanType().getModifiers()))
-                .filter(i -> !i.hasAnnotation(JsonSubView.class))
-                .sorted(Comparator.comparing(i -> i.hasAnnotation(JsonView.class)))
-                .map(beanIntrospection -> runtimeEntityRegistry.getEntity(beanIntrospection.getBeanType()))
-                .toArray(PersistentEntity[]::new);
-            if (ArrayUtils.isNotEmpty(entities)) {
-                DataSource dataSource = DelegatingDataSource.unwrapDataSource(beanLocator.getBean(DataSource.class, Qualifiers.byName(name)));
+        }
+    }
+
+    private static PersistentEntity[] findEntities(DataJdbcConfiguration configuration, RuntimeEntityRegistry runtimeEntityRegistry) {
+        List<String> packages = configuration.getPackages();
+        Collection<BeanIntrospection<Object>> introspections;
+        if (CollectionUtils.isNotEmpty(packages)) {
+            introspections = BeanIntrospector.SHARED.findIntrospections(MappedEntity.class, packages.toArray(new String[0]));
+        } else {
+            introspections = BeanIntrospector.SHARED.findIntrospections(MappedEntity.class);
+        }
+        return introspections.stream()
+            // filter out inner / internal / abstract(MappedSuperClass) classes
+            .filter(i -> !i.getBeanType().getName().contains("$"))
+            .filter(i -> !Modifier.isAbstract(i.getBeanType().getModifiers()))
+            .filter(i -> !i.hasAnnotation(JsonSubView.class))
+            .sorted(Comparator.comparing(i -> i.hasAnnotation(JsonView.class)))
+            .map(beanIntrospection -> runtimeEntityRegistry.getEntity(beanIntrospection.getBeanType()))
+            .toArray(PersistentEntity[]::new);
+    }
+
+    private SchemaContributions contributions(DataJdbcConfiguration configuration, @Nullable String dialectVersion, PersistentEntity[] entities) {
+        return SchemaContributions.of(schemaContributors, new SchemaContext(configuration.getName(), configuration.getDialect(),
+            dialectVersion, configuration.getSchemaGenerate(), Arrays.asList(entities)));
+    }
+
+    private void createOrValidateSchema(BeanLocator beanLocator,
+                                        DataJdbcConfiguration configuration,
+                                        PersistentEntity[] allEntities,
+                                        SchemaContributions configuredContributions) {
+        String name = configuration.getName();
+        try {
+            DataSource dataSource = DelegatingDataSource.unwrapDataSource(beanLocator.getBean(DataSource.class, Qualifiers.byName(name)));
+            try (Connection connection = dataSource.getConnection()) {
+                String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, name));
+                // The contributors see the version that was detected, as the tables do
+                SchemaContributions contributions = Objects.equals(dialectVersion, configuration.getDialectOptions().getVersion())
+                    ? configuredContributions
+                    : contributions(configuration, dialectVersion, allEntities);
+                PersistentEntity[] entities = contributions.tableEntities();
+                // An Oracle session keeps its current schema when the connection returns to the pool
+                String originalOracleSchema = configuration.getDialect() == Dialect.ORACLE ? connection.getSchema() : null;
                 try {
-                    try (Connection connection = dataSource.getConnection()) {
-                        String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, name));
-                        // An Oracle session keeps its current schema when the connection returns to the pool
-                        String originalOracleSchema = dialect == Dialect.ORACLE ? connection.getSchema() : null;
-                        try {
-                            if (configuration.getSchemaGenerateNames() != null && !configuration.getSchemaGenerateNames().isEmpty()) {
-                                for (String schemaName : configuration.getSchemaGenerateNames()) {
-                                    if (schemaGenerate != SchemaGenerate.VALIDATE) {
-                                        schemaHandler.createSchema(connection, dialect, schemaName);
-                                    }
-                                    schemaHandler.useSchema(connection, dialect, schemaName);
-                                    if (schemaGenerate == SchemaGenerate.VALIDATE) {
-                                        validate(connection, configuration, dialectVersion, entities, dialectSqlTableMappingValidatorMap, definitionProviders);
-                                    } else {
-                                        generate(connection, configuration, dialectVersion, propertyPlaceholderResolver, entities);
-                                        generateNotifications(beanLocator, connection, configuration, entities);
-                                    }
-                                }
-                            } else {
-                                if (configuration.getSchemaGenerateName() != null) {
-                                    if (schemaGenerate != SchemaGenerate.VALIDATE) {
-                                        schemaHandler.createSchema(connection, dialect, configuration.getSchemaGenerateName());
-                                    }
-                                    schemaHandler.useSchema(connection, dialect, configuration.getSchemaGenerateName());
-                                }
-                                if (schemaGenerate == SchemaGenerate.VALIDATE) {
-                                    validate(connection, configuration, dialectVersion, entities, dialectSqlTableMappingValidatorMap, definitionProviders);
-                                } else {
-                                    generate(connection, configuration, dialectVersion, propertyPlaceholderResolver, entities);
-                                    generateNotifications(beanLocator, connection, configuration, entities);
-                                }
-                            }
-                        } finally {
-                            if (originalOracleSchema != null) {
-                                restoreOracleSchema(connection, originalOracleSchema);
-                            }
+                    if (configuration.getSchemaGenerateNames() != null && !configuration.getSchemaGenerateNames().isEmpty()) {
+                        for (String schemaName : configuration.getSchemaGenerateNames()) {
+                            createOrValidateSchema(beanLocator, connection, configuration, dialectVersion, schemaName, entities, contributions);
                         }
-                    } catch (SQLException e) {
-                        throw new DataAccessException("Unable to create database schema: " + e.getMessage(), e);
+                    } else {
+                        createOrValidateSchema(beanLocator, connection, configuration, dialectVersion, configuration.getSchemaGenerateName(), entities, contributions);
                     }
-                } catch (NoSuchBeanException e) {
-                    throw new ConfigurationException("No DataSource configured for setting [" + DataJdbcConfiguration.PREFIX + name + "]. Ensure the DataSource is configured correctly and try again.", e);
+                } finally {
+                    if (originalOracleSchema != null) {
+                        restoreOracleSchema(connection, originalOracleSchema);
+                    }
+                }
+            } catch (SQLException e) {
+                throw new DataAccessException("Unable to create database schema: " + e.getMessage(), e);
+            }
+        } catch (NoSuchBeanException e) {
+            throw new ConfigurationException("No DataSource configured for setting [" + DataJdbcConfiguration.PREFIX + name + "]. Ensure the DataSource is configured correctly and try again.", e);
+        }
+    }
+
+    private void createOrValidateSchema(BeanLocator beanLocator,
+                                        Connection connection,
+                                        DataJdbcConfiguration configuration,
+                                        @Nullable String dialectVersion,
+                                        @Nullable String schemaName,
+                                        PersistentEntity[] entities,
+                                        SchemaContributions contributions) throws SQLException {
+        SchemaGenerate schemaGenerate = configuration.getSchemaGenerate();
+        Dialect dialect = configuration.getDialect();
+        if (schemaName != null) {
+            if (schemaGenerate != SchemaGenerate.VALIDATE) {
+                schemaHandler.createSchema(connection, dialect, schemaName);
+            }
+            schemaHandler.useSchema(connection, dialect, schemaName);
+        }
+        if (schemaGenerate == SchemaGenerate.VALIDATE) {
+            validate(connection, configuration, dialectVersion, entities, dialectSqlTableMappingValidatorMap, definitionProviders);
+        } else {
+            generate(connection, configuration, dialectVersion, propertyPlaceholderResolver, entities, contributions);
+            generateNotifications(beanLocator, connection, configuration, entities);
+        }
+    }
+
+    private void generate(Connection connection,
+                          DataJdbcConfiguration configuration,
+                          @Nullable String dialectVersion,
+                          PropertyPlaceholderResolver propertyPlaceholderResolver,
+                          PersistentEntity[] entities,
+                          SchemaContributions contributions) throws SQLException {
+        // Contributed objects over the tables, such as property graphs, are dropped before the tables, and objects the
+        // tables use, such as domains, after them, so that both can be created again
+        executeContributed(connection, propertyPlaceholderResolver, contributions.dropStatements(), "DROP");
+        if (entities.length > 0 && configuration.getSchemaGenerate() == SchemaGenerate.CREATE_DROP) {
+            dropTables(connection, configuration, dialectVersion, propertyPlaceholderResolver, entities);
+        }
+        executeContributed(connection, propertyPlaceholderResolver, contributions.beforeTablesDropStatements(), "DROP");
+        executeContributed(connection, propertyPlaceholderResolver, contributions.beforeTablesStatements(), "CREATE");
+        if (entities.length > 0) {
+            createTables(connection, configuration, dialectVersion, propertyPlaceholderResolver, entities);
+        }
+        executeContributed(connection, propertyPlaceholderResolver, contributions.createStatements(), "CREATE");
+    }
+
+    /**
+     * Runs the statements of a schema contributor. Contributed DROP statements tolerate missing objects,
+     * so a failed DROP, such as one blocked by a foreign key from another table, is logged as a warning like a failed CREATE.
+     */
+    private static void executeContributed(Connection connection,
+                                           PropertyPlaceholderResolver propertyPlaceholderResolver,
+                                           List<String> statements,
+                                           String kind) {
+        for (String statement : statements) {
+            String sql = resolveSql(propertyPlaceholderResolver, statement);
+            if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                DataSettings.QUERY_LOG.debug("Executing {} statement: \n{}", kind, sql);
+            }
+            // Not prepared, like the tables: a driver could take text in the DDL for bind markers
+            try (Statement jdbcStatement = connection.createStatement()) {
+                jdbcStatement.execute(sql);
+            } catch (SQLException e) {
+                if (DataSettings.QUERY_LOG.isWarnEnabled()) {
+                    // As for the tables, a failure is a warning and the generation carries on
+                    DataSettings.QUERY_LOG.warn("{} Statement Unsuccessful: {}, {}", kind, e.getMessage(), sql);
                 }
             }
         }
@@ -227,6 +322,51 @@ public class SchemaGenerator {
         }
     }
 
+    private static boolean isBatch(DataJdbcConfiguration configuration) {
+        Dialect dialect = configuration.getDialect();
+        // Oracle JDBC doesn't execute several statements in one string
+        return dialect.allowBatch() && dialect != Dialect.ORACLE && configuration.isBatchGenerate();
+    }
+
+    private static void dropTables(Connection connection,
+                                   DataJdbcConfiguration configuration,
+                                   @Nullable String dialectVersion,
+                                   PropertyPlaceholderResolver propertyPlaceholderResolver,
+                                   PersistentEntity[] entities) {
+        SqlQueryBuilder builder = new SqlQueryBuilder(configuration.getDialect(), dialectVersion);
+        if (isBatch(configuration)) {
+            dropQuietly(connection, propertyPlaceholderResolver, "Dropping Tables", builder.buildBatchDropTableStatement(entities));
+            return;
+        }
+        for (PersistentEntity entity : SqlSchemaUtils.orderForDrop(entities)) {
+            dropQuietly(connection, propertyPlaceholderResolver, "Dropping Table", builder.buildDropTableStatements(entity));
+        }
+    }
+
+    /**
+     * Runs drop statements in order, stopping at the first that fails, which is traced: the tables may not exist yet.
+     */
+    private static void dropQuietly(Connection connection,
+                                    PropertyPlaceholderResolver propertyPlaceholderResolver,
+                                    String message,
+                                    String... statements) {
+        try {
+            for (String statement : statements) {
+                String sql = resolveSql(propertyPlaceholderResolver, statement);
+                if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                    DataSettings.QUERY_LOG.debug("{}: \n{}", message, sql);
+                }
+                try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                    ps.executeUpdate();
+                }
+            }
+        } catch (SQLException e) {
+            if (DataSettings.QUERY_LOG.isTraceEnabled()) {
+                DataSettings.QUERY_LOG.trace("Drop Unsuccessful: " + e.getMessage());
+            }
+        }
+    }
+
     /**
      * Installs opt-in PostgreSQL notification objects after table creation and before listener registration.
      */
@@ -240,86 +380,39 @@ public class SchemaGenerator {
         }
     }
 
-    @SuppressWarnings("java:S3776")
-    private void generate(Connection connection,
-                          DataJdbcConfiguration configuration,
-                          @Nullable String dialectVersion,
-                          PropertyPlaceholderResolver propertyPlaceholderResolver,
-                          PersistentEntity[] entities) throws SQLException {
+    private void createTables(Connection connection,
+                              DataJdbcConfiguration configuration,
+                              @Nullable String dialectVersion,
+                              PropertyPlaceholderResolver propertyPlaceholderResolver,
+                              PersistentEntity[] entities) throws SQLException {
         Dialect dialect = configuration.getDialect();
         SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
-        // Oracle JDBC doesn't execute several statements in one string
-        if (dialect.allowBatch() && dialect != Dialect.ORACLE && configuration.isBatchGenerate()) {
-            switch (configuration.getSchemaGenerate()) {
-                case CREATE_DROP:
-                    try {
-                        String sql = resolveSql(propertyPlaceholderResolver, builder.buildBatchDropTableStatement(entities));
-                        if (DataSettings.QUERY_LOG.isDebugEnabled()) {
-                            DataSettings.QUERY_LOG.debug("Dropping Tables: \n{}", sql);
-                        }
-                        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                            ps.executeUpdate();
-                        }
-                    } catch (SQLException e) {
-                        if (DataSettings.QUERY_LOG.isTraceEnabled()) {
-                            DataSettings.QUERY_LOG.trace("Drop Unsuccessful: " + e.getMessage());
-                        }
-                    }
-                case CREATE:
-                    String sql = resolveSql(propertyPlaceholderResolver, builder.buildBatchCreateTableStatement(definitionProviders, entities));
-                    if (DataSettings.QUERY_LOG.isDebugEnabled()) {
-                        DataSettings.QUERY_LOG.debug("Creating Tables: \n{}", sql);
-                    }
-                    try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                        ps.executeUpdate();
-                    }
-                    break;
-                default:
-                    // do nothing
+        if (isBatch(configuration)) {
+            String sql = resolveSql(propertyPlaceholderResolver, builder.buildBatchCreateTableStatement(definitionProviders, entities));
+            if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                DataSettings.QUERY_LOG.debug("Creating Tables: \n{}", sql);
             }
-        } else {
-            switch (configuration.getSchemaGenerate()) {
-                case CREATE_DROP:
-                    for (PersistentEntity entity : SqlSchemaUtils.orderForDrop(entities)) {
-                        try {
-                            String[] statements = builder.buildDropTableStatements(entity);
-                            for (String sql : statements) {
-                                sql = resolveSql(propertyPlaceholderResolver, sql);
-                                if (DataSettings.QUERY_LOG.isDebugEnabled()) {
-                                    DataSettings.QUERY_LOG.debug("Dropping Table: \n{}", sql);
-                                }
-                                try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                                    ps.executeUpdate();
-                                }
-                            }
-                        } catch (SQLException e) {
-                            if (DataSettings.QUERY_LOG.isTraceEnabled()) {
-                                DataSettings.QUERY_LOG.trace("Drop Unsuccessful: " + e.getMessage());
-                            }
-                        }
-                    }
-                case CREATE:
-                    String[] sql = builder.buildCreateTableStatements(definitionProviders, entities, dialect);
-                    for (String stmt : sql) {
-                        stmt = resolveSql(propertyPlaceholderResolver, stmt);
-                        if (DataSettings.QUERY_LOG.isDebugEnabled()) {
-                            DataSettings.QUERY_LOG.debug("Executing CREATE statement: \n{}", stmt);
-                        }
-                        try {
-                            // DDL has no parameters, a plain statement avoids the driver parsing it for bind markers,
-                            // which the Oracle driver gets wrong for some duality view definitions
-                            try (Statement s = connection.createStatement()) {
-                                s.execute(stmt);
-                            }
-                        } catch (SQLException e) {
-                            if (DataSettings.QUERY_LOG.isWarnEnabled()) {
-                                DataSettings.QUERY_LOG.warn("CREATE Statement Unsuccessful: " + e.getMessage());
-                            }
-                        }
-                    }
-                    break;
-                default:
-                    // do nothing
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                ps.executeUpdate();
+            }
+            return;
+        }
+        String[] sql = builder.buildCreateTableStatements(definitionProviders, entities, dialect);
+        for (String stmt : sql) {
+            stmt = resolveSql(propertyPlaceholderResolver, stmt);
+            if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                DataSettings.QUERY_LOG.debug("Executing CREATE statement: \n{}", stmt);
+            }
+            try {
+                // DDL has no parameters, a plain statement avoids the driver parsing it for bind markers,
+                // which the Oracle driver gets wrong for some duality view definitions
+                try (Statement s = connection.createStatement()) {
+                    s.execute(stmt);
+                }
+            } catch (SQLException e) {
+                if (DataSettings.QUERY_LOG.isWarnEnabled()) {
+                    DataSettings.QUERY_LOG.warn("CREATE Statement Unsuccessful: " + e.getMessage());
+                }
             }
         }
     }

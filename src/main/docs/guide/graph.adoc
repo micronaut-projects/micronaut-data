@@ -1,0 +1,44 @@
+Micronaut Data Graph adds repositories for property graph databases: graphs of nodes connected by relationships, where both nodes and relationships carry properties.
+
+NOTE: The graph modules are experimental in Micronaut Data 5.3: their API is annotated with https://docs.micronaut.io/latest/api/io/micronaut/core/annotation/Experimental.html[@Experimental] and may change in a minor release.
+
+As with every Micronaut Data module, queries are computed at build time. A repository method such as `findByDirectorsName` is compiled to the query language of the database when the application is compiled, so there is no runtime query parsing, no reflection and no proxies.
+
+The module supports three databases, each with its own module:
+
+[cols="1,2,2"]
+|===
+|Database |Query language |Module
+
+|https://neo4j.com[Neo4j]
+|Cypher
+|`micronaut-data-neo4j`
+
+|https://www.oracle.com/database/integrated-graph-database/[Oracle Database property graphs]
+|SQL/PGQ `GRAPH_TABLE` queries
+|`micronaut-data-oracle-graph`
+
+|https://age.apache.org[PostgreSQL with Apache AGE]
+|Cypher, run through the `cypher()` function
+|`micronaut-data-postgres-age`
+
+|Oracle Database property graphs on the non-blocking R2DBC driver
+|SQL/PGQ `GRAPH_TABLE` queries
+|`micronaut-data-oracle-graph-r2dbc`
+
+|PostgreSQL with Apache AGE on the non-blocking R2DBC driver
+|Cypher, run through the `cypher()` function
+|`micronaut-data-postgres-age-r2dbc`
+|===
+
+The R2DBC modules take the place of the JDBC module of the same database, see <<graphReactive, Reactive Repositories>>. The `micronaut-data-neo4j` module has reactive repositories of its own.
+
+Beyond the finder methods of every Micronaut Data repository, graph repositories add:
+
+* Relationships, including relationships with properties, mapped with `@Relationship` and `@RelationshipProperties`.
+* Finders that traverse relationships, such as `findByRolesPersonName`, and fetch joins with `@Join`.
+* Path finders such as `findShortestPath`, `findAllShortestPaths`, `findAllPaths` and `existsPath`, returning api:data.graph.model.GraphPath[].
+* Relationship finders such as `findRelationships`, returning api:data.graph.model.GraphRelationship[].
+* Schemaless properties and labels, read and written alongside the declared ones.
+
+NOTE: Graph repositories keep tenants apart with the <<multitenancy, multi-tenancy>> modes `SCHEMA` and `DATASOURCE`, which give each tenant its own database or graph, as described for <<graphNeo4j, Neo4j>> and <<graphAge, Apache AGE>>. The `DISCRIMINATOR` mode is not supported: a graph entity with a `@TenantId` property fails at build time, as saves, updates and deletes match a node by its identifier and would not be restricted to the tenant.
