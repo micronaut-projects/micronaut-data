@@ -20,6 +20,7 @@ dependencies {
 
     api projects.micronautDataGraphRuntime
     api projects.micronautDataR2dbc
+    implementation mnSerde.micronaut.serde.jackson
 
     compileOnly(mnSql.jakarta.persistence.api)
 

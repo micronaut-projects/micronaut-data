@@ -43,6 +43,7 @@ import io.micronaut.data.runtime.operations.ReactorToAsyncOperationsAdaptor;
 import io.micronaut.data.runtime.operations.internal.SynchronizedLazyValue;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.date.DateTimeProvider;
+import io.micronaut.json.JsonMapper;
 import io.r2dbc.spi.Connection;
 import io.r2dbc.spi.ConnectionFactory;
 
@@ -72,13 +73,14 @@ final class DefaultOracleGraphR2dbcRepositoryOperations extends AbstractGraphRep
                                                 DataConversionService conversionService,
                                                 AttributeConverterRegistry attributeConverterRegistry,
                                                 List<GraphValueEncoderRegistrar> encoderRegistrars,
-                                                GraphSerde graphSerde) {
+                                                GraphSerde graphSerde,
+                                                JsonMapper jsonMapper) {
         super(new OracleGraphQueryBuilder(AnnotationMetadata.EMPTY_METADATA), dateTimeProvider, runtimeEntityRegistry,
             conversionService, attributeConverterRegistry, null, encoderRegistrars, graphSerde);
         if (!(r2dbcOperations.reactive() instanceof ReactorReactiveRepositoryOperations reactor)) {
             throw new IllegalStateException("The R2DBC repository operations do not support Reactor: " + r2dbcOperations);
         }
-        this.reactiveOperations = new DefaultOracleGraphReactorRepositoryOperations(this, connectionOperations, reactor);
+        this.reactiveOperations = new DefaultOracleGraphReactorRepositoryOperations(this, connectionOperations, reactor, jsonMapper);
     }
 
     @Override

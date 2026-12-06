@@ -35,6 +35,7 @@ import io.micronaut.data.graph.runtime.serde.GraphSerde;
 import io.micronaut.data.model.Limit;
 import io.micronaut.data.model.Sort;
 import io.micronaut.data.model.runtime.AttributeConverterRegistry;
+import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.operations.async.AsyncRepositoryOperations;
@@ -113,6 +114,12 @@ final class DefaultAgeR2dbcRepositoryOperations extends AbstractGraphRepositoryO
     @Override
     protected void registerEncoders(GraphValueEncoders encoders) {
         AgeParameters.registerEncoders(encoders);
+    }
+
+    @Override
+    protected GraphQuery prepare(PreparedQuery<?, ?> preparedQuery, boolean applyLimits) {
+        AgeSupport.checkReadable(preparedQuery);
+        return super.prepare(preparedQuery, applyLimits);
     }
 
     @Override

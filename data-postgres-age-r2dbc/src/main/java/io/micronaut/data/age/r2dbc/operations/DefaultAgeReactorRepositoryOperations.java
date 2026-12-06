@@ -30,7 +30,7 @@ import io.micronaut.data.graph.runtime.age.AgeConfiguration;
 import io.micronaut.data.graph.runtime.age.AgeGraphTenantResolver;
 import io.micronaut.data.graph.runtime.age.AgeParameters;
 import io.micronaut.data.graph.runtime.age.AgeSupport;
-import io.micronaut.data.graph.runtime.age.Agtype;
+import io.micronaut.data.graph.runtime.age.AgeValues;
 import io.micronaut.data.graph.runtime.operations.AbstractReactiveGraphRepositoryOperations;
 import io.micronaut.data.graph.runtime.operations.GraphWriteTransaction;
 import io.micronaut.data.r2dbc.transaction.R2dbcReactorTransactionOperations;
@@ -479,7 +479,7 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
             String sql = AgeStatements.forGraph(query, graph);
             int marker = AgeStatements.parameterMarker(sql);
             boolean takesParameters = marker >= 0;
-            String r2dbcSql = takesParameters ? sql.substring(0, marker) + "$1" + sql.substring(marker + 1) : sql;
+            String r2dbcSql = AgeStatements.readingJson(takesParameters ? sql.substring(0, marker) + "$1" + sql.substring(marker + 1) : sql);
             return Flux.defer(() -> {
                 if (LOG.isTraceEnabled()) {
                     // Parameter values may hold personal data, so they are logged at TRACE only
@@ -499,7 +499,7 @@ final class DefaultAgeReactorRepositoryOperations extends AbstractReactiveGraphR
                         List<@Nullable Object> values = new ArrayList<>(columnMetadatas.size());
                         for (int i = 0; i < columnMetadatas.size(); i++) {
                             columns.add(columnMetadatas.get(i).getName());
-                            values.add(Agtype.parse(row.get(i, String.class)));
+                            values.add(AgeValues.read(jsonMapper, row.get(i, String.class)));
                         }
                         return new GraphRecord(columns, values);
                     }));

@@ -13,7 +13,7 @@ The graph is stored in PostgreSQL and queried through a JDBC data source. Name t
 include::doc-examples/age-example-java/src/main/resources/application.yml[tag=config]
 ----
 
-With https://micronaut-projects.github.io/micronaut-test-resources/latest/guide/[Micronaut Test Resources], set `test-resources.containers.postgres.image-name` to an Apache AGE image, such as `apache/age:release_PG16_1.5.0`, to start a PostgreSQL container with AGE installed for tests and development. `create-extension` runs `CREATE EXTENSION age`, which needs a privileged user.
+With https://micronaut-projects.github.io/micronaut-test-resources/latest/guide/[Micronaut Test Resources], set `test-resources.containers.postgres.image-name` to an Apache AGE image, such as `apache/age:release_PG16_1.6.0`, to start a PostgreSQL container with AGE installed for tests and development. `create-extension` runs `CREATE EXTENSION age`, which needs a privileged user.
 
 Annotate classes with ann:data.graph.annotation.Node[] to map them to nodes:
 

@@ -36,6 +36,32 @@ class AgeStatementsSpec extends Specification {
         'MATCH (n) RETURN n AS m ; // done'                                                        | '("m" ag_catalog.agtype)'
     }
 
+    void "select the result columns as JSON text"() {
+        given:
+        def statement = AgeStatements.forGraph(AgeStatements.wrap(cypher), "movies")
+
+        expect:
+        AgeStatements.readingJson(statement) == "SELECT " + columns.collect {
+            "(ag_catalog.agtype_to_json(ag_catalog.agtype_build_list(r.$it)) -> 0)::text AS $it"
+        }.join(", ") + " FROM (" + statement + ") AS r"
+
+        where:
+        cypher                                          | columns
+        'MATCH (n:Movie) RETURN n'                      | ['"n"']
+        'MATCH (n) WHERE n.title = $t RETURN n, n.title' | ['"n"', '"n.title"']
+        'MATCH (n) RETURN n AS `the "node"`'            | ['"the ""node"""']
+        'MATCH (m {title: $title}) SET m.votes = 1'     | ['"result"']
+        "MATCH (m) WHERE m.title = ') AS (' RETURN m"   | ['"m"']
+    }
+
+    void "a statement that is not a cypher() call is not changed to select JSON"() {
+        expect:
+        AgeStatements.readingJson(sql) == sql
+
+        where:
+        sql << ['CREATE INDEX ON movies."Movie" (id)', 'SELECT 1']
+    }
+
     void "a semicolon that ends the query is left out of the statement"() {
         expect:
         AgeStatements.wrap('MATCH (n) RETURN n;') ==

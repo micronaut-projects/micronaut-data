@@ -41,6 +41,7 @@ import io.micronaut.data.model.runtime.UpdateBatchOperation;
 import io.micronaut.data.model.runtime.UpdateOperation;
 import io.micronaut.data.operations.reactive.ReactorReactiveRepositoryOperations;
 import io.micronaut.data.runtime.operations.internal.sql.SqlPreparedQuery;
+import io.micronaut.json.JsonMapper;
 import io.r2dbc.spi.ColumnMetadata;
 import io.r2dbc.spi.Connection;
 import io.r2dbc.spi.R2dbcException;
@@ -80,20 +81,23 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
 
     private final ReactorConnectionOperations<Connection> connectionOperations;
     private final ReactorReactiveRepositoryOperations r2dbcOperations;
+    private final JsonMapper jsonMapper;
 
     DefaultOracleGraphReactorRepositoryOperations(DefaultOracleGraphR2dbcRepositoryOperations operations,
                                                   ReactorConnectionOperations<Connection> connectionOperations,
-                                                  ReactorReactiveRepositoryOperations r2dbcOperations) {
+                                                  ReactorReactiveRepositoryOperations r2dbcOperations,
+                                                  JsonMapper jsonMapper) {
         super(operations);
         this.connectionOperations = connectionOperations;
         this.r2dbcOperations = r2dbcOperations;
+        this.jsonMapper = jsonMapper;
     }
 
     @Override
     protected <R> Mono<R> withSessionMono(AnnotationMetadata annotationMetadata, Function<ReactiveGraphSession, Mono<R>> work) {
         return connectionOperations.withConnectionMono(
             ConnectionDefinition.DEFAULT.withAnnotationMetadata(annotationMetadata),
-            status -> work.apply(new Session(status.getConnection()))
+            status -> work.apply(new Session(status.getConnection(), jsonMapper))
         );
     }
 
@@ -101,7 +105,7 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
     protected <R> Flux<R> withSessionFlux(AnnotationMetadata annotationMetadata, Function<ReactiveGraphSession, Flux<R>> work) {
         return connectionOperations.withConnectionFlux(
             ConnectionDefinition.DEFAULT.withAnnotationMetadata(annotationMetadata),
-            status -> work.apply(new Session(status.getConnection()))
+            status -> work.apply(new Session(status.getConnection(), jsonMapper))
         );
     }
 
@@ -232,8 +236,9 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
      * Runs SQL/PGQ queries on a connection, decoding each row as the driver returns it.
      *
      * @param connection The connection
+     * @param jsonMapper Reads the JSON of schemaless properties
      */
-    private record Session(Connection connection) implements ReactiveGraphSession {
+    private record Session(Connection connection, JsonMapper jsonMapper) implements ReactiveGraphSession {
 
         @Override
         public Flux<GraphRecord> stream(String query, Map<String, Object> parameters) {
@@ -270,10 +275,10 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
                     Columns firstRow = first.get();
                     if (firstRow != null && firstRow.names().contains(OracleGraphQueryBuilder.PATH_MATCH_COLUMN)) {
                         // A path is made of the rows of its steps, which the columns of the rows tell apart
-                        return all.collectList().flatMapIterable(Session::decodePaths);
+                        return all.collectList().flatMapIterable(this::decodePaths);
                     }
                     AtomicInteger rowIndex = new AtomicInteger();
-                    return all.map(row -> OracleGraphRows.decodeRow(row.names(), row.values(), rowIndex.getAndIncrement()));
+                    return all.map(row -> OracleGraphRows.decodeRow(jsonMapper, row.names(), row.values(), rowIndex.getAndIncrement()));
                 });
             });
         }
@@ -314,8 +319,8 @@ final class DefaultOracleGraphReactorRepositoryOperations extends AbstractReacti
             return bytes;
         }
 
-        private static List<GraphRecord> decodePaths(List<Columns> rows) {
-            return rows.isEmpty() ? List.of() : OracleGraphRows.decode(rows.get(0).names(), rows.stream().map(Columns::values).toList());
+        private List<GraphRecord> decodePaths(List<Columns> rows) {
+            return rows.isEmpty() ? List.of() : OracleGraphRows.decode(jsonMapper, rows.get(0).names(), rows.stream().map(Columns::values).toList());
         }
 
         /**

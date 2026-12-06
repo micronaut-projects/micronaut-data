@@ -4,9 +4,14 @@ import io.micronaut.data.graph.runtime.GraphEdge
 import io.micronaut.data.graph.runtime.oracle.OracleGraphRows
 import io.micronaut.data.graph.runtime.GraphNode
 import io.micronaut.data.graph.runtime.GraphPathValue
+import io.micronaut.serde.ObjectMapper
+import spock.lang.Shared
 import spock.lang.Specification
 
 class OracleGraphRowsSpec extends Specification {
+
+    @Shared
+    ObjectMapper JSON = ObjectMapper.getDefault()
 
     void "expand collection parameters"() {
         when:
@@ -51,7 +56,7 @@ class OracleGraphRowsSpec extends Specification {
 
     void "an undirected relationship without both ends keeps the end it has"() {
         when:
-        def records = OracleGraphRows.decode(
+        def records = OracleGraphRows.decode(JSON, 
             ["s__ID_", "s__LABEL_", "s__name", "r__TYPE_", "r__FORWARD_"],
             [[2, "Account", "Bob", "TRANSFERS", 0]]
         )
@@ -96,7 +101,7 @@ class OracleGraphRowsSpec extends Specification {
 
     void "decode a relationship entity with its identifier and properties"() {
         when:
-        def records = OracleGraphRows.decode(
+        def records = OracleGraphRows.decode(JSON, 
             ["s__ID_", "s__LABEL_", "t__ID_", "t__LABEL_", "r__ID_", "r__amount", "r__TYPE_"],
             [[1, "Account", 2, "Account", 7, 500, "TRANSFERS"]]
         )
@@ -114,7 +119,7 @@ class OracleGraphRowsSpec extends Specification {
 
     void "a relationship leaves out its null properties"() {
         when:
-        def records = OracleGraphRows.decode(
+        def records = OracleGraphRows.decode(JSON, 
             ["s__ID_", "s__LABEL_", "t__ID_", "t__LABEL_", "r__ID_", "r__amount", "r__note", "r__TYPE_"],
             [[1, "Account", 2, "Account", 7, null, "x", "TRANSFERS"]]
         )
@@ -125,7 +130,7 @@ class OracleGraphRowsSpec extends Specification {
 
     void "an undirected relationship is read with its stored direction"() {
         when:
-        def records = OracleGraphRows.decode(
+        def records = OracleGraphRows.decode(JSON, 
             ["s__ID_", "s__LABEL_", "s__name", "t__ID_", "t__LABEL_", "t__name", "r__TYPE_", "r__FORWARD_"],
             [[2, "Account", "Bob", 1, "Account", "Alice", "TRANSFERS", 0],
              [1, "Account", "Alice", 2, "Account", "Bob", "TRANSFERS", 1]]
@@ -147,7 +152,7 @@ class OracleGraphRowsSpec extends Specification {
 
     void "decode nodes from aliased columns"() {
         when:
-        def records = OracleGraphRows.decode(
+        def records = OracleGraphRows.decode(JSON, 
             ["n__ID_", "n__title", "n__LABEL_", "n__released"],
             [["The Matrix", "The Matrix", "Movie", 1999]]
         )
@@ -164,7 +169,7 @@ class OracleGraphRowsSpec extends Specification {
 
     void "decode projections as plain columns"() {
         when:
-        def records = OracleGraphRows.decode(["title", "released"], [["Speed", 1994]])
+        def records = OracleGraphRows.decode(JSON, ["title", "released"], [["Speed", 1994]])
 
         then:
         records[0].asMap() == [title: "Speed", released: 1994]
@@ -172,7 +177,7 @@ class OracleGraphRowsSpec extends Specification {
 
     void "decode relationships with their endpoints"() {
         when:
-        def records = OracleGraphRows.decode(
+        def records = OracleGraphRows.decode(JSON, 
             ["s__ID_", "s__LABEL_", "s__name", "t__ID_", "t__LABEL_", "t__name", "r__TYPE_"],
             [[1, "Account", "Alice", 2, "Account", "Bob", "TRANSFERS"]]
         )
@@ -199,7 +204,7 @@ class OracleGraphRowsSpec extends Specification {
         ]
 
         when:
-        def records = OracleGraphRows.decode(columns, rows)
+        def records = OracleGraphRows.decode(JSON, columns, rows)
 
         then:
         records.size() == 2
@@ -219,7 +224,7 @@ class OracleGraphRowsSpec extends Specification {
         ]
 
         when:
-        def path = (GraphPathValue) OracleGraphRows.decode(columns, rows)[0].get("p")
+        def path = (GraphPathValue) OracleGraphRows.decode(JSON, columns, rows)[0].get("p")
 
         then:
         path.nodes()*.id() == [1, 2, 3]
@@ -239,7 +244,7 @@ class OracleGraphRowsSpec extends Specification {
         ]
 
         when:
-        def records = OracleGraphRows.decode(columns, rows)
+        def records = OracleGraphRows.decode(JSON, columns, rows)
         def path = (GraphPathValue) records[1].get("p")
         def loop = (GraphPathValue) records[0].get("p")
 
@@ -264,7 +269,7 @@ class OracleGraphRowsSpec extends Specification {
         def rows = [[1, 2, null, "Friend", "Fred", null, "Friend", "Barney", "FRIENDS"]]
 
         when:
-        def path = (GraphPathValue) OracleGraphRows.decode(columns, rows)[0].get("p")
+        def path = (GraphPathValue) OracleGraphRows.decode(JSON, columns, rows)[0].get("p")
 
         then:
         path.nodes()*.properties()*.name == ["Fred", "Barney"]

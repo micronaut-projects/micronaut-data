@@ -322,6 +322,34 @@ record RelationshipTarget(RuntimePersistentEntity<Object> associated,
         written.forEach(group::remove);
     }
 
+    static RuntimeAssociation<Object> targetNode(RuntimePersistentEntity<?> relationshipEntity) {
+        for (RuntimePersistentProperty<?> property : relationshipEntity.getPersistentProperties()) {
+            if (property instanceof RuntimeAssociation<?> association && property.getAnnotationMetadata().hasStereotype(TargetNode.class)) {
+                return (RuntimeAssociation<Object>) association;
+            }
+        }
+        throw new DataAccessException("Relationship entity [" + relationshipEntity.getName() + "] has no @TargetNode property");
+    }
+
+    /**
+     * The row of a relationship in a batched link write.
+     *
+     * @param position   The position of the relationship in the batch
+     * @param fromId     The encoded identifier of the owner
+     * @param toId       The encoded identifier of the target
+     * @param properties The encoded relationship properties by stored name
+     */
+    record LinkRow(int position, Object fromId, Object toId, Map<String, Object> properties) {
+    }
+
+    /**
+     * How a relationship is written. Relationship entities with an identifier can be told apart, so two of them may
+     * connect the same nodes. Any other relationship is identified by its nodes and type.
+     */
+    enum LinkMode {
+        MERGE, CREATE, UPDATE
+    }
+
     /**
      * The targets of a relationship to save, sorted by what saving them does: the positions of the targets to insert
      * and of those to update, by target, and the saved instances by position.
@@ -388,33 +416,5 @@ record RelationshipTarget(RuntimePersistentEntity<Object> associated,
                 results.set(position, target);
             }
         }
-    }
-
-    static RuntimeAssociation<Object> targetNode(RuntimePersistentEntity<?> relationshipEntity) {
-        for (RuntimePersistentProperty<?> property : relationshipEntity.getPersistentProperties()) {
-            if (property instanceof RuntimeAssociation<?> association && property.getAnnotationMetadata().hasStereotype(TargetNode.class)) {
-                return (RuntimeAssociation<Object>) association;
-            }
-        }
-        throw new DataAccessException("Relationship entity [" + relationshipEntity.getName() + "] has no @TargetNode property");
-    }
-
-    /**
-     * The row of a relationship in a batched link write.
-     *
-     * @param position   The position of the relationship in the batch
-     * @param fromId     The encoded identifier of the owner
-     * @param toId       The encoded identifier of the target
-     * @param properties The encoded relationship properties by stored name
-     */
-    record LinkRow(int position, Object fromId, Object toId, Map<String, Object> properties) {
-    }
-
-    /**
-     * How a relationship is written. Relationship entities with an identifier can be told apart, so two of them may
-     * connect the same nodes. Any other relationship is identified by its nodes and type.
-     */
-    enum LinkMode {
-        MERGE, CREATE, UPDATE
     }
 }

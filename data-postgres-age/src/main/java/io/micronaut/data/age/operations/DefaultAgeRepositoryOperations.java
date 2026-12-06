@@ -39,10 +39,11 @@ import io.micronaut.data.graph.runtime.age.AgeConfiguration;
 import io.micronaut.data.graph.runtime.age.AgeGraphTenantResolver;
 import io.micronaut.data.graph.runtime.age.AgeParameters;
 import io.micronaut.data.graph.runtime.age.AgeSupport;
-import io.micronaut.data.graph.runtime.age.Agtype;
+import io.micronaut.data.graph.runtime.age.AgeValues;
 import io.micronaut.data.graph.runtime.operations.AbstractGraphRepositoryOperations;
 import io.micronaut.data.graph.runtime.operations.GraphWriteTransaction;
 import io.micronaut.data.model.runtime.AttributeConverterRegistry;
+import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.date.DateTimeProvider;
@@ -332,7 +333,7 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
      * carry the names of the columns of its Cypher query.
      */
     private GraphResult run(Connection connection, String graph, String statement, Map<String, Object> parameters, boolean prepare) {
-        String sql = AgeStatements.forGraph(statement, graph);
+        String sql = AgeStatements.readingJson(AgeStatements.forGraph(statement, graph));
         try {
             if (prepare) {
                 prepare(connection, graph);
@@ -358,7 +359,7 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
                     while (resultSet.next()) {
                         List<Object> values = new ArrayList<>(count);
                         for (int i = 1; i <= count; i++) {
-                            values.add(Agtype.parse(resultSet.getString(i)));
+                            values.add(AgeValues.read(jsonMapper, resultSet.getString(i)));
                         }
                         records.add(new GraphRecord(columns, values));
                     }
@@ -368,6 +369,12 @@ final class DefaultAgeRepositoryOperations extends AbstractGraphRepositoryOperat
         } catch (SQLException e) {
             throw AgeSupport.mapQueryError("Error executing Cypher query on Apache AGE [" + sql + "]: " + e.getMessage(), e);
         }
+    }
+
+    @Override
+    protected GraphQuery prepare(PreparedQuery<?, ?> preparedQuery, boolean applyLimits) {
+        AgeSupport.checkReadable(preparedQuery);
+        return super.prepare(preparedQuery, applyLimits);
     }
 
     @Override

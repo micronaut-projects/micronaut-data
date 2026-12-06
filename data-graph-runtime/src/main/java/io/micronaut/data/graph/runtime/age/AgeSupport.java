@@ -18,9 +18,11 @@ package io.micronaut.data.graph.runtime.age;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.exceptions.OptimisticLockException;
+import io.micronaut.data.graph.model.GraphPath;
 import io.micronaut.data.graph.model.query.builder.AgeStatements;
 import io.micronaut.data.model.Limit;
 import io.micronaut.data.model.Sort;
+import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 
 import java.nio.charset.StandardCharsets;
@@ -212,6 +214,20 @@ public final class AgeSupport {
         boolean concurrentUpdate = causeMessage != null
             && (causeMessage.contains("Entity failed to be updated") || causeMessage.contains("Entity could not be locked for updating"));
         return concurrentUpdate ? new OptimisticLockException(message, cause) : new DataAccessException(message, cause);
+    }
+
+    /**
+     * Rejects a query returning paths: the JSON form of an AGE path is the list of its vertices and edges, which
+     * cannot be told apart from a list of graph elements, so paths are not read yet.
+     *
+     * @param preparedQuery The query
+     * @throws UnsupportedOperationException if the query returns paths
+     */
+    public static void checkReadable(PreparedQuery<?, ?> preparedQuery) {
+        if (GraphPath.class.isAssignableFrom(preparedQuery.getResultType())) {
+            throw new UnsupportedOperationException("Path results are not supported on Apache AGE yet, see "
+                + "https://github.com/micronaut-projects/micronaut-data/issues/4300: " + preparedQuery.getName());
+        }
     }
 
     /**

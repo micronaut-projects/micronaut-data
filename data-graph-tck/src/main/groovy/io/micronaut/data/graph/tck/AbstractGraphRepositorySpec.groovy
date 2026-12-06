@@ -141,6 +141,15 @@ abstract class AbstractGraphRepositorySpec extends Specification {
     }
 
     /**
+     * Whether finders and queries return {@code GraphPath} results, rather than only check for paths and count them.
+     *
+     * @return True if paths are read
+     */
+    boolean supportsPathResults() {
+        true
+    }
+
+    /**
      * Whether the repositories run explicit Cypher queries.
      *
      * @return True if {@code @Query} takes Cypher
@@ -539,7 +548,7 @@ abstract class AbstractGraphRepositorySpec extends Specification {
         friendRepository.save(fred)
     }
 
-    @Requires({ instance.supportsRelationshipWrites() && instance.supportsPaths() })
+    @Requires({ instance.supportsRelationshipWrites() && instance.supportsPaths() && instance.supportsPathResults() })
     void "find the shortest path between two nodes"() {
         given:
         saveFriends()
@@ -576,7 +585,7 @@ abstract class AbstractGraphRepositorySpec extends Specification {
         e.message.contains("max-path-depth")
     }
 
-    @Requires({ instance.supportsRelationshipWrites() && instance.supportsPaths() })
+    @Requires({ instance.supportsRelationshipWrites() && instance.supportsPaths() && instance.supportsPathResults() })
     void "find all paths and check paths exist"() {
         given:
         saveFriends()
@@ -589,6 +598,28 @@ abstract class AbstractGraphRepositorySpec extends Specification {
         paths*.nodes().collect { it*.name }.sort { it[1] } == [["Fred", "Barney", "Joe"], ["Fred", "Wilma", "Joe"]]
         friendRepository.existsPath("Fred", "Joe")
         !friendRepository.existsPath("Fred", "Nobody")
+    }
+
+    @Requires({ instance.supportsRelationshipWrites() && instance.supportsPaths() && !instance.supportsPathResults() })
+    void "path finders check and count paths where paths are not read"() {
+        given:
+        saveFriends()
+
+        expect:
+        friendRepository.existsPath("Fred", "Joe")
+        !friendRepository.existsPath("Fred", "Nobody")
+
+        when:
+        friendRepository.findAllPathsByFriends("Fred", "Joe")
+
+        then:
+        thrown(UnsupportedOperationException)
+
+        when:
+        friendRepository.findShortestPath(new Friend("Fred"), new Friend("Joe"))
+
+        then:
+        thrown(UnsupportedOperationException)
     }
 
     @Requires({ instance.supportsRelationshipWrites() && instance.supportsExplicitQueries() })
@@ -1392,10 +1423,9 @@ abstract class AbstractGraphRepositorySpec extends Specification {
     }
 
     @Requires({ instance.supportsRelationshipWrites() && instance.supportsPaths() })
-    void "path and relationship finders end at another entity"() {
+    void "relationship finders end at another entity"() {
         given:
         saveMovies()
-        def keanu = personRepository.findByName("Keanu Reeves").get()
         def lana = personRepository.findByName("Lana Wachowski").get()
 
         when:
@@ -1408,6 +1438,13 @@ abstract class AbstractGraphRepositorySpec extends Specification {
         directed[0].from().name == "Lana Wachowski"
         directed[0].to() instanceof Movie
         directed[0].to().title == "The Matrix"
+    }
+
+    @Requires({ instance.supportsRelationshipWrites() && instance.supportsPaths() && instance.supportsPathResults() })
+    void "path finders end at another entity"() {
+        given:
+        saveMovies()
+        def keanu = personRepository.findByName("Keanu Reeves").get()
 
         when:
         def paths = movieRepository.findAllPathsToPerson("The Matrix", keanu.id)
@@ -1428,7 +1465,7 @@ abstract class AbstractGraphRepositorySpec extends Specification {
         path.get().nodes().collect { it instanceof Movie ? it.title : it.name } == ["Speed", "Keanu Reeves", "The Matrix", "Carrie-Anne Moss"]
     }
 
-    @Requires({ instance.supportsRelationshipWrites() && instance.supportsPaths() })
+    @Requires({ instance.supportsRelationshipWrites() && instance.supportsPaths() && instance.supportsPathResults() })
     void "find the shortest path between nodes matched by a property"() {
         given:
         def barbara = new Person("Barbara Liskov", 1939)

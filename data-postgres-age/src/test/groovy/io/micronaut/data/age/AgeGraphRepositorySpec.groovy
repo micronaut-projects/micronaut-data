@@ -20,6 +20,7 @@ import io.micronaut.data.model.Pageable
 import io.micronaut.test.extensions.spock.annotation.MicronautTest
 import io.micronaut.transaction.TransactionOperations
 import jakarta.inject.Inject
+import spock.lang.PendingFeature
 
 import java.sql.Connection
 
@@ -61,6 +62,12 @@ class AgeGraphRepositorySpec extends AbstractGraphRepositorySpec {
 
     @Inject
     AgeRepositoryOperations operations
+
+    @Override
+    boolean supportsPathResults() {
+        // Paths are not read from AGE yet, see https://github.com/micronaut-projects/micronaut-data/issues/4300
+        false
+    }
 
     @Override
     boolean supportsConnectedCriteria() {
@@ -118,6 +125,7 @@ class AgeGraphRepositorySpec extends AbstractGraphRepositorySpec {
         return operations.executeQuery("MATCH (:Ensemble)-[s:SEATS]->(:Section) RETURN s.chair AS chair", [:])*.get("chair").collect { it as int }
     }
 
+    @PendingFeature(exceptions = UnsupportedOperationException, reason = "Paths are not read from AGE yet, see https://github.com/micronaut-projects/micronaut-data/issues/4300")
     void "a page of a shortest path counts the shortest path, not every path up to the depth"() {
         given: "two paths of two hops and one of three from Fred to Joe"
         def fred = new Friend("Fred")

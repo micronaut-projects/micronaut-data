@@ -54,6 +54,7 @@ import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.date.DateTimeProvider;
 import io.micronaut.data.runtime.operations.internal.sql.SqlPreparedQuery;
+import io.micronaut.json.JsonMapper;
 import jakarta.inject.Named;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -99,6 +100,7 @@ final class DefaultOracleGraphRepositoryOperations extends AbstractGraphReposito
 
     private final ConnectionOperations<Connection> connectionOperations;
     private final JdbcRepositoryOperations jdbcOperations;
+    private final JsonMapper jsonMapper;
 
     DefaultOracleGraphRepositoryOperations(@Parameter ConnectionOperations<Connection> connectionOperations,
                                            @Parameter JdbcRepositoryOperations jdbcOperations,
@@ -108,11 +110,13 @@ final class DefaultOracleGraphRepositoryOperations extends AbstractGraphReposito
                                            AttributeConverterRegistry attributeConverterRegistry,
                                            @Named("io") @Nullable ExecutorService executorService,
                                            List<GraphValueEncoderRegistrar> encoderRegistrars,
-                                           GraphSerde graphSerde) {
+                                           GraphSerde graphSerde,
+                                           JsonMapper jsonMapper) {
         super(new OracleGraphQueryBuilder(AnnotationMetadata.EMPTY_METADATA), dateTimeProvider, runtimeEntityRegistry,
             conversionService, attributeConverterRegistry, executorService, encoderRegistrars, graphSerde);
         this.connectionOperations = connectionOperations;
         this.jdbcOperations = jdbcOperations;
+        this.jsonMapper = jsonMapper;
     }
 
     @Override
@@ -151,11 +155,11 @@ final class DefaultOracleGraphRepositoryOperations extends AbstractGraphReposito
             ));
     }
 
-    private static GraphSession session(Connection connection) {
+    private GraphSession session(Connection connection) {
         return (query, parameters) -> run(connection, query, parameters);
     }
 
-    private static GraphResult run(Connection connection, String query, Map<String, Object> parameters) {
+    private GraphResult run(Connection connection, String query, Map<String, Object> parameters) {
         OracleGraphRows.Expanded expanded = OracleGraphRows.expand(query, parameters);
         if (LOG.isTraceEnabled()) {
             // Parameter values may hold personal data, so they are logged at TRACE only
@@ -195,7 +199,7 @@ final class DefaultOracleGraphRepositoryOperations extends AbstractGraphReposito
                     }
                     rows.add(row);
                 }
-                return new GraphResult(OracleGraphRows.decode(columns, rows), -1);
+                return new GraphResult(OracleGraphRows.decode(jsonMapper, columns, rows), -1);
             }
         } catch (SQLException e) {
             throw new DataAccessException("Error executing Oracle graph query [" + expanded.query() + "]: " + e.getMessage(), e);

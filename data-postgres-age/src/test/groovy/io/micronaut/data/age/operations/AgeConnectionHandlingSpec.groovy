@@ -152,7 +152,7 @@ class AgeConnectionHandlingSpec extends Specification {
     }
 
     private int probes() {
-        operations.executeQuery("MATCH (n:Probe) RETURN count(n) AS count", [:])*.asMap()*.get('count')[0] as int
+        operations.executeQuery("MATCH (n:Probe) RETURN count(n) AS total", [:])*.asMap()*.get('total')[0] as int
     }
 
     private <T> T withConnection(Closure<T> work) {

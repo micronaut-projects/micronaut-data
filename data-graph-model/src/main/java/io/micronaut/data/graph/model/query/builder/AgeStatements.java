@@ -65,6 +65,8 @@ public final class AgeStatements {
     private static final String TAGGED_QUOTE = "cypher";
     private static final String DISTINCT = "DISTINCT";
     private static final String RESULT_COLUMN = "result";
+    private static final String COLUMNS_START = ") AS (";
+    private static final Pattern COLUMN = Pattern.compile("(\"(?:[^\"]|\"\")*+\") ag_catalog\\.agtype");
 
     private AgeStatements() {
     }
@@ -88,7 +90,7 @@ public final class AgeStatements {
         if (hasParameters(query)) {
             sql.append(", ?");
         }
-        sql.append(") AS (");
+        sql.append(COLUMNS_START);
         if (columns.isEmpty()) {
             columns = List.of(RESULT_COLUMN);
         }
@@ -99,6 +101,35 @@ public final class AgeStatements {
             sql.append('"').append(columns.get(i).replace("\"", "\"\"")).append("\" ag_catalog.agtype");
         }
         return sql.append(')').toString();
+    }
+
+    /**
+     * Selects the result columns of a statement as JSON text, with the cast from {@code agtype} to {@code json} of
+     * Apache AGE 1.6 and later. That cast refuses a scalar such as an integer, so each value is cast inside a list of
+     * one, and taken out again. The columns keep their names. A statement that is not a call to {@code cypher()} is
+     * returned as it is.
+     *
+     * @param statement A statement built by {@link #wrap(String)}, with its graph and parameter marker in place
+     * @return The statement selecting JSON text
+     */
+    public static String readingJson(String statement) {
+        int end = cypherEnd(statement);
+        int columnsStart = end < 0 ? -1 : statement.lastIndexOf(COLUMNS_START);
+        if (columnsStart < end || !statement.endsWith(")")) {
+            return statement;
+        }
+        Matcher column = COLUMN.matcher(statement.substring(columnsStart + COLUMNS_START.length(), statement.length() - 1));
+        StringBuilder sql = new StringBuilder("SELECT ");
+        boolean first = true;
+        while (column.find()) {
+            if (!first) {
+                sql.append(", ");
+            }
+            first = false;
+            String name = column.group(1);
+            sql.append("(ag_catalog.agtype_to_json(ag_catalog.agtype_build_list(r.").append(name).append(")) -> 0)::text AS ").append(name);
+        }
+        return first ? statement : sql.append(" FROM (").append(statement).append(") AS r").toString();
     }
 
     /**

@@ -21,8 +21,9 @@ import io.micronaut.data.graph.model.query.builder.OracleGraphQueryBuilder;
 import io.micronaut.data.graph.runtime.GraphEdge;
 import io.micronaut.data.graph.runtime.GraphNode;
 import io.micronaut.data.graph.runtime.GraphPathValue;
-import io.micronaut.data.graph.runtime.GraphJson;
+import io.micronaut.data.graph.runtime.GraphJsonValues;
 import io.micronaut.data.graph.runtime.GraphRecord;
+import io.micronaut.json.JsonMapper;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -183,26 +184,27 @@ public final class OracleGraphRows {
     /**
      * Decodes the rows of a query.
      *
-     * @param columns The column names
-     * @param rows    The rows
+     * @param jsonMapper Reads the JSON of schemaless properties
+     * @param columns    The column names
+     * @param rows       The rows
      * @return The records
      */
-    public static List<GraphRecord> decode(List<String> columns, List<List<@Nullable Object>> rows) {
+    public static List<GraphRecord> decode(JsonMapper jsonMapper, List<String> columns, List<List<@Nullable Object>> rows) {
         if (columns.contains(OracleGraphQueryBuilder.PATH_MATCH_COLUMN)) {
-            return decodePaths(columns, rows);
+            return decodePaths(jsonMapper, columns, rows);
         }
         List<GraphRecord> records = new ArrayList<>(rows.size());
         for (int r = 0; r < rows.size(); r++) {
-            records.add(decodeRow(columns, rows.get(r), r));
+            records.add(decodeRow(jsonMapper, columns, rows.get(r), r));
         }
         return records;
     }
 
-    public static GraphRecord decodeRow(List<String> columns, List<@Nullable Object> row, int rowIndex) {
+    public static GraphRecord decodeRow(JsonMapper jsonMapper, List<String> columns, List<@Nullable Object> row, int rowIndex) {
         Map<String, Map<String, @Nullable Object>> groups = group(columns, row);
         List<String> keys = new ArrayList<>();
         List<Object> values = new ArrayList<>();
-        Map<String, GraphNode> nodes = nodes(groups, rowIndex);
+        Map<String, GraphNode> nodes = nodes(jsonMapper, groups, rowIndex);
         for (Map.Entry<String, Map<String, @Nullable Object>> group : groups.entrySet()) {
             String prefix = group.getKey();
             Map<String, @Nullable Object> fields = group.getValue();
@@ -225,13 +227,13 @@ public final class OracleGraphRows {
         return new GraphRecord(keys, values);
     }
 
-    private static Map<String, GraphNode> nodes(Map<String, Map<String, @Nullable Object>> groups, int rowIndex) {
+    private static Map<String, GraphNode> nodes(JsonMapper jsonMapper, Map<String, Map<String, @Nullable Object>> groups, int rowIndex) {
         Map<String, GraphNode> nodes = new LinkedHashMap<>();
         for (Map.Entry<String, Map<String, @Nullable Object>> group : groups.entrySet()) {
             Map<String, @Nullable Object> fields = group.getValue();
             if (!fields.containsKey(OracleGraphQueryBuilder.TYPE_COLUMN)
                 && (fields.containsKey(OracleGraphQueryBuilder.ID_COLUMN) || fields.containsKey(OracleGraphQueryBuilder.LABEL_COLUMN))) {
-                nodes.put(group.getKey(), node(fields, rowIndex));
+                nodes.put(group.getKey(), node(jsonMapper, fields, rowIndex));
             }
         }
         for (Map<String, @Nullable Object> fields : groups.values()) {
@@ -276,7 +278,7 @@ public final class OracleGraphRows {
             reversed ? end.id() : start.id(), reversed ? start.id() : end.id(), edgeProperties(fields));
     }
 
-    public static List<GraphRecord> decodePaths(List<String> columns, List<List<@Nullable Object>> rows) {
+    public static List<GraphRecord> decodePaths(JsonMapper jsonMapper, List<String> columns, List<List<@Nullable Object>> rows) {
         Map<Object, List<Map<String, Map<String, @Nullable Object>>>> paths = new LinkedHashMap<>();
         for (List<@Nullable Object> row : rows) {
             Map<String, Map<String, @Nullable Object>> groups = group(columns, row);
@@ -286,7 +288,7 @@ public final class OracleGraphRows {
         List<GraphPathValue> values = new ArrayList<>(paths.size());
         int[] nextId = {0};
         for (Map.Entry<Object, List<Map<String, Map<String, @Nullable Object>>>> path : paths.entrySet()) {
-            values.add(pathValue(path.getKey(), path.getValue(), nextId));
+            values.add(pathValue(jsonMapper, path.getKey(), path.getValue(), nextId));
         }
         // Shortest first, as Cypher orders the paths by their length; a stable sort keeps the order of the matches
         values.sort(Comparator.comparingInt(value -> value.relationships().size()));
@@ -297,7 +299,7 @@ public final class OracleGraphRows {
         return records;
     }
 
-    private static GraphPathValue pathValue(Object key, List<Map<String, Map<String, @Nullable Object>>> steps, int[] nextId) {
+    private static GraphPathValue pathValue(JsonMapper jsonMapper, Object key, List<Map<String, Map<String, @Nullable Object>>> steps, int[] nextId) {
         List<GraphNode> nodes = new ArrayList<>();
         List<GraphEdge> edges = new ArrayList<>();
         // The vertices of the path without an identifier column, told apart by their label and properties
@@ -306,9 +308,9 @@ public final class OracleGraphRows {
             Map<String, Map<String, @Nullable Object>> step = steps.get(i);
             // Each step starts where the previous one ended
             GraphNode start = i == 0
-                ? pathNode(step.getOrDefault(OracleGraphQueryBuilder.STEP_START, Map.of()), anonymous, nextId)
+                ? pathNode(jsonMapper, step.getOrDefault(OracleGraphQueryBuilder.STEP_START, Map.of()), anonymous, nextId)
                 : nodes.get(nodes.size() - 1);
-            GraphNode end = pathNode(step.getOrDefault(OracleGraphQueryBuilder.STEP_END, Map.of()), anonymous, nextId);
+            GraphNode end = pathNode(jsonMapper, step.getOrDefault(OracleGraphQueryBuilder.STEP_END, Map.of()), anonymous, nextId);
             if (i == 0) {
                 nodes.add(start);
             }
@@ -323,14 +325,14 @@ public final class OracleGraphRows {
      * identifier: the same one when it appears again in the path with the same label and properties, so that a
      * cycle closes on one node while the other vertices stay distinct.
      */
-    private static GraphNode pathNode(Map<String, @Nullable Object> fields, Map<Map<String, @Nullable Object>, Integer> anonymous, int[] nextId) {
+    private static GraphNode pathNode(JsonMapper jsonMapper, Map<String, @Nullable Object> fields, Map<Map<String, @Nullable Object>, Integer> anonymous, int[] nextId) {
         if (fields.get(OracleGraphQueryBuilder.ID_COLUMN) != null) {
-            return node(fields, 0);
+            return node(jsonMapper, fields, 0);
         }
-        return node(fields, anonymous.computeIfAbsent(fields, key -> nextId[0]++));
+        return node(jsonMapper, fields, anonymous.computeIfAbsent(fields, key -> nextId[0]++));
     }
 
-    private static GraphNode node(Map<String, @Nullable Object> fields, int rowIndex) {
+    private static GraphNode node(JsonMapper jsonMapper, Map<String, @Nullable Object> fields, int rowIndex) {
         Object id = fields.get(OracleGraphQueryBuilder.ID_COLUMN);
         Object label = fields.get(OracleGraphQueryBuilder.LABEL_COLUMN);
         Map<String, Object> properties = new LinkedHashMap<>();
@@ -340,7 +342,7 @@ public final class OracleGraphRows {
                 properties.put(name, value);
             }
         });
-        dynamicAttributes(fields.get(OracleGraphQueryBuilder.DYNAMIC_ATTRIBUTES_COLUMN)).forEach((name, value) -> {
+        dynamicAttributes(jsonMapper, fields.get(OracleGraphQueryBuilder.DYNAMIC_ATTRIBUTES_COLUMN)).forEach((name, value) -> {
             if (!properties.containsKey(name)) {
                 properties.put(name, value);
             } else if (HIDDEN_ATTRIBUTES.size() < MAX_HIDDEN_ATTRIBUTES
@@ -357,13 +359,13 @@ public final class OracleGraphRows {
      * Reads the JSON object of the schemaless properties of a node. The driver returns the JSON column as text or as
      * an {@code oracle.sql.json.OracleJsonObject}, whose string form is its JSON text.
      */
-    private static Map<String, Object> dynamicAttributes(@Nullable Object json) {
+    private static Map<String, Object> dynamicAttributes(JsonMapper jsonMapper, @Nullable Object json) {
         if (json == null) {
             return Map.of();
         }
         String text = json instanceof byte[] bytes ? new String(bytes, StandardCharsets.UTF_8) : json.toString();
         int length = text.length();
-        if (GraphJson.parse(text) instanceof Map<?, ?> map) {
+        if (GraphJsonValues.read(jsonMapper, text) instanceof Map<?, ?> map) {
             Map<String, Object> attributes = new LinkedHashMap<>();
             map.forEach((key, value) -> {
                 // A property set to null was removed

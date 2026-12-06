@@ -67,6 +67,10 @@ abstract class AbstractReactiveGraphRepositorySpec extends Specification {
         true
     }
 
+    boolean supportsPathResults() {
+        true
+    }
+
     boolean supportsConnectedCriteria() {
         true
     }
@@ -273,7 +277,7 @@ abstract class AbstractReactiveGraphRepositorySpec extends Specification {
         personRepository.existsPathByMentorBetweenName("Ada Lovelace", "Barbara Liskov").block()
         personRepository.hasPathByMentorBetweenName("Barbara Liskov", "Ada Lovelace").block()
         personRepository.countPathsByMentorBetweenName("Ada Lovelace", "Barbara Liskov", Direction.OUTGOING).block() == 1L
-        !(personRepository instanceof ReactivePersonQueryRepository) ||
+        !supportsPathResults() || !(personRepository instanceof ReactivePersonQueryRepository) ||
             ((ReactivePersonQueryRepository) personRepository).findShortestPathByMentorBetweenName("Ada Lovelace", "Barbara Liskov").block().length() == 2
         personRepository.findRelationshipsByMentorBetweenName("Ada Lovelace", "Grace Hopper", Direction.OUTGOING).collectList().block().size() == 1
     }

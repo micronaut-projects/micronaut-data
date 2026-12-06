@@ -7,6 +7,12 @@ import io.micronaut.test.extensions.spock.annotation.MicronautTest
 class AgeR2dbcGraphRepositorySpec extends AbstractReactiveGraphRepositorySpec {
 
     @Override
+    boolean supportsPathResults() {
+        // Paths are not read from AGE yet, see https://github.com/micronaut-projects/micronaut-data/issues/4300
+        return false
+    }
+
+    @Override
     boolean supportsConnectedCriteria() {
         return false
     }

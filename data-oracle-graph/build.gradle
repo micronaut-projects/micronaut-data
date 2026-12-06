@@ -23,6 +23,7 @@ dependencies {
     api projects.micronautDataTxJdbc
     api projects.micronautDataJdbc
     implementation mnSql.micronaut.jdbc
+    implementation mnSerde.micronaut.serde.jackson
 
     compileOnly(mnSql.jakarta.persistence.api)
 
