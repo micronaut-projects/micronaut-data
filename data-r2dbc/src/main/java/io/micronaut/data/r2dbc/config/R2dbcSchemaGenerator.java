@@ -290,12 +290,15 @@ public class R2dbcSchemaGenerator {
                     // Only the executed statement is wrapped, so the logs show the DDL as it is
                     String statement = builder.getDialect() == Dialect.ORACLE ? executeImmediateDualityView(sql) : sql;
                     return execute(connection, statement)
-                            .onErrorResume((throwable -> {
+                            .onErrorResume(throwable -> {
                                 if (LOG.isWarnEnabled()) {
                                     LOG.warn("Unable to create table :{}, {}", throwable.getMessage(), sql);
+                                    if (sql.contains("CTX_DDL.CREATE_POLICY")) {
+                                        LOG.warn("The Oracle Text policy the search highlights use was not created: the datasource user needs the CTXAPP role or EXECUTE on CTXSYS.CTX_DDL");
+                                    }
                                 }
                                 return Mono.empty();
-                            }));
+                            });
                 });
         // Oracle R2DBC doesn't execute several statements in one string
         if (configuration.getDialect().allowBatch() && configuration.getDialect() != Dialect.ORACLE && configuration.isBatchGenerate()) {

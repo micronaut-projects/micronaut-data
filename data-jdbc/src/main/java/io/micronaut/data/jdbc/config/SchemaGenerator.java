@@ -29,6 +29,7 @@ import io.micronaut.core.util.StringUtils;
 import io.micronaut.data.annotation.JsonSubView;
 import io.micronaut.data.annotation.JsonView;
 import io.micronaut.data.annotation.MappedEntity;
+import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.query.builder.sql.validation.SchemaValidationException;
 import io.micronaut.data.jdbc.operations.JdbcSchemaHandler;
@@ -67,7 +68,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -394,9 +397,35 @@ public class SchemaGenerator {
             }
             try (PreparedStatement ps = connection.prepareStatement(sql)) {
                 ps.executeUpdate();
+            } catch (SQLException e) {
+                // for example a search extension the datasource user cannot create: create the tables one by one,
+                // tolerating only the optional search DDL, and fail as before when a table still cannot be created
+                if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                    DataSettings.QUERY_LOG.debug("Batch create unsuccessful, creating tables one by one: {}", e.getMessage());
+                }
+                List<SQLException> failures = executeCreateOneByOne(connection, builder, dialect, propertyPlaceholderResolver, entities);
+                if (!failures.isEmpty()) {
+                    failures.forEach(e::addSuppressed);
+                    throw e;
+                }
             }
             return;
         }
+        executeCreateOneByOne(connection, builder, dialect, propertyPlaceholderResolver, entities);
+    }
+
+    /**
+     * Executes the create statements one by one, logging the ones that fail.
+     *
+     * @return The failures of the statements that are not search DDL, which the search features can do without
+     */
+    private List<SQLException> executeCreateOneByOne(Connection connection,
+                                                     SqlQueryBuilder builder,
+                                                     Dialect dialect,
+                                                     PropertyPlaceholderResolver propertyPlaceholderResolver,
+                                                     PersistentEntity[] entities) {
+        Set<String> searchStatements = searchStatements(builder, propertyPlaceholderResolver, entities);
+        List<SQLException> failures = new ArrayList<>();
         String[] sql = builder.buildCreateTableStatements(definitionProviders, entities, dialect);
         for (String stmt : sql) {
             stmt = resolveSql(propertyPlaceholderResolver, stmt);
@@ -410,9 +439,34 @@ public class SchemaGenerator {
                     s.execute(stmt);
                 }
             } catch (SQLException e) {
-                if (DataSettings.QUERY_LOG.isWarnEnabled()) {
-                    DataSettings.QUERY_LOG.warn("CREATE Statement Unsuccessful: " + e.getMessage());
+                if (!searchStatements.contains(stmt)) {
+                    failures.add(e);
                 }
+                logCreateFailure(stmt, e);
+            }
+        }
+        return failures;
+    }
+
+    /** The search DDL of the searchable entities, which schema generation may fail to run with a warning only. */
+    private Set<String> searchStatements(SqlQueryBuilder builder, PropertyPlaceholderResolver propertyPlaceholderResolver, PersistentEntity[] entities) {
+        Set<String> statements = new HashSet<>();
+        for (PersistentEntity entity : entities) {
+            if (entity.getAnnotationMetadata().hasAnnotation(Searchable.class)) {
+                for (String statement : builder.buildCreateSearchIndexStatements(entity, definitionProviders)) {
+                    statements.add(resolveSql(propertyPlaceholderResolver, statement));
+                }
+            }
+        }
+        return statements;
+    }
+
+    private static void logCreateFailure(String statement, SQLException e) {
+        if (DataSettings.QUERY_LOG.isWarnEnabled()) {
+            DataSettings.QUERY_LOG.warn("CREATE Statement Unsuccessful: " + e.getMessage());
+            if (statement.contains("CTX_DDL.CREATE_POLICY")) {
+                // otherwise nothing says so until the first highlight fails with DRG-10502
+                DataSettings.QUERY_LOG.warn("The Oracle Text policy the search highlights use was not created: the datasource user needs the CTXAPP role or EXECUTE on CTXSYS.CTX_DDL");
             }
         }
     }

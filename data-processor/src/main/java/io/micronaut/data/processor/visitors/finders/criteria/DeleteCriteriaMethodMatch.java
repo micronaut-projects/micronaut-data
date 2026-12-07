@@ -29,6 +29,7 @@ import io.micronaut.data.processor.model.SourcePersistentEntity;
 import io.micronaut.data.processor.model.SourcePersistentProperty;
 import io.micronaut.data.processor.model.criteria.SourcePersistentEntityCriteriaBuilder;
 import io.micronaut.data.processor.model.criteria.impl.MethodMatchSourcePersistentEntityCriteriaBuilderImpl;
+import io.micronaut.data.model.vector.search.Score;
 import io.micronaut.data.processor.visitors.MatchFailedException;
 import io.micronaut.data.processor.visitors.MethodMatchContext;
 import io.micronaut.data.processor.visitors.finders.AbstractCriteriaMethodMatch;
@@ -158,7 +159,12 @@ public class DeleteCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
         Predicate predicate = extractPredicates(querySequence, parametersIterator, root, cb);
         List<ParameterElement> remainingParameters = new ArrayList<>(parameters.size());
         while (parametersIterator.hasNext()) {
-            remainingParameters.add(parametersIterator.next());
+            ParameterElement parameter = parametersIterator.next();
+            if (parameter.getType().isAssignable(Score.class)) {
+                throw new MatchFailedException("A Score parameter cannot restrict a delete, which removes every match whatever its score: "
+                    + matchContext.getMethodElement().getName());
+            }
+            remainingParameters.add(parameter);
         }
         predicate = interceptPredicate(matchContext, remainingParameters, root, cb, predicate);
         if (predicate != null) {

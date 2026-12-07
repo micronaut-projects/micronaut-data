@@ -27,9 +27,11 @@ Micronaut Data provides a general API for translating a compile time Query model
 
 |<<graph, Graph databases>>
 |Your data is a graph of nodes and relationships, in Neo4j, Oracle Database property graphs or PostgreSQL with Apache AGE. Queries are computed as Cypher or SQL/PGQ at compilation time, including finders that traverse relationships and find paths.
+|<<searchDocumentStores, Elasticsearch and OpenSearch>>
+|Your data lives in a search engine, or you want to index entities there for full-text search. This support is experimental.
 |===
 
-All modules share the same repository programming model, described in <<shared, Shared Concepts>>. If you wish to understand more detail about how Micronaut Data works check out the <<howItWorks, How Micronaut Data Works>> section.
+All modules share the same repository programming model, described in <<shared, Shared Concepts>>. Full-text search is available on <<sqlTextSearch, PostgreSQL and Oracle>>, <<mongoTextSearch, MongoDB>> and <<searchDocumentStores, Elasticsearch and OpenSearch>> through the same api:data.repository.SearchRepository[] API. If you wish to understand more detail about how Micronaut Data works check out the <<howItWorks, How Micronaut Data Works>> section.
 
 At a fundamental level what Micronaut Data does can be summed up in the following snippets. Given the following interface:
 

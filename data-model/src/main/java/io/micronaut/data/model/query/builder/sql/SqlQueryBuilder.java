@@ -24,8 +24,10 @@ import io.micronaut.core.annotation.Creator;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.annotation.NonNull;
+import io.micronaut.data.annotation.DataAnnotationUtils;
 import io.micronaut.data.annotation.EmbeddedId;
 import io.micronaut.data.annotation.Relation.Kind;
+import io.micronaut.data.annotation.search.OracleTextIndex;
 import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import io.micronaut.data.model.runtime.convert.GeometryWktConverter;
 import jakarta.persistence.criteria.JoinType;
@@ -46,6 +48,9 @@ import io.micronaut.data.annotation.JsonViewGenerated;
 import io.micronaut.data.annotation.MappedProperty;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.Srid;
+import io.micronaut.data.model.search.SearchCapability;
+import io.micronaut.data.model.search.TextSearchSupport;
+import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.annotation.sql.JoinColumn;
 import io.micronaut.data.annotation.sql.JoinColumns;
 import io.micronaut.data.annotation.sql.SqlMembers;
@@ -58,6 +63,7 @@ import io.micronaut.data.model.PersistentAssociationPath;
 import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.PersistentEntityUtils;
 import io.micronaut.data.model.PersistentProperty;
+import io.micronaut.data.model.vector.Vector;
 import io.micronaut.data.model.PersistentPropertyPath;
 import io.micronaut.data.model.jpa.criteria.impl.DefaultPersistentPropertyPath;
 import io.micronaut.data.model.jpa.criteria.impl.DefaultOrder;
@@ -93,6 +99,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -127,6 +134,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     private static final String INSERT_INTO = "INSERT INTO ";
     private static final String JDBC_REPO_ANNOTATION = "io.micronaut.data.jdbc.annotation.JdbcRepository";
     private static final String DIALECT_ATTR = "dialect";
+    private static final String SEARCH_INDEX_SUFFIX = "_search";
     private static final String REFERENCED_COLUMN_NAME = "referencedColumnName";
     // PostgreSQL's NAMEDATALEN limit is measured in server-encoding bytes, not Java characters.
     // The server encoding is not available to the builder, so non-ASCII code points use the
@@ -501,17 +509,23 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             addJsonViewCreateStatement(createStatements, entity);
             return createStatements.toArray(new String[0]);
         }
-        List<SqlTableMapping> tables = SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, getDialect());
-        assert CollectionUtils.isNotEmpty(tables);
         boolean escape = shouldEscape(entity);
         String schema = SqlQueryBuilderUtils.getSchemaName(entity);
-
         if (StringUtils.isNotEmpty(schema)) {
             createStatements.add(createSchemaStatement(schema, escape, true));
         }
+        if (isSearchableJsonEntity(entity)) {
+            addJsonEntityCreateStatements(createStatements, createStatements, entity);
+            return createStatements.toArray(new String[0]);
+        }
+        List<SqlTableMapping> tables = SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, getDialect());
+        assert CollectionUtils.isNotEmpty(tables);
 
         for (SqlTableMapping table : tables) {
            addTableCreateStatements(createStatements, table, schema, escape);
+        }
+        for (SqlTableMapping table : tables) {
+            createSearchIndexStatement(entity, table, schema, escape, createStatements);
         }
 
         return createStatements.toArray(new String[0]);
@@ -567,23 +581,25 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         // Entity can generate indexes, sequences, join tables so need some longer map
         List<String> createStatements = new ArrayList<>(entities.length * 5);
         List<String> jsonViewCreateStatements = new ArrayList<>(entities.length);
+        List<String> searchIndexStatements = new ArrayList<>(2);
         for (PersistentEntity entity : entities) {
             String schema = SqlQueryBuilderUtils.getSchemaName(entity);
             boolean escape = shouldEscape(entity);
-            if (entity.getAnnotationMetadata().hasAnnotation(JsonView.class)) {
-                if (dialect != Dialect.ORACLE) {
-                    LOG.error("JSON View is not supported for dialect " + dialect);
-                    continue;
-                }
-                addJsonViewCreateStatement(jsonViewCreateStatements, entity);
+            if (addJsonViewCreateStatements(entity, dialect, jsonViewCreateStatements)) {
                 continue;
             }
-            List<SqlTableMapping> tables = SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, dialect);
             if (StringUtils.isNotEmpty(schema)) {
                 addToCollectionIfNotContains(createStatements, createSchemaStatement(schema, escape, false));
             }
+            if (isSearchableJsonEntity(entity)) {
+                addJsonEntityCreateStatements(createStatements, searchIndexStatements, entity);
+                continue;
+            }
+            List<SqlTableMapping> tables = SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, dialect);
             for (SqlTableMapping table : tables) {
                 addTable(table, sqlTableMappingByTableName);
+                Boolean shouldEscapeDialect = shouldEscapeDialect(dialect);
+                createSearchIndexStatement(entity, table, schema, Objects.requireNonNullElseGet(shouldEscapeDialect, table::escape), searchIndexStatements);
             }
         }
 
@@ -596,9 +612,44 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             boolean escape = Objects.requireNonNullElseGet(shouldEscapeDialect, table::escape);
             addTableCreateStatements(createStatements, table, table.schema(), escape);
         }
+        createStatements.addAll(searchIndexStatements);
 
         createStatements.addAll(jsonViewCreateStatements);
+        if (needsVectorExtension(dialect, entities)) {
+            // pgvector's type must exist before a table with a vector column; the statement is a no-op once installed
+            createStatements.add(0, "CREATE EXTENSION IF NOT EXISTS vector;");
+        }
         return createStatements.toArray(new String[0]);
+    }
+
+    /**
+     * Adds the view of a {@link JsonView} entity, which has no table of its own.
+     *
+     * @return Whether the entity is a JSON view, handled or unsupported, so the caller skips it
+     */
+    private boolean addJsonViewCreateStatements(PersistentEntity entity, Dialect dialect, List<String> jsonViewCreateStatements) {
+        if (!entity.getAnnotationMetadata().hasAnnotation(JsonView.class)) {
+            return false;
+        }
+        if (dialect != Dialect.ORACLE) {
+            LOG.error("JSON View is not supported for dialect " + dialect);
+        } else {
+            addJsonViewCreateStatement(jsonViewCreateStatements, entity);
+        }
+        return true;
+    }
+
+    private static boolean needsVectorExtension(Dialect dialect, PersistentEntity[] entities) {
+        return dialect == Dialect.POSTGRES && Arrays.stream(entities).anyMatch(SqlQueryBuilder::hasVectorProperty);
+    }
+
+    private static boolean hasVectorProperty(PersistentEntity entity) {
+        for (PersistentProperty property : entity.getPersistentProperties()) {
+            if (property.isAssignable(Vector.class)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Optional<PersistentEntity> getJsonViewEntity(@NonNull PersistentEntity entity) {
@@ -1095,8 +1146,10 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
 
     private void addTable(SqlTableMapping table, Map<String, SqlTableMapping> sqlTableMappingByTableName) {
         boolean addTable = true;
-        if (sqlTableMappingByTableName.containsKey(table.name())) {
-            SqlTableMapping existingSqlTableMapping = sqlTableMappingByTableName.get(table.name());
+        // tables of the same name in two schemas are two tables
+        String key = StringUtils.isEmpty(table.schema()) ? table.name() : table.schema() + "." + table.name();
+        if (sqlTableMappingByTableName.containsKey(key)) {
+            SqlTableMapping existingSqlTableMapping = sqlTableMappingByTableName.get(key);
             if (table.type() == existingSqlTableMapping.type()) {
                 if (LOG.isWarnEnabled() && table.type() == SqlTableMapping.TableType.MAIN) {
                     LOG.warn("Table with name {} has more than one mapped entity. Will use table {}", table.name(), existingSqlTableMapping);
@@ -1104,14 +1157,14 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                 addTable = false;
             } else if (existingSqlTableMapping.type() == SqlTableMapping.TableType.JOIN) {
                 // Remove ad-hoc join table created from one of the entities relation mappings and not an actual entity
-                sqlTableMappingByTableName.remove(table.name());
+                sqlTableMappingByTableName.remove(key);
             } else if (table.type() == SqlTableMapping.TableType.JOIN) {
                 // Skip this table mapping ad-hoc join table created from one of the entities relation mappings and not an actual entity
                 addTable = false;
             }
         }
         if (addTable) {
-            sqlTableMappingByTableName.put(table.name(), table);
+            sqlTableMappingByTableName.put(key, table);
         }
     }
 
@@ -1200,6 +1253,271 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         }
         createAuxiliaryStatements(table, createStatements);
         createIndexStatements(table, tableName, escape, createStatements);
+    }
+
+    /**
+     * Whether the entity is a {@link Searchable} entity stored as one JSON column on Oracle, the one case the
+     * JSON table and its search index are generated for; every other entity keeps the relational DDL.
+     */
+    private boolean isSearchableJsonEntity(PersistentEntity entity) {
+        return dialect == Dialect.ORACLE
+            && entity.getAnnotationMetadata().hasAnnotation(Searchable.class)
+            && DataAnnotationUtils.hasJsonEntityRepresentationAnnotation(entity.getAnnotationMetadata());
+    }
+
+    /**
+     * Adds the table of an entity stored as one JSON column ({@code @EntityRepresentation(columnType = JSON)}),
+     * a unique index over the identity in the document, and the JSON search index when the entity is {@link Searchable}.
+     */
+    private void addJsonEntityCreateStatements(List<String> createStatements, List<String> searchIndexStatements, PersistentEntity entity) {
+        if (!dialect.supportsJsonEntity()) {
+            LOG.error("JSON entity representation is not supported for dialect " + dialect);
+            return;
+        }
+        boolean escape = shouldEscape(entity);
+        String tableName = getTableName(entity);
+        String jsonColumn = Objects.requireNonNull(getJsonEntityColumn(entity.getAnnotationMetadata()), "JSON entity column");
+        String escapedJsonColumn = escape ? quote(jsonEntityColumnName(jsonColumn)) : jsonEntityColumnName(jsonColumn);
+        createStatements.add("CREATE TABLE " + ifNotExists() + tableName + " (" + escapedJsonColumn + " JSON NOT NULL);");
+        String identityIndex = jsonIdentityIndexStatement(entity, tableName, escapedJsonColumn, escape);
+        if (identityIndex != null) {
+            createStatements.add(identityIndex);
+        }
+        TextSearchDialect textSearchDialect = TextSearchDialect.forDialect(dialect);
+        if (textSearchDialect == null || !entity.getAnnotationMetadata().hasAnnotation(Searchable.class) || TextSearchSupport.searchFields(entity).isEmpty()) {
+            return;
+        }
+        String indexName = searchIndexName(entity, escape);
+        for (String ddl : textSearchDialect.buildJsonSearchIndex(qualifiedIndexName(entity, indexName, escape), tableName, escapedJsonColumn, indexParameters(entity),
+            SqlQueryBuilderUtils.getSchemaName(entity))) {
+            addToCollectionIfNotContains(searchIndexStatements, ddl);
+        }
+    }
+
+    /**
+     * The JSON column as the queries of a JSON entity name it: they write it unquoted, in the select list, the
+     * predicates and the {@code CONTAINS} and {@code JSON_VALUE} calls, so Oracle folds it to upper case, and the
+     * table is created with that name. A name a query cannot write unquoted is rejected, as the table would be
+     * created but never found.
+     */
+    private static String jsonEntityColumnName(String jsonColumn) {
+        if (!jsonColumn.matches("[A-Za-z][A-Za-z0-9_$#]*")) {
+            throw new IllegalArgumentException("The JSON column [" + jsonColumn + "] of a searchable JSON entity must be a plain identifier of letters, digits, _, $ and #,"
+                + " as the queries of the entity name it unquoted");
+        }
+        return jsonColumn.toUpperCase(Locale.ROOT);
+    }
+
+    @Override
+    public boolean supportsSearchCapability(PersistentEntity entity, SearchCapability capability) {
+        TextSearchDialect textSearchDialect = TextSearchDialect.forDialect(dialect);
+        return textSearchDialect != null && textSearchDialect.capabilities().contains(capability);
+    }
+
+    /**
+     * The statements creating the full-text search indexes of a {@link Searchable} entity, for a runtime
+     * {@code create} after the schema exists.
+     *
+     * @param entity The entity
+     * @return The statements, empty when the entity is not searchable or the dialect needs no index
+     * @since 5.3.0
+     */
+    @Experimental
+    public List<String> buildCreateSearchIndexStatements(PersistentEntity entity) {
+        return buildCreateSearchIndexStatements(entity, List.of());
+    }
+
+    /**
+     * The statements creating the full-text search indexes of a {@link Searchable} entity, with the column
+     * definitions of the given providers, such as the type of a vector column.
+     *
+     * @param entity The entity
+     * @param definitionProviders The column definition providers
+     * @return The statements, empty when the entity is not searchable or the dialect needs no index
+     * @since 5.3.0
+     */
+    @Experimental
+    public List<String> buildCreateSearchIndexStatements(PersistentEntity entity, List<DefinitionProvider> definitionProviders) {
+        List<String> statements = new ArrayList<>();
+        if (isSearchableJsonEntity(entity)) {
+            addJsonEntityCreateStatements(new ArrayList<>(), statements, entity);
+            return statements;
+        }
+        boolean escape = shouldEscape(entity);
+        String schema = SqlQueryBuilderUtils.getSchemaName(entity);
+        for (SqlTableMapping table : SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, dialect)) {
+            createSearchIndexStatement(entity, table, schema, escape, statements);
+        }
+        return statements;
+    }
+
+    /**
+     * The names of the full-text search indexes of a {@link Searchable} entity, escaped as the DDL creates them.
+     *
+     * @param entity The entity
+     * @return The index names, empty when the entity is not searchable or the dialect needs no index
+     * @since 5.3.0
+     */
+    @Experimental
+    public List<String> searchIndexNames(PersistentEntity entity) {
+        TextSearchDialect textSearchDialect = TextSearchDialect.forDialect(dialect);
+        if (textSearchDialect == null || !entity.getAnnotationMetadata().hasAnnotation(Searchable.class) || TextSearchSupport.searchFields(entity).isEmpty()) {
+            return List.of();
+        }
+        boolean escape = shouldEscape(entity);
+        if (isSearchableJsonEntity(entity)) {
+            return List.of(qualifiedIndexName(entity, searchIndexName(entity, escape), escape));
+        }
+        return textSearchDialect.searchIndexNames(qualifiedIndexName(entity, searchIndexName(entity, escape), escape), searchColumns(entity, escape));
+    }
+
+    /**
+     * The schema of the table of an entity, escaped as the DDL renders it, for the lookup and the drop of its
+     * full-text search indexes.
+     *
+     * @param entity The entity
+     * @return The escaped schema, or {@code null} when the entity declares none
+     * @since 5.3.0
+     */
+    @Experimental
+    @Nullable
+    public String searchIndexSchema(PersistentEntity entity) {
+        String schema = SqlQueryBuilderUtils.getSchemaName(entity);
+        if (StringUtils.isEmpty(schema)) {
+            return null;
+        }
+        return shouldEscape(entity) ? quote(schema, true) : schema;
+    }
+
+    /**
+     * The escaped name of an index of an entity's table. On Oracle an unqualified index is created in the schema of
+     * the session user whatever the table's, so the index of a table in a declared schema is qualified with it:
+     * it then lives next to its table, and the same table name in another schema gets its own index rather than
+     * failing with ORA-00955. A PostgreSQL index is always created in the schema of its table and cannot be qualified.
+     */
+    private String qualifiedIndexName(PersistentEntity entity, String indexName, boolean escape) {
+        String escaped = escape ? quote(indexName) : indexName;
+        String schema = SqlQueryBuilderUtils.getSchemaName(entity);
+        if (dialect != Dialect.ORACLE || StringUtils.isEmpty(schema)) {
+            return escaped;
+        }
+        return (escape ? quote(schema, true) : schema) + '.' + escaped;
+    }
+
+    @Nullable
+    private static String indexParameters(PersistentEntity entity) {
+        return entity.getAnnotationMetadata().stringValue(OracleTextIndex.class, OracleTextIndex.MEMBER_PARAMETERS).filter(StringUtils::isNotEmpty).orElse(null);
+    }
+
+    private String searchIndexName(PersistentEntity entity, boolean escape) {
+        return searchIndexName(entity, getUnescapedTableName(entity), escape);
+    }
+
+    /**
+     * The name of the search index of an entity: the {@code @Searchable(name)}, checked to be a plain identifier as
+     * it is written into the DDL and the Oracle Text calls, else one derived from the table. On PostgreSQL it is
+     * kept within 63 bytes with a hash suffix, as the server would truncate a longer name and the index would
+     * then never be found under the name {@code exists} and {@code drop} look for.
+     */
+    private String searchIndexName(PersistentEntity entity, String tableName, boolean escape) {
+        String name = entity.getAnnotationMetadata().stringValue(Searchable.class, "name")
+            .filter(StringUtils::isNotEmpty)
+            .map(TextSearchDialect::requireIndexName)
+            .orElseGet(() -> "idx_" + searchIndexTableName(tableName, escape) + SEARCH_INDEX_SUFFIX);
+        return normalizeAlias(name);
+    }
+
+    private List<TextSearchDialect.SearchColumn> searchColumns(PersistentEntity entity, boolean escape) {
+        NamingStrategy namingStrategy = getNamingStrategy(entity);
+        List<PersistentProperty> fields = TextSearchSupport.searchFields(entity);
+        List<TextSearchDialect.SearchColumn> columns = new ArrayList<>(fields.size());
+        for (PersistentProperty field : fields) {
+            columns.add(searchColumn(field, getUnescapedTableName(entity), namingStrategy, escape));
+        }
+        return columns;
+    }
+
+    /**
+     * The table of a JSON entity has only the JSON column, so the identity is kept unique by an index over its
+     * keys in the document, {@code JSON_VALUE(<column>, '$.<key>')}, as the inserts do not name columns. A
+     * numeric identity is indexed {@code RETURNING NUMBER}, as a lookup by id compares it as a number and could
+     * not use a {@code VARCHAR2} index. An embedded identity is not indexed.
+     */
+    @Nullable
+    private String jsonIdentityIndexStatement(PersistentEntity entity, String tableName, String escapedJsonColumn, boolean escape) {
+        StringJoiner keys = new StringJoiner(",");
+        for (PersistentProperty identity : entity.getIdentityProperties()) {
+            if (!(identity instanceof Association)) {
+                String returning = identity.getDataType().isNumeric() ? " RETURNING NUMBER" : "";
+                keys.add("JSON_VALUE(" + escapedJsonColumn + ",'" + TextSearchDialect.jsonPath(new PersistentPropertyPath(identity)) + "'" + returning + " ERROR ON ERROR NULL ON EMPTY)");
+            }
+        }
+        if (keys.length() == 0) {
+            return null;
+        }
+        String indexName = "idx_" + prepareNames(getUnescapedTableName(entity)) + "_id";
+        return "CREATE UNIQUE INDEX " + ifNotExists() + qualifiedIndexName(entity, indexName, escape) + " ON " + tableName + " (" + keys + ");";
+    }
+
+    /**
+     * Adds the full-text search index of a {@link Searchable} entity, when the dialect backs search with an index.
+     */
+    private void createSearchIndexStatement(PersistentEntity entity, SqlTableMapping table, @Nullable String schema, boolean escape, List<String> createStatements) {
+        if (table.type() != SqlTableMapping.TableType.MAIN || !entity.getAnnotationMetadata().hasAnnotation(Searchable.class)) {
+            return;
+        }
+        String escapedTableName = getObjectName(schema, table.name(), escape, true);
+        TextSearchDialect textSearchDialect = TextSearchDialect.forDialect(dialect);
+        if (textSearchDialect == null) {
+            return;
+        }
+        List<PersistentProperty> fields = TextSearchSupport.searchFields(entity);
+        if (fields.isEmpty()) {
+            return;
+        }
+        NamingStrategy namingStrategy = getNamingStrategy(entity);
+        List<TextSearchDialect.SearchColumn> columns = new ArrayList<>(fields.size());
+        for (PersistentProperty field : fields) {
+            columns.add(searchColumn(field, table.name(), namingStrategy, escape));
+        }
+        String language = TextSearchSupport.requireLanguageName(TextSearchSupport.resolveLanguage(entity));
+        String indexName = searchIndexName(entity, table.name(), escape);
+        String languageColumn = languageColumn(entity, namingStrategy, escape);
+        for (String ddl : textSearchDialect.buildSearchIndex(qualifiedIndexName(entity, indexName, escape), escapedTableName, columns, language, languageColumn, indexParameters(entity),
+            SqlQueryBuilderUtils.getSchemaName(entity))) {
+            addToCollectionIfNotContains(createStatements, ddl);
+        }
+    }
+
+    /**
+     * A searched column, with the trigram index of a fuzzy field.
+     */
+    private TextSearchDialect.SearchColumn searchColumn(PersistentProperty field, String tableName, NamingStrategy namingStrategy, boolean escape) {
+        String column = namingStrategy.mappedName(Collections.emptyList(), field);
+        String trigramIndex = null;
+        if (TextSearchSupport.isSearchFieldFuzzy(field.getAnnotationMetadata())) {
+            // kept within PostgreSQL's 63 bytes with a hash suffix, so long names do not collide after truncation
+            String name = normalizeAlias("idx_" + searchIndexTableName(tableName, escape) + "_" + prepareNames(column) + "_trgm");
+            trigramIndex = escape ? quote(name) : name;
+        }
+        return new TextSearchDialect.SearchColumn(
+            escape ? quote(column) : column,
+            TextSearchSupport.searchFieldWeight(field.getAnnotationMetadata()),
+            trigramIndex
+        );
+    }
+
+    /**
+     * The column of the {@code @Language} property that holds each row's text search configuration, if any.
+     */
+    @Nullable
+    private String languageColumn(PersistentEntity entity, NamingStrategy namingStrategy, boolean escape) {
+        PersistentProperty languageProperty = TextSearchSupport.languageProperty(entity);
+        if (languageProperty == null) {
+            return null;
+        }
+        String column = namingStrategy.mappedName(Collections.emptyList(), languageProperty);
+        return escape ? quote(column) : column;
     }
 
     private static String createTableKeywords(@Nullable SqlTableDistribution distribution) {
@@ -1452,6 +1770,19 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         return Arrays.stream(prepareNames(columnList).split(","))
             .map(col -> "_" + col)
             .collect(Collectors.joining());
+    }
+
+    /**
+     * The table part of a derived search index name. A quoted table keeps its case, as {@code "Book"} and
+     * {@code "book"} are two tables of one schema whose indexes must not share a name.
+     */
+    private String searchIndexTableName(String tableName, boolean escape) {
+        String name = prepareNames(tableName);
+        if (!escape) {
+            return name;
+        }
+        String cased = tableName.replace(" ", "").replace("\"", "");
+        return cased.equals(name) ? name : cased;
     }
 
     private String prepareNames(String columnList) {

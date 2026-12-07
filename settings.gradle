@@ -35,6 +35,8 @@ micronautBuild {
     importMicronautCatalog("micronaut-mongo")
     importMicronautCatalog("micronaut-neo4j")
     importMicronautCatalog("micronaut-flyway")
+    importMicronautCatalog("micronaut-elasticsearch")
+    importMicronautCatalog("micronaut-opensearch")
     importMicronautCatalog("micronaut-liquibase")
     importMicronautCatalog("micronaut-coherence")
 }
@@ -58,6 +60,7 @@ include 'data-jpa'
 include 'data-tck'
 include 'data-document-tck'
 include 'data-graph-tck'
+include 'data-search-tck'
 
 // implementations
 
@@ -82,6 +85,11 @@ include 'data-postgres-age-r2dbc'
 include 'data-oracle-graph'
 include 'data-oracle-graph-r2dbc'
 include 'data-azure-cosmos'
+
+// Full-text search stores
+include 'data-search-document'
+include 'data-search-elasticsearch'
+include 'data-search-opensearch'
 
 // Spring compatibility
 include 'data-spring'
@@ -128,6 +136,21 @@ include 'doc-examples:jdbc-postgres-notifications-python'
 include 'doc-examples:jdbc-geospatial-java'
 include 'doc-examples:jdbc-geospatial-kotlin'
 include 'doc-examples:jdbc-geospatial-groovy'
+
+include 'doc-examples:jdbc-search-example-java'
+include 'doc-examples:jdbc-search-example-kotlin'
+include 'doc-examples:jdbc-search-example-groovy'
+include 'doc-examples:jdbc-search-example-python'
+
+include 'doc-examples:mongo-search-example-java'
+include 'doc-examples:mongo-search-example-kotlin'
+include 'doc-examples:mongo-search-example-groovy'
+include 'doc-examples:mongo-search-example-python'
+
+include 'doc-examples:elasticsearch-search-example-java'
+include 'doc-examples:elasticsearch-search-example-kotlin'
+include 'doc-examples:elasticsearch-search-example-groovy'
+include 'doc-examples:elasticsearch-search-example-python'
 
 include 'doc-examples:jdbc-jakarta-data-example-java'
 include 'doc-examples:jdbc-jakarta-data-example-kotlin'
@@ -236,4 +259,6 @@ include 'jakarta-data-tck:jdbc'
 include 'jakarta-data-tck:mongodb'
 include 'jakarta-data-tck:neo4j'
 project(':jakarta-data-tck:neo4j').name = 'jakarta-data-neo4j-tck'
+include 'jakarta-data-tck:elasticsearch'
+include 'jakarta-data-tck:opensearch'
 include 'data-jpa-metamodel-processor'

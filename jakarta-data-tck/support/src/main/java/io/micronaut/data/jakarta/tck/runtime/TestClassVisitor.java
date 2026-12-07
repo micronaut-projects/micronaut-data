@@ -31,6 +31,8 @@ import io.micronaut.data.jdbc.annotation.JdbcRepository;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.mongodb.annotation.MongoRepository;
 import io.micronaut.data.neo4j.annotation.Neo4jRepository;
+import io.micronaut.data.search.elasticsearch.annotation.ElasticsearchRepository;
+import io.micronaut.data.search.opensearch.annotation.OpenSearchRepository;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.FieldElement;
 import io.micronaut.inject.ast.MethodElement;
@@ -54,6 +56,8 @@ public final class TestClassVisitor implements TypeElementVisitor<Object, Object
     private final boolean isJdbcImplementation;
     private final boolean isMongoDBImplementation;
     private final boolean isNeo4jImplementation;
+    private final boolean isElasticsearchImplementation;
+    private final boolean isOpenSearchImplementation;
 
     private boolean introspected;
 
@@ -87,6 +91,8 @@ public final class TestClassVisitor implements TypeElementVisitor<Object, Object
         isJdbcImplementation = implementation.equals("jdbc");
         isMongoDBImplementation = implementation.equals("mongodb");
         isNeo4jImplementation = implementation.equals("neo4j");
+        isElasticsearchImplementation = implementation.equals("elasticsearch");
+        isOpenSearchImplementation = implementation.equals("opensearch");
     }
 
     @Override
@@ -105,28 +111,38 @@ public final class TestClassVisitor implements TypeElementVisitor<Object, Object
            INTROSPECTED.forEach(bean -> context.getClassElement(bean).orElseThrow().annotate(Introspected.class));
            introspected = true;
         }
-        if (element.hasStereotype(Repository.class) && isJdbcImplementation) {
-            element.annotate(JdbcRepository.class, annotationValueBuilder -> {
-                annotationValueBuilder.member("dialect", Dialect.H2);
-            });
+        if (element.hasStereotype(Repository.class)) {
+            annotateRepository(element);
         }
-        if (element.hasStereotype(Repository.class) && isMongoDBImplementation) {
-            element.annotate(MongoRepository.class);
-        }
-        if (isNeo4jImplementation) {
-            if (element.hasStereotype(Repository.class)) {
-                element.annotate(Neo4jRepository.class);
-            }
-            if (element.hasStereotype(Entity.class)) {
-                // The graph processor maps nodes, not JPA entities: give every TCK entity a label
-                element.annotate(Node.class);
-            }
+        if (isNeo4jImplementation && element.hasStereotype(Entity.class)) {
+            // The graph processor maps nodes, not JPA entities: give every TCK entity a label
+            element.annotate(Node.class);
         }
         if (element.getName().startsWith("ee.jakarta.tck.data") && !element.isEnum()) {
             annotateTckClass(element);
         }
     }
 
+    /** Marks a TCK repository with the repository annotation of the implementation under test. */
+    private void annotateRepository(ClassElement element) {
+        if (isJdbcImplementation) {
+            element.annotate(JdbcRepository.class, annotationValueBuilder -> annotationValueBuilder.member("dialect", Dialect.H2));
+        }
+        if (isMongoDBImplementation) {
+            element.annotate(MongoRepository.class);
+        }
+        if (isElasticsearchImplementation) {
+            element.annotate(ElasticsearchRepository.class);
+        }
+        if (isOpenSearchImplementation) {
+            element.annotate(OpenSearchRepository.class);
+        }
+        if (isNeo4jImplementation) {
+            element.annotate(Neo4jRepository.class);
+        }
+    }
+
+    /** Makes a TCK class a prototype bean whose accessible methods are executable, with field access for its introspection. */
     private void annotateTckClass(ClassElement element) {
         if (element.hasStereotype(Introspected.class)) {
             element.annotate(Introspected.class, builder -> {
@@ -164,7 +180,7 @@ public final class TestClassVisitor implements TypeElementVisitor<Object, Object
 
     @Override
     public void visitField(FieldElement element, VisitorContext context) {
-        if (isJdbcImplementation || isMongoDBImplementation || isNeo4jImplementation) {
+        if (isJdbcImplementation || isMongoDBImplementation || isNeo4jImplementation || isElasticsearchImplementation || isOpenSearchImplementation) {
             if (element.getOwningType().hasStereotype(Entity.class)) {
                 element.annotate(Nullable.class);
             }

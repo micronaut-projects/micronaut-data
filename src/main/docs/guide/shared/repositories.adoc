@@ -72,6 +72,9 @@ The following table summarizes the repository interfaces that come with Micronau
 
 |api:data.repository.kotlin.CoroutinePageableCrudRepository[]
 |Extends api:data.repository.kotlin.CoroutineCrudRepository[] and adds methods for pagination
+
+|api:data.repository.SearchRepository[]
+|Extends api:data.repository.GenericRepository[] and adds full-text `search` and `countHits` methods, see <<sqlTextSearch, Full-Text Search>>. api:data.repository.async.AsyncSearchRepository[], api:data.repository.reactive.ReactiveStreamsSearchRepository[], api:data.repository.reactive.ReactorSearchRepository[] and api:data.repository.kotlin.CoroutineSearchRepository[] are its asynchronous, reactive and coroutine variants
 |===
 
 The built-in CRUD repository interfaces provide three distinct write operations:
