@@ -400,25 +400,7 @@ public abstract class AbstractCriteriaMethodMatch implements MethodMatcher.Metho
         }
         Optional<String> optionalRestrictionName = PROPERTY_RESTRICTIONS.stream().filter(expression::endsWith).findFirst();
         if (optionalRestrictionName.isPresent() && !isPropertyNamedLikeRestriction(root.getPersistentEntity(), expression, optionalRestrictionName.get())) {
-            String restrictionName = optionalRestrictionName.get();
-            String propertyName = extractPropertyName(expression, restrictionName);
-            if (StringUtils.isEmpty(propertyName)) {
-                // A keyword without a property, such as `findBySearch(String)`, that is also a plain restriction
-                Restrictions.Restriction<Object> plainRestriction = Restrictions.findRestriction(restrictionName);
-                if (plainRestriction != null) {
-                    return getRestriction(root, cb, parameters, plainRestriction);
-                }
-                throw new MatchFailedException("Missing property name for restriction: " + restrictionName);
-            }
-            if (propertyName.endsWith(IGNORE_CASE)) {
-                restrictionName += IGNORE_CASE;
-                propertyName = extractPropertyName(propertyName, IGNORE_CASE);
-            }
-            Restrictions.PropertyRestriction<Object> restriction = Restrictions.findPropertyRestriction(restrictionName);
-            if (restriction == null) {
-                throw new MatchFailedException("Unknown restriction: " + restrictionName);
-            }
-            return getPropertyRestriction(propertyName, root, cb, parameters, restriction);
+            return findPropertyRestrictionPredicate(expression, optionalRestrictionName.get(), root, cb, parameters);
         }
 
         Matcher matcher = RESTRICTIONS_PATTERN.matcher(expression);
@@ -440,6 +422,32 @@ public abstract class AbstractCriteriaMethodMatch implements MethodMatcher.Metho
         }
         Restrictions.PropertyRestriction<Object> restriction = Restrictions.findPropertyRestriction(restrictionName);
         Objects.requireNonNull(restriction, "Cannot find restriction for expression: " + expression);
+        return getPropertyRestriction(propertyName, root, cb, parameters, restriction);
+    }
+
+    private <T> Predicate findPropertyRestrictionPredicate(String expression,
+                                                          String keyword,
+                                                          PersistentEntityRoot<T> root,
+                                                          PersistentEntityCriteriaBuilder cb,
+                                                          Iterator<ParameterElement> parameters) {
+        String restrictionName = keyword;
+        String propertyName = extractPropertyName(expression, restrictionName);
+        if (StringUtils.isEmpty(propertyName)) {
+            // A keyword without a property, such as `findBySearch(String)`, that is also a plain restriction
+            Restrictions.Restriction<Object> plainRestriction = Restrictions.findRestriction(restrictionName);
+            if (plainRestriction != null) {
+                return getRestriction(root, cb, parameters, plainRestriction);
+            }
+            throw new MatchFailedException("Missing property name for restriction: " + restrictionName);
+        }
+        if (propertyName.endsWith(IGNORE_CASE)) {
+            restrictionName += IGNORE_CASE;
+            propertyName = extractPropertyName(propertyName, IGNORE_CASE);
+        }
+        Restrictions.PropertyRestriction<Object> restriction = Restrictions.findPropertyRestriction(restrictionName);
+        if (restriction == null) {
+            throw new MatchFailedException("Unknown restriction: " + restrictionName);
+        }
         return getPropertyRestriction(propertyName, root, cb, parameters, restriction);
     }
 
