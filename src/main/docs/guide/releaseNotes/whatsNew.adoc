@@ -1,6 +1,7 @@
 === Micronaut Data 5.3
 - Full-text search: api:data.repository.SearchRepository[] and its reactive, async and Kotlin coroutine variants, the `Search`, `SearchAll`, `SearchPhrase`, `SearchPrefix` and `SearchFuzzy` keywords, api:data.model.search.SearchQuery[], highlighting and hybrid text and vector search, on <<sqlTextSearch, PostgreSQL and Oracle>> (JDBC and R2DBC) and <<mongoTextSearch, MongoDB>> (uses `io.micronaut.data.model.search.*`, preserving 5.0's `io.micronaut.data.model.vector.search.*` types)
 - Experimental <<searchDocumentStores, Elasticsearch and OpenSearch>> repositories
+- <<dbcJsonQueryResults, Nested SQL/JSON query results>> for PostgreSQL and Oracle repositories annotated with `@QueryResult(type = QueryResult.Type.JSON)`
 - A `null` entity argument to a repository method is <<breaks, rejected with `IllegalArgumentException`>>, like a `null` ID
 - The unused `DataAccessResourceFailureException` and `TransactionManagerConfiguration` are deprecated for removal
 
