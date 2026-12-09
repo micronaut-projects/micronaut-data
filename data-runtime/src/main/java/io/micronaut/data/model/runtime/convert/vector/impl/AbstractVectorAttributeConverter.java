@@ -21,6 +21,7 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.data.annotation.VectorShape;
 import io.micronaut.data.annotation.VectorStorage;
+import io.micronaut.data.model.runtime.convert.DataAccessType;
 import io.micronaut.data.model.runtime.convert.DatabaseType;
 import io.micronaut.data.model.runtime.convert.DatabaseTypeConversionContext;
 import io.micronaut.data.model.runtime.convert.SqlColumnDefinitionProvider;
@@ -28,6 +29,8 @@ import io.micronaut.data.runtime.mapper.ResultReader;
 import io.micronaut.data.model.runtime.convert.ResultReaderAttributeConverter;
 import io.micronaut.data.model.runtime.convert.vector.VectorTypeConverter;
 import io.micronaut.data.model.vector.SparseVector;
+import io.micronaut.data.model.vector.ByteVector;
+import io.micronaut.data.model.vector.FloatVector;
 import io.micronaut.data.model.vector.Vector;
 import io.micronaut.core.type.Argument;
 import jakarta.persistence.Column;
@@ -35,6 +38,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +60,7 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
             DefaultSparseFloatVectorAttributeConverter,
             DefaultSparseDoubleVectorAttributeConverter,
             DefaultByteVectorAttributeConverter,
+            DefaultBinaryVectorAttributeConverter,
             DefaultSparseByteVectorAttributeConverter,
             DefaultFloatVectorAttributeConverter,
             DefaultDoubleVectorAttributeConverter {
@@ -86,13 +92,19 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
             return null;
         }
         final DatabaseType databaseType = extractDatabaseType(context);
-        VectorTypeConverter<?> vectorTypeConverter = databaseType != null ? selectWriteConverter(databaseType, entityValue) : null;
+        if (databaseType == null) {
+            // no database: a document store or a JSON mapper serializes the plain numbers
+            @SuppressWarnings("unchecked")
+            Y array = (Y) toNumbers(entityValue);
+            return array;
+        }
+        VectorTypeConverter<?> vectorTypeConverter = selectWriteConverter(databaseType, extractDataAccessType(context), entityValue);
         if (vectorTypeConverter != null) {
             @SuppressWarnings("unchecked")
             Y result = (Y) vectorTypeConverter.convert(entityValue);
             return result;
         }
-        throw new IllegalArgumentException("Vectors aren't supported for the database " + databaseType);
+        throw unsupported(databaseType, extractDataAccessType(context));
     }
 
     @Override
@@ -101,31 +113,163 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
             return null;
         }
         final DatabaseType databaseType = extractDatabaseType(context);
-        VectorTypeConverter<Y> vectorTypeConverter = databaseType != null ? (VectorTypeConverter<Y>) selectReadConverter(databaseType, persistedValue, type) : null;
+        if (databaseType == null) {
+            return fromNumbers(persistedValue);
+        }
+        VectorTypeConverter<Y> vectorTypeConverter = (VectorTypeConverter<Y>) selectReadConverter(databaseType, extractDataAccessType(context), persistedValue, type);
         if (vectorTypeConverter != null) {
             @SuppressWarnings("unchecked")
             X result = (X) vectorTypeConverter.convert(persistedValue, (Class<Vector>) type);
             return result;
         }
-        throw new IllegalArgumentException("Vectors aren't supported for the database " + databaseType);
+        throw unsupported(databaseType, extractDataAccessType(context));
+    }
+
+    /**
+     * The plain numbers of a vector, for a store without a vector type: {@code float[]} for a
+     * {@link FloatVector}, {@code double[]} otherwise. Sparse vectors have no plain form.
+     */
+    private Object toNumbers(X entityValue) {
+        if (entityValue instanceof SparseVector) {
+            throw new IllegalArgumentException("Sparse vectors need a database with a vector type");
+        }
+        if (entityValue instanceof FloatVector floatVector) {
+            return floatVector.toFloatArray();
+        }
+        return entityValue.toDoubleArray();
+    }
+
+    /**
+     * Rebuilds a vector of the converter's type from plain numbers: an array, or a collection of numbers
+     * as a JSON mapper reads it.
+     */
+    private X fromNumbers(Y persistedValue) {
+        if (type.isInstance(persistedValue)) {
+            return type.cast(persistedValue);
+        }
+        if (SparseVector.class.isAssignableFrom(type)) {
+            throw new IllegalArgumentException("Sparse vectors need a database with a vector type");
+        }
+        if (type == FloatVector.class) {
+            return type.cast(Vector.of(toFloats(persistedValue)));
+        }
+        if (type == ByteVector.class) {
+            return type.cast(Vector.of(toBytes(persistedValue)));
+        }
+        return type.cast(Vector.of(toDoubles(persistedValue)));
+    }
+
+    /** The plain numbers of an array or a collection as doubles. */
+    private static double[] toDoubles(Object persistedValue) {
+        if (persistedValue instanceof double[] array) {
+            return array;
+        }
+        if (persistedValue instanceof float[] array) {
+            double[] doubles = new double[array.length];
+            for (int i = 0; i < array.length; i++) {
+                doubles[i] = array[i];
+            }
+            return doubles;
+        }
+        List<Number> numbers = numberElements(persistedValue);
+        double[] doubles = new double[numbers.size()];
+        for (int i = 0; i < doubles.length; i++) {
+            doubles[i] = numbers.get(i).doubleValue();
+        }
+        return doubles;
+    }
+
+    private static float[] toFloats(Object persistedValue) {
+        if (persistedValue instanceof float[] array) {
+            return array;
+        }
+        if (persistedValue instanceof double[] array) {
+            float[] floats = new float[array.length];
+            for (int i = 0; i < array.length; i++) {
+                floats[i] = (float) array[i];
+            }
+            return floats;
+        }
+        List<Number> numbers = numberElements(persistedValue);
+        float[] floats = new float[numbers.size()];
+        for (int i = 0; i < floats.length; i++) {
+            floats[i] = numbers.get(i).floatValue();
+        }
+        return floats;
+    }
+
+    private static byte[] toBytes(Object persistedValue) {
+        if (persistedValue instanceof byte[] array) {
+            return array;
+        }
+        if (persistedValue instanceof float[] array) {
+            byte[] bytes = new byte[array.length];
+            for (int i = 0; i < array.length; i++) {
+                bytes[i] = (byte) array[i];
+            }
+            return bytes;
+        }
+        if (persistedValue instanceof double[] array) {
+            byte[] bytes = new byte[array.length];
+            for (int i = 0; i < array.length; i++) {
+                bytes[i] = (byte) array[i];
+            }
+            return bytes;
+        }
+        List<Number> numbers = numberElements(persistedValue);
+        byte[] bytes = new byte[numbers.size()];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = numbers.get(i).byteValue();
+        }
+        return bytes;
+    }
+
+    /** The elements of a collection or a {@code Number[]}, each one a number. */
+    private static List<Number> numberElements(Object persistedValue) {
+        Collection<?> elements;
+        if (persistedValue instanceof Collection<?> collection) {
+            elements = collection;
+        } else if (persistedValue instanceof Number[] array) {
+            elements = Arrays.asList(array);
+        } else {
+            throw new IllegalArgumentException("Cannot read a vector from " + persistedValue.getClass().getName());
+        }
+        List<Number> numbers = new ArrayList<>(elements.size());
+        for (Object element : elements) {
+            if (element == null) {
+                throw new IllegalArgumentException("Cannot read a vector containing a null element");
+            }
+            if (!(element instanceof Number number)) {
+                throw new IllegalArgumentException("Cannot read a vector from " + element);
+            }
+            numbers.add(number);
+        }
+        return numbers;
     }
 
     @Override
-    public <R, I> Object readFromResultSet(DatabaseTypeConversionContext conversionContext,
+    public <R, I> @Nullable Object readFromResultSet(DatabaseTypeConversionContext conversionContext,
                                            ResultReader<R, I> reader,
                                            R resultSet,
                                            I columnName) {
-        VectorTypeConverter<?> vectorTypeConverter = selectResultSetReadConverter(conversionContext.getDatabaseType(), type);
+        VectorTypeConverter<?> vectorTypeConverter = selectResultSetReadConverter(conversionContext.getDatabaseType(), conversionContext.getDataAccessType(), type);
         if (vectorTypeConverter != null) {
-            Object value = reader.getRequiredValue(resultSet, columnName, vectorTypeConverter.getPersistedType());
-            if (value == null) {
-                // ResultReader#getRequiredValue is expected to be non-null, but its signature is @Nullable.
-                // Guard to satisfy NullAway and provide a better error message.
-                throw new IllegalStateException("Required value for column [" + columnName + "] was null");
-            }
-            return value;
+            // SQL NULL reads as null, which convertToEntityValue maps to a null property
+            return reader.getRequiredValue(resultSet, columnName, vectorTypeConverter.getPersistedType());
         }
-        throw new IllegalArgumentException("Vectors aren't supported for the database " + conversionContext.getDatabaseType());
+        throw unsupported(conversionContext.getDatabaseType(), conversionContext.getDataAccessType());
+    }
+
+    private static IllegalArgumentException unsupported(@Nullable DatabaseType databaseType, @Nullable DataAccessType dataAccessType) {
+        return new IllegalArgumentException("Vectors aren't supported for the database " + databaseType
+            + (dataAccessType == null ? "" : " with " + dataAccessType));
+    }
+
+    private static @Nullable DataAccessType extractDataAccessType(ConversionContext context) {
+        if (context instanceof DatabaseTypeConversionContext databaseTypeConversionContext) {
+            return databaseTypeConversionContext.getDataAccessType();
+        }
+        return null;
     }
 
     protected static @Nullable DatabaseType extractDatabaseType(ConversionContext context) {
@@ -137,6 +281,9 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
 
     private static boolean isConflicting(VectorTypeConverter<?> existing, VectorTypeConverter<?> candidate) {
         if (existing.isSparseSupported() != candidate.isSparseSupported()) {
+            return false;
+        }
+        if (!VectorTypeConverter.supports(existing, candidate.dataAccessType())) {
             return false;
         }
         if (!existing.getPersistedType().equals(candidate.getPersistedType())) {
@@ -152,58 +299,74 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
         return false;
     }
 
-    private @Nullable VectorTypeConverter<?> selectWriteConverter(DatabaseType databaseType, Vector entityValue) {
+    private @Nullable VectorTypeConverter<?> selectWriteConverter(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Vector entityValue) {
         List<VectorTypeConverter<?>> converters = converterMap.get(databaseType);
         if (converters == null || converters.isEmpty()) {
             return null;
         }
         boolean sparseValue = entityValue instanceof SparseVector;
-        return selectConverter(converters, converter -> supportsVectorType(converter, entityValue.getClass()), sparseValue);
+        // rank by the declared type, so that a generic Vector property keeps its storage whatever vector it holds,
+        // and only require that the converter accepts the value
+        return selectConverter(converters, converter -> VectorTypeConverter.supports(converter, dataAccessType)
+            && mostSpecificSupportedType(converter, entityValue.getClass()) != null, type, sparseValue);
     }
 
-    private @Nullable VectorTypeConverter<?> selectReadConverter(DatabaseType databaseType, Object persistedValue, Class<? extends Vector> targetType) {
+    private @Nullable VectorTypeConverter<?> selectReadConverter(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Object persistedValue, Class<? extends Vector> targetType) {
         List<VectorTypeConverter<?>> converters = converterMap.get(databaseType);
         if (converters == null || converters.isEmpty()) {
             return null;
         }
         boolean sparseTarget = SparseVector.class.isAssignableFrom(targetType);
-        return selectConverter(converters, converter ->
-            converter.getPersistedType().isInstance(persistedValue) && supportsVectorType(converter, targetType), sparseTarget);
+        return selectConverter(converters, converter -> VectorTypeConverter.supports(converter, dataAccessType)
+            && converter.getPersistedType().isInstance(persistedValue), targetType, sparseTarget);
     }
 
-    private @Nullable VectorTypeConverter<?> selectResultSetReadConverter(DatabaseType databaseType, Class<? extends Vector> targetType) {
+    private @Nullable VectorTypeConverter<?> selectResultSetReadConverter(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Class<? extends Vector> targetType) {
         List<VectorTypeConverter<?>> converters = converterMap.get(databaseType);
         if (converters == null || converters.isEmpty()) {
             return null;
         }
         boolean sparseTarget = SparseVector.class.isAssignableFrom(targetType);
-        return selectConverter(converters, converter -> supportsVectorType(converter, targetType), sparseTarget);
+        return selectConverter(converters, converter -> VectorTypeConverter.supports(converter, dataAccessType), targetType, sparseTarget);
     }
 
+    /**
+     * Selects the converter that supports the vector type, preferring one whose sparse support matches, then the one
+     * with the most specific supported type, whatever the order of the beans: for example, the binary converter
+     * over a generic converter of {@link Vector}.
+     */
     private static @Nullable VectorTypeConverter<?> selectConverter(List<VectorTypeConverter<?>> converters,
                                                                     Predicate<VectorTypeConverter<?>> candidate,
+                                                                    Class<?> vectorType,
                                                                     boolean sparse) {
-        VectorTypeConverter<?> fallback = null;
+        VectorTypeConverter<?> selected = null;
+        Class<?> selectedType = null;
+        boolean selectedSparse = false;
         for (VectorTypeConverter<?> converter : converters) {
-            if (candidate.test(converter)) {
-                if (fallback == null) {
-                    fallback = converter;
-                }
-                if (converter.isSparseSupported() == sparse) {
-                    return converter;
-                }
+            Class<?> supportedType = mostSpecificSupportedType(converter, vectorType);
+            if (supportedType == null || !candidate.test(converter)) {
+                continue;
+            }
+            boolean sparseMatches = converter.isSparseSupported() == sparse;
+            if (selectedType == null
+                || (sparseMatches && !selectedSparse)
+                || (sparseMatches == selectedSparse && supportedType != selectedType && selectedType.isAssignableFrom(supportedType))) {
+                selected = converter;
+                selectedType = supportedType;
+                selectedSparse = sparseMatches;
             }
         }
-        return fallback;
+        return selected;
     }
 
-    private static boolean supportsVectorType(VectorTypeConverter<?> converter, Class<? extends Vector> vectorType) {
+    private static @Nullable Class<?> mostSpecificSupportedType(VectorTypeConverter<?> converter, Class<?> vectorType) {
+        Class<?> mostSpecific = null;
         for (Class<? extends Vector> supportedType : converter.supportedVectorTypes()) {
-            if (supportedType.isAssignableFrom(vectorType)) {
-                return true;
+            if (supportedType.isAssignableFrom(vectorType) && (mostSpecific == null || mostSpecific.isAssignableFrom(supportedType))) {
+                mostSpecific = supportedType;
             }
         }
-        return false;
+        return mostSpecific;
     }
 
     abstract String getOracleType();

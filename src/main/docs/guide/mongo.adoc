@@ -7,5 +7,6 @@ Micronaut Data MongoDB supports most of the things that are possible to do with 
 - <<mongoCriteriaSpecifications, JPA Criteria API>>
 - <<mongoAttributeConverter, Attribute converters>>
 - <<mongoOptimisticLocking, Optimistic locking>>
+- <<mongoTextSearch, Full-text search>> with `$text` and MongoDB Search, and vector and hybrid search
 
 The interaction between the object layer and MongoDB's driver serialization/deserialization is implemented using https://micronaut-projects.github.io/micronaut-serialization/1.0.x/guide[Micronaut Serialization] and BSON support.
