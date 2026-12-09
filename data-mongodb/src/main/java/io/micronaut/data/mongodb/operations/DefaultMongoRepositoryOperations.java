@@ -86,6 +86,9 @@ import io.micronaut.data.runtime.operations.internal.SyncCascadeOperations;
 import io.micronaut.inject.qualifiers.Qualifiers;
 import jakarta.annotation.PreDestroy;
 import jakarta.inject.Named;
+import io.micronaut.data.model.vector.search.SearchResult;
+import io.micronaut.data.model.vector.search.SearchResults;
+import org.bson.codecs.Codec;
 import org.bson.BsonDocument;
 import org.bson.BsonDocumentWrapper;
 import org.bson.BsonValue;
@@ -178,13 +181,17 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
     public <T, R> R findOne(PreparedQuery<T, R> preparedQuery) {
         return withClientSession(clientSession -> {
             MongoPreparedQuery<T, R> mongoPreparedQuery = getMongoPreparedQuery(preparedQuery);
-            if (mongoPreparedQuery.isCount()) {
-                return getCount(clientSession, mongoPreparedQuery);
-            }
-            if (mongoPreparedQuery.isAggregate()) {
-                return findOneAggregated(clientSession, mongoPreparedQuery);
-            } else {
-                return findOneFiltered(clientSession, mongoPreparedQuery);
+            try {
+                if (mongoPreparedQuery.isCount()) {
+                    return getCount(clientSession, mongoPreparedQuery);
+                }
+                if (mongoPreparedQuery.isAggregate()) {
+                    return findOneAggregated(clientSession, mongoPreparedQuery);
+                } else {
+                    return findOneFiltered(clientSession, mongoPreparedQuery);
+                }
+            } catch (RuntimeException e) {
+                throw wrapSearchException(e);
             }
         });
     }
@@ -226,6 +233,8 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
             if (mongoPreparedQuery.isAggregate()) {
                 try (MongoCursor<BsonDocument> iterator = aggregate(clientSession, mongoPreparedQuery, BsonDocument.class).iterator()) {
                     return iterator.hasNext();
+                } catch (RuntimeException e) {
+                    throw wrapSearchException(e);
                 }
             } else {
                 try (MongoCursor<Boolean> iterator = find(clientSession, mongoPreparedQuery).limit(1).iterator()) {
@@ -265,7 +274,13 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
 
     @Override
     public <T, R> Iterable<R> findAll(PreparedQuery<T, R> preparedQuery) {
-        return withClientSession(clientSession -> findAll(clientSession, getMongoPreparedQuery(preparedQuery), false));
+        return withClientSession(clientSession -> {
+            try {
+                return findAll(clientSession, getMongoPreparedQuery(preparedQuery), false);
+            } catch (RuntimeException e) {
+                throw wrapSearchException(e);
+            }
+        });
     }
 
     @Override
@@ -277,12 +292,23 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
     public <T, R> Stream<R> findStream(PreparedQuery<T, R> preparedQuery) {
         Optional<ConnectionStatus<ClientSession>> connectionStatus = connectionOperations.findConnectionStatus();
         if (connectionStatus.isEmpty()) {
-            return withClientSession(clientSession -> CollectionUtils.iterableToList(
-                findAll(clientSession, getMongoPreparedQuery(preparedQuery), false)
-            ).stream());
+            return withClientSession(clientSession -> {
+                try {
+                    return CollectionUtils.iterableToList(
+                        findAll(clientSession, getMongoPreparedQuery(preparedQuery), false)
+                    ).stream();
+                } catch (RuntimeException e) {
+                    throw wrapSearchException(e);
+                }
+            });
         }
-        MongoIterable<R> iterable = (MongoIterable<R>) findAll(connectionStatus.get().getConnection(), getMongoPreparedQuery(preparedQuery), true);
-        MongoCursor<R> iterator = iterable.iterator();
+        MongoCursor<R> iterator;
+        try {
+            MongoIterable<R> iterable = (MongoIterable<R>) findAll(connectionStatus.get().getConnection(), getMongoPreparedQuery(preparedQuery), true);
+            iterator = iterable.iterator();
+        } catch (RuntimeException e) {
+            throw wrapSearchException(e);
+        }
         Spliterators.AbstractSpliterator<R> spliterator = new Spliterators.AbstractSpliterator<>(Long.MAX_VALUE,
                 Spliterator.ORDERED | Spliterator.IMMUTABLE) {
             @Override
@@ -372,6 +398,29 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
         MongoDatabase database = getDatabase(preparedQuery);
         Class<T> type = preparedQuery.getRootEntity();
         Class<R> resultType = preparedQuery.getResultType();
+        if (resultType == io.micronaut.data.model.search.SearchResults.class) {
+            RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
+            Codec<T> codec = getCollection(database, persistentEntity, type).getCodecRegistry().get(type);
+            List<io.micronaut.data.model.search.SearchResult<T>> results = new ArrayList<>();
+            try (MongoCursor<BsonDocument> cursor = aggregate(clientSession, preparedQuery, BsonDocument.class).iterator()) {
+                while (cursor.hasNext()) {
+                    results.add(toSearchResult(cursor.next(), codec, preparedQuery.getAnnotationMetadata(), persistentEntity));
+                }
+            }
+            return (R) io.micronaut.data.model.search.SearchResults.of(results);
+        }
+        if (resultType == SearchResults.class) {
+            RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
+            Codec<T> codec = getCollection(database, persistentEntity, type).getCodecRegistry().get(type);
+            List<SearchResult<T>> results = new ArrayList<>();
+            try (MongoCursor<BsonDocument> cursor = aggregate(clientSession, preparedQuery, BsonDocument.class).iterator()) {
+                while (cursor.hasNext()) {
+                    var hit = toSearchResult(cursor.next(), codec, preparedQuery.getAnnotationMetadata(), persistentEntity);
+                    results.add(new SearchResult<>(hit.entity(), hit.score(), hit.similarity()));
+                }
+            }
+            return (R) SearchResults.of(results);
+        }
         if (!resultType.isAssignableFrom(type)) {
             BsonDocument result = aggregate(clientSession, preparedQuery, BsonDocument.class).first();
             return convertResult(preparedQuery, database.getCodecRegistry(), resultType, result, preparedQuery.isDtoProjection());
@@ -556,6 +605,7 @@ final class DefaultMongoRepositoryOperations extends AbstractMongoRepositoryOper
         MongoDatabase database = getDatabase(preparedQuery);
         MongoCollection<MR> collection = getCollection(database, preparedQuery.getPersistentEntity(), resultType);
         MongoAggregation aggregation = preparedQuery.getAggregation();
+        checkSearchTransaction(clientSession.hasActiveTransaction(), aggregation.getPipeline());
         if (QUERY_LOG.isDebugEnabled()) {
             logAggregate(aggregation);
         }

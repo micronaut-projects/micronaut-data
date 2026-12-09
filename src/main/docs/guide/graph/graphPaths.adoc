@@ -1,0 +1,107 @@
+Path finders search the graph between two nodes. Their names start with the kind of search, optionally followed by `By` and the relationship properties to traverse, joined with `Or`. Their first two parameters are the start and end nodes, as entities or identifiers.
+
+snippet::example.PersonRepository[project-base="doc-examples/neo4j-example", source="main", tags="paths", languages="java,kotlin,groovy,python"]
+
+<1> One shortest path following any relationship.
+<2> One shortest path following `FOLLOWS` relationships, at most `maxDepth` long.
+<3> Every path following `FOLLOWS` relationships, at most 4 long, shortest first.
+<4> Whether any path exists.
+
+[cols="1,2"]
+|===
+|Method name |Result
+
+|`findShortestPath`, `findPath`
+|One shortest path
+
+|`findAllShortestPaths`
+|Every shortest path
+
+|`findAllPaths`, `findPaths`
+|Every path up to the maximum depth, which is required
+
+|`existsPath`
+|Whether a path exists
+
+|`countPaths`
+|The number of paths up to the maximum depth
+|===
+
+ann:data.graph.annotation.PathLimit[] sets the maximum depth, either on the method or on an `int` parameter. The direction follows the relationship properties named after `By`. Without them, paths follow any relationship in either direction.
+
+On Oracle property graphs path finders check for paths, count them and return every path up to the maximum depth, but not shortest paths, see <<graphOracle, Oracle Property Graphs>>. On Apache AGE path finders check for paths and count them, but do not return paths yet, see <<graphAge, Apache AGE>>.
+
+A variable-length path visits every path up to its depth, so a depth passed as an argument is capped: an argument above `micronaut.data.graph.max-path-depth` (10 by default) is rejected with an `IllegalArgumentException` before the query runs. On Neo4j a path finder without ann:data.graph.annotation.PathLimit[] follows paths up to `micronaut.data.graph.max-path-depth`; the other databases need a limit. Raise the limit in configuration when a repository needs deeper searches:
+
+[configuration]
+----
+micronaut:
+  data:
+    graph:
+      max-path-depth: 20
+----
+
+include::{includedir}configurationProperties/io.micronaut.data.graph.runtime.operations.GraphOperationsConfiguration.adoc[]
+
+A path is returned as a api:data.graph.model.GraphPath[] holding its nodes, mapped to entities, and its relationships:
+
+snippet::example.PersonRepositorySpec[project-base="doc-examples/neo4j-example", tags="shortestPath", indent="0", languages="java,kotlin,groovy,python"]
+
+<1> Each api:data.graph.model.PathSegment[] holds a relationship and the nodes at its ends, in path order.
+
+== Endpoints and direction
+
+A suffix `Between<Property>` matches the endpoints by a property rather than by identifier, and ann:data.graph.annotation.PathDirection[] overrides the direction of the relationships:
+
+snippet::example.PersonRepository[project-base="doc-examples/neo4j-example", source="main", tags="pathOptions", languages="java,kotlin,groovy,python"]
+
+<1> The shortest path from the person with the first name to the person with the second.
+<2> Whether the two people are connected by `FOLLOWS` relationships in either direction.
+
+ann:data.graph.annotation.PathDirection[] on a parameter of type api:data.graph.annotation.Direction[] leaves the direction to the caller, overriding the direction of the relationships and of the method:
+
+snippet::example.PersonRepository[project-base="doc-examples/neo4j-example", source="main", tags="pathDirection", languages="java,kotlin,groovy,python"]
+
+<1> The direction is an argument rather than part of the method.
+
+snippet::example.PersonRepositorySpec[project-base="doc-examples/neo4j-example", tags="pathDirection", indent="0", languages="java,kotlin,groovy,python"]
+
+The direction is rendered into the query rather than bound as a parameter, so each distinct direction compiles its own statement. A relationship finder without endpoints counts each relationship once when it is called with `UNDIRECTED`, as it does when it is declared undirected.
+
+== Paths to other entities
+
+A path or relationship finder starts at a node of the repository entity and ends at a node of the same entity, unless the finder says otherwise. The end node is another entity when the name says `To<Entity>`, or when the end parameter is an entity of another type. The end node of a relationship finder is also another entity when a `GraphRelationship<F, T>` result names one at either end, or when the relationship properties after `By` all point at another entity. A path finder only traverses those properties, so it still ends at the repository entity without `To<Entity>`: on a `Movie` repository, `existsPathByDirectorsBetweenTitleAndName` ends at a movie, so it fails to compile because `Movie` has no `name` property, while `existsPathToPersonByDirectorsBetweenTitleAndName` looks for a path from a movie to a person:
+
+snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="crossType", languages="java,kotlin,groovy,python"]
+
+<1> `directors` points at `Person`, so the relationships end at a person. `GraphRelationship<F, T>` holds the node the relationship starts at and the node it ends at: a `DIRECTED` relationship starts at the person.
+<2> Every path from the movie to the person, at most 3 relationships long. The nodes along the way are of any type, so they are declared as `Object` and mapped to the entity of their labels.
+<3> `Between<Start>And<End>` matches each endpoint by its own property.
+
+snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="crossType", indent="0", languages="java,kotlin,groovy,python"]
+
+<1> The person the relationship starts at.
+<2> The node at the end of the path is a `Person`.
+
+Oracle property graph repositories support relationship finders that end at another entity, and reject path finders that do.
+
+== Querying relationships
+
+Relationship finders return the relationships between two nodes, or between any nodes of the entity, as api:data.graph.model.GraphRelationship[] values with the type, properties and both nodes:
+
+snippet::example.PersonRepository[project-base="doc-examples/neo4j-example", source="main", tags="relationships", languages="java,kotlin,groovy,python"]
+
+`findRelationship`, `findRelationships`, `hasRelationship` and `countRelationships` accept the same `By` suffix as path finders, and `findRelationships` accepts a `Pageable`.
+
+A relationship finder that traverses a property of a ann:data.graph.annotation.RelationshipProperties[] entity can return that entity instead, with its properties, identifier and ann:data.graph.annotation.TargetNode[] read from the relationship and the node at its far end:
+
+snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="relationshipEntities", languages="java,kotlin,groovy,python"]
+
+<1> `roles` is a list of `Role`, so the finder returns the roles between the movie and the person.
+
+snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="relationshipEntities", indent="0", languages="java,kotlin,groovy,python"]
+
+<1> The properties stored on the relationship.
+<2> The node at the far end, read into the `@TargetNode` property.
+
+Without a `By` suffix the finder traverses every relationship property of the returned entity. Oracle property graph repositories return relationships as `GraphRelationship` only.

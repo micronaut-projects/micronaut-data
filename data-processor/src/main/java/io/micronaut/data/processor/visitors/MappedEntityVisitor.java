@@ -19,31 +19,45 @@ import io.micronaut.core.annotation.AnnotationClassValue;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.util.StringUtils;
+import io.micronaut.data.annotation.Duplicated;
 import io.micronaut.data.annotation.EmbeddedNaming;
 import io.micronaut.data.annotation.Index;
 import io.micronaut.data.annotation.Indexes;
+import io.micronaut.data.annotation.InferredRelation;
 import io.micronaut.data.annotation.InstantiateWithDefaultConstructor;
 import io.micronaut.data.annotation.JsonSubView;
 import io.micronaut.data.annotation.JsonView;
+import io.micronaut.data.annotation.JsonViewGenerated;
 import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.annotation.MappedProperty;
 import io.micronaut.data.annotation.Relation;
+import io.micronaut.data.annotation.Sharded;
 import io.micronaut.data.annotation.TypeDef;
+import io.micronaut.data.annotation.search.Language;
+import io.micronaut.data.annotation.search.SearchField;
+import io.micronaut.data.annotation.search.SearchIndexSettings;
+import io.micronaut.data.annotation.search.SearchMapping;
+import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.annotation.sql.JoinColumn;
 import io.micronaut.data.annotation.sql.JoinColumns;
+import io.micronaut.data.exceptions.MappingException;
 import io.micronaut.data.model.Association;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.PersistentProperty;
+import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils;
+import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.runtime.convert.AttributeConverter;
 import io.micronaut.data.processor.model.SourcePersistentEntity;
 import io.micronaut.data.processor.model.SourcePersistentProperty;
 import io.micronaut.data.processor.visitors.finders.TypeUtils;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.ConstructorElement;
+import io.micronaut.inject.ast.Element;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.ParameterElement;
 import io.micronaut.inject.ast.PropertyElement;
 import io.micronaut.inject.processing.ProcessingException;
+import io.micronaut.inject.visitor.ElementPostponedToNextRoundException;
 import io.micronaut.inject.visitor.TypeElementVisitor;
 import io.micronaut.inject.visitor.VisitorContext;
 import org.jspecify.annotations.Nullable;
@@ -73,6 +87,7 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
      */
     public static final int POSITION = 100;
 
+    private static final String JAVA_POSTPONE_EXCEPTION = "io.micronaut.annotation.processing.PostponeToNextRoundException";
     private static final String JSON_VIEW_ANNOTATION = "io.micronaut.data.annotation.JsonView";
     private static final String JSON_SUB_VIEW_ANNOTATION = "io.micronaut.data.annotation.JsonSubView";
     private static final String JSON_CREATOR_ANNOTATION = "com.fasterxml.jackson.annotation.JsonCreator";
@@ -85,12 +100,32 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
     private static final String LEGACY = "LEGACY";
 
     private final Map<String, SourcePersistentEntity> entityMap = new HashMap<>(50);
+    /**
+     * Whether this visitor visits entities and embeddables as their own elements, rather than resolving
+     * them for a repository; see {@link #resolveJsonCreatorConflictForRepository(ClassElement, SourcePersistentEntity)}.
+     */
+    private final boolean visitsOwnElements;
     private final Function<ClassElement, SourcePersistentEntity> entityResolver = new Function<>() {
         @Override
         public SourcePersistentEntity apply(ClassElement classElement) {
             return entityMap.computeIfAbsent(classElement.getName(), s -> new SourcePersistentEntity(classElement, this));
         }
     };
+
+    /**
+     * Visitor for entities and embeddables visited as their own elements.
+     */
+    public MappedEntityVisitor() {
+        this(true);
+    }
+
+    /**
+     * @param visitsOwnElements whether this visitor visits entities and embeddables as their own elements,
+     *                          rather than resolving them for a repository
+     */
+    MappedEntityVisitor(boolean visitsOwnElements) {
+        this.visitsOwnElements = visitsOwnElements;
+    }
 
     @Override
     public int getOrder() {
@@ -106,7 +141,11 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
     @Override
     public void visitClass(ClassElement element, VisitorContext context) {
         SourcePersistentEntity entity = entityResolver.apply(element);
-        resolveJsonCreatorConflict(element, entity);
+        if (visitsOwnElements) {
+            resolveJsonCreatorConflict(element, entity);
+        } else {
+            resolveJsonCreatorConflictForRepository(element, entity);
+        }
         Map<String, DataType> dataTypes = getConfiguredDataTypes(element);
         Map<String, String> dataConverters = getConfiguredDataConverters(element);
         boolean legacyEmbeddedNaming = isLegacyEmbeddedNaming(element, context);
@@ -141,9 +180,111 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
         }
 
         GeneratedETagUtils.synthesizeColumnTransformer(entity, properties);
+        if (visitsOwnElements) {
+            validateSearchFields(entity, properties);
+            validateSearchJson(element, entity, properties);
+        }
 
         if (entity.hasAnnotation(JSON_VIEW_ANNOTATION) || entity.hasAnnotation(JSON_SUB_VIEW_ANNOTATION)) {
             validateJsonView(entity, context);
+        }
+        validateDistribution(entity, context);
+    }
+
+    private void validateDistribution(SourcePersistentEntity entity, VisitorContext context) {
+        if (!entity.hasAnnotation(Sharded.class) && !entity.hasAnnotation(Duplicated.class)) {
+            return;
+        }
+        SourcePersistentEntity parent = entity.stringValue(Sharded.class, "parent")
+            .filter(parentName -> !"void".equals(parentName))
+            .flatMap(context::getClassElement)
+            .map(entityResolver)
+            .orElse(null);
+        try {
+            SqlSchemaUtils.validateTableDistribution(entity, parent);
+        } catch (MappingException e) {
+            throw new ProcessingException(entity.getClassElement(), e.getMessage());
+        }
+    }
+
+    /**
+     * Rejects a {@link SearchField} the search stores cannot index, so the mistake is reported at compile time
+     * rather than as a database type error at the first search: every search field is indexed as analysed text,
+     * so it must be a text property of a {@link Searchable} entity.
+     *
+     * @param entity     The entity or embeddable
+     * @param properties Its persistent properties, with their mapping defaults computed
+     */
+    private static void validateSearchFields(SourcePersistentEntity entity, List<SourcePersistentProperty> properties) {
+        SourcePersistentProperty languageProperty = null;
+        for (SourcePersistentProperty property : properties) {
+            if (property.hasAnnotation(Language.class)) {
+                validateLanguageProperty(entity, property, languageProperty);
+                languageProperty = property;
+            }
+            if (TextSearchSupport.isSearchField(property.getAnnotationMetadata())) {
+                validateSearchField(entity, property);
+            }
+        }
+    }
+
+    private static void validateLanguageProperty(SourcePersistentEntity entity, SourcePersistentProperty property,
+                                                 @Nullable SourcePersistentProperty previous) {
+        if (!entity.hasAnnotation(Searchable.class)) {
+            throw new ProcessingException(property.getPropertyElement(), "@Language property [" + property.getName() + "] of ["
+                + entity.getName() + "] requires @Searchable on the entity");
+        }
+        if (property instanceof Association || property.getDataType() != DataType.STRING) {
+            throw new ProcessingException(property.getPropertyElement(), "@Language property [" + property.getName() + "] of ["
+                + entity.getName() + "] must be a String property, but its type is " + property.getTypeName());
+        }
+        if (previous != null) {
+            throw new ProcessingException(property.getPropertyElement(), "Entity [" + entity.getName()
+                + "] may declare at most one @Language property, found both [" + previous.getName() + "] and [" + property.getName() + "]");
+        }
+    }
+
+    private static void validateSearchField(SourcePersistentEntity entity, SourcePersistentProperty property) {
+        if (!entity.hasAnnotation(Searchable.class)) {
+            throw new ProcessingException(property.getPropertyElement(), "@SearchField property [" + property.getName() + "] of ["
+                + entity.getName() + "] is never searched: annotate the entity with @Searchable, or remove @SearchField");
+        }
+        if (property instanceof Association || property.getDataType() != DataType.STRING) {
+            throw new ProcessingException(property.getPropertyElement(), "@SearchField property [" + property.getName() + "] of ["
+                + entity.getName() + "] must be a text property, such as a String, because search fields are indexed as text, but its type is "
+                + property.getTypeName());
+        }
+    }
+
+    /**
+     * Rejects {@link SearchIndexSettings} and {@link SearchMapping} values that are not one JSON object, which the
+     * document stores would only report when the index is created.
+     *
+     * @param element    The entity or embeddable
+     * @param entity     The source persistent entity
+     * @param properties Its persistent properties
+     */
+    private static void validateSearchJson(ClassElement element, SourcePersistentEntity entity, List<SourcePersistentProperty> properties) {
+        entity.stringValue(SearchIndexSettings.class)
+            .ifPresent(json -> requireJsonObject(element, json, "@SearchIndexSettings of [" + entity.getName() + "]"));
+        List<SourcePersistentProperty> mapped = new ArrayList<>(properties);
+        if (entity.hasIdentity()) {
+            mapped.add(entity.getIdentity());
+        }
+        for (SourcePersistentProperty property : mapped) {
+            property.stringValue(SearchMapping.class)
+                .ifPresent(json -> requireJsonObject(property.getPropertyElement(), json,
+                    "@SearchMapping of property [" + property.getName() + "] of [" + entity.getName() + "]"));
+        }
+    }
+
+    private static void requireJsonObject(Element element, String json, String what) {
+        if (json.isBlank()) {
+            throw new ProcessingException(element, "The " + what + " must not be blank");
+        }
+        String error = JsonObjectSyntax.objectError(json);
+        if (error != null) {
+            throw new ProcessingException(element, "The " + what + " must be one JSON object: " + error);
         }
     }
 
@@ -202,6 +343,40 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
             + "or remove @JsonCreator and use a custom Serde deserializer (@Serdeable.Deserializable(using = ...)).");
     }
 
+    /**
+     * Resolves the {@code @JsonCreator} conflict of an entity or embeddable that a repository resolves.
+     * A type compiled into a dependency is never visited as its own element in this compilation, so it is
+     * checked here. Looking up the creator of a record inspects its static methods, and a static method
+     * whose signature names a type generated later in this compilation postpones the lookup to the next
+     * round. Such a type is part of this compilation and its own visit checks it, so the check is skipped
+     * here instead of postponing the repository, whose bean definition is written in the current round.
+     *
+     * @param element The entity or embeddable
+     * @param entity  The source persistent entity
+     */
+    private void resolveJsonCreatorConflictForRepository(ClassElement element, SourcePersistentEntity entity) {
+        try {
+            resolveJsonCreatorConflict(element, entity);
+        } catch (RuntimeException e) {
+            if (!isPostponement(e)) {
+                throw e;
+            }
+        }
+    }
+
+    private static boolean isPostponement(RuntimeException e) {
+        if (e instanceof ElementPostponedToNextRoundException) {
+            return true;
+        }
+        // the Java processor's PostponeToNextRoundException is not on this module's classpath,
+        // so resolve it through the loader of the thrown exception
+        try {
+            return Class.forName(JAVA_POSTPONE_EXCEPTION, false, e.getClass().getClassLoader()).isInstance(e);
+        } catch (ClassNotFoundException | LinkageError _) {
+            return false;
+        }
+    }
+
     private static boolean isJsonCreator(MethodElement element) {
         return element.hasAnnotation(JSON_CREATOR_ANNOTATION) || element.hasAnnotation(JACKSON3_JSON_CREATOR_ANNOTATION);
     }
@@ -225,6 +400,19 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
         PropertyElement propertyElement = spp.getPropertyElement();
 
         boolean isRelation = propertyElement.hasStereotype(Relation.class);
+        if (!isRelation && propertyElement.hasStereotype(InferredRelation.class)) {
+            ClassElement propertyType = propertyElement.getGenericType();
+            if (propertyType.isArray()) {
+                // The target of an association is read from the type argument of a collection
+                context.fail("A relationship cannot be an array, use a collection instead: " + propertyElement.getName(), propertyElement);
+                return;
+            }
+            Relation.Kind inferredKind = propertyType.isAssignable(Iterable.class)
+                ? Relation.Kind.ONE_TO_MANY
+                : Relation.Kind.MANY_TO_ONE;
+            propertyElement = (PropertyElement) propertyElement.annotate(Relation.class, builder -> builder.value(inferredKind));
+            isRelation = true;
+        }
 
         DataType dataType = annotationMetadata.getValue(TypeDef.class, "type", DataType.class)
                 .orElse(null);
@@ -335,6 +523,22 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
                 for (SourcePersistentProperty property : entity.getPersistentProperties()) {
                     validateJsonViewProperty(property, entityType);
                 }
+                validateJsonViewHiddenFields(entity, entityType);
+            }
+        }
+    }
+
+    /**
+     * Validates that the hidden fields of a JSON view are properties of the defined entity.
+     *
+     * @param entity The JSON view
+     * @param entityType The type of the defined entity
+     */
+    private void validateJsonViewHiddenFields(SourcePersistentEntity entity, ClassElement entityType) {
+        String[] hidden = entity.hasAnnotation(JsonView.class) ? entity.stringValues(JsonView.class, "hidden") : entity.stringValues(JsonSubView.class, "hidden");
+        for (String hiddenPropertyName : hidden) {
+            if (entityType.findField(hiddenPropertyName).isEmpty()) {
+                throw new ProcessingException(entity.getClassElement(), "Json View hidden field " + hiddenPropertyName + " doesn't exist in the defined entity class " + entityType.getSimpleName());
             }
         }
     }
@@ -347,6 +551,14 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
      * @param entityType The type of the defined entity
      */
     private void validateJsonViewProperty(SourcePersistentProperty property, ClassElement entityType) {
+        if (property.getAnnotationMetadata().hasAnnotation(JsonViewGenerated.class)) {
+            boolean hasPath = property.getAnnotationMetadata().stringValue(JsonViewGenerated.class, "path").isPresent();
+            boolean hasSql = property.getAnnotationMetadata().stringValue(JsonViewGenerated.class, "sql").isPresent();
+            if (hasPath == hasSql) {
+                throw new ProcessingException(property.getPropertyElement(), "Json View generated field " + property.getName() + " must specify exactly one of path or sql");
+            }
+            return;
+        }
         if (property.getDataType() == DataType.OBJECT
                 || property.getAnnotationMetadata().stringValue(MappedProperty.class).isPresent()
                 || (property instanceof Association association && association.getKind() == Relation.Kind.EMBEDDED)

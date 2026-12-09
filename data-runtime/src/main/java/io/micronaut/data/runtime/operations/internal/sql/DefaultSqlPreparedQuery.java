@@ -43,6 +43,7 @@ import io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
 import io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport;
+import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.vector.search.ScoringFunction;
 import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.QueryParameterBinding;
@@ -75,6 +76,10 @@ import static io.micronaut.data.runtime.query.internal.DefaultPreparedQuery.getP
 @Internal
 public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPreparedQuery<E, R> implements SqlPreparedQuery<E, R>, DelegatePreparedQuery<E, R> {
 
+    // the relevance score a full-text SearchResults query projects, best match first
+    private static final String SCORE_ORDER_BY = AbstractSqlLikeQueryBuilder.ORDER_BY_CLAUSE + TextSearchSupport.SCORE_ALIAS + " DESC";
+    private static final Argument<ScoringFunction> SCORING_FUNCTION_ARGUMENT = Argument.of(ScoringFunction.class);
+
     @Nullable
     protected List<QueryParameterBinding> cursorQueryBindings;
     @Nullable
@@ -101,7 +106,7 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
         this.sqlStoredQuery = sqlStoredQuery;
         this.query = sqlStoredQuery.getQuery();
         this.vectorScoringSupport = resolveVectorScoringSupport(sqlStoredQuery.getDialect(), vectorScoringSupportResolver);
-        this.vectorScoringFunction = vectorScoringSupport.defaultScoringFunction();
+        this.vectorScoringFunction = vectorScoringSupport.defaultScoringFunction(this.query);
         applyAndValidateVectorScoringFunction();
         bindPageableOrSort = getQueryBindings().stream().anyMatch(p -> TypeRole.PAGEABLE.equals(p.getRole()) || TypeRole.SORT.equals(p.getRole()));
     }
@@ -116,7 +121,7 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
         this.sqlStoredQuery = sqlStoredQuery;
         this.query = sqlStoredQuery.getQuery();
         this.vectorScoringSupport = resolveVectorScoringSupport(sqlStoredQuery.getDialect(), vectorScoringSupportResolver);
-        this.vectorScoringFunction = vectorScoringSupport.defaultScoringFunction();
+        this.vectorScoringFunction = vectorScoringSupport.defaultScoringFunction(this.query);
         bindPageableOrSort = getQueryBindings().stream().anyMatch(p -> TypeRole.PAGEABLE.equals(p.getRole()) || TypeRole.SORT.equals(p.getRole()));
     }
 
@@ -138,7 +143,7 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
         if (!(invocationContext instanceof MethodInvocationContext<?, ?> methodInvocationContext)) {
             return;
         }
-        List<ScoringFunction> scoringFunctions = getParametersOfType(Argument.of(ScoringFunction.class),
+        List<ScoringFunction> scoringFunctions = getParametersOfType(SCORING_FUNCTION_ARGUMENT,
             methodInvocationContext,
             getConversionService());
         if (scoringFunctions.isEmpty()) {
@@ -181,6 +186,11 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
     }
 
     @Override
+    public boolean isTextSearch() {
+        return sqlStoredQuery.isTextSearch();
+    }
+
+    @Override
     public Dialect getDialect() {
         return sqlStoredQuery.getDialect();
     }
@@ -210,26 +220,35 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
     public void prepare(@Nullable E entity) {
         if (isExpandableQuery()) {
             SqlQueryBuilder queryBuilder = sqlStoredQuery.getQueryBuilder();
-            String positionalParameterFormat = queryBuilder.positionalParameterFormat();
-            StringBuilder q = new StringBuilder(sqlStoredQuery.getExpandableQueryParts()[0]);
+            PlaceholderFormat placeholderFormat = PlaceholderFormat.of(queryBuilder.positionalParameterFormat());
+            String[] expandableQueryParts = sqlStoredQuery.getExpandableQueryParts();
+            int queryLength = 0;
+            for (String part : expandableQueryParts) {
+                queryLength += part.length();
+            }
+            StringBuilder q = new StringBuilder(queryLength + 16 * expandableQueryParts.length);
+            q.append(expandableQueryParts[0]);
             int queryParamIndex = 1;
             int inx = 1;
             for (QueryParameterBinding parameter : sqlStoredQuery.getQueryBindings()) {
                 if (!parameter.isExpandable()) {
-                    q.append(String.format(positionalParameterFormat, inx++));
+                    placeholderFormat.append(q, inx++);
                 } else if (parameter.getRole() == null) {
                     Object parameterValue = getParameterValue(parameter);
                     int size = Math.max(1, sizeOf(parameterValue));
+                    q.ensureCapacity(q.length() + size * placeholderFormat.lengthWithSeparator(inx + size) + 16);
                     for (int k = 0; k < size; k++) {
-                        q.append(String.format(positionalParameterFormat, inx++));
+                        placeholderFormat.append(q, inx++);
                         if (k + 1 != size) {
-                            q.append(",");
+                            q.append(',');
                         }
                     }
                 } else if (TypeRole.PAGEABLE_REQUIRED.equals(parameter.getRole())) {
                     Pageable pageable = getPageableParameter(parameter);
                     if (!pageable.isUnpaged()) {
                         appendPageable(q, pageable, pageable.getLimit(), pageable.getSort(), parameter.getTableAlias(), inx);
+                    } else if (pageable.getSort().isSorted() || sqlStoredQuery.isScoreOrderedWhenUnsorted()) {
+                        appendSort(pageable.getSort(), q, sqlStoredQuery.getQueryBuilder(), parameter.getTableAlias());
                     }
                 } else if (TypeRole.PAGEABLE.equals(parameter.getRole())) {
                     Pageable pageable = getPageableParameter(parameter);
@@ -242,7 +261,7 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                         limit = getParameterInRole(TypeRole.LIMIT, Limit.class).orElse(limit);
                     }
                     if (limit.isLimited()) {
-                        q.append(queryBuilder.buildLimitAndOffset(limit.maxResults(), limit.offset()));
+                        q.append(queryBuilder.buildLimitAndOffset(limit.maxResults(), limit.offset(), sqlStoredQuery.getAnnotationMetadata()));
                     }
                 } else if (TypeRole.LIMIT.equals(parameter.getRole())) {
                     Sort sort = storedQuery.getSort();
@@ -252,10 +271,10 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                     Limit limit = getLimitParameter(parameter);
                     if (limit.isLimited()) {
                         // Limit defined by the method name
-                        q.append(queryBuilder.buildLimitAndOffset(limit.maxResults(), limit.offset()));
+                        q.append(queryBuilder.buildLimitAndOffset(limit.maxResults(), limit.offset(), sqlStoredQuery.getAnnotationMetadata()));
                     }
                 }
-                q.append(sqlStoredQuery.getExpandableQueryParts()[queryParamIndex++]);
+                q.append(expandableQueryParts[queryParamIndex++]);
             }
             this.query = q.toString();
         }
@@ -339,21 +358,30 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
         // Create a sort for the cursored pagination. The sort must produce a unique
         // sorting on the rows. Therefore, we make sure id is present in it.
         List<Order> orders = new ArrayList<>(sort.getOrderBy());
-        for (PersistentProperty idProperty: persistentEntity.getIdentityProperties()) {
-            PersistentEntityUtils.traversePersistentProperties(idProperty, (associations, property) -> {
-                String prefix = String.join(".", associations.stream().map(Association::getName).toList());
-                String propertyName = property.getName();
-                String name = StringUtils.isEmpty(prefix) ? propertyName : prefix + "." + propertyName;
-                if (orders.stream().noneMatch(o -> o.getProperty().equals(name))) {
-                    orders.add(Order.asc(name));
-                }
-            });
-        }
+        orders.addAll(identityOrders(persistentEntity, orders));
         sort = Sort.of(orders);
         if (isBackwards) {
             return reverseSort(sort);
         }
         return sort;
+    }
+
+    /**
+     * The ascending orders of the identity properties of an entity that the given orders do not sort by yet.
+     */
+    private static List<Order> identityOrders(PersistentEntity persistentEntity, List<Order> existing) {
+        List<Order> orders = new ArrayList<>();
+        for (PersistentProperty idProperty: persistentEntity.getIdentityProperties()) {
+            PersistentEntityUtils.traversePersistentProperties(idProperty, (associations, property) -> {
+                String prefix = String.join(".", associations.stream().map(Association::getName).toList());
+                String propertyName = property.getName();
+                String name = StringUtils.isEmpty(prefix) ? propertyName : prefix + "." + propertyName;
+                if (existing.stream().noneMatch(o -> o.getProperty().equals(name)) && orders.stream().noneMatch(o -> o.getProperty().equals(name))) {
+                    orders.add(Order.asc(name));
+                }
+            });
+        }
+        return orders;
     }
 
     public static CursoredPageable enhancePageable(CursoredPageable cursored, PersistentEntity persistentEntity) {
@@ -362,7 +390,7 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
 
     @Override
     public void attachPageable(Pageable pageable, Limit limit, Sort sort) {
-        if (pageable.isUnpaged() && !pageable.isSorted() || bindPageableOrSort) {
+        if (pageable.isUnpaged() && !pageable.isSorted() && !sqlStoredQuery.isScoreOrderedWhenUnsorted() || bindPageableOrSort) {
             return;
         }
         // A trailing FOR UPDATE stays at the end. The SQL Server lock hint follows the table name instead, so
@@ -385,6 +413,11 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                                 int paramIndex) {
         SqlQueryBuilder queryBuilder = sqlStoredQuery.getQueryBuilder();
         if (pageable instanceof CursoredPageable cursored) {
+            if (!cursored.isSorted() && sqlStoredQuery.isScoreOrderedWhenUnsorted()) {
+                // the cursor continues after the sort values of entity properties, which the score is not
+                throw new IllegalArgumentException("A search ordered by relevance cannot be paged with an unsorted cursor: "
+                    + "the cursor sorts by the identifier instead of the score. Use an offset Pageable, or sort the cursored page by entity properties");
+            }
             cursored = enhancePageable(cursored, getPersistentEntity());
             String condition = buildCursorCondition(cursored, paramIndex, tableAlias);
             if (condition != null) {
@@ -404,13 +437,23 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                                              String tableAlias) {
         SqlQueryBuilder queryBuilder = sqlStoredQuery.getQueryBuilder();
         appendSort(sort, query, queryBuilder, tableAlias);
-        query.append(queryBuilder.buildLimitAndOffset(limit.maxResults(), limit.offset()));
+        query.append(queryBuilder.buildLimitAndOffset(limit.maxResults(), limit.offset(), sqlStoredQuery.getAnnotationMetadata()));
     }
 
     private void appendSort(Sort sort, StringBuilder added, SqlQueryBuilder queryBuilder, @Nullable String tableAlias) {
         RuntimePersistentEntity<E> persistentEntity = getPersistentEntity();
         if (sort.isSorted()) {
             added.append(queryBuilder.buildOrderBy("", persistentEntity, sqlStoredQuery.getAnnotationMetadata(), sort, isNative(), tableAlias));
+        } else if (sqlStoredQuery.isScoreOrderedWhenUnsorted()) {
+            // a full-text search left its relevance order to the unsorted Pageable or Sort parameter
+            added.append(SCORE_ORDER_BY);
+            // the identity breaks ties, so rows of equal score neither repeat nor go missing across offset pages
+            List<Order> tieBreakers = identityOrders(persistentEntity, List.of());
+            if (!tieBreakers.isEmpty()) {
+                String identityOrder = queryBuilder.buildOrderBy("", persistentEntity, sqlStoredQuery.getAnnotationMetadata(), Sort.of(tieBreakers), isNative(), tableAlias);
+                int start = identityOrder.indexOf(AbstractSqlLikeQueryBuilder.ORDER_BY_CLAUSE);
+                added.append(',').append(identityOrder.substring(start + AbstractSqlLikeQueryBuilder.ORDER_BY_CLAUSE.length()));
+            }
         } else if (isSqlServerWithoutOrderBy(query, sqlStoredQuery.getDialect())) {
             // SQL server requires order by
             sort = sortById(persistentEntity);
@@ -764,6 +807,73 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
             String parameter = String.format(format, firstIndex + bindings.size());
             bindings.add(binding);
             return order.isIgnoreCase() ? "LOWER(" + parameter + ")" : parameter;
+        }
+    }
+
+    /**
+     * A positional parameter format, such as {@code ?}, {@code $%s} or {@code @p%s}, applied without
+     * {@link String#format} when the format is a literal or has a single {@code %s}.
+     *
+     * @param format The format
+     * @param prefix The text before the parameter index, or the whole literal
+     * @param suffix The text after the parameter index, {@code null} when the format doesn't contain the index
+     * @param formatted Whether the format has to go through {@link String#format}
+     */
+    record PlaceholderFormat(String format, String prefix, @Nullable String suffix, boolean formatted) {
+
+        private static final String INDEX = "%s";
+        private static final PlaceholderFormat DEFAULT = new PlaceholderFormat(SqlQueryBuilder.DEFAULT_POSITIONAL_PARAMETER_MARKER,
+            SqlQueryBuilder.DEFAULT_POSITIONAL_PARAMETER_MARKER, null, false);
+        // The last other format parsed, an application usually has at most one
+        private static volatile PlaceholderFormat last = DEFAULT;
+
+        static PlaceholderFormat of(String format) {
+            if (format.equals(DEFAULT.format)) {
+                return DEFAULT;
+            }
+            PlaceholderFormat placeholderFormat = last;
+            if (!format.equals(placeholderFormat.format)) {
+                placeholderFormat = parse(format);
+                last = placeholderFormat;
+            }
+            return placeholderFormat;
+        }
+
+        private static PlaceholderFormat parse(String format) {
+            int index = format.indexOf('%');
+            if (index == -1) {
+                // String.format ignores the index argument of a format without a specifier
+                return new PlaceholderFormat(format, format, null, false);
+            }
+            if (format.startsWith(INDEX, index) && format.indexOf('%', index + INDEX.length()) == -1) {
+                return new PlaceholderFormat(format, format.substring(0, index), format.substring(index + INDEX.length()), false);
+            }
+            return new PlaceholderFormat(format, format, null, true);
+        }
+
+        void append(StringBuilder builder, int index) {
+            if (formatted) {
+                builder.append(String.format(format, index));
+            } else if (suffix == null) {
+                builder.append(prefix);
+            } else {
+                builder.append(prefix).append(index).append(suffix);
+            }
+        }
+
+        /**
+         * The capacity to reserve for each placeholder of an expanded parameter: the longest placeholder up to the given
+         * index, plus one for the separator that follows it. Only a sizing hint, the builder still grows if needed.
+         *
+         * @param maxIndex The highest index that will be appended
+         * @return The length of a placeholder with its separator, when the format doesn't need formatting
+         */
+        int lengthWithSeparator(int maxIndex) {
+            int length = prefix.length() + 1;
+            if (suffix != null) {
+                length += suffix.length() + Integer.toString(maxIndex).length();
+            }
+            return length;
         }
     }
 }

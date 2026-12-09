@@ -1,0 +1,125 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.data.model.search;
+
+import io.micronaut.core.annotation.Experimental;
+import io.micronaut.data.model.vector.search.Score;
+import io.micronaut.data.model.vector.search.Similarity;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Single search result containing the entity, its score, an optional normalized similarity for
+ * vector searches and optional highlighted fragments for full-text searches.
+ *
+ * @param <T> The entity type
+ * @since 5.3.0
+ */
+@Experimental
+public interface SearchResult<T> {
+
+    /**
+     * @return The matched entity
+     */
+    T entity();
+
+    /**
+     * @return The computed score
+     */
+    Score score();
+
+    /**
+     * @return The normalized similarity derived from the score when the scoring function is known, or {@code null}
+     */
+    @Nullable
+    Similarity similarity();
+
+    /**
+     * Highlighted fragments by property name as the store returns them, empty when none were requested.
+     * Each fragment is document text with {@code <em>} and {@code </em>} around the matched terms and
+     * is not HTML-escaped, so it carries any markup stored in the document: use {@link #highlights()} to
+     * render it as HTML. Every store returns at most one fragment per property; its length is
+     * store-specific (the {@code ts_headline} defaults on PostgreSQL, the
+     * {@code CTX_DOC.POLICY_SNIPPET} default on Oracle, about 100 characters on Elasticsearch and
+     * OpenSearch).
+     *
+     * @return The raw highlighted fragments by property name
+     */
+    Map<String, List<String>> rawHighlights();
+
+    /**
+     * The highlighted fragments by property name, safe for an HTML page: the document text of each
+     * fragment is HTML-escaped and only the {@code <em>} and {@code </em>} markers around the matched
+     * terms remain tags. {@link #rawHighlights()} returns the fragments as the store returned them.
+     *
+     * @return The escaped fragments by property name, empty when none were requested
+     */
+    Map<String, List<String>> highlights();
+
+    /**
+     * Creates a search result without normalized similarity or highlights.
+     *
+     * @param entity The matched entity
+     * @param score The computed score
+     * @param <T> The entity type
+     * @return The search result
+     */
+    static <T> SearchResult<T> of(T entity, Score score) {
+        return new DefaultSearchResult<>(entity, score, null, Map.of());
+    }
+
+    /**
+     * Creates a search result with a normalized similarity and no highlights.
+     *
+     * @param entity The matched entity
+     * @param score The computed score
+     * @param similarity The normalized similarity
+     * @param <T> The entity type
+     * @return The search result
+     */
+    static <T> SearchResult<T> of(T entity, Score score, @Nullable Similarity similarity) {
+        return new DefaultSearchResult<>(entity, score, similarity, Map.of());
+    }
+
+    /**
+     * Creates a full-text search result with highlighted fragments.
+     *
+     * @param entity The matched entity
+     * @param score The computed score
+     * @param rawHighlights Highlighted fragments by property name, not HTML-escaped
+     * @param <T> The entity type
+     * @return The search result
+     */
+    static <T> SearchResult<T> of(T entity, Score score, Map<String, List<String>> rawHighlights) {
+        return new DefaultSearchResult<>(entity, score, null, rawHighlights);
+    }
+
+    /**
+     * Creates a search result with a normalized similarity and highlighted fragments.
+     *
+     * @param entity The matched entity
+     * @param score The computed score
+     * @param similarity The normalized similarity
+     * @param rawHighlights Highlighted fragments by property name, not HTML-escaped
+     * @param <T> The entity type
+     * @return The search result
+     */
+    static <T> SearchResult<T> of(T entity, Score score, @Nullable Similarity similarity, Map<String, List<String>> rawHighlights) {
+        return new DefaultSearchResult<>(entity, score, similarity, rawHighlights);
+    }
+}

@@ -33,6 +33,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import jakarta.annotation.PostConstruct;
+import org.jspecify.annotations.Nullable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,6 +82,48 @@ public final class MongoReactiveCollectionsCreator extends AbstractMongoCollecti
                 @Override
                 public void createCollection(MongoDatabase database, String collection) {
                     Mono.from(database.createCollection(collection)).block();
+                }
+
+                @Override
+                public org.bson.@Nullable Document findTextIndex(MongoDatabase database, String collection) {
+                    return Flux.from(database.getCollection(collection).listIndexes())
+                        .filter(AbstractMongoCollectionsCreator::isTextIndex)
+                        .next()
+                        .block();
+                }
+
+                @Override
+                public void createTextIndex(MongoDatabase database, String collection, TextIndexDefinition definition) {
+                    Mono.from(database.getCollection(collection).createIndex(definition.keys(), definition.options())).block();
+                }
+
+                @Override
+                public Set<String> listSearchIndexNames(MongoDatabase database, String collection) {
+                    Set<String> names = Flux.from(database.getCollection(collection).listSearchIndexes())
+                        .<String>handle((index, sink) -> {
+                            String name = index.getString("name");
+                            if (name != null) {
+                                sink.next(name);
+                            }
+                        })
+                        .collect(Collectors.toSet())
+                        .block();
+                    return names == null ? Set.of() : names;
+                }
+
+                @Override
+                public org.bson.@Nullable Document findSearchIndex(MongoDatabase database, String collection, String name) {
+                    return Flux.from(database.getCollection(collection).listSearchIndexes().name(name)).next().block();
+                }
+
+                @Override
+                public void createSearchIndex(MongoDatabase database, String collection, SearchIndexDefinition definition) {
+                    Mono.from(database.getCollection(collection).createSearchIndex(definition.name(), definition.definition())).block();
+                }
+
+                @Override
+                public void createVectorIndex(MongoDatabase database, String collection, VectorIndexDefinition definition) {
+                    Flux.from(database.getCollection(collection).createSearchIndexes(List.of(definition.model()))).blockLast();
                 }
             };
         }, mongoCollectionNameProvider);
