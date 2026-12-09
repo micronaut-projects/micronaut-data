@@ -264,7 +264,8 @@ final class PythonMethodNameParser {
         if (clause != QueryMatchId.PREDICATE) {
             return;
         }
-        if (token.equals("Not") || token.equals(IGNORE_CASE) || Restrictions.PROPERTY_RESTRICTIONS_MAP.containsKey(token)) {
+        if (token.equals("Not") || token.equals(IGNORE_CASE)
+            || (Restrictions.PROPERTY_RESTRICTIONS_MAP.containsKey(token) && !standaloneRestriction(token, clause, expectProperty))) {
             if (propertySuffix == null) {
                 throw unsupported(methodName);
             }
@@ -322,10 +323,23 @@ final class PythonMethodNameParser {
             case ORDER_BY, SORT_BY, RETURNING -> !header && (clause != QueryMatchId.PREDICATE || expectProperty);
             case FOR_UPDATE -> !header && ((clause != QueryMatchId.PREDICATE && clause != QueryMatchId.ORDER) || expectProperty);
             case "Not", IGNORE_CASE -> clause != QueryMatchId.PREDICATE || expectProperty;
-            default -> Restrictions.PROPERTY_RESTRICTIONS_MAP.containsKey(token)
-                ? clause != QueryMatchId.PREDICATE || expectProperty
-                : Restrictions.RESTRICTIONS_MAP.containsKey(token) && (clause != QueryMatchId.PREDICATE || !expectProperty);
+            default -> {
+                if (standaloneRestriction(token, clause, expectProperty)) {
+                    yield false;
+                }
+                yield Restrictions.PROPERTY_RESTRICTIONS_MAP.containsKey(token)
+                    ? clause != QueryMatchId.PREDICATE || expectProperty
+                    : Restrictions.RESTRICTIONS_MAP.containsKey(token) && (clause != QueryMatchId.PREDICATE || !expectProperty);
+            }
         };
+    }
+
+    /**
+     * A restriction without a property, such as {@code find_by_search}, in place of a property. Its name may also
+     * be a property restriction, such as {@code find_by_title_search}.
+     */
+    private static boolean standaloneRestriction(String token, QueryMatchId clause, boolean expectProperty) {
+        return clause == QueryMatchId.PREDICATE && expectProperty && Restrictions.RESTRICTIONS_MAP.containsKey(token);
     }
 
     private static Set<String> propertySuffixes() {

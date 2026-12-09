@@ -42,11 +42,13 @@ class PythonRegisteredRestrictionParitySpec extends AbstractPythonTypeElementSpe
         ]
         // PythonFullDerivedQuerySpec verifies the shared SQL visitor rejection for these operators.
         def sharedSqlLimitations = ["ArrayContains", "CollectionContains", "Regex", "Rlike"]
+        // Text search keywords are covered below, per property and over every @SearchField.
+        def textSearch = ["Search", "SearchAll", "SearchFuzzy", "SearchNative", "SearchPhrase", "SearchPrefix"]
 
         expect:
         Restrictions.PROPERTY_RESTRICTIONS_MAP.keySet() ==
-            (existingSuccessful + sharedSqlLimitations + ["GeoWithin", "GeoIntersects", "Near"]) as Set
-        Restrictions.RESTRICTIONS_MAP.keySet() == ["Ids"] as Set
+            (existingSuccessful + sharedSqlLimitations + textSearch + ["GeoWithin", "GeoIntersects", "Near"]) as Set
+        Restrictions.RESTRICTIONS_MAP.keySet() == (["Ids"] + textSearch) as Set
     }
 
     void "Python spatial restriction #snake matches #camel on a supported SQL dialect"() {
@@ -96,5 +98,63 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         "GeoWithin"     | "geo_within"     | ", value: Point"                       | 'ST_CoveredBy(item_."home_point",ST_GeomFromGeoJSON(?))'               | ["0"]
         "GeoIntersects" | "geo_intersects" | ", value: Point"                       | 'ST_Intersects(item_."home_point",ST_GeomFromGeoJSON(?))'              | ["0"]
         "Near"          | "near"           | ", value: Point, distance: float"      | 'ST_DWithin(item_."home_point",ST_GeomFromGeoJSON(?),?)'               | ["0", "1"]
+    }
+
+    void "Python text search restriction #snake matches #camel"() {
+        given:
+        def definition = buildBeanDefinition("python", "ArticleRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.annotation.search import SearchField, SearchWeight, Searchable
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("article")
+@Searchable
+@dataclass
+class Article:
+    id: Annotated[int, Id]
+    title: Annotated[str, SearchField(weight=SearchWeight.HIGH)]
+    body: Annotated[str, SearchField(weight=SearchWeight.LOWEST)]
+
+@JdbcRepository(dialect="POSTGRES")
+class ArticleRepository(GenericRepository[Article, int], ABC):
+    @abstractmethod
+    def ${camel}(self, q: str) -> list[Article]: ...
+    @abstractmethod
+    def ${snake}(self, q: str) -> list[Article]: ...
+""")
+        def camelMethod = definition.executableMethods.find { it.methodName == camel }
+        def snakeMethod = definition.executableMethods.find { it.methodName == snake }
+
+        expect:
+        camelMethod != null
+        snakeMethod != null
+        getQuery(snakeMethod) == getQuery(camelMethod)
+        getQuery(snakeMethod).contains(" WHERE (")
+        snakeMethod.getAnnotation(Query).getValues() == camelMethod.getAnnotation(Query).getValues()
+        getParameterPropertyPaths(snakeMethod) == getParameterPropertyPaths(camelMethod)
+        getParameterBindingPaths(snakeMethod) == getParameterBindingPaths(camelMethod)
+        getParameterBindingIndexes(snakeMethod) == getParameterBindingIndexes(camelMethod)
+        getDataInterceptor(snakeMethod) == getDataInterceptor(camelMethod)
+        getDataResultType(snakeMethod) == getDataResultType(camelMethod)
+        getOperationType(snakeMethod) == getOperationType(camelMethod)
+
+        where:
+        camel                      | snake
+        "findByTitleSearch"        | "find_by_title_search"
+        "findByTitleSearchAll"     | "find_by_title_search_all"
+        "findByTitleSearchFuzzy"   | "find_by_title_search_fuzzy"
+        "findByTitleSearchNative"  | "find_by_title_search_native"
+        "findByTitleSearchPhrase"  | "find_by_title_search_phrase"
+        "findByTitleSearchPrefix"  | "find_by_title_search_prefix"
+        "findBySearch"             | "find_by_search"
+        "findBySearchAll"          | "find_by_search_all"
+        "findBySearchFuzzy"        | "find_by_search_fuzzy"
+        "findBySearchNative"       | "find_by_search_native"
+        "findBySearchPhrase"       | "find_by_search_phrase"
+        "findBySearchPrefix"       | "find_by_search_prefix"
     }
 }
