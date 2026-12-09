@@ -31,6 +31,8 @@ import io.micronaut.core.type.Argument;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.data.annotation.AutoPopulated;
+import io.micronaut.data.annotation.DataAnnotationUtils;
+import io.micronaut.data.annotation.EntityRepresentation;
 import io.micronaut.data.annotation.MappedProperty;
 import io.micronaut.data.annotation.Projection;
 import io.micronaut.data.annotation.Repository;
@@ -72,6 +74,7 @@ import io.micronaut.data.runtime.mapper.sql.SqlJsonColumnReader;
 import io.micronaut.data.runtime.mapper.sql.SqlJsonValueMapper;
 import io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper;
 import io.micronaut.data.runtime.mapper.sql.SqlTypeMapper;
+import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.vector.search.SearchResults;
 import io.micronaut.data.runtime.mapper.sql.SearchResultsMapper;
 import io.micronaut.data.runtime.operations.internal.AbstractRepositoryOperations;
@@ -809,6 +812,9 @@ public abstract class AbstractSqlRepositoryOperations<RS, PS, Exc extends Except
      * @since 4.2.0
      */
     protected <E, R> SqlTypeMapper<RS, R> createMapper(SqlStoredQuery<E, R> preparedQuery, Class<RS> rsType) {
+        if (preparedQuery.getResultType().equals(io.micronaut.data.model.search.SearchResults.class)) {
+            return (SqlTypeMapper<RS, R>) createTextSearchResultsMapper(preparedQuery, rsType);
+        }
         if (preparedQuery.getResultType().equals(SearchResults.class)) {
             return (SqlTypeMapper<RS, R>) createSearchResultsMapper(preparedQuery, rsType);
         }
@@ -925,20 +931,39 @@ public abstract class AbstractSqlRepositoryOperations<RS, PS, Exc extends Except
      */
     protected <E> SearchResultsMapper<RS, E> createSearchResultsResultMapper(SqlStoredQuery<E, ?> preparedQuery, Class<RS> rsType) {
         RuntimePersistentEntity<E> persistentEntity = preparedQuery.getPersistentEntity();
-        SqlTypeMapper<RS, E> entityMapper = new SqlResultEntityTypeMapper<>(
-            getEntity(persistentEntity.getIntrospection().getBeanType()),
-            preparedQuery.isDtoProjection() ? createColumnNameResultSetReaderWithColumnExistenceAware() : columnNameResultSetReader,
-            preparedQuery.getJoinPaths(),
-            sqlJsonColumnMapperProvider.getJsonColumnReader(preparedQuery, rsType),
-            null,
-            conversionService,
-            conversionContextFactory);
+        SqlTypeMapper<RS, E> entityMapper;
+        // runtime-built criteria queries don't flag isJsonEntity(), so read the representation off the metadata
+        String jsonEntityColumn = DataAnnotationUtils.hasJsonEntityRepresentationAnnotation(preparedQuery.getAnnotationMetadata()) ? jsonEntityColumn(preparedQuery) : null;
+        if (jsonEntityColumn != null) {
+            // the entity is one JSON column, selected next to the score
+            entityMapper = createJsonQueryResultMapper(preparedQuery, jsonEntityColumn, JsonDataType.DEFAULT, rsType, persistentEntity, null);
+        } else {
+            entityMapper = new SqlResultEntityTypeMapper<>(
+                getEntity(persistentEntity.getIntrospection().getBeanType()),
+                preparedQuery.isDtoProjection() ? createColumnNameResultSetReaderWithColumnExistenceAware() : columnNameResultSetReader,
+                preparedQuery.getJoinPaths(),
+                sqlJsonColumnMapperProvider.getJsonColumnReader(preparedQuery, rsType),
+                null,
+                conversionService,
+                conversionContextFactory);
+        }
         return new SearchResultsMapper<>(
             entityMapper,
             columnNameResultSetReader,
             "mn_score",
-            resolveVectorScoringFunction(preparedQuery)
+            resolveVectorScoringFunction(preparedQuery),
+            TextSearchSupport.highlightedProperties(preparedQuery.getQuery(), persistentEntity)
         );
+    }
+
+    /**
+     * @param storedQuery A query over an entity stored as one JSON column
+     * @return The column, from {@code @EntityRepresentation(column)}, or {@code null} when the metadata lacks it
+     */
+    @Nullable
+    private static String jsonEntityColumn(SqlStoredQuery<?, ?> storedQuery) {
+        AnnotationValue<EntityRepresentation> representation = storedQuery.getAnnotationMetadata().getAnnotation(EntityRepresentation.class);
+        return representation == null ? null : representation.stringValue("column").orElse(null);
     }
 
     /**
@@ -974,6 +999,37 @@ public abstract class AbstractSqlRepositoryOperations<RS, PS, Exc extends Except
     }
 
     /**
+     * Creates a {@link SqlTypeMapper} that maps the entire result set into a single
+     * {@link io.micronaut.data.model.search.SearchResults} instance.
+     *
+     * @param preparedQuery The SQL prepared query
+     * @param rsType The result set type (different for R2DBC and JDBC)
+     * @param <E> The entity type
+     * @return A mapper that maps the whole result set into {@link io.micronaut.data.model.search.SearchResults}
+     * @since 5.3.0
+     */
+    protected <E> SqlTypeMapper<RS, io.micronaut.data.model.search.SearchResults<E>> createTextSearchResultsMapper(SqlStoredQuery<E, ?> preparedQuery, Class<RS> rsType) {
+        RuntimePersistentEntity<E> persistentEntity = preparedQuery.getPersistentEntity();
+        SearchResultsMapper<RS, E> mapper = createSearchResultsResultMapper(preparedQuery, rsType);
+        return new SqlTypeMapper<>() {
+            @Override
+            public io.micronaut.data.model.search.@NonNull SearchResults<@NonNull E> map(RS object, @NonNull Class<io.micronaut.data.model.search.SearchResults<@NonNull E>> type) {
+                return mapper.mapAllSearchResults(object, persistentEntity.getIntrospection().getBeanType());
+            }
+
+            @Override
+            public @Nullable Object read(RS object, @NonNull String name) {
+                throw new IllegalStateException("Not supported!");
+            }
+
+            @Override
+            public boolean hasNext(RS resultSet) {
+                return mapper.hasNext(resultSet);
+            }
+        };
+    }
+
+    /**
      * Resolves scoring function metadata used for similarity normalization in {@link SearchResultsMapper}.
      *
      * @param preparedQuery The SQL query metadata
@@ -981,6 +1037,10 @@ public abstract class AbstractSqlRepositoryOperations<RS, PS, Exc extends Except
      */
     @Nullable
     protected final ScoringFunction resolveVectorScoringFunction(SqlStoredQuery<?, ?> preparedQuery) {
+        if (preparedQuery.isTextSearch()) {
+            // A relevance rank, not a vector distance: nothing to normalize
+            return null;
+        }
         if (preparedQuery instanceof DefaultSqlPreparedQuery<?, ?> sqlPreparedQuery) {
             return sqlPreparedQuery.getVectorScoringFunction();
         }

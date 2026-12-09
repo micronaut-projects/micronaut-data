@@ -386,7 +386,9 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
 
     @Nullable
     private <T, R> R findOne(Connection connection, SqlPreparedQuery<T, R> preparedQuery) {
-        boolean isSearchResults = preparedQuery.getResultType().equals(SearchResults.class);
+        boolean isVectorSearchResults = preparedQuery.getResultType().equals(SearchResults.class);
+        boolean isTextSearchResults = preparedQuery.getResultType().equals(io.micronaut.data.model.search.SearchResults.class);
+        boolean isSearchResults = isVectorSearchResults || isTextSearchResults;
         boolean limitToSingleResult = !isSearchResults && !jdbcConfiguration.isUniqueResultOnFindOne();
         try (PreparedStatement ps = prepareStatement(connection::prepareStatement, preparedQuery, false, limitToSingleResult)) {
             preparedQuery.bindParameters(new JdbcParameterBinder(connection, ps, preparedQuery));
@@ -396,7 +398,9 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 if (isSearchResults) {
                     result = mapper.map(rs, preparedQuery.getResultType());
                     if (result == null) {
-                        result = (R) SearchResults.of(List.of());
+                        result = (R) (isTextSearchResults
+                            ? io.micronaut.data.model.search.SearchResults.empty()
+                            : SearchResults.of(List.of()));
                     }
                 } else if (mapper instanceof SqlResultEntityTypeMapper<ResultSet, R> entityTypeMapper) {
                     final boolean hasJoins = !preparedQuery.getJoinPaths().isEmpty();

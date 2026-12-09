@@ -29,6 +29,10 @@ dependencies {
 
     compileOnly projects.micronautDataJdbc
     compileOnly projects.micronautDataMongodb
+    compileOnly projects.micronautDataNeo4j
+    compileOnly projects.micronautDataGraphModel
+    compileOnly projects.micronautDataSearchElasticsearch
+    compileOnly projects.micronautDataSearchOpensearch
 }
 
 dependencies {

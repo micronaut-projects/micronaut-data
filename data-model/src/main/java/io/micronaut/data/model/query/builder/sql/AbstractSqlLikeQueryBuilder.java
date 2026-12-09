@@ -48,6 +48,7 @@ import io.micronaut.data.model.PersistentProperty;
 import io.micronaut.data.model.PersistentPropertyPath;
 import io.micronaut.data.model.Sort;
 import io.micronaut.data.model.geo.Geometry;
+import io.micronaut.data.model.search.UnsupportedSearchFeatureException;
 import io.micronaut.data.model.jpa.criteria.ExpressionType;
 import io.micronaut.data.model.jpa.criteria.IExpression;
 import io.micronaut.data.model.jpa.criteria.IPredicate;
@@ -85,6 +86,9 @@ import io.micronaut.data.model.jpa.criteria.impl.selection.AliasedSelection;
 import io.micronaut.data.model.jpa.criteria.impl.selection.CompoundSelection;
 import io.micronaut.data.model.naming.NamingStrategy;
 import io.micronaut.data.model.query.BindingParameter;
+import io.micronaut.data.model.search.MatchMode;
+import io.micronaut.data.model.search.TextMatchOptions;
+import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.query.JoinPath;
 import io.micronaut.data.model.query.builder.GeneratedEntityUpdateQueryDefinition;
 import io.micronaut.data.model.query.builder.QueryBuilder;
@@ -122,6 +126,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -953,7 +958,11 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
     }
 
     @Nullable
-    private String getJsonEntityColumn(AnnotationMetadata annotationMetadata) {
+    /**
+     * @param annotationMetadata The annotation metadata
+     * @return The JSON column of a JSON-represented entity, or {@code null}
+     */
+    protected final String getJsonEntityColumn(AnnotationMetadata annotationMetadata) {
         AnnotationValue<EntityRepresentation> entityRepresentationAnnotationValue = annotationMetadata.getAnnotation(EntityRepresentation.class);
         if (entityRepresentationAnnotationValue != null) {
             return entityRepresentationAnnotationValue.getRequiredValue("column", String.class);
@@ -1726,6 +1735,40 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
     }
 
     /**
+     * Describes where a full-text search dialect finds the entity's data.
+     *
+     * @param annotationMetadata The query annotation metadata
+     * @param entity The entity
+     * @param tableAlias The table alias
+     * @return The target
+     */
+    protected final TextSearchDialect.Target textSearchTarget(AnnotationMetadata annotationMetadata, PersistentEntity entity, @Nullable String tableAlias) {
+        String jsonColumn = isJsonEntity(annotationMetadata, entity) ? getJsonEntityColumn(annotationMetadata) : null;
+        String languageColumn = null;
+        PersistentProperty language = TextSearchSupport.languageProperty(entity);
+        if (language != null && jsonColumn == null) {
+            String column = getColumnName(language);
+            if (shouldEscape(entity)) {
+                column = quote(column);
+            }
+            languageColumn = tableAlias == null ? column : tableAlias + DOT + column;
+        }
+        return new TextSearchDialect.Target(jsonColumn, tableAlias, languageColumn);
+    }
+
+    /**
+     * The match mode carried by the last argument of a synthetic text search function.
+     *
+     * @param modeExpression The literal
+     * @return The mode
+     */
+    protected static MatchMode textMatchMode(Expression<?> modeExpression) {
+        return modeExpression instanceof LiteralExpression<?> literal && literal.getValue() != null
+            ? MatchMode.valueOf(literal.getValue().toString())
+            : MatchMode.ANY;
+    }
+
+    /**
      * Checks whether {@link EntityRepresentation} annotation with JSON type is used for the repository method.
      * If current dialect does not support handling JSON entity representations, {@link IllegalArgumentException} is thrown.
      *
@@ -2013,6 +2056,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         private final boolean escape;
         private final PersistentEntity entity;
         private List<JoinPath> joinPaths = new ArrayList<>();
+        private final TextSearchDialect.Labels textSearchLabels = new TextSearchDialect.Labels();
 
         private QueryState(QueryBuilder queryBuilder, BaseQueryDefinition query, boolean allowJoins, boolean useAlias) {
             this(queryBuilder, query, allowJoins, useAlias, null);
@@ -2057,6 +2101,13 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         @Nullable
         public String getRootAliasSource() {
             return rootAliasSource;
+        }
+
+        /**
+         * @return The {@code CONTAINS} labels handed out so far in this statement
+         */
+        public TextSearchDialect.Labels getTextSearchLabels() {
+            return textSearchLabels;
         }
 
         /**
@@ -2472,6 +2523,8 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
      */
     protected class SqlPredicateVisitor extends ExpressionAppender implements AdvancedPredicateVisitor<PersistentPropertyPath> {
 
+        private static final String ARRAY_EMPTINESS_ONLY = "IsEmpty and IsNotEmpty on a collection are only supported for PostgreSQL and H2 arrays";
+
         protected SqlPredicateVisitor(QueryState queryState, AnnotationMetadata annotationMetadata) {
             super(queryState, annotationMetadata);
         }
@@ -2791,6 +2844,20 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         }
 
         @Override
+        public void visitTextMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode) {
+            visitTextMatch(fields, queryExpression, mode, TextMatchOptions.NONE);
+        }
+
+        @Override
+        public void visitTextMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode, TextMatchOptions options) {
+            TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
+            if (dialect == null) {
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
+            }
+            dialect.appendTextMatch(query, fields, queryExpression, mode, options, textSearchTarget(annotationMetadata, persistentEntity, tableAlias).withLabels(queryState.getTextSearchLabels()), this::appendExpression, this::appendConvertedParameter);
+        }
+
+        @Override
         public void visitNear(Expression<?> leftExpression, Expression<?> geometryExpression, Expression<? extends Number> distanceExpression) {
             switch (getDialect()) {
                 case ORACLE -> {
@@ -2969,11 +3036,41 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
 
         @Override
         public void visitIsEmpty(Expression<?> expression) {
+            if (appendSqlArrayEmptiness(expression, true)) {
+                return;
+            }
             appendEmptyExpression(" IS NULL" + " " + OR + StringUtils.SPACE, " = ''", " IS EMPTY", expression);
+        }
+
+        /**
+         * SQL has no {@code IS EMPTY}: an array column is empty when it is null or has no elements, which PostgreSQL
+         * and H2 check with {@code cardinality}. It accepts nothing but arrays, so a collection stored another way, such
+         * as JSON, is rejected, as are collections on other dialects, which were rejected before arrays were supported.
+         */
+        private boolean appendSqlArrayEmptiness(Expression<?> expression, boolean empty) {
+            if (!computePropertyPaths() || !CriteriaUtils.isCollectionExpression(expression)) {
+                return false;
+            }
+            if (getDialect() != Dialect.POSTGRES && getDialect() != Dialect.H2) {
+                throw new IllegalArgumentException(ARRAY_EMPTINESS_ONLY + ", not for the dialect " + getDialect());
+            }
+            PersistentProperty property = requireProperty(expression).getPropertyPath().getProperty();
+            if (!property.getDataType().isArray()) {
+                throw new IllegalArgumentException(ARRAY_EMPTINESS_ONLY + ", the property [" + property.getName() + "] has the data type " + property.getDataType());
+            }
+            query.append('(');
+            appendExpression(expression);
+            query.append(empty ? " IS NULL OR cardinality(" : " IS NOT NULL AND cardinality(");
+            appendExpression(expression);
+            query.append(empty ? ") = 0)" : ") > 0)");
+            return true;
         }
 
         @Override
         public void visitIsNotEmpty(Expression<?> expression) {
+            if (appendSqlArrayEmptiness(expression, false)) {
+                return;
+            }
             if (getDialect() == Dialect.ORACLE) {
                 PersistentPropertyPath propertyPath = requireProperty(expression).getPropertyPath();
                 // Oracle treats blank and null the same
@@ -3133,6 +3230,10 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                 dialect.appendVectorScore(query, left, right, expression -> appendExpression(expression, expression == right ? left : null));
                 return;
             }
+            if (TextSearchSupport.SCORE_FUNCTION.equals(functionName)) {
+                appendSearchScore(expressions);
+                return;
+            }
             String aggregateFunction = getDistinctAggregateFunction(functionName);
             if (aggregateFunction != null) {
                 if (expressions.size() != 1) {
@@ -3162,6 +3263,38 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
             query.append(AS_CLAUSE);
             query.append(getCastDbType(type, getDialectOptions()));
             query.append(CLOSE_BRACKET);
+        }
+
+        /**
+         * Renders the arguments of the synthetic {@link TextSearchSupport#SCORE_FUNCTION} as the dialect's
+         * relevance score. The arguments are the field expressions, the query parameter and a literal
+         * holding the {@link MatchMode} name.
+         *
+         * @param expressions The function arguments
+         */
+        protected final void appendSearchScore(List<Expression<?>> expressions) {
+            TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
+            if (dialect == null) {
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
+            }
+            TextSearchSupport.ScoreArguments arguments = TextSearchSupport.scoreArguments(expressions);
+            dialect.appendSearchScore(query, arguments.fields(), arguments.query(), arguments.mode(), arguments.options(), textSearchTarget(annotationMetadata, persistentEntity, tableAlias).withLabels(queryState.getTextSearchLabels()), this::appendExpression, this::appendConvertedParameter);
+        }
+
+        /**
+         * Creates a renderer that binds a parameter expression with the given parameter converter.
+         *
+         * @param converterClassName The converter class name
+         * @return The renderer
+         */
+        protected final Consumer<Expression<?>> appendConvertedParameter(String converterClassName) {
+            return expression -> {
+                if (!(expression instanceof BindingParameter bindingParameter)) {
+                    throw new IllegalStateException("A full-text search query must be a parameter, got: " + expression);
+                }
+                BindingParameter converted = context -> TextSearchDialect.withConverter(bindingParameter.bind(context), converterClassName);
+                queryState.pushParameter(converted, newBindingContext(null));
+            };
         }
 
         protected final void appendBindingParameter(BindingParameter bindingParameter,
@@ -3913,6 +4046,14 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                 appendVectorScore(expressions.get(0), expressions.get(1));
                 return;
             }
+            if (TextSearchSupport.SCORE_FUNCTION.equals(functionName)) {
+                appendSearchScore(expressions);
+                return;
+            }
+            if (TextSearchSupport.HIGHLIGHT_FUNCTION.equals(functionName)) {
+                appendSearchHighlight(expressions);
+                return;
+            }
             String aggregateFunction = getDistinctAggregateFunction(functionName);
             if (aggregateFunction != null) {
                 if (expressions.size() != 1) {
@@ -3976,6 +4117,59 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                     parameterBoundProperty = null;
                 }
             });
+        }
+
+        private void appendSearchScore(List<Expression<?>> expressions) {
+            TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
+            if (dialect == null) {
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
+            }
+            TextSearchSupport.ScoreArguments arguments = TextSearchSupport.scoreArguments(expressions);
+            String currentColumnAlias = columnAlias;
+            boolean currentNestedExpression = isNestedExpression;
+            columnAlias = null;
+            isNestedExpression = true;
+            try {
+                dialect.appendSearchScore(query, arguments.fields(), arguments.query(), arguments.mode(), arguments.options(), textSearchTarget(annotationMetadata, queryState.getEntity(), tableAlias).withLabels(queryState.getTextSearchLabels()), this::appendExpression, converterClassName -> expression -> {
+                    if (!(expression instanceof BindingParameter bindingParameter)) {
+                        throw new IllegalStateException("A full-text search query must be a parameter, got: " + expression);
+                    }
+                    BindingParameter converted = context -> TextSearchDialect.withConverter(bindingParameter.bind(context), converterClassName);
+                    queryState.pushParameter(converted, newBindingContext(null));
+                });
+            } finally {
+                columnAlias = currentColumnAlias;
+                isNestedExpression = currentNestedExpression;
+            }
+        }
+
+        private void appendSearchHighlight(List<Expression<?>> expressions) {
+            TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
+            if (dialect == null) {
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
+            }
+            // the field, the query and the mode, then the options when set
+            TextSearchSupport.ScoreArguments arguments = TextSearchSupport.scoreArguments(expressions);
+            if (arguments.fields().size() != 1) {
+                throw new IllegalStateException("Search highlight expects a field, a query and a match mode");
+            }
+            String currentColumnAlias = columnAlias;
+            boolean currentNestedExpression = isNestedExpression;
+            columnAlias = null;
+            isNestedExpression = true;
+            try {
+                dialect.appendSearchHighlight(query, arguments.fields().get(0), arguments.query(), arguments.mode(), arguments.options(),
+                    textSearchTarget(annotationMetadata, queryState.getEntity(), tableAlias), this::appendExpression, converterClassName -> expression -> {
+                        if (!(expression instanceof BindingParameter bindingParameter)) {
+                            throw new IllegalStateException("A full-text search query must be a parameter, got: " + expression);
+                        }
+                        BindingParameter converted = context -> TextSearchDialect.withConverter(bindingParameter.bind(context), converterClassName);
+                        queryState.pushParameter(converted, newBindingContext(null));
+                    });
+            } finally {
+                columnAlias = currentColumnAlias;
+                isNestedExpression = currentNestedExpression;
+            }
         }
 
         private void appendExpression(Expression<?> expression) {
