@@ -48,18 +48,18 @@ Given the example entities above the following JSON Duality View definition is g
 
 [source,sql]
 ----
-CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW STUDENT_VIEW AS
+CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW "STUDENT_VIEW" AS
     SELECT JSON {
-        '_id' : S.ID, -- <1>
-        'name' : S.NAME, -- <2>
+        '_id' : S."ID", -- <1>
+        'name' : S."NAME", -- <2>
         'schedule' : [SELECT JSON { -- <3>
-            'id' : SC.ID
+            'id' : SC."ID"
         }
-        FROM TBL_STUDENT_CLASSES SC
+        FROM "TBL_STUDENT_CLASSES" SC
         WITH UPDATE INSERT DELETE -- <4>
         WHERE S."ID" = SC."STUDENT_ID" -- <5>
         ]}
-    FROM TBL_STUDENT S
+    FROM "TBL_STUDENT" S
     WITH UPDATE INSERT DELETE -- <6>
 ----
 
@@ -78,7 +78,49 @@ Users can specify sql operations supported for `JsonView` and `JsonSubView` usin
 
 snippet::example.StudentScheduleSubView[project-base="doc-examples/jdbc-example", source="main", tags="class-example"]
 
+NOTE: Since Oracle AI Database 23.26.4, a table nested in the view as a single object, such as a one-to-one or many-to-one ann:data.annotation.JsonSubView[], can take the `DELETE` annotation only if a foreign key links it to its parent table, and that foreign key is not `RELY` and has no `ON DELETE CASCADE` or `ON DELETE SET NULL` action. Otherwise, creating the view fails with `ORA-42693`. The schema that Micronaut Data generates has no foreign keys, so with schema generation declare `operations` without `DELETE` on such sub views, because the default includes it. For a to-many association through a join table, deleting a document through the generated view, or removing an element from its array, deletes only the rows of the join table and keeps the associated rows.
+
 More documentation: https://docs.oracle.com/en/database/oracle/oracle-database/26/jsnvu/overview-json-relational-duality-views.html/[link]
+
+== Filters, hidden fields and generated fields
+
+Recent Oracle Database releases support more options in duality view definitions. They can be declared on the view class:
+
+snippet::example.ShipmentView[project-base="doc-examples/jdbc-example", source="main", tags="view"]
+
+<1> The `where` member restricts the rows of the root table that the view exposes. The `@.` prefix is replaced with the table alias. The view is created `WITH CHECK OPTION`, so inserting or updating a document that does not match the condition fails
+<2> The `hidden` member lists properties of the entity to expose as hidden fields. Hidden fields are not part of the document, but generated fields can use them. Updating a document through the view keeps the values of hidden columns
+<3> ann:data.annotation.JsonViewField[] with `updatable = false` generates the field with `NOUPDATE`, so the field cannot be changed through the view. With `etagCheck = false` the field is generated with `NOCHECK` and does not contribute to the document ETAG
+<4> ann:data.annotation.JsonViewGenerated[] with `path` declares a field computed from a SQL/JSON path expression over the document, which can reference hidden fields
+<5> ann:data.annotation.JsonViewGenerated[] with `sql` declares a field computed from a SQL expression over the table. The `@.` prefix is replaced with the table alias
+
+The following duality view definition is generated:
+
+[source,sql]
+----
+CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW EU_SHIPMENT_VIEW AS
+    SELECT JSON {
+        '_id' : SH.ID,
+        'reference' : SH.REFERENCE,
+        'country' : SH.COUNTRY,
+        'trackingCode' : SH.TRACKING_CODE WITH NOUPDATE,
+        'cost' : GENERATED USING PATH '$.weight * $.rate',
+        'label' : GENERATED USING (UPPER(SH.REFERENCE)),
+        'weight' : SH.WEIGHT HIDDEN,
+        'rate' : SH.RATE HIDDEN
+    }
+    FROM TBL_SHIPMENT SH
+    WITH UPDATE INSERT DELETE
+    WHERE SH.COUNTRY IN ('FR', 'DE', 'IT') WITH CHECK OPTION
+----
+
+The database computes generated fields when it reads the document, and ignores values sent for them on insert or update.
+
+NOTE: Oracle AI Database Free 23.26.3 returns a wrong document when a session runs a cached query on a duality view again after updating that document through the view: the document has the hidden fields and lacks the fields generated with `path`. This happens with a statement cache, which Oracle R2DBC enables by default. A query in another session, or without a statement cache, returns the right document. This matters most when you use `hidden` to keep columns out of the document. With Oracle R2DBC, set the `oracle.jdbc.implicitStatementCacheSize` option to `0` to turn the cache off, for example with the `?oracle.jdbc.implicitStatementCacheSize=0` query parameter of the R2DBC URL. With JDBC, the same applies when the connection pool enables a statement cache, for example UCP `max-statements`.
+
+ann:data.annotation.JsonSubView[] supports the `hidden` member and the property level annotations as well. Both ann:data.annotation.JsonView[] and ann:data.annotation.JsonSubView[] accept `etagCheck = false` to exclude all columns of the table from the ETAG check.
+
+The `_id` field of a view does not have to map to the primary key: any unique column can be the identifying key. To use one, annotate the ann:data.annotation.Id[] property with `@MappedProperty` naming that column.
 
 == Optimistic Locking
 
@@ -179,4 +221,6 @@ NOTE: Using `@Version` is not supported in Json Duality View mapped classes.
 
 == Limitations
 
-* During schema creation, json view mapped entities are skipped, and it is expected for users to create them manually or via migration scripts.
+* Schema generation creates a duality view with `CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW` after the tables it reads. Classes annotated with `@JsonSubView` are part of their parent view and get no DDL of their own. For production databases, create the views with a migration tool.
+* When a view and the tables it reads are in different schemas, the schemas need to exist and the owner of the view needs privileges on those tables. Schema generation grants no privileges, and it creates a schema only when an entity declares it, not when only a view or a join table does.
+* A join table that is also mapped as an entity with its own key can't be read through the association that names it in ann:data.annotation.sql.JoinTable[]. For example, when `TBL_STUDENT_CLASSES` is the join table of `Student.classes` and also the table of a `StudentClass` entity with an `ID` column, a sub view of `Class` in the `classes` array reads the join table without its `ID`, and creating the view fails with `ORA-40607`. Map the join table entity as the sub view instead, as `StudentScheduleSubView` does with `StudentClass`, and nest `Class` in it.
