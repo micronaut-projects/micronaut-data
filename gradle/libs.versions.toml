@@ -16,6 +16,7 @@ micronaut-test = "5.1.1"
 micronaut-elasticsearch = "6.1.0"
 micronaut-opensearch = "2.1.1"
 micronaut-mongo = "6.2.0"
+micronaut-neo4j = "8.1.0"
 micronaut-kotlin = "5.1.0"
 micronaut-multitenancy = "6.1.0"
 micronaut-validation = "5.2.1"
@@ -42,6 +43,7 @@ lombok = "1.18.48"
 
 benchmark-spring-data = "2026.0.2"
 jmh = "1.37"
+neo4j-harness = "2026.09.0"
 h2gis = "2.2.5"
 
 # Gradle plugins
@@ -65,6 +67,7 @@ commons-lang3 = "3.22.0"
 guava = "33.7.2-jre"
 
 [libraries]
+neo4j-harness = { module = "org.neo4j.test:neo4j-harness", version.ref = "neo4j-harness" }
 micronaut-core = { module = 'io.micronaut:micronaut-core-bom', version.ref = 'micronaut' }
 
 micronaut-testresources-client = { module = 'io.micronaut.testresources:micronaut-test-resources-client', version.ref = "micronaut-testresources" }
@@ -80,6 +83,7 @@ micronaut-testresources = { module = 'io.micronaut.testresources:micronaut-test-
 micronaut-validation = { module = 'io.micronaut.validation:micronaut-validation-bom', version.ref = "micronaut-validation" }
 micronaut-logging = { module = "io.micronaut.logging:micronaut-logging-bom", version.ref = "micronaut-logging" }
 micronaut-mongo = { module = "io.micronaut.mongodb:micronaut-mongo-bom", version.ref = "micronaut-mongo" }
+micronaut-neo4j = { module = "io.micronaut.neo4j:micronaut-neo4j-bom", version.ref = "micronaut-neo4j" }
 micronaut-elasticsearch = { module = "io.micronaut.elasticsearch:micronaut-elasticsearch-bom", version.ref = "micronaut-elasticsearch" }
 micronaut-opensearch = { module = "io.micronaut.opensearch:micronaut-opensearch-bom", version.ref = "micronaut-opensearch" }
 micronaut-spring = { module = "io.micronaut.spring:micronaut-spring-bom", version.ref = "micronaut-spring" }
