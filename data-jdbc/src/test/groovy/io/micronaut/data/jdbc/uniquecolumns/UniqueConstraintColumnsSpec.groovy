@@ -23,6 +23,9 @@ import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder
 import io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils
 import io.micronaut.data.model.runtime.RuntimePersistentEntity
+import io.micronaut.data.model.schema.sql.SqlIndexMapping
+import io.micronaut.data.model.schema.sql.SqlTableDistribution
+import io.micronaut.data.model.schema.sql.SqlTableMapping
 import jakarta.persistence.Column
 import jakarta.persistence.Embeddable
 import jakarta.persistence.EmbeddedId
@@ -37,6 +40,23 @@ import jakarta.persistence.UniqueConstraint
 import spock.lang.Specification
 
 class UniqueConstraintColumnsSpec extends Specification {
+
+    void 'resolving names retains distribution and unique constraints'() {
+        given:
+        def distribution = new SqlTableDistribution(SqlTableDistribution.Type.SHARDED, ['tenant_id'], null, null)
+        def unique = new SqlIndexMapping('uk_${suffix}', true, ['code_${suffix}'] as String[])
+        def table = new SqlTableMapping(null, 'item_${suffix}', false, SqlTableMapping.TableType.MAIN,
+                [], [], [], [], [], [unique], distribution)
+
+        when:
+        def resolved = table.withNames { it.replace('${suffix}', 'one') }
+
+        then:
+        resolved.name() == 'item_one'
+        resolved.uniqueConstraints()[0].name() == 'uk_one'
+        resolved.uniqueConstraints()[0].columns() == ['code_one'] as String[]
+        resolved.distribution() == distribution
+    }
 
     void 'unique join columns and table constraints on join columns are mapped'() {
         when:
