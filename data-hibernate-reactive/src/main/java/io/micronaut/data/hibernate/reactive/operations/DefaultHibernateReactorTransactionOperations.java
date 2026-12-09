@@ -26,6 +26,7 @@ import io.micronaut.transaction.exceptions.TransactionUsageException;
 import io.micronaut.transaction.reactive.ReactiveTransactionStatus;
 import io.micronaut.transaction.support.AbstractReactorTransactionOperations;
 import org.hibernate.SessionFactory;
+import io.micronaut.data.connection.reactive.DefaultReactiveConnectionStatus;
 import org.hibernate.reactive.stage.Stage;
 import org.jspecify.annotations.Nullable;
 import org.reactivestreams.Publisher;
@@ -33,6 +34,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 
 import java.util.function.Function;
 
@@ -75,10 +77,11 @@ final class DefaultHibernateReactorTransactionOperations extends AbstractReactor
         if (error != null) {
             return error;
         }
-        return helper.withTransactionFlux(txStatus.getConnection(), transaction -> {
+        // Hibernate Reactive signals the result once it has completed the transaction
+        return helper.withTransactionFlux(txStatus.getConnection(), sessionScheduler(txStatus), transaction -> {
             ReactiveTransactionStatus<Stage.Session> reactiveTransactionStatus = createTxStatus(txStatus, transaction);
             return executeCallbackFlux(reactiveTransactionStatus, handler);
-        });
+        }).doOnEach(ignore -> markCompleted(txStatus));
     }
 
     @Override
@@ -87,10 +90,16 @@ final class DefaultHibernateReactorTransactionOperations extends AbstractReactor
         if (error != null) {
             return error.next();
         }
-        return helper.withTransactionMono(txStatus.getConnection(), transaction -> {
+        // Hibernate Reactive signals the result once it has completed the transaction
+        return helper.withTransactionMono(txStatus.getConnection(), sessionScheduler(txStatus), transaction -> {
             ReactiveTransactionStatus<Stage.Session> reactiveTransactionStatus = createTxStatus(txStatus, transaction);
             return executeCallbackMono(reactiveTransactionStatus, handler);
-        });
+        }).doOnEach(ignore -> markCompleted(txStatus));
+    }
+
+    @Nullable
+    private static Scheduler sessionScheduler(DefaultReactiveTransactionStatus<Stage.Session> txStatus) {
+        return txStatus.getConnectionStatus() instanceof DefaultReactiveConnectionStatus<Stage.Session> status ? status.getScheduler() : null;
     }
 
     private ReactiveTransactionStatus<Stage.Session> createTxStatus(DefaultReactiveTransactionStatus<Stage.Session> txStatus, Stage.Transaction transaction) {

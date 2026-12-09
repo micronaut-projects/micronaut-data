@@ -48,6 +48,7 @@ import io.micronaut.data.model.PersistentProperty;
 import io.micronaut.data.model.PersistentPropertyPath;
 import io.micronaut.data.model.Sort;
 import io.micronaut.data.model.geo.Geometry;
+import io.micronaut.data.model.search.UnsupportedSearchFeatureException;
 import io.micronaut.data.model.jpa.criteria.ExpressionType;
 import io.micronaut.data.model.jpa.criteria.IExpression;
 import io.micronaut.data.model.jpa.criteria.IPredicate;
@@ -63,6 +64,7 @@ import io.micronaut.data.model.jpa.criteria.impl.ExpressionVisitor;
 import io.micronaut.data.model.jpa.criteria.impl.IParameterExpression;
 import io.micronaut.data.model.jpa.criteria.impl.SelectionVisitor;
 import io.micronaut.data.model.jpa.criteria.impl.expression.BinaryExpression;
+import io.micronaut.data.model.jpa.criteria.impl.expression.BinaryExpressionType;
 import io.micronaut.data.model.jpa.criteria.impl.expression.CastExpression;
 import io.micronaut.data.model.jpa.criteria.impl.expression.ClassExpressionType;
 import io.micronaut.data.model.jpa.criteria.impl.expression.CurrentTemporalExpression;
@@ -84,6 +86,9 @@ import io.micronaut.data.model.jpa.criteria.impl.selection.AliasedSelection;
 import io.micronaut.data.model.jpa.criteria.impl.selection.CompoundSelection;
 import io.micronaut.data.model.naming.NamingStrategy;
 import io.micronaut.data.model.query.BindingParameter;
+import io.micronaut.data.model.search.MatchMode;
+import io.micronaut.data.model.search.TextMatchOptions;
+import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.query.JoinPath;
 import io.micronaut.data.model.query.builder.GeneratedEntityUpdateQueryDefinition;
 import io.micronaut.data.model.query.builder.QueryBuilder;
@@ -121,6 +126,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -165,10 +171,14 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
     protected static final String CANNOT_QUERY_ON_ID_WITH_ENTITY_THAT_HAS_NO_ID = "Cannot query on ID with entity that has no ID";
     protected static final String JSON_PROPERTY_ANNOTATION = "com.fasterxml.jackson.annotation.JsonProperty";
     protected static final String SERDE_CONFIG_ANNOTATION = "io.micronaut.serde.config.annotation.SerdeConfig";
+    private static final String ALIAS_REPLACE = "@.";
     private static final String CAST_FUNCTION = "CAST";
     private static final String CURRENT_DATE = "CURRENT_DATE";
     private static final String CURRENT_TIME = "CURRENT_TIME";
     private static final String CURRENT_TIMESTAMP = "CURRENT_TIMESTAMP";
+    private static final String OFFSET = "OFFSET ";
+    private static final String FETCH_NEXT = "FETCH NEXT ";
+    private static final String ROWS_ONLY = " ROWS ONLY";
     private static final String DISTINCT_AGGREGATE_SUFFIX = "_DISTINCT";
     private static final String EQUAL_TO_TRUE_SUFFIX = ") = 'TRUE'";
     private static final Pattern NATIVE_QUERY_SORT_PROPERTY_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*");
@@ -199,6 +209,12 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
      */
     protected Dialect getDialect() {
         return Dialect.ANSI;
+    }
+
+    private boolean isNoArgKeywordFunction(FunctionExpression<?> functionExpression) {
+        return functionExpression.getExpressions().isEmpty()
+            && (NO_ARG_KEYWORD_FUNCTIONS.contains(functionExpression.getName())
+                || (getDialect() == Dialect.ORACLE && "ROWID".equals(functionExpression.getName())));
     }
 
     /**
@@ -825,61 +841,93 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         Iterator<Order> i = orders.iterator();
         while (i.hasNext()) {
             Order order = i.next();
-            Expression<?> expr = order.getExpression();
-            boolean lowerExpression = false;
-            if (expr instanceof UnaryExpression<?> ue && ue.getType() == UnaryExpressionType.LOWER) {
-                lowerExpression = true;
-                expr = ue.getExpression();
+            Nulls nullPrecedence = getNullPrecedence(order);
+            boolean emulateNullOrdering = nullPrecedence != Nulls.NONE && !supportsNullOrdering();
+            if (emulateNullOrdering) {
+                // Sorting the null rank first puts the nulls where the caller asked for them. Whether the
+                // value is null does not depend on its case, so the rank tests the value as it is
+                int nullRank = nullPrecedence == Nulls.FIRST ? 0 : 1;
+                buff.append("CASE WHEN ");
+                appendOrderExpression(annotationMetadata, order, false, jsonEntityColumn, queryState);
+                buff.append(" IS NULL THEN ").append(nullRank).append(" ELSE ").append(1 - nullRank).append(" END,");
             }
-            if (expr instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> persistentPropertyPath) {
-                QueryPropertyPath propertyPath = queryState.findProperty(persistentPropertyPath.getPropertyPath());
-                String currentAlias = propertyPath.getTableAlias();
-                boolean ignoreCase = (order instanceof DefaultOrder<?> defaultOrder && defaultOrder.isIgnoreCase())
-                    || lowerExpression;
-                if (ignoreCase) {
-                    buff.append("LOWER(");
-                }
-                if (currentAlias != null) {
-                    buff.append(currentAlias).append(DOT);
-                }
-                if (jsonEntityColumn != null) {
-                    buff.append(jsonEntityColumn).append(DOT);
-                }
-                if (computePropertyPaths() && jsonEntityColumn == null) {
-                    buff.append(propertyPath.getColumnName());
-                } else {
-                    buff.append(propertyPath.getPath());
-                    if (jsonEntityColumn != null) {
-                        appendJsonProjection(buff, propertyPath.getProperty().getDataType());
-                    }
-                }
-                if (ignoreCase) {
-                    buff.append(")");
-                }
-            } else {
-                new ExpressionAppender(queryState, annotationMetadata).appendExpression(order.getExpression());
-            }
+            appendOrderExpression(annotationMetadata, order, true, jsonEntityColumn, queryState);
             buff.append(SPACE);
             if (order.isAscending()) {
                 buff.append("ASC");
             } else {
                 buff.append("DESC");
             }
-            appendNullPrecedence(order, buff);
+            if (!emulateNullOrdering) {
+                appendNullPrecedence(nullPrecedence, buff);
+            }
             if (i.hasNext()) {
                 buff.append(",");
             }
         }
     }
 
-    private static void appendNullPrecedence(Order order, StringBuilder query) {
-        if (order instanceof DefaultOrder<?> defaultOrder) {
-            Nulls nullPrecedence = defaultOrder.getNullPrecedence();
-            if (nullPrecedence == Nulls.FIRST) {
-                query.append(" NULLS FIRST");
-            } else if (nullPrecedence == Nulls.LAST) {
-                query.append(" NULLS LAST");
+    private void appendOrderExpression(AnnotationMetadata annotationMetadata,
+                                       Order order,
+                                       boolean applyIgnoreCase,
+                                       @Nullable String jsonEntityColumn,
+                                       QueryState queryState) {
+        Expression<?> expr = order.getExpression();
+        boolean lowerExpression = false;
+        if (expr instanceof UnaryExpression<?> ue && ue.getType() == UnaryExpressionType.LOWER) {
+            lowerExpression = true;
+            expr = ue.getExpression();
+        }
+        if (expr instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> persistentPropertyPath) {
+            boolean ignoreCase = applyIgnoreCase
+                && ((order instanceof DefaultOrder<?> defaultOrder && defaultOrder.isIgnoreCase()) || lowerExpression);
+            appendOrderPropertyPath(persistentPropertyPath, ignoreCase, jsonEntityColumn, queryState);
+        } else {
+            new ExpressionAppender(queryState, annotationMetadata).appendExpression(order.getExpression());
+        }
+    }
+
+    private void appendOrderPropertyPath(io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> persistentPropertyPath,
+                                         boolean ignoreCase,
+                                         @Nullable String jsonEntityColumn,
+                                         QueryState queryState) {
+        StringBuilder buff = queryState.getQuery();
+        QueryPropertyPath propertyPath = queryState.findProperty(persistentPropertyPath.getPropertyPath());
+        String currentAlias = propertyPath.getTableAlias();
+        if (ignoreCase) {
+            buff.append("LOWER(");
+        }
+        if (currentAlias != null) {
+            buff.append(currentAlias).append(DOT);
+        }
+        if (jsonEntityColumn != null) {
+            buff.append(jsonEntityColumn).append(DOT);
+        }
+        if (computePropertyPaths() && jsonEntityColumn == null) {
+            buff.append(propertyPath.getColumnName());
+        } else {
+            buff.append(propertyPath.getPath());
+            if (jsonEntityColumn != null) {
+                appendJsonProjection(buff, propertyPath.getProperty().getDataType());
             }
+        }
+        if (ignoreCase) {
+            buff.append(")");
+        }
+    }
+
+    private static Nulls getNullPrecedence(Order order) {
+        if (order instanceof DefaultOrder<?> defaultOrder && defaultOrder.getNullPrecedence() != null) {
+            return defaultOrder.getNullPrecedence();
+        }
+        return Nulls.NONE;
+    }
+
+    private static void appendNullPrecedence(Nulls nullPrecedence, StringBuilder query) {
+        if (nullPrecedence == Nulls.FIRST) {
+            query.append(" NULLS FIRST");
+        } else if (nullPrecedence == Nulls.LAST) {
+            query.append(" NULLS LAST");
         }
     }
 
@@ -910,7 +958,11 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
     }
 
     @Nullable
-    private String getJsonEntityColumn(AnnotationMetadata annotationMetadata) {
+    /**
+     * @param annotationMetadata The annotation metadata
+     * @return The JSON column of a JSON-represented entity, or {@code null}
+     */
+    protected final String getJsonEntityColumn(AnnotationMetadata annotationMetadata) {
         AnnotationValue<EntityRepresentation> entityRepresentationAnnotationValue = annotationMetadata.getAnnotation(EntityRepresentation.class);
         if (entityRepresentationAnnotationValue != null) {
             return entityRepresentationAnnotationValue.getRequiredValue("column", String.class);
@@ -1535,7 +1587,35 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
     private Optional<String> getDataTransformerValue(@Nullable String alias, PersistentProperty prop, String val) {
         return prop.getAnnotationMetadata()
             .stringValue(DataTransformer.class, val)
-            .map(v -> resolveGeneratedETagFunction(prop, replaceAlias(alias, v)));
+            .map(v -> resolveGeneratedETagFunction(prop, replaceAlias(alias, escapeGeneratedETagColumns(prop, v))));
+    }
+
+    /**
+     * Escapes the input columns of a generated ETag read expression.
+     * The annotation processor synthesizes the expression as {@code FUNCTION(@.column, ...)} from mapped column
+     * names without knowing the dialect, so the columns are escaped here like the other columns of the query.
+     *
+     * @param prop       The property
+     * @param expression The read expression
+     * @return The expression with escaped input columns
+     */
+    private String escapeGeneratedETagColumns(PersistentProperty prop, String expression) {
+        if (!prop.getAnnotationMetadata().hasAnnotation(GeneratedETag.class) || !shouldEscape(prop.getOwner())) {
+            return expression;
+        }
+        int argumentsStart = expression.indexOf('(');
+        if (argumentsStart < 0 || !expression.endsWith(")")) {
+            return expression;
+        }
+        String arguments = expression.substring(argumentsStart + 1, expression.length() - 1);
+        if (!arguments.startsWith(ALIAS_REPLACE)) {
+            return expression;
+        }
+        StringJoiner joiner = new StringJoiner(", ");
+        for (String column : arguments.substring(ALIAS_REPLACE.length()).split(", " + ALIAS_REPLACE_QUOTED)) {
+            joiner.add(ALIAS_REPLACE + quote(column));
+        }
+        return expression.substring(0, argumentsStart + 1) + joiner + ")";
     }
 
     private String resolveGeneratedETagFunction(PersistentProperty prop, String value) {
@@ -1652,6 +1732,40 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         if (!getDialect().supportsJsonEntity()) {
             throw new IllegalArgumentException("Json representation for entity " + entity.getSimpleName() + " is not supported by the dialect " + getDialect());
         }
+    }
+
+    /**
+     * Describes where a full-text search dialect finds the entity's data.
+     *
+     * @param annotationMetadata The query annotation metadata
+     * @param entity The entity
+     * @param tableAlias The table alias
+     * @return The target
+     */
+    protected final TextSearchDialect.Target textSearchTarget(AnnotationMetadata annotationMetadata, PersistentEntity entity, @Nullable String tableAlias) {
+        String jsonColumn = isJsonEntity(annotationMetadata, entity) ? getJsonEntityColumn(annotationMetadata) : null;
+        String languageColumn = null;
+        PersistentProperty language = TextSearchSupport.languageProperty(entity);
+        if (language != null && jsonColumn == null) {
+            String column = getColumnName(language);
+            if (shouldEscape(entity)) {
+                column = quote(column);
+            }
+            languageColumn = tableAlias == null ? column : tableAlias + DOT + column;
+        }
+        return new TextSearchDialect.Target(jsonColumn, tableAlias, languageColumn);
+    }
+
+    /**
+     * The match mode carried by the last argument of a synthetic text search function.
+     *
+     * @param modeExpression The literal
+     * @return The mode
+     */
+    protected static MatchMode textMatchMode(Expression<?> modeExpression) {
+        return modeExpression instanceof LiteralExpression<?> literal && literal.getValue() != null
+            ? MatchMode.valueOf(literal.getValue().toString())
+            : MatchMode.ANY;
     }
 
     /**
@@ -1798,6 +1912,21 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
      * @param builder The builder
      */
     protected void appendLimitAndOffset(Dialect dialect, long limit, long offset, StringBuilder builder) {
+        appendLimitAndOffset(dialect, limit, offset, -1, builder);
+    }
+
+    /**
+     * Append limit and offset, optionally as an approximate row limit for vector search.
+     *
+     * @param dialect             The dialect
+     * @param limit               The limit
+     * @param offset              The offset
+     * @param approximateAccuracy The target accuracy of an approximate row limit, {@code 0} for the
+     *                            index default, or a negative value for an exact row limit
+     * @param builder             The builder
+     * @since 5.3.0
+     */
+    protected void appendLimitAndOffset(Dialect dialect, long limit, long offset, int approximateAccuracy, StringBuilder builder) {
         boolean hasLimit = limit > 0;
         boolean hasOffset = offset > 0;
         if (!hasLimit && !hasOffset) {
@@ -1805,28 +1934,8 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         }
         builder.append(' ');
         switch (dialect) {
-            case SQL_SERVER -> {
-                // SQL server requires OFFSET always
-                if (hasOffset) {
-                    builder.append("OFFSET ").append(offset).append(" ROWS ");
-                } else {
-                    builder.append("OFFSET 0 ROWS ");
-                }
-                if (hasLimit) {
-                    builder.append("FETCH NEXT ").append(limit).append(" ROWS ONLY");
-                }
-            }
-            case ORACLE -> {
-                if (hasOffset) {
-                    builder.append("OFFSET ").append(offset).append(" ROWS");
-                }
-                if (hasLimit) {
-                    if (hasOffset) {
-                        builder.append(" ");
-                    }
-                    builder.append("FETCH NEXT ").append(limit).append(" ROWS ONLY");
-                }
-            }
+            case SQL_SERVER -> appendSqlServerLimitAndOffset(limit, offset, builder);
+            case ORACLE -> appendOracleLimitAndOffset(limit, offset, approximateAccuracy, builder);
             default -> {
                 if (hasLimit) {
                     builder.append("LIMIT ").append(limit);
@@ -1835,9 +1944,38 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                     if (hasLimit) {
                         builder.append(" ");
                     }
-                    builder.append("OFFSET ").append(offset);
+                    builder.append(OFFSET).append(offset);
                 }
             }
+        }
+    }
+
+    private static void appendSqlServerLimitAndOffset(long limit, long offset, StringBuilder builder) {
+        // SQL server requires OFFSET always
+        builder.append(OFFSET).append(Math.max(offset, 0)).append(" ROWS ");
+        if (limit > 0) {
+            builder.append(FETCH_NEXT).append(limit).append(ROWS_ONLY);
+        }
+    }
+
+    private static void appendOracleLimitAndOffset(long limit, long offset, int approximateAccuracy, StringBuilder builder) {
+        boolean hasOffset = offset > 0;
+        if (hasOffset) {
+            builder.append(OFFSET).append(offset).append(" ROWS");
+        }
+        if (limit <= 0) {
+            return;
+        }
+        if (hasOffset) {
+            builder.append(' ').append(FETCH_NEXT).append(limit).append(ROWS_ONLY);
+        } else if (approximateAccuracy >= 0) {
+            // an approximate row limit can't follow an offset
+            builder.append("FETCH APPROX FIRST ").append(limit).append(ROWS_ONLY);
+            if (approximateAccuracy > 0) {
+                builder.append(" WITH TARGET ACCURACY ").append(approximateAccuracy);
+            }
+        } else {
+            builder.append(FETCH_NEXT).append(limit).append(ROWS_ONLY);
         }
     }
 
@@ -1918,6 +2056,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         private final boolean escape;
         private final PersistentEntity entity;
         private List<JoinPath> joinPaths = new ArrayList<>();
+        private final TextSearchDialect.Labels textSearchLabels = new TextSearchDialect.Labels();
 
         private QueryState(QueryBuilder queryBuilder, BaseQueryDefinition query, boolean allowJoins, boolean useAlias) {
             this(queryBuilder, query, allowJoins, useAlias, null);
@@ -1962,6 +2101,13 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         @Nullable
         public String getRootAliasSource() {
             return rootAliasSource;
+        }
+
+        /**
+         * @return The {@code CONTAINS} labels handed out so far in this statement
+         */
+        public TextSearchDialect.Labels getTextSearchLabels() {
+            return textSearchLabels;
         }
 
         /**
@@ -2377,6 +2523,8 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
      */
     protected class SqlPredicateVisitor extends ExpressionAppender implements AdvancedPredicateVisitor<PersistentPropertyPath> {
 
+        private static final String ARRAY_EMPTINESS_ONLY = "IsEmpty and IsNotEmpty on a collection are only supported for PostgreSQL and H2 arrays";
+
         protected SqlPredicateVisitor(QueryState queryState, AnnotationMetadata annotationMetadata) {
             super(queryState, annotationMetadata);
         }
@@ -2644,8 +2792,15 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                     appendExpression(rightExpression, leftExpression);
                     query.append(EQUAL_TO_TRUE_SUFFIX);
                 }
-                case POSTGRES, H2, MYSQL -> {
+                case H2, MYSQL -> {
                     query.append("ST_Within(");
+                    appendExpression(leftExpression);
+                    query.append(COMMA);
+                    appendExpression(rightExpression, leftExpression);
+                    query.append(CLOSE_BRACKET);
+                }
+                case POSTGRES -> {
+                    query.append("ST_CoveredBy(");
                     appendExpression(leftExpression);
                     query.append(COMMA);
                     appendExpression(rightExpression, leftExpression);
@@ -2686,6 +2841,20 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                 }
                 default -> throw new UnsupportedOperationException("GeoIntersects is not supported by dialect: " + getDialect());
             }
+        }
+
+        @Override
+        public void visitTextMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode) {
+            visitTextMatch(fields, queryExpression, mode, TextMatchOptions.NONE);
+        }
+
+        @Override
+        public void visitTextMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode, TextMatchOptions options) {
+            TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
+            if (dialect == null) {
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
+            }
+            dialect.appendTextMatch(query, fields, queryExpression, mode, options, textSearchTarget(annotationMetadata, persistentEntity, tableAlias).withLabels(queryState.getTextSearchLabels()), this::appendExpression, this::appendConvertedParameter);
         }
 
         @Override
@@ -2867,11 +3036,41 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
 
         @Override
         public void visitIsEmpty(Expression<?> expression) {
+            if (appendSqlArrayEmptiness(expression, true)) {
+                return;
+            }
             appendEmptyExpression(" IS NULL" + " " + OR + StringUtils.SPACE, " = ''", " IS EMPTY", expression);
+        }
+
+        /**
+         * SQL has no {@code IS EMPTY}: an array column is empty when it is null or has no elements, which PostgreSQL
+         * and H2 check with {@code cardinality}. It accepts nothing but arrays, so a collection stored another way, such
+         * as JSON, is rejected, as are collections on other dialects, which were rejected before arrays were supported.
+         */
+        private boolean appendSqlArrayEmptiness(Expression<?> expression, boolean empty) {
+            if (!computePropertyPaths() || !CriteriaUtils.isCollectionExpression(expression)) {
+                return false;
+            }
+            if (getDialect() != Dialect.POSTGRES && getDialect() != Dialect.H2) {
+                throw new IllegalArgumentException(ARRAY_EMPTINESS_ONLY + ", not for the dialect " + getDialect());
+            }
+            PersistentProperty property = requireProperty(expression).getPropertyPath().getProperty();
+            if (!property.getDataType().isArray()) {
+                throw new IllegalArgumentException(ARRAY_EMPTINESS_ONLY + ", the property [" + property.getName() + "] has the data type " + property.getDataType());
+            }
+            query.append('(');
+            appendExpression(expression);
+            query.append(empty ? " IS NULL OR cardinality(" : " IS NOT NULL AND cardinality(");
+            appendExpression(expression);
+            query.append(empty ? ") = 0)" : ") > 0)");
+            return true;
         }
 
         @Override
         public void visitIsNotEmpty(Expression<?> expression) {
+            if (appendSqlArrayEmptiness(expression, false)) {
+                return;
+            }
             if (getDialect() == Dialect.ORACLE) {
                 PersistentPropertyPath propertyPath = requireProperty(expression).getPropertyPath();
                 // Oracle treats blank and null the same
@@ -3025,7 +3224,14 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                 if (dialect == null) {
                     throw new IllegalStateException("Vector similarity queries are not supported for dialect: " + getDialect());
                 }
-                dialect.appendVectorScore(query, expressions.get(0), expressions.get(1), this::appendExpression);
+                Expression<?> left = expressions.get(0);
+                Expression<?> right = expressions.get(1);
+                // the query vector is bound to the left property, so that it's written with the converter of the column
+                dialect.appendVectorScore(query, left, right, expression -> appendExpression(expression, expression == right ? left : null));
+                return;
+            }
+            if (TextSearchSupport.SCORE_FUNCTION.equals(functionName)) {
+                appendSearchScore(expressions);
                 return;
             }
             String aggregateFunction = getDistinctAggregateFunction(functionName);
@@ -3055,8 +3261,40 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
             query.append(CAST_FUNCTION).append(OPEN_BRACKET);
             appendExpression(expression);
             query.append(AS_CLAUSE);
-            query.append(getCastDbType(type, getDialect()));
+            query.append(getCastDbType(type, getDialectOptions()));
             query.append(CLOSE_BRACKET);
+        }
+
+        /**
+         * Renders the arguments of the synthetic {@link TextSearchSupport#SCORE_FUNCTION} as the dialect's
+         * relevance score. The arguments are the field expressions, the query parameter and a literal
+         * holding the {@link MatchMode} name.
+         *
+         * @param expressions The function arguments
+         */
+        protected final void appendSearchScore(List<Expression<?>> expressions) {
+            TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
+            if (dialect == null) {
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
+            }
+            TextSearchSupport.ScoreArguments arguments = TextSearchSupport.scoreArguments(expressions);
+            dialect.appendSearchScore(query, arguments.fields(), arguments.query(), arguments.mode(), arguments.options(), textSearchTarget(annotationMetadata, persistentEntity, tableAlias).withLabels(queryState.getTextSearchLabels()), this::appendExpression, this::appendConvertedParameter);
+        }
+
+        /**
+         * Creates a renderer that binds a parameter expression with the given parameter converter.
+         *
+         * @param converterClassName The converter class name
+         * @return The renderer
+         */
+        protected final Consumer<Expression<?>> appendConvertedParameter(String converterClassName) {
+            return expression -> {
+                if (!(expression instanceof BindingParameter bindingParameter)) {
+                    throw new IllegalStateException("A full-text search query must be a parameter, got: " + expression);
+                }
+                BindingParameter converted = context -> TextSearchDialect.withConverter(bindingParameter.bind(context), converterClassName);
+                queryState.pushParameter(converted, newBindingContext(null));
+            };
         }
 
         protected final void appendBindingParameter(BindingParameter bindingParameter,
@@ -3167,7 +3405,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
 
         @Override
         public void visit(FunctionExpression<?> functionExpression) {
-            if (functionExpression.getExpressions().isEmpty() && NO_ARG_KEYWORD_FUNCTIONS.contains(functionExpression.getName())) {
+            if (isNoArgKeywordFunction(functionExpression)) {
                 query.append(functionExpression.getName());
             } else {
                 appendFunction(functionExpression.getName(), functionExpression.getExpressions());
@@ -3230,6 +3468,8 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         protected String columnAlias;
         private boolean isCompound;
         private boolean isNestedExpression;
+        @Nullable
+        private PersistentPropertyPath parameterBoundProperty;
 
         public SqlSelectionVisitor(QueryState queryState, AnnotationMetadata annotationMetadata, boolean distinct) {
             this.queryState = queryState;
@@ -3363,31 +3603,34 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
             Expression<?> left = binaryExpression.getLeft();
             Expression<?> right = binaryExpression.getRight();
             switch (binaryExpression.getType()) {
-                case SUM -> {
-                    appendExpression(left);
-                    query.append(" + ");
-                    appendExpression(right);
-                }
-                case DIFF -> {
-                    appendExpression(left);
-                    query.append(" - ");
-                    appendExpression(right);
-                }
-                case QUOT -> {
-                    appendExpression(left);
-                    query.append(" / ");
-                    appendExpression(right);
-                }
-                case PROD -> {
-                    appendExpression(left);
-                    query.append(" * ");
-                    appendExpression(right);
-                }
+                case SUM -> appendArithmeticOperation(left, " + ", right);
+                case DIFF -> appendArithmeticOperation(left, " - ", right);
+                case QUOT -> appendArithmeticOperation(left, " / ", right);
+                case PROD -> appendArithmeticOperation(left, " * ", right);
                 case CONCAT -> appendFunction("CONCAT", List.of(left, right));
                 default ->
                     throw new IllegalStateException(UNSUPPORTED_EXPRESSION + binaryExpression.getType());
             }
             appendColumnAliasIfNecessary();
+        }
+
+        private void appendArithmeticOperation(Expression<?> left, String operator, Expression<?> right) {
+            appendArithmeticOperand(left);
+            query.append(operator);
+            appendArithmeticOperand(right);
+        }
+
+        private void appendArithmeticOperand(Expression<?> operand) {
+            // A nested arithmetic operation keeps its own precedence, like in the predicates
+            boolean requiresBrackets = operand instanceof BinaryExpression<?> binaryOperand
+                && binaryOperand.getType() != BinaryExpressionType.CONCAT;
+            if (requiresBrackets) {
+                query.append(OPEN_BRACKET);
+            }
+            appendExpression(operand);
+            if (requiresBrackets) {
+                query.append(CLOSE_BRACKET);
+            }
         }
 
         @Override
@@ -3414,7 +3657,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
 
         @Override
         public void visit(FunctionExpression<?> functionExpression) {
-            if (functionExpression.getExpressions().isEmpty() && NO_ARG_KEYWORD_FUNCTIONS.contains(functionExpression.getName())) {
+            if (isNoArgKeywordFunction(functionExpression)) {
                 query.append(functionExpression.getName());
             } else {
                 appendFunction(functionExpression.getName(), functionExpression.getExpressions());
@@ -3430,7 +3673,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
 
         @Override
         public void visit(IParameterExpression<?> parameterExpression) {
-            queryState.pushParameter(parameterExpression, newBindingContext(null));
+            queryState.pushParameter(parameterExpression, newBindingContext(null, parameterBoundProperty));
             appendColumnAliasIfNecessary();
         }
 
@@ -3458,7 +3701,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
             NamingStrategy namingStrategy = getNamingStrategy(entity);
             int[] propertiesCount = new int[1];
             PersistentEntityUtils.traversePersistentProperties(propertyPath, traverseEmbedded(), (associations, p) -> {
-                appendProperty(query, associations, p, namingStrategy, queryState.rootAlias, escape);
+                appendProperty(query, associations, p, namingStrategy, queryState.rootAlias, escape, null, StringUtils.isNotEmpty(columnAlias));
                 propertiesCount[0]++;
             });
             query.setLength(query.length() - 1);
@@ -3522,7 +3765,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                     ? associations.subList(projectedPathSize, associations.size())
                     : Collections.emptyList();
                 String targetName = getEmbeddedProjectionTargetName(targetNamingStrategy, relativeAssociations, p);
-                appendProperty(query, associations, p, sourceNamingStrategy, queryState.rootAlias, escape, targetName);
+                appendProperty(query, associations, p, sourceNamingStrategy, queryState.rootAlias, escape, targetName, false);
                 needsTrimming[0] = true;
             });
             if (needsTrimming[0]) {
@@ -3570,7 +3813,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
             int[] propertiesCount = new int[1];
 
             PersistentEntityUtils.traversePersistentProperties(propertyPath.getAssociations(), propertyPath.getProperty(), traverseEmbedded(), (associations, property) -> {
-                appendProperty(query, associations, property, namingStrategy, tableAlias, escape);
+                appendProperty(query, associations, property, namingStrategy, tableAlias, escape, null, StringUtils.isNotEmpty(columnAlias));
                 needsTrimming[0] = true;
                 propertiesCount[0]++;
             });
@@ -3679,7 +3922,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                                             @Nullable
                                             String tableAlias,
                                             boolean escape) {
-            appendProperty(sb, associations, property, namingStrategy, tableAlias, escape, null);
+            appendProperty(sb, associations, property, namingStrategy, tableAlias, escape, null, false);
         }
 
         /**
@@ -3692,74 +3935,106 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
          * @param tableAlias     The table alias
          * @param escape         Whether to escape the column
          * @param targetName     The result column name, escaped like the column. If not set, the property column alias is used
+         * @param explicitAlias  Whether the caller will append an explicit projection alias
          */
-        private void appendProperty(StringBuilder sb,
-                                    List<Association> associations,
-                                    PersistentProperty property,
-                                    NamingStrategy namingStrategy,
-                                    @Nullable
-                                    String tableAlias,
-                                    boolean escape,
-                                    @Nullable
-                                    String targetName) {
+        @Internal
+        protected final void appendProperty(StringBuilder sb,
+                                            List<Association> associations,
+                                            PersistentProperty property,
+                                            NamingStrategy namingStrategy,
+                                            @Nullable
+                                            String tableAlias,
+                                            boolean escape,
+                                            @Nullable
+                                            String targetName,
+                                            boolean explicitAlias) {
             String transformed = getDataTransformerReadValue(tableAlias, property).orElse(null);
             String resultName = targetName != null ? escapeColumnIfNeeded(targetName, escape) : getColumnAlias(property);
             boolean useAlias = StringUtils.isNotEmpty(resultName);
+            String alias;
             if (transformed != null) {
-                sb.append(transformed).append(AS_CLAUSE).append(useAlias ? resultName : property.getPersistedName());
+                sb.append(transformed);
+                alias = useAlias ? resultName : property.getPersistedName();
             } else {
                 String column = getMappedName(namingStrategy, associations, property);
-                String escapedColumn = escapeColumnIfNeeded(column, escape);
-                String columnWithTableAlias = tableAlias == null ? escapedColumn : tableAlias + DOT + escapedColumn;
-                if (isJsonOrWktGeometry(property)) {
-                    sb.append(getGeometryFunction(columnWithTableAlias, StringUtils.isNotEmpty(resultName) ? resultName : escapedColumn, property));
-                } else if (useAlias && !column.equals(targetName)) {
-                    sb.append(columnWithTableAlias).append(AS_CLAUSE).append(resultName);
-                } else {
-                    sb.append(columnWithTableAlias);
-                }
+                alias = appendPropertyColumn(sb, property, column, tableAlias, escape, useAlias ? resultName : null, column.equals(targetName));
+            }
+            if (!explicitAlias && StringUtils.isNotEmpty(alias)) {
+                sb.append(AS_CLAUSE).append(alias);
             }
             sb.append(COMMA);
         }
 
+        /**
+         * Appends the property column, or the geometry read function wrapping it, and returns its alias.
+         */
+        @Nullable
+        private String appendPropertyColumn(StringBuilder sb,
+                                            PersistentProperty property,
+                                            String column,
+                                            @Nullable
+                                            String tableAlias,
+                                            boolean escape,
+                                            @Nullable
+                                            String resultName,
+                                            boolean columnIsTarget) {
+            String escapedColumn = escapeColumnIfNeeded(column, escape);
+            String columnWithTableAlias = tableAlias == null ? escapedColumn : tableAlias + DOT + escapedColumn;
+            if (isJsonOrWktGeometry(property)) {
+                sb.append(getGeometryFunction(columnWithTableAlias, property));
+                return resultName != null ? resultName : escapedColumn;
+            }
+            sb.append(columnWithTableAlias);
+            return columnIsTarget ? null : resultName;
+        }
+
+        /**
+         * Wraps a geometry column in the dialect-specific function that reads it as GeoJSON or WKT,
+         * depending on the property converter.
+         *
+         * @param column      The column, qualified with the table alias
+         * @param property    The geometry property
+         * @return The select expression including the alias
+         */
         @SuppressWarnings("NullAway")
-        private String getGeometryFunction(String column, String columnAlias, PersistentProperty property) {
+        protected String getGeometryFunction(String column, PersistentProperty property) {
             AnnotationMetadata annotationMetadata = property.getAnnotationMetadata();
             String converter = annotationMetadata.stringValue(MappedProperty.class, "converter").orElse(null);
             boolean isWkt = GeometryWktConverter.class.getName().equals(converter);
             return switch (getDialect()) {
-                case ORACLE -> getOracleGeometryFunction(column, columnAlias, isWkt);
-                case SQL_SERVER ->  getSqlServerGeometryFunction(column, columnAlias);
-                case POSTGRES -> getPostgresGeometryFunction(column, columnAlias, isWkt, annotationMetadata);
-                case MYSQL, H2 -> getOtherGeometryFunction(column, columnAlias, isWkt);
-                default -> column + AS_CLAUSE + columnAlias;
+                case ORACLE -> getOracleGeometryFunction(column, isWkt);
+                case SQL_SERVER ->  getSqlServerGeometryFunction(column);
+                case POSTGRES -> getPostgresGeometryFunction(column, isWkt, annotationMetadata);
+                case MYSQL, H2 -> getOtherGeometryFunction(column, isWkt);
+                default -> column;
             };
         }
 
-        private String getOracleGeometryFunction(String column, String columnAlias, boolean isWkt) {
+        private String getOracleGeometryFunction(String column, boolean isWkt) {
             String function = isWkt ? "SDO_UTIL.TO_WKTGEOMETRY(" : "SDO_UTIL.TO_GEOJSON(";
-            return function + column + ")" + AS_CLAUSE + columnAlias;
+            return function + column + ")";
         }
 
-        private String getSqlServerGeometryFunction(String column, String columnAlias) {
+        private String getSqlServerGeometryFunction(String column) {
             // since sqlserver doesn't have built-in functions for conversion between
             // json and internal geospatial data type, use always Well-Known Text (WKT) functions
-            return column + ".STAsText()" + AS_CLAUSE + columnAlias;
+            return column + ".STAsText()";
         }
 
-        private String getPostgresGeometryFunction(String column, String columnAlias, boolean isWkt, AnnotationMetadata annotationMetadata) {
+        private String getPostgresGeometryFunction(String column, boolean isWkt, AnnotationMetadata annotationMetadata) {
             String function = isWkt ? "ST_AsText(" : "ST_AsGeoJSON(";
             function = function + column;
             if (SqlQueryBuilderUtils.isGeography(annotationMetadata)) {
                 // convert value from geography to geometry since ST_AsText and ST_AsGeoJSON requires geometry
                 function = function + "::geometry";
             }
-            return function + ")" + AS_CLAUSE + columnAlias;
+            return function + ")";
         }
 
-        private String getOtherGeometryFunction(String column, String columnAlias, boolean isWkt) {
+        private String getOtherGeometryFunction(String column, boolean isWkt) {
             String function = isWkt ? "ST_AsText(" : "ST_AsGeoJSON(";
-            return function + column + ")" + AS_CLAUSE + columnAlias;
+            String options = isWkt && getDialect() == Dialect.MYSQL ? SqlQueryBuilderUtils.MYSQL_WKT_AXIS_ORDER : "";
+            return function + column + options + ")";
         }
 
         private void appendFunction(String functionName, Expression<?> expression) {
@@ -3769,6 +4044,14 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         private void appendFunction(String functionName, List<Expression<?>> expressions) {
             if (SCORE_FUNCTION.equals(functionName) && expressions.size() == 2) {
                 appendVectorScore(expressions.get(0), expressions.get(1));
+                return;
+            }
+            if (TextSearchSupport.SCORE_FUNCTION.equals(functionName)) {
+                appendSearchScore(expressions);
+                return;
+            }
+            if (TextSearchSupport.HIGHLIGHT_FUNCTION.equals(functionName)) {
+                appendSearchHighlight(expressions);
                 return;
             }
             String aggregateFunction = getDistinctAggregateFunction(functionName);
@@ -3792,10 +4075,6 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                 }
             }
             query.append(CLOSE_BRACKET);
-        }
-
-        static String getCastDbType(@Nullable ExpressionType<?> type, Dialect dialect) {
-            return getCastDbType(type, SqlDialectOptions.defaults(dialect));
         }
 
         static String getCastDbType(@Nullable ExpressionType<?> type,
@@ -3827,7 +4106,70 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
             if (dialect == null) {
                 throw new IllegalStateException("Vector similarity queries are not supported for dialect: " + getDialect());
             }
-            dialect.appendVectorScore(query, left, right, this::appendExpression);
+            // the query vector is bound to the left property, so that it's written with the converter of the column
+            PersistentPropertyPath leftProperty = left instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> propertyPath
+                ? propertyPath.getPropertyPath() : null;
+            dialect.appendVectorScore(query, left, right, expression -> {
+                parameterBoundProperty = expression == right ? leftProperty : null;
+                try {
+                    appendExpression(expression);
+                } finally {
+                    parameterBoundProperty = null;
+                }
+            });
+        }
+
+        private void appendSearchScore(List<Expression<?>> expressions) {
+            TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
+            if (dialect == null) {
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
+            }
+            TextSearchSupport.ScoreArguments arguments = TextSearchSupport.scoreArguments(expressions);
+            String currentColumnAlias = columnAlias;
+            boolean currentNestedExpression = isNestedExpression;
+            columnAlias = null;
+            isNestedExpression = true;
+            try {
+                dialect.appendSearchScore(query, arguments.fields(), arguments.query(), arguments.mode(), arguments.options(), textSearchTarget(annotationMetadata, queryState.getEntity(), tableAlias).withLabels(queryState.getTextSearchLabels()), this::appendExpression, converterClassName -> expression -> {
+                    if (!(expression instanceof BindingParameter bindingParameter)) {
+                        throw new IllegalStateException("A full-text search query must be a parameter, got: " + expression);
+                    }
+                    BindingParameter converted = context -> TextSearchDialect.withConverter(bindingParameter.bind(context), converterClassName);
+                    queryState.pushParameter(converted, newBindingContext(null));
+                });
+            } finally {
+                columnAlias = currentColumnAlias;
+                isNestedExpression = currentNestedExpression;
+            }
+        }
+
+        private void appendSearchHighlight(List<Expression<?>> expressions) {
+            TextSearchDialect dialect = TextSearchDialect.forDialect(getDialect());
+            if (dialect == null) {
+                throw new UnsupportedSearchFeatureException(getDialect().name() + " dialect", "Full-text search is not supported by dialect: " + getDialect());
+            }
+            // the field, the query and the mode, then the options when set
+            TextSearchSupport.ScoreArguments arguments = TextSearchSupport.scoreArguments(expressions);
+            if (arguments.fields().size() != 1) {
+                throw new IllegalStateException("Search highlight expects a field, a query and a match mode");
+            }
+            String currentColumnAlias = columnAlias;
+            boolean currentNestedExpression = isNestedExpression;
+            columnAlias = null;
+            isNestedExpression = true;
+            try {
+                dialect.appendSearchHighlight(query, arguments.fields().get(0), arguments.query(), arguments.mode(), arguments.options(),
+                    textSearchTarget(annotationMetadata, queryState.getEntity(), tableAlias), this::appendExpression, converterClassName -> expression -> {
+                        if (!(expression instanceof BindingParameter bindingParameter)) {
+                            throw new IllegalStateException("A full-text search query must be a parameter, got: " + expression);
+                        }
+                        BindingParameter converted = context -> TextSearchDialect.withConverter(bindingParameter.bind(context), converterClassName);
+                        queryState.pushParameter(converted, newBindingContext(null));
+                    });
+            } finally {
+                columnAlias = currentColumnAlias;
+                isNestedExpression = currentNestedExpression;
+            }
         }
 
         private void appendExpression(Expression<?> expression) {

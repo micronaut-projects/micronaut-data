@@ -10,4 +10,9 @@ class SqlServerTransactionsSpec extends AbstractJdbcTransactionSpec implements M
         return MSBookRepository.class
     }
 
+    @Override
+    boolean reportsReadOnlyFlag() {
+        // The SQL Server driver ignores setReadOnly, it's always false
+        return false
+    }
 }

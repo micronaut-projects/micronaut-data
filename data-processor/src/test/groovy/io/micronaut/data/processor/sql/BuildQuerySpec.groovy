@@ -317,6 +317,274 @@ interface VectorDocRepository extends CrudRepository<VectorDoc, Long> {
             "MYSQL"    | " LIMIT 2"       | "DISTANCE("
     }
 
+    @Unroll
+    void "test #dialect binary vector search uses the dialect's Hamming distance"() {
+        given:
+            def repository = buildRepository('test.BinaryDocRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.vector.BinaryVector;
+import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.annotation.VectorStorage;
+
+@MappedEntity
+class BinaryDoc {
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    @VectorStorage(length = 16)
+    private BinaryVector embedding;
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public BinaryVector getEmbedding() {
+        return embedding;
+    }
+
+    public void setEmbedding(BinaryVector embedding) {
+        this.embedding = embedding;
+    }
+}
+
+@JdbcRepository(dialect = Dialect.${dialect})
+interface BinaryDocRepository extends CrudRepository<BinaryDoc, Long> {
+    SearchResults<BinaryDoc> searchTop2ByEmbeddingNear(BinaryVector vector, Double maxDistance);
+}
+"""
+            )
+
+        when:
+            String query = getQuery(repository.getRequiredMethod(
+                    "searchTop2ByEmbeddingNear",
+                    Class.forName("io.micronaut.data.model.vector.BinaryVector"),
+                    Double
+            ))
+
+        then:
+            query.contains(scoreToken)
+            !query.contains(" <=> ")
+
+        where:
+            dialect    | scoreToken
+            "POSTGRES" | " <~> "
+            "ORACLE"   | ",HAMMING)"
+    }
+
+    @Unroll
+    void "test #dialect vector search binds every query vector to the mapped property"() {
+        given:
+            def repository = buildRepository('test.GenericVectorDocRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.vector.Vector;
+import io.micronaut.data.model.vector.search.SearchResults;
+import io.micronaut.data.annotation.VectorStorage;
+
+@MappedEntity
+class GenericVectorDoc {
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    @VectorStorage(length = 8)
+    private Vector embedding;
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public Vector getEmbedding() {
+        return embedding;
+    }
+
+    public void setEmbedding(Vector embedding) {
+        this.embedding = embedding;
+    }
+}
+
+@JdbcRepository(dialect = Dialect.${dialect})
+interface GenericVectorDocRepository extends CrudRepository<GenericVectorDoc, Long> {
+    SearchResults<GenericVectorDoc> searchTop2ByEmbeddingNear(Vector vector, Double maxDistance);
+}
+"""
+            )
+
+        when:
+            def method = repository.getRequiredMethod(
+                    "searchTop2ByEmbeddingNear",
+                    Class.forName("io.micronaut.data.model.vector.Vector"),
+                    Double
+            )
+            String[] indexes = getParameterBindingIndexes(method)
+            String[] paths = getParameterPropertyPaths(method)
+            def vectorPaths = (0..<indexes.length).findAll { indexes[it] == "0" }.collect { paths[it] }
+
+        then: "the select, where and order by clauses each bind the query vector"
+            vectorPaths.size() == 3
+            vectorPaths.every { it == "embedding" }
+
+        where:
+            dialect << ["POSTGRES", "ORACLE", "MYSQL"]
+    }
+
+    void "test #dialect approximate vector top search"() {
+        given:
+            def repository = buildRepository('test.ApproxVectorDocRepository', """
+import io.micronaut.data.annotation.ApproximateSearch;
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.vector.FloatVector;
+import io.micronaut.data.model.vector.Vector;
+import io.micronaut.data.model.vector.search.SearchResults;
+import jakarta.persistence.Column;
+
+@MappedEntity
+class ApproxVectorDoc {
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    @Column(length = 3)
+    private FloatVector embedding;
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public FloatVector getEmbedding() {
+        return embedding;
+    }
+
+    public void setEmbedding(FloatVector embedding) {
+        this.embedding = embedding;
+    }
+}
+
+@JdbcRepository(dialect = Dialect.${dialect})
+interface ApproxVectorDocRepository extends CrudRepository<ApproxVectorDoc, Long> {
+    @ApproximateSearch
+    SearchResults<ApproxVectorDoc> searchTop2ByEmbeddingNear(Vector vector, Double maxDistance);
+
+    @ApproximateSearch(targetAccuracy = 90)
+    SearchResults<ApproxVectorDoc> searchTop3ByEmbeddingWithin(Vector vector, Double minDistance, Double maxDistance);
+}
+"""
+            )
+
+        when:
+            String query = getQuery(repository.getRequiredMethod(
+                    "searchTop2ByEmbeddingNear",
+                    Class.forName("io.micronaut.data.model.vector.Vector"),
+                    Double
+            ))
+            String accuracyQuery = getQuery(repository.getRequiredMethod(
+                    "searchTop3ByEmbeddingWithin",
+                    Class.forName("io.micronaut.data.model.vector.Vector"),
+                    Double,
+                    Double
+            ))
+
+        then:
+            query.endsWith(limitClause)
+            accuracyQuery.endsWith(accuracyLimitClause)
+
+        where:
+            dialect    | limitClause                         | accuracyLimitClause
+            "ORACLE"   | "FETCH APPROX FIRST 2 ROWS ONLY"    | "FETCH APPROX FIRST 3 ROWS ONLY WITH TARGET ACCURACY 90"
+            "POSTGRES" | " LIMIT 2"                          | " LIMIT 3"
+    }
+
+    void "test approximate vector search through a composed annotation"() {
+        given:
+            def repository = buildRepository('test.FastVectorDocRepository', """
+import io.micronaut.data.annotation.ApproximateSearch;
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.Pageable;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.vector.FloatVector;
+import io.micronaut.data.model.vector.Vector;
+import io.micronaut.data.model.vector.search.SearchResults;
+import jakarta.persistence.Column;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.util.List;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.METHOD)
+@ApproximateSearch(targetAccuracy = 90)
+@interface FastSearch {
+}
+
+@MappedEntity
+class FastVectorDoc {
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    @Column(length = 3)
+    private FloatVector embedding;
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public FloatVector getEmbedding() {
+        return embedding;
+    }
+
+    public void setEmbedding(FloatVector embedding) {
+        this.embedding = embedding;
+    }
+}
+
+@JdbcRepository(dialect = Dialect.ORACLE)
+interface FastVectorDocRepository extends CrudRepository<FastVectorDoc, Long> {
+    @FastSearch
+    SearchResults<FastVectorDoc> searchTop3ByEmbeddingNear(Vector vector, Double maxDistance);
+
+    @FastSearch
+    List<FastVectorDoc> findAll(Pageable pageable);
+}
+"""
+            )
+            def topMethod = repository.getRequiredMethod("searchTop3ByEmbeddingNear", Class.forName("io.micronaut.data.model.vector.Vector"), Double)
+            def pagedMethod = repository.getRequiredMethod("findAll", Class.forName("io.micronaut.data.model.Pageable"))
+
+        expect: "the SQL of a method with a static limit"
+            getQuery(topMethod).endsWith("FETCH APPROX FIRST 3 ROWS ONLY WITH TARGET ACCURACY 90")
+
+        and: "the limit of a pageable method, added at runtime"
+            new SqlQueryBuilder(Dialect.ORACLE).buildLimitAndOffset(5, 0, pagedMethod.annotationMetadata)
+                .endsWith("FETCH APPROX FIRST 5 ROWS ONLY WITH TARGET ACCURACY 90")
+            new SqlQueryBuilder(Dialect.ORACLE).buildLimitAndOffset(5, 10, pagedMethod.annotationMetadata)
+                .endsWith("OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY")
+
+        and: "other dialects ignore the annotation"
+            new SqlQueryBuilder(Dialect.POSTGRES).buildLimitAndOffset(5, 0, pagedMethod.annotationMetadata) == " LIMIT 5"
+            new SqlQueryBuilder(Dialect.POSTGRES).buildLimitAndOffset(5, 10, pagedMethod.annotationMetadata) == " LIMIT 5 OFFSET 10"
+    }
+
     void "test vector search score projection uses vector parameter for matching predicate"() {
         given:
             def repository = buildRepository('test.VectorDocRepository', """
@@ -2314,6 +2582,8 @@ interface UserGroupMembershipRepository extends GenericRepository<UserGroupMembe
     List<UserGroupMembership> findAllByUser_AddressZipCode(String zipCode);
 
     List<UserGroupMembership> findAllByUserAddress_ZipCode(String zipCode);
+
+    List<UserGroupMembership> findAllByUserGroup_AreaIdIn(List<Long> areaIds);
 }
 """
         )
@@ -2325,6 +2595,7 @@ interface UserGroupMembershipRepository extends GenericRepository<UserGroupMembe
         def queryByUserLogin = getQuery(repository.getRequiredMethod("findAllByUserLogin", String))
         def queryByUserAddressZipCode = getQuery(repository.getRequiredMethod("findAllByUser_AddressZipCode", String))
         def queryByUserAddressZipCode2 = getQuery(repository.getRequiredMethod("findAllByUserAddress_ZipCode", String))
+        def queryByAreaIdIn = getQuery(repository.getRequiredMethod("findAllByUserGroup_AreaIdIn", List))
         then:
         queryByUserLoginAndAreaId != ''
         queryByUserLogin == 'SELECT ugm_.`id`,ugm_.`user_group_id`,ugm_.`user_id`,ugm_.`user_address_id` FROM `ugm` ugm_ INNER JOIN `u` ugm_user_ ON ugm_.`user_id`=ugm_user_.`id` WHERE (ugm_user_.`login` = ?)'
@@ -2332,6 +2603,111 @@ interface UserGroupMembershipRepository extends GenericRepository<UserGroupMembe
         queryByUserAddressZipCode == 'SELECT ugm_.`id`,ugm_.`user_group_id`,ugm_.`user_id`,ugm_.`user_address_id` FROM `ugm` ugm_ INNER JOIN `u` ugm_user_ ON ugm_.`user_id`=ugm_user_.`id` WHERE (ugm_user_.`address_zip_code` = ?)'
         // Queries by userAddress.zipCode
         queryByUserAddressZipCode2 == 'SELECT ugm_.`id`,ugm_.`user_group_id`,ugm_.`user_id`,ugm_.`user_address_id` FROM `ugm` ugm_ INNER JOIN `ua` ugm_user_address_ ON ugm_.`user_address_id`=ugm_user_address_.`id` WHERE (ugm_user_address_.`zip_code` = ?)'
+        queryByAreaIdIn.endsWith('WHERE (ugm_user_group_.`area_id` IN (?))')
+    }
+
+    void "test repo method with underscore path and restriction #method"() {
+        given:
+        def repository = buildRepository('test.BookRepository', """
+
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.tck.entities.Book;
+
+@JdbcRepository(dialect = Dialect.MYSQL)
+interface BookRepository extends GenericRepository<Book, Long> {
+    List<Book> findByAuthor_NameLike(String name);
+    List<Book> findByAuthor_NameIlike(String name);
+    List<Book> findByAuthor_NameIn(List<String> names);
+    List<Book> findByAuthor_NameIsNull();
+    List<Book> findByAuthor_NameStartsWithIgnoreCase(String name);
+    List<Book> findByTitleAndAuthor_NameNotEqual(String title, String name);
+    List<Book> findByAuthor_NameIgnoreCase(String name);
+}
+"""
+        )
+
+        expect:
+        getQuery(repository.findPossibleMethods(method).findFirst().get()).endsWith(condition)
+
+        where:
+        method                                  | condition
+        'findByAuthor_NameLike'                 | 'WHERE (book_author_.`name` LIKE ?)'
+        'findByAuthor_NameIlike'                | 'WHERE (LOWER(book_author_.`name`) LIKE LOWER(?))'
+        'findByAuthor_NameIn'                   | 'WHERE (book_author_.`name` IN (?))'
+        'findByAuthor_NameIsNull'               | 'WHERE (book_author_.`name` IS NULL)'
+        'findByAuthor_NameStartsWithIgnoreCase' | "WHERE (LOWER(book_author_.`name`) LIKE CONCAT(LOWER(?),'%'))"
+        'findByTitleAndAuthor_NameNotEqual'     | 'WHERE (book_.`title` = ? AND book_author_.`name` != ?)'
+        'findByAuthor_NameIgnoreCase'           | 'WHERE (LOWER(book_author_.`name`) = LOWER(?))'
+    }
+
+    void "test repo method with underscore path, restriction and a property named like the restriction"() {
+        given:
+        def repository = buildRepository('test.TicketRepository', """
+
+import io.micronaut.data.annotation.Relation;
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+
+@JdbcRepository(dialect = Dialect.MYSQL)
+interface TicketRepository extends GenericRepository<Ticket, Long> {
+    List<Ticket> findByVenue_BuiltIn(String builtIn);
+    List<Ticket> findByVenue_BuiltInIn(List<String> builtIns);
+    List<Ticket> findByVenue_AreaIdIn(List<Long> areaIds);
+}
+
+@MappedEntity
+class Ticket {
+    @Id
+    private Long id;
+    @Relation(Relation.Kind.MANY_TO_ONE)
+    private Venue venue;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public Venue getVenue() { return venue; }
+    public void setVenue(Venue venue) { this.venue = venue; }
+}
+
+@MappedEntity
+class Venue {
+    @Id
+    private Long id;
+    private String builtIn;
+    private Long areaId;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+    public String getBuiltIn() { return builtIn; }
+    public void setBuiltIn(String builtIn) { this.builtIn = builtIn; }
+    public Long getAreaId() { return areaId; }
+    public void setAreaId(Long areaId) { this.areaId = areaId; }
+}
+"""
+        )
+
+        expect: "the whole token is a path only when it resolves"
+        getQuery(repository.findPossibleMethods('findByVenue_BuiltIn').findFirst().get()).endsWith('WHERE (ticket_venue_.`built_in` = ?)')
+        getQuery(repository.findPossibleMethods('findByVenue_BuiltInIn').findFirst().get()).endsWith('WHERE (ticket_venue_.`built_in` IN (?))')
+        getQuery(repository.findPossibleMethods('findByVenue_AreaIdIn').findFirst().get()).endsWith('WHERE (ticket_venue_.`area_id` IN (?))')
+    }
+
+    void "test repo method with underscore path, restriction and no matching property"() {
+        when:
+        buildRepository('test.BookRepository', """
+
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.tck.entities.Book;
+
+@JdbcRepository(dialect = Dialect.MYSQL)
+interface BookRepository extends GenericRepository<Book, Long> {
+    List<Book> findByAuthor_UnknownLike(String name);
+}
+"""
+        )
+
+        then:
+        def e = thrown(RuntimeException)
+        e.message.contains("Unknown")
     }
 
     void "test repo method with underscore and not matching property"() {

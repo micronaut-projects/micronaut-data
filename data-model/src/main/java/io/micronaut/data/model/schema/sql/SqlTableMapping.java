@@ -36,6 +36,7 @@ import java.util.function.UnaryOperator;
  * @param auxiliaryStatements Optional additional statements associated with this table, emitted after table creation and before indexes
  * @param uniqueConstraints The JPA unique constraints ({@code @Column(unique = true)}, {@code @Table(uniqueConstraints = ...)}) represented as unique indexes,
  * created and validated only when enabled in the configuration. See {@link SqlIndexMapping}
+ * @param distribution How the table is distributed across the shards of an Oracle Globally Distributed Database, if it is
  *
  * @author radovanradic
  * @since 4.13.0
@@ -52,12 +53,26 @@ public record SqlTableMapping(
     List<SqlSequenceMapping> sequences,
     List<SqlIndexMapping> indexes,
     List<String> auxiliaryStatements,
-    List<SqlIndexMapping> uniqueConstraints) {
+    List<SqlIndexMapping> uniqueConstraints,
+    @Nullable
+    SqlTableDistribution distribution) {
 
     public SqlTableMapping(@Nullable String schema, String name, boolean escape, TableType type, List<SqlColumnMapping> primaryKeyColumns,
                            List<SqlColumnMapping> columns, List<SqlSequenceMapping> sequences, List<SqlIndexMapping> indexes,
                            List<String> auxiliaryStatements) {
-        this(schema, name, escape, type, primaryKeyColumns, columns, sequences, indexes, auxiliaryStatements, List.of());
+        this(schema, name, escape, type, primaryKeyColumns, columns, sequences, indexes, auxiliaryStatements, List.of(), null);
+    }
+
+    public SqlTableMapping(@Nullable String schema, String name, boolean escape, TableType type, List<SqlColumnMapping> primaryKeyColumns,
+                           List<SqlColumnMapping> columns, List<SqlSequenceMapping> sequences, List<SqlIndexMapping> indexes,
+                           List<String> auxiliaryStatements, @Nullable SqlTableDistribution distribution) {
+        this(schema, name, escape, type, primaryKeyColumns, columns, sequences, indexes, auxiliaryStatements, List.of(), distribution);
+    }
+
+    public SqlTableMapping(@Nullable String schema, String name, boolean escape, TableType type, List<SqlColumnMapping> primaryKeyColumns,
+                           List<SqlColumnMapping> columns, List<SqlSequenceMapping> sequences, List<SqlIndexMapping> indexes,
+                           List<String> auxiliaryStatements, List<SqlIndexMapping> uniqueConstraints) {
+        this(schema, name, escape, type, primaryKeyColumns, columns, sequences, indexes, auxiliaryStatements, uniqueConstraints, null);
     }
 
     public SqlTableMapping(@Nullable String schema, String name, boolean escape, TableType type, List<SqlColumnMapping> primaryKeyColumns, @Nullable List<SqlColumnMapping> columns) {
@@ -91,7 +106,8 @@ public record SqlTableMapping(
             }).toList(),
             mapIndexes(indexes, nameMapper),
             auxiliaryStatements,
-            mapIndexes(uniqueConstraints, nameMapper));
+            mapIndexes(uniqueConstraints, nameMapper),
+            distribution);
     }
 
     private static List<SqlColumnMapping> mapColumns(List<SqlColumnMapping> columns, UnaryOperator<String> nameMapper) {

@@ -65,6 +65,14 @@ import io.micronaut.data.model.query.builder.QueryBuilder;
 import io.micronaut.data.model.query.builder.QueryParameterBinding;
 import io.micronaut.data.model.query.builder.QueryResult;
 import io.micronaut.data.model.query.impl.AdvancedPredicateVisitor;
+import io.micronaut.data.annotation.search.SearchWeight;
+import io.micronaut.data.model.runtime.convert.MongoTextSearchConverter;
+import io.micronaut.data.model.search.MatchMode;
+import io.micronaut.data.model.search.SearchCapability;
+import io.micronaut.data.model.search.TextMatchOptions;
+import io.micronaut.data.model.search.TextSearchSupport;
+import io.micronaut.data.model.search.UnsupportedSearchFeatureException;
+import io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport;
 import io.micronaut.serde.config.annotation.SerdeConfig;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Nulls;
@@ -87,6 +95,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -113,15 +122,37 @@ import static java.util.Arrays.asList;
 @Internal
 public final class MongoQueryBuilder implements QueryBuilder {
 
-    /**
-     * An object with this property is replaced with an actual query parameter at the runtime.
-     */
+    /** An object with this property is replaced with an actual query parameter at the runtime. */
     public static final String QUERY_PARAMETER_PLACEHOLDER = "$mn_qp";
     public static final String NEGATE = "$mn_negate"; // -vale
     public static final String RECIPROCATE = "$mn_reciprocate"; // 1/value
     public static final String MONGO_DATE_IDENTIFIER = "$date";
-    private static final String GEOMETRY_OPERATOR = "$geometry";
     public static final String MONGO_ID_FIELD = "_id";
+    /** Next to the {@link #QUERY_PARAMETER_PLACEHOLDER}: a MongoDB Search operator rendered at runtime from the bound string; the value is the {@link MatchMode} name. */
+    public static final String SEARCH_OPERATOR_PLACEHOLDER = "$mn_search";
+    /** The field paths a {@link #SEARCH_OPERATOR_PLACEHOLDER} searches. */
+    public static final String SEARCH_PATHS = "$mn_paths";
+    /** The boosts of the {@link #SEARCH_PATHS}, by path, when they differ from 1. */
+    public static final String SEARCH_BOOSTS = "$mn_boosts";
+    /** The maximum edit distance of a fuzzy {@link #SEARCH_OPERATOR_PLACEHOLDER}, when set. */
+    public static final String SEARCH_FUZZINESS = "$mn_fuzzy";
+    private static final int MAX_FUZZINESS = 2;
+    private static final String GEOMETRY_OPERATOR = "$geometry";
+    private static final String META = "$meta";
+    private static final Map<String, Object> TEXT_SCORE = Map.of(META, "textScore");
+    private static final Map<String, Object> SEARCH_SCORE = Map.of(META, "searchScore");
+    private static final Map<String, Object> SEARCH_HIGHLIGHTS = Map.of(META, "searchHighlights");
+    private static final String SEARCH_STAGE = "$search";
+    private static final String VECTOR_SEARCH_STAGE = "$vectorSearch";
+    private static final String DEFAULT_SEARCH_INDEX = "default";
+    private static final String DEFAULT_VECTOR_INDEX = "vector";
+    private static final int DEFAULT_VECTOR_LIMIT = 100;
+    private static final String ADD_FIELDS = "$addFields";
+    private static final String COUNT_STAGE = "$count";
+    private static final String PROJECT_STAGE = "$project";
+    private static final String MATCH = "$match";
+    private static final String EXPR = "$expr";
+    private static final String TEXT = "$text";
     private static final String NULL_RANK_FIELD_PREFIX = "__micronaut_nulls_";
     private static final String SORT_EXPRESSION_FIELD_PREFIX = "__micronaut_sort_";
     private static final String STR_LEN_CP = "$strLenCP";
@@ -147,18 +178,53 @@ public final class MongoQueryBuilder implements QueryBuilder {
         Map<String, Object> group = new LinkedHashMap<>();
         Map<String, Object> projectionObj = new LinkedHashMap<>();
         Map<String, Object> countObj = new LinkedHashMap<>();
+        Map<String, Object> addFieldsObj = new LinkedHashMap<>();
 
         addLookups(selectQueryDefinition.getJoinPaths(), queryState);
         List<Map<String, Object>> pipeline = queryState.rootLookups.pipeline;
-        buildProjection(selectQueryDefinition.selection(), group, projectionObj, countObj);
+        buildProjection(selectQueryDefinition.selection(), queryState, group, projectionObj, countObj, addFieldsObj);
         Predicate predicate = selectQueryDefinition.predicate();
         if (predicate != null) {
             predicateObj = buildWhereClause(predicate, queryState);
         }
 
-        if (!predicateObj.isEmpty()) {
-            pipeline.add(Map.of("$match", predicateObj));
+        if (!pipeline.isEmpty()) {
+            // MongoDB only accepts $text in the first stage, so it moves ahead of the join lookups
+            Object text = removeTextMatch(predicateObj);
+            if (text != null) {
+                pipeline.add(0, Map.of(MATCH, Map.of(TEXT, text)));
+            }
         }
+        // Resolved ahead of the first stages: ordering by a vector or hybrid score registers the
+        // $vectorSearch or $rankFusion stage the pipeline starts with
+        SortStages sortStages = prepareSort(selectQueryDefinition.order(), queryState);
+        if (isPureSearchCount(annotationMetadata, selectQueryDefinition, queryState, countObj, sortStages, pipeline,
+            List.of(predicateObj, addFieldsObj, group, projectionObj))) {
+            // $searchMeta counts the hits in the search index instead of streaming every matched document into a $count
+            Map<String, Object> searchMeta = new LinkedHashMap<>(buildSearchStage(queryState));
+            searchMeta.put("count", Map.of("type", "total"));
+            pipeline.add(Map.of("$searchMeta", searchMeta));
+            pipeline.add(Map.of(PROJECT_STAGE, Map.of(String.valueOf(countObj.get(COUNT_STAGE)), "$count.total")));
+            return QueryResult.of(render(pipeline, predicateObj), queryState.getParameterBindings());
+        }
+        MongoSearchStages.RankFusion hybrid = queryState.hybrid;
+        if (hybrid != null) {
+            appendRankFusionStages(queryState, hybrid, pipeline);
+        } else {
+            appendVectorSearchStage(queryState, selectQueryDefinition, !predicateObj.isEmpty(), pipeline);
+            appendSearchStages(queryState, pipeline);
+        }
+        if (!predicateObj.isEmpty()) {
+            pipeline.add(Map.of(MATCH, predicateObj));
+            if (hybrid == null && queryState.vectorSearch != null && selectQueryDefinition.limit() <= 0) {
+                // the vector stage over-fetched candidates for the filter: keep the nearest the unpaged query returns
+                pipeline.add(Map.of("$limit", DEFAULT_VECTOR_LIMIT));
+            }
+        }
+        if (!addFieldsObj.isEmpty()) {
+            pipeline.add(Map.of(ADD_FIELDS, addFieldsObj));
+        }
+        pipeline.addAll(MongoSearchStages.highlightStages(queryState.highlights));
         if (!group.isEmpty()) {
             group.put(MONGO_ID_FIELD, null);
             pipeline.add(Map.of("$group", group));
@@ -167,79 +233,217 @@ public final class MongoQueryBuilder implements QueryBuilder {
             pipeline.add(countObj);
         }
         // Order should be before project as it can remove fields that are needed for ordering
-        List<Order> orders = selectQueryDefinition.order();
-        if (!orders.isEmpty()) {
-            Map<String, Object> sortObj = new LinkedHashMap<>();
-            Map<String, Object> computedFields = new LinkedHashMap<>();
-            Map<String, Object> nullRankFields = new LinkedHashMap<>();
-            boolean nullRanksOverComputedFields = false;
-            for (Order order : orders) {
-                Expression<?> orderExpression = order.getExpression();
-                String fieldName;
-                if (orderExpression instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> persistentPropertyPath) {
-                    fieldName = asSortFieldName(persistentPropertyPath);
-                } else {
-                    // Ordering by a computed expression, which MongoDB can only do against a field
-                    fieldName = SORT_EXPRESSION_FIELD_PREFIX + computedFields.size();
-                    computedFields.put(fieldName, asAggregationExpression(orderExpression, queryState));
-                }
-                Nulls nullPrecedence = order instanceof DefaultOrder<?> defaultOrder ? defaultOrder.getNullPrecedence() : Nulls.NONE;
-                if (nullPrecedence != Nulls.NONE) {
-                    String rankField = NULL_RANK_FIELD_PREFIX + nullRankFields.size();
-                    nullRankFields.put(rankField, nullRankExpression(fieldName, nullPrecedence));
-                    sortObj.put(rankField, 1);
-                    nullRanksOverComputedFields |= computedFields.containsKey(fieldName);
-                }
-                sortObj.put(fieldName, order.isAscending() ? 1 : -1);
-            }
-            if (!computedFields.isEmpty() && !nullRanksOverComputedFields) {
-                // Nothing ranks a computed field, so one stage can define them all
-                computedFields.putAll(nullRankFields);
-                nullRankFields.clear();
-            }
-            if (!computedFields.isEmpty()) {
-                pipeline.add(Map.of("$addFields", computedFields));
-            }
-            if (!nullRankFields.isEmpty()) {
-                // A second stage, as $addFields cannot reference a field defined by the same stage
-                pipeline.add(Map.of("$addFields", nullRankFields));
-            }
-            pipeline.add(Map.of("$sort", sortObj));
-            List<String> temporaryFields = new ArrayList<>(computedFields.keySet());
-            temporaryFields.addAll(nullRankFields.keySet());
-            if (!temporaryFields.isEmpty()) {
-                pipeline.add(Map.of("$unset", temporaryFields));
-            }
-        } else {
+        appendSort(annotationMetadata, sortStages, pipeline);
+        appendProjection(annotationMetadata, projectionObj, pipeline);
+        appendSkipAndLimit(selectQueryDefinition, pipeline);
+        return QueryResult.of(render(pipeline, predicateObj), queryState.getParameterBindings());
+    }
+
+    /**
+     * Whether the query only counts the hits of a search predicate: no other condition, no score threshold,
+     * vector or hybrid score, window or custom stage, so the count of the search index is the count of the query.
+     */
+    private static boolean isPureSearchCount(AnnotationMetadata annotationMetadata, SelectQueryDefinition selectQueryDefinition,
+                                             QueryState queryState, Map<String, Object> countObj, @Nullable SortStages sortStages,
+                                             List<Map<String, Object>> pipeline, List<Map<String, Object>> otherStages) {
+        return countObj.size() == 1 && countObj.get(COUNT_STAGE) != null
+            && pipeline.isEmpty() && sortStages == null && otherStages.stream().allMatch(Map::isEmpty)
+            && queryState.searchOperator != null
+            && queryState.vectorSearch == null && queryState.hybrid == null
+            && queryState.searchScoreFields.isEmpty() && queryState.highlights.isEmpty()
+            && selectQueryDefinition.offset() <= 0 && selectQueryDefinition.limit() == -1
+            && !annotationMetadata.hasAnnotation(MongoAnnotations.SORT) && !annotationMetadata.hasAnnotation(MongoAnnotations.PROJECTION);
+    }
+
+    /** Adds the {@code $rankFusion} stage of a hybrid search and the fused score it ranks by. */
+    private void appendRankFusionStages(QueryState queryState, MongoSearchStages.RankFusion hybrid, List<Map<String, Object>> pipeline) {
+        if (!pipeline.isEmpty()) {
+            throw new UnsupportedOperationException("MongoDB $rankFusion must be the first stage of the aggregation, so a hybrid search cannot be combined with joins.");
+        }
+        if (queryState.searchOperator == null) {
+            throw new UnsupportedOperationException("A MongoDB hybrid score fuses the ranking of a search predicate: the query needs a text match on the searched fields.");
+        }
+        pipeline.add(MongoSearchStages.rankFusionStage(buildSearchStage(queryState), Objects.requireNonNull(queryState.vectorSearch), hybrid));
+        // a hit of one ranking whose weight is zero scores nothing and is not a hit
+        // when the score is only ordered by, it is tested in a field of its own
+        boolean temporary = queryState.hybridScoreFields.isEmpty();
+        Collection<String> scoreFields = temporary ? List.of(MongoSearchStages.FUSED_SCORE_FIELD) : queryState.hybridScoreFields;
+        pipeline.add(Map.of(ADD_FIELDS, MongoSearchStages.scoreFields(scoreFields, MongoSearchStages.FUSED_SCORE)));
+        pipeline.add(Map.of(MATCH, Map.of(scoreFields.iterator().next(), Map.of("$gt", 0))));
+        if (temporary) {
+            pipeline.add(Map.of("$unset", List.of(MongoSearchStages.FUSED_SCORE_FIELD)));
+        }
+    }
+
+    /**
+     * Adds the {@code $vectorSearch} stage of a vector predicate or ordering, sized for the query's window,
+     * with its distance as a field. When a {@code $match} stage follows {@code $vectorSearch}, over-fetches
+     * up to {@value MongoSearchStages#MAX_VECTOR_CANDIDATES} candidates so post-filtering does not starve
+     * the requested limit.
+     */
+    private void appendVectorSearchStage(QueryState queryState, SelectQueryDefinition selectQueryDefinition, boolean hasPostFilter, List<Map<String, Object>> pipeline) {
+        if (queryState.vectorSearch == null) {
+            return;
+        }
+        if (queryState.searchOperator != null) {
+            throw new UnsupportedOperationException("MongoDB $vectorSearch cannot be combined with $search in one aggregation; a hybrid search runs the two queries and fuses their rankings.");
+        }
+        if (!pipeline.isEmpty()) {
+            throw new UnsupportedOperationException("MongoDB $vectorSearch must be the first stage of the aggregation, so a vector predicate cannot be combined with joins.");
+        }
+        // a long, so a large offset cannot wrap around to a small limit
+        long limit = selectQueryDefinition.limit() > 0 ? (long) selectQueryDefinition.limit() + Math.max(selectQueryDefinition.offset(), 0) : DEFAULT_VECTOR_LIMIT;
+        if (limit > MongoSearchStages.MAX_VECTOR_CANDIDATES) {
+            // the limit cannot exceed numCandidates, which MongoDB caps at 10000
+            throw new UnsupportedOperationException("A MongoDB vector search returns at most " + MongoSearchStages.MAX_VECTOR_CANDIDATES + " neighbours; the query asks for " + limit);
+        }
+        int vectorLimit = hasPostFilter
+            ? (int) Math.min(MongoSearchStages.MAX_VECTOR_CANDIDATES, Math.max(limit * 10L, MongoSearchStages.DEFAULT_VECTOR_CANDIDATES))
+            : (int) limit;
+        pipeline.add(Map.of(VECTOR_SEARCH_STAGE, MongoSearchStages.vectorSearchStage(queryState.vectorSearch, vectorLimit)));
+        if (!queryState.vectorScoreFields.isEmpty()) {
+            // The distance is only available as metadata of the $vectorSearch stage
+            pipeline.add(Map.of(ADD_FIELDS, MongoSearchStages.scoreFields(queryState.vectorScoreFields, MongoSearchStages.vectorDistance(queryState.getEntity()))));
+        }
+    }
+
+    /**
+     * A MongoDB Search predicate is an aggregation stage, not part of the filter a delete or an update
+     * takes, so without this check it would select every document of the collection.
+     */
+    private static void rejectSearchSelection(QueryState queryState, String operation) {
+        if (queryState.searchOperator != null) {
+            throw new UnsupportedOperationException("A MongoDB Search predicate cannot select the documents of " + operation
+                + ": $search is an aggregation stage and a filter cannot hold it. Find the entities first and delete or update them by id.");
+        }
+        if (queryState.vectorSearch != null) {
+            // the filter would test a distance field only the $vectorSearch stage adds
+            throw new UnsupportedOperationException("A MongoDB vector predicate cannot select the documents of " + operation
+                + ": $vectorSearch is an aggregation stage and a filter cannot hold it. Find the entities first and delete or update them by id.");
+        }
+    }
+
+    /** Adds the {@code $search} stage of a search predicate, with its score and highlight metadata as fields. */
+    private void appendSearchStages(QueryState queryState, List<Map<String, Object>> pipeline) {
+        if (queryState.searchOperator == null) {
+            return;
+        }
+        if (!pipeline.isEmpty()) {
+            throw new UnsupportedOperationException("MongoDB $search must be the first stage of the aggregation, so a search predicate cannot be combined with joins.");
+        }
+        pipeline.add(Map.of(SEARCH_STAGE, buildSearchStage(queryState)));
+        Map<String, Object> searchMeta = new LinkedHashMap<>();
+        for (String scoreField : queryState.searchScoreFields) {
+            searchMeta.put(scoreField, SEARCH_SCORE);
+        }
+        if (!queryState.highlights.isEmpty()) {
+            searchMeta.put(MongoSearchStages.HIGHLIGHTS_FIELD, SEARCH_HIGHLIGHTS);
+        }
+        if (!searchMeta.isEmpty()) {
+            // The score and the highlights are only available as metadata of the $search stage
+            pipeline.add(Map.of(ADD_FIELDS, searchMeta));
+        }
+    }
+
+    /**
+     * Adds the {@code $sort} stage, with the computed fields and null ranks it sorts on defined before it
+     * and removed after it, or the repository's custom sort.
+     */
+    private void appendSort(AnnotationMetadata annotationMetadata, @Nullable SortStages stages, List<Map<String, Object>> pipeline) {
+        if (stages == null) {
             String customSort = annotationMetadata.stringValue(MongoAnnotations.SORT).orElse(null);
             if (customSort != null) {
-                pipeline.add(Map.of("$sort", new RawJsonValue(customSort)));
+                pipeline.add(Map.of("$sort", new MongoPipelineJson.RawJsonValue(customSort)));
             }
+            return;
         }
+        if (!stages.computedFields.isEmpty() && !stages.nullRanksOverComputedFields) {
+            // Nothing ranks a computed field, so one stage can define them all
+            stages.computedFields.putAll(stages.nullRankFields);
+            stages.nullRankFields.clear();
+        }
+        if (!stages.computedFields.isEmpty()) {
+            pipeline.add(Map.of(ADD_FIELDS, stages.computedFields));
+        }
+        if (!stages.nullRankFields.isEmpty()) {
+            // A second stage, as $addFields cannot reference a field defined by the same stage
+            pipeline.add(Map.of(ADD_FIELDS, stages.nullRankFields));
+        }
+        pipeline.add(Map.of("$sort", stages.sortObj));
+        List<String> temporaryFields = new ArrayList<>(stages.computedFields.keySet());
+        temporaryFields.addAll(stages.nullRankFields.keySet());
+        if (!temporaryFields.isEmpty()) {
+            pipeline.add(Map.of("$unset", temporaryFields));
+        }
+    }
+
+    /**
+     * Resolves the orders into the fields and the document of the {@code $sort} stage.
+     *
+     * @return The sort, or {@code null} when the query has no orders
+     */
+    private @Nullable SortStages prepareSort(List<Order> orders, QueryState queryState) {
+        if (orders.isEmpty()) {
+            return null;
+        }
+        SortStages stages = new SortStages();
+        for (Order order : orders) {
+            appendOrder(order, stages, queryState);
+        }
+        return stages;
+    }
+
+    /** Adds one order to the sort: a property, or a computed field, with its null rank when one is asked for. */
+    private void appendOrder(Order order, SortStages stages, QueryState queryState) {
+        Expression<?> orderExpression = order.getExpression();
+        String fieldName;
+        if (orderExpression instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> persistentPropertyPath) {
+            fieldName = asSortFieldName(persistentPropertyPath);
+        } else {
+            // Ordering by a computed expression, which MongoDB can only do against a field
+            fieldName = SORT_EXPRESSION_FIELD_PREFIX + stages.computedFields.size();
+            stages.computedFields.put(fieldName, asAggregationExpression(orderExpression, queryState));
+        }
+        Nulls nullPrecedence = order instanceof DefaultOrder<?> defaultOrder ? defaultOrder.getNullPrecedence() : Nulls.NONE;
+        if (nullPrecedence != Nulls.NONE) {
+            String rankField = NULL_RANK_FIELD_PREFIX + stages.nullRankFields.size();
+            stages.nullRankFields.put(rankField, nullRankExpression(fieldName, nullPrecedence));
+            stages.sortObj.put(rankField, 1);
+            stages.nullRanksOverComputedFields |= stages.computedFields.containsKey(fieldName);
+        }
+        stages.sortObj.put(fieldName, order.isAscending() ? 1 : -1);
+    }
+
+    /** Adds the {@code $project} stage of the projection, or the repository's custom projection. */
+    private static void appendProjection(AnnotationMetadata annotationMetadata, Map<String, Object> projectionObj, List<Map<String, Object>> pipeline) {
         if (!projectionObj.isEmpty()) {
-            pipeline.add(Map.of("$project", projectionObj));
+            pipeline.add(Map.of(PROJECT_STAGE, projectionObj));
         } else {
             String customProjection = annotationMetadata.stringValue(MongoAnnotations.PROJECTION).orElse(null);
             if (customProjection != null) {
-                pipeline.add(Map.of("$project", new RawJsonValue(customProjection)));
+                pipeline.add(Map.of(PROJECT_STAGE, new MongoPipelineJson.RawJsonValue(customProjection)));
             }
         }
+    }
+
+    private static void appendSkipAndLimit(SelectQueryDefinition selectQueryDefinition, List<Map<String, Object>> pipeline) {
         if (selectQueryDefinition.offset() > 0) {
             pipeline.add(Map.of("$skip", selectQueryDefinition.offset()));
         }
         if (selectQueryDefinition.limit() != -1) {
             pipeline.add(Map.of("$limit", selectQueryDefinition.limit()));
         }
+    }
 
-        String q;
+    /** @return The pipeline as JSON, or the bare filter when the pipeline is one {@code $match} stage */
+    private String render(List<Map<String, Object>> pipeline, Map<String, Object> predicateObj) {
         if (pipeline.isEmpty()) {
-            q = "{}";
-        } else if (isMatchOnlyStage(pipeline)) {
-            q = toJsonString(predicateObj);
-        } else {
-            q = toJsonString(pipeline);
+            return "{}";
         }
-        return QueryResult.of(q, queryState.getParameterBindings());
+        if (isMatchOnlyStage(pipeline)) {
+            return MongoPipelineJson.toJsonString(predicateObj);
+        }
+        return MongoPipelineJson.toJsonString(pipeline);
     }
 
     /**
@@ -293,6 +497,17 @@ public final class MongoQueryBuilder implements QueryBuilder {
     }
 
     private Object asAggregationFunction(FunctionExpression<?> functionExpression, QueryState queryState) {
+        if (TextSearchSupport.SCORE_FUNCTION.equals(functionExpression.getName())) {
+            return usesSearchIndex(queryState.getEntity()) ? SEARCH_SCORE : TEXT_SCORE;
+        }
+        if (VectorScoringDialectSupport.SCORE_FUNCTION.equals(functionExpression.getName())) {
+            registerVectorSearch(queryState, functionExpression);
+            return MongoSearchStages.vectorDistance(queryState.getEntity());
+        }
+        if (TextSearchSupport.HYBRID_SCORE_FUNCTION.equals(functionExpression.getName())) {
+            registerHybrid(queryState, functionExpression);
+            return MongoSearchStages.FUSED_SCORE;
+        }
         List<Expression<?>> arguments = functionExpression.getExpressions();
         String name = functionExpression.getName().toUpperCase(Locale.ROOT);
         if (arguments.size() == 2 && ("LEFT".equals(name) || "RIGHT".equals(name))) {
@@ -367,10 +582,10 @@ public final class MongoQueryBuilder implements QueryBuilder {
                 rootPath.add(path);
                 currentEntityPath.add(path);
                 String thisPath = currentEntityPath.toString();
-                if (currentLookup.subLookups.containsKey(thisPath)) {
-                    // TODO: inspect this check. Why do we check 'thisPath' but get 'path'
-                    currentLookup = currentLookup.subLookups.get(path);
-                    Objects.requireNonNull(currentLookup);
+                LookupsStage subLookup = currentLookup.subLookups.get(thisPath);
+                if (subLookup != null) {
+                    // The path from the current entity can span several segments, for example through an embedded property
+                    currentLookup = subLookup;
                     currentEntityPath = new StringJoiner(".");
                     continue;
                 }
@@ -579,9 +794,9 @@ public final class MongoQueryBuilder implements QueryBuilder {
 
         Map<String, Object> match;
         if (matches.size() > 1) {
-            match = Map.of("$match", Map.of("$expr", Map.of("$and", matches)));
+            match = Map.of(MATCH, Map.of(EXPR, Map.of("$and", matches)));
         } else {
-            match = Map.of("$match", Map.of("$expr", matches.iterator().next()));
+            match = Map.of(MATCH, Map.of(EXPR, matches.iterator().next()));
         }
 
         return lookup(from, let, match, pipeline, as);
@@ -609,8 +824,39 @@ public final class MongoQueryBuilder implements QueryBuilder {
         return Map.of("$unwind", unwind);
     }
 
+    /**
+     * Removes the {@code $text} condition from a filter, where the predicate visitor allows it: at the top
+     * level or as one operand of the top-level {@code $and}.
+     *
+     * @param predicateObj The filter
+     * @return The {@code $text} value, or {@code null} when the filter has none
+     */
+    @Nullable
+    private static Object removeTextMatch(Map<String, Object> predicateObj) {
+        Object text = predicateObj.remove(TEXT);
+        if (text != null) {
+            return text;
+        }
+        if (predicateObj.get("$and") instanceof List<?> operands) {
+            for (Object operand : operands) {
+                if (operand instanceof Map<?, ?> map && map.size() == 1 && map.containsKey(TEXT)) {
+                    List<Object> remaining = new ArrayList<>(operands);
+                    remaining.remove(operand);
+                    if (remaining.size() == 1 && remaining.get(0) instanceof Map<?, ?> single) {
+                        predicateObj.remove("$and");
+                        single.forEach((k, v) -> predicateObj.put(k.toString(), v));
+                    } else {
+                        predicateObj.put("$and", remaining);
+                    }
+                    return map.get(TEXT);
+                }
+            }
+        }
+        return null;
+    }
+
     private boolean isMatchOnlyStage(List<Map<String, Object>> pipeline) {
-        return pipeline.size() == 1 && pipeline.iterator().next().containsKey("$match");
+        return pipeline.size() == 1 && pipeline.iterator().next().containsKey(MATCH);
     }
 
     private Map<String, Object> buildWhereClause(Predicate predicate, QueryState queryState) {
@@ -623,21 +869,73 @@ public final class MongoQueryBuilder implements QueryBuilder {
         } else {
             throw new IllegalStateException("Unsupported predicate type: " + predicate.getClass().getName());
         }
+        if (queryState.searchOperator != null || queryState.vectorSearch != null) {
+            MongoSearchStages.pruneEmptyConjunction(query);
+        }
         return query;
     }
 
     private void buildProjection(Selection<?> selection,
+                                 QueryState queryState,
                                  Map<String, Object> groupObj,
                                  Map<String, Object> projectionObj,
-                                 Map<String, Object> countObj) {
+                                 Map<String, Object> countObj,
+                                 Map<String, Object> addFieldsObj) {
         if (selection == null) {
             return;
         }
         if (selection instanceof ISelection<?> selectionVisitable) {
-            selectionVisitable.visitSelection(new MongoSelectionVisitor(projectionObj, groupObj, countObj));
+            selectionVisitable.visitSelection(new MongoSelectionVisitor(queryState, projectionObj, groupObj, countObj, addFieldsObj));
         } else {
             throw new IllegalStateException("Unsupported selection type: " + selection.getClass().getName());
         }
+    }
+
+    /** @return Whether the entity is searched with MongoDB Search rather than {@code $text} */
+    private static boolean usesSearchIndex(PersistentEntity entity) {
+        return entity.getAnnotationMetadata().hasAnnotation(MongoAnnotations.SEARCH_INDEX);
+    }
+
+    /** Records the {@code $vectorSearch} stage of a {@code mn_vector_score} function; it gets its limit when the pipeline is assembled. */
+    private void registerVectorSearch(QueryState queryState, FunctionExpression<?> function) {
+        if (!usesSearchIndex(queryState.getEntity())) {
+            throw new UnsupportedOperationException("Vector search needs a @MongoSearchIndex on the entity; MongoDB $text has no vector search.");
+        }
+        if (queryState.vectorSearch != null) {
+            return;
+        }
+        PersistentPropertyPath propertyPath = requireProperty(function.getExpressions().get(0)).getPropertyPath();
+        Expression<?> vector = function.getExpressions().get(1);
+        if (!(vector instanceof BindingParameter bindingParameter)) {
+            throw new IllegalStateException("The query vector must be a parameter, got: " + vector);
+        }
+        int index = queryState.pushParameter(bindingParameter, newBindingContext(null));
+        Map<String, Object> stage = new LinkedHashMap<>();
+        stage.put("index", searchIndexMember(queryState.getEntity(), "vectorIndex", DEFAULT_VECTOR_INDEX));
+        stage.put("path", getPropertyPersistName(propertyPath));
+        stage.put("queryVector", Map.of(QUERY_PARAMETER_PLACEHOLDER, index));
+        queryState.vectorSearch = stage;
+    }
+
+    /** Records the weights and the window of a {@code mn_hybrid_score} function and the {@code $vectorSearch} stage of its vector score. */
+    private void registerHybrid(QueryState queryState, FunctionExpression<?> function) {
+        List<Expression<?>> arguments = function.getExpressions();
+        if (arguments.size() != 5 || !(arguments.get(1) instanceof FunctionExpression<?> vectorScore)) {
+            throw new IllegalStateException("A hybrid score expects the text score, the vector score, two weights and the candidates");
+        }
+        registerVectorSearch(queryState, vectorScore);
+        if (queryState.hybrid == null) {
+            queryState.hybrid = MongoSearchStages.RankFusion.of(arguments.get(2), arguments.get(3), arguments.get(4));
+        }
+    }
+
+    private Map<String, Object> buildSearchStage(QueryState queryState) {
+        String index = searchIndexMember(queryState.getEntity(), "name", DEFAULT_SEARCH_INDEX);
+        return MongoSearchStages.searchStage(index, Objects.requireNonNull(queryState.searchOperator), queryState.highlights.values());
+    }
+
+    private static String searchIndexMember(PersistentEntity entity, String member, String defaultValue) {
+        return entity.getAnnotationMetadata().stringValue(MongoAnnotations.SEARCH_INDEX, member).filter(v -> !v.isEmpty()).orElse(defaultValue);
     }
 
     @NonNull
@@ -706,9 +1004,10 @@ public final class MongoQueryBuilder implements QueryBuilder {
 
         String predicateQuery;
         if (predicate != null) {
-            predicateQuery = toJsonString(
+            predicateQuery = MongoPipelineJson.toJsonString(
                 buildWhereClause(predicate, queryState)
             );
+            rejectSearchSelection(queryState, "an update");
         } else {
             predicateQuery = "";
         }
@@ -768,7 +1067,7 @@ public final class MongoQueryBuilder implements QueryBuilder {
         if (!muls.isEmpty()) {
             map.put("$mul", muls);
         }
-        String update = toJsonString(map);
+        String update = MongoPipelineJson.toJsonString(map);
 
         return new QueryResult() {
 
@@ -812,9 +1111,10 @@ public final class MongoQueryBuilder implements QueryBuilder {
 
         String predicateQuery = "";
         if (predicate != null) {
-            predicateQuery = toJsonString(
+            predicateQuery = MongoPipelineJson.toJsonString(
                 buildWhereClause(predicate, queryState)
             );
+            rejectSearchSelection(queryState, "a delete");
         }
 
         return QueryResult.of(
@@ -825,86 +1125,29 @@ public final class MongoQueryBuilder implements QueryBuilder {
         );
     }
 
+    /**
+     * The same capabilities the runtime {@code MongoSearchCapabilities} reports. MongoDB {@code $text}
+     * matches whole stemmed words or a phrase over the whole text index, scores without query-time boosts
+     * or a score threshold, returns no highlights and has no vector or hybrid search; it takes a query-time
+     * language. MongoDB Search ({@code $search}), used for an entity with a {@code @MongoSearchIndex},
+     * supports everything but a query-time language, as its analyzer is fixed per index.
+     *
+     * @param entity     The entity
+     * @param capability The capability
+     * @return Whether the search of the entity supports the capability
+     */
+    @Override
+    public boolean supportsSearchCapability(PersistentEntity entity, SearchCapability capability) {
+        if (usesSearchIndex(entity)) {
+            return capability != SearchCapability.LANGUAGE_OVERRIDE;
+        }
+        // the capabilities MongoSearchCapabilities reports for a $text entity
+        return capability == SearchCapability.PHRASE || capability == SearchCapability.LANGUAGE_OVERRIDE;
+    }
+
     @Override
     public String buildLimitAndOffset(long limit, long offset) {
         throw new UnsupportedOperationException();
-    }
-
-    private String toJsonString(Object obj) {
-        StringBuilder sb = new StringBuilder();
-        append(sb, obj);
-        return sb.toString();
-    }
-
-    private void appendMap(StringBuilder sb, Map<String, Object> map) {
-        sb.append("{");
-        for (Iterator<Map.Entry<String, Object>> iterator = map.entrySet().iterator(); iterator.hasNext(); ) {
-            Map.Entry<String, Object> e = iterator.next();
-            String key = e.getKey();
-            Object value = e.getValue();
-            if (!skipValue(value)) {
-                if (shouldEscapeKey(key)) {
-                    sb.append("'").append(key).append("'");
-                } else {
-                    sb.append(key);
-                }
-                sb.append(":");
-                append(sb, value);
-                if (iterator.hasNext()) {
-                    sb.append(",");
-                }
-            }
-        }
-        sb.append("}");
-    }
-
-    private boolean skipValue(Object obj) {
-        if (obj instanceof Map<?, ?> map) {
-            return map.isEmpty();
-        }
-        if (obj instanceof Collection<?> collection) {
-            return collection.isEmpty();
-        }
-        return false;
-    }
-
-    private void appendArray(StringBuilder sb, Collection<?> collection) {
-        sb.append("[");
-        for (Iterator<?> iterator = collection.iterator(); iterator.hasNext(); ) {
-            Object value = iterator.next();
-            append(sb, value);
-            if (iterator.hasNext()) {
-                sb.append(",");
-            }
-        }
-        sb.append("]");
-    }
-
-    private void append(StringBuilder sb, Object obj) {
-        if (obj instanceof Map map) {
-            appendMap(sb, map);
-        } else if (obj instanceof Collection<?> collection) {
-            appendArray(sb, collection);
-        } else if (obj instanceof RawJsonValue rawJsonValue) {
-            sb.append(rawJsonValue.value);
-        } else if (obj == null) {
-            sb.append("null");
-        } else if (obj instanceof Boolean) {
-            sb.append(obj.toString().toLowerCase(Locale.ROOT));
-        } else if (obj instanceof Number) {
-            sb.append(obj);
-        } else {
-            sb.append('\'').append(obj.toString().replace("'", "\\'")).append('\'');
-        }
-    }
-
-    private boolean shouldEscapeKey(String s) {
-        for (char c : s.toCharArray()) {
-            if (!Character.isAlphabetic(c) && !Character.isDigit(c) && c != '$' && c != '_') {
-                return true;
-            }
-        }
-        return false;
     }
 
     private BindingParameter.BindingContext newBindingContext(@Nullable PersistentPropertyPath ref) {
@@ -952,6 +1195,16 @@ public final class MongoQueryBuilder implements QueryBuilder {
     }
 
     /**
+     * The fields a {@code $sort} stage needs defined around it.
+     */
+    private static final class SortStages {
+        private final Map<String, Object> sortObj = new LinkedHashMap<>();
+        private final Map<String, Object> computedFields = new LinkedHashMap<>();
+        private final Map<String, Object> nullRankFields = new LinkedHashMap<>();
+        private boolean nullRanksOverComputedFields;
+    }
+
+    /**
      * The lookups stage data holder.
      */
     private static final class LookupsStage {
@@ -978,6 +1231,23 @@ public final class MongoQueryBuilder implements QueryBuilder {
         private final PersistentEntity entity;
 
         private final LookupsStage rootLookups;
+        // The MongoDB Search operator placeholder of the search predicate, when the entity has a search index
+        @Nullable
+        private Map<String, Object> searchOperator;
+        // The fields the searchScore is added as
+        private final Set<String> searchScoreFields = new LinkedHashSet<>();
+        // The $vectorSearch stage of the vector predicate, without its limit, when the entity has a search index
+        @Nullable
+        private Map<String, Object> vectorSearch;
+        // The fields the vector distance is added as
+        private final Set<String> vectorScoreFields = new LinkedHashSet<>();
+        // The highlighted field paths by the alias of the projected fragment
+        private final Map<String, String> highlights = new LinkedHashMap<>();
+        // The weights and window of a hybrid search fused by $rankFusion, and the fields its score is added as
+        private MongoSearchStages.@Nullable RankFusion hybrid;
+        private final Set<String> hybridScoreFields = new LinkedHashSet<>();
+        /** The {@code $text} conditions of the query, of which MongoDB accepts one. */
+        private int textMatches;
 
         private QueryState(BaseQueryDefinition baseQueryDefinition, boolean allowJoins) {
             this.allowJoins = allowJoins;
@@ -1054,14 +1324,13 @@ public final class MongoQueryBuilder implements QueryBuilder {
     private record RegexPattern(String value) {
     }
 
-    private record RawJsonValue(String value) {
-    }
-
     private class MongoPredicateVisitor implements AdvancedPredicateVisitor<PersistentPropertyPath> {
 
         private final PersistentEntity persistentEntity;
         private final QueryState queryState;
         private Map<String, Object> query;
+        // the number of OR and NOT predicates around the one being visited, where $text is not allowed
+        private int textForbiddenDepth;
 
         public MongoPredicateVisitor(QueryState queryState, Map<String, Object> query) {
             this.queryState = queryState;
@@ -1069,7 +1338,35 @@ public final class MongoQueryBuilder implements QueryBuilder {
             persistentEntity = queryState.getEntity();
         }
 
+        /** Restricts on a search score: the score is added as a field right after the {@code $search} stage, so the {@code $match} can test it. */
+        private boolean appendScoreRestriction(FunctionExpression<?> function, String op, Expression<?> value) {
+            if (TextSearchSupport.SCORE_FUNCTION.equals(function.getName())) {
+                if (!usesSearchIndex(persistentEntity)) {
+                    throw new UnsupportedSearchFeatureException(SearchCapability.MIN_SCORE, "MongoDB $text");
+                }
+                queryState.searchScoreFields.add(TextSearchSupport.SCORE_ALIAS);
+                query.put(TextSearchSupport.SCORE_ALIAS, Map.of(op, scalarValue(value)));
+                return true;
+            }
+            if (VectorScoringDialectSupport.SCORE_FUNCTION.equals(function.getName())) {
+                // The maximum distance restricts the distance added right after the $vectorSearch stage
+                registerVectorSearch(queryState, function);
+                queryState.vectorScoreFields.add(TextSearchSupport.SCORE_ALIAS);
+                query.put(TextSearchSupport.SCORE_ALIAS, Map.of(op, scalarValue(value)));
+                return true;
+            }
+            return false;
+        }
+
         private void appendOperatorExpression(Expression<?> leftExpression, String op, Expression<?> value) {
+            if (leftExpression instanceof FunctionExpression<?> function && appendScoreRestriction(function, op, value)) {
+                return;
+            }
+            if (leftExpression instanceof LiteralExpression<?> leftLiteral && value instanceof LiteralExpression<?> rightLiteral) {
+                // A comparison of two constants, for example the 1 = 2 that an empty disjunction is normalized to
+                query.put(EXPR, Map.of(op, asList(leftLiteral.getValue(), rightLiteral.getValue())));
+                return;
+            }
             if (leftExpression instanceof BinaryExpression<?> binaryExpression) {
                 PersistentPropertyPath propertyPath;
                 Expression<?> otherExpression;
@@ -1083,7 +1380,7 @@ public final class MongoQueryBuilder implements QueryBuilder {
                     throw new IllegalStateException("Unsupported expression type: " + binaryExpression);
                 }
                 if (binaryExpression.getType() == BinaryExpressionType.PROD) {
-                    query.put("$expr", Map.of(
+                    query.put(EXPR, Map.of(
                         op,
                         asList(
                             Map.of("$multiply", List.of(
@@ -1100,7 +1397,7 @@ public final class MongoQueryBuilder implements QueryBuilder {
             if (leftExpression instanceof UnaryExpression<?> unaryExpression) {
                 PersistentPropertyPath propertyPath = CriteriaUtils.requireProperty(unaryExpression.getExpression()).getPropertyPath();
                 if (unaryExpression.getType() == UnaryExpressionType.LENGTH) {
-                    query.put("$expr", Map.of(
+                    query.put(EXPR, Map.of(
                         op,
                         asList(
                             Map.of(STR_LEN_CP, "$" + propertyPath.getPath()),
@@ -1118,7 +1415,7 @@ public final class MongoQueryBuilder implements QueryBuilder {
         private void appendOperatorExpression(String op, Expression<?> value, PersistentPropertyPath propertyPath) {
             if (value instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> persistentPropertyPath) {
                 PersistentPropertyPath p2 = getRequiredProperty(persistentPropertyPath);
-                query.put("$expr", Map.of(
+                query.put(EXPR, Map.of(
                     op,
                     asList(
                         "$" + propertyPath.getPath(), "$" + p2.getPath()
@@ -1183,7 +1480,22 @@ public final class MongoQueryBuilder implements QueryBuilder {
             }
             List<Object> ops = new ArrayList<>(predicates.size());
             query.put("$or", ops);
-            visitDisjunctionPredicate(predicates, ops);
+            textForbiddenDepth++;
+            try {
+                visitDisjunctionPredicate(predicates, ops);
+            } finally {
+                textForbiddenDepth--;
+            }
+        }
+
+        private Object scalarValue(Expression<?> expression) {
+            if (expression instanceof BindingParameter bindingParameter) {
+                return Map.of(QUERY_PARAMETER_PLACEHOLDER, queryState.pushParameter(bindingParameter, newBindingContext(null)));
+            }
+            if (expression instanceof LiteralExpression<?> literalExpression) {
+                return Objects.requireNonNull(literalExpression.getValue(), "A score restriction needs a value");
+            }
+            throw new IllegalStateException("Unsupported expression: " + expression);
         }
 
         private void visitDisjunctionPredicate(Collection<? extends IExpression<Boolean>> predicates, List<Object> ops) {
@@ -1211,7 +1523,12 @@ public final class MongoQueryBuilder implements QueryBuilder {
                 visitInBetween(betweenPredicate.getValue(), betweenPredicate.getFrom(), betweenPredicate.getTo(), true);
                 return;
             }
-            visitPredicate(negate.getNegated());
+            textForbiddenDepth++;
+            try {
+                visitPredicate(negate.getNegated());
+            } finally {
+                textForbiddenDepth--;
+            }
             negate(query);
         }
 
@@ -1470,6 +1787,134 @@ public final class MongoQueryBuilder implements QueryBuilder {
         }
 
         @Override
+        public void visitTextMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode) {
+            visitTextMatch(fields, queryExpression, mode, TextMatchOptions.NONE);
+        }
+
+        @Override
+        public void visitTextMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode, TextMatchOptions options) {
+            if (usesSearchIndex(persistentEntity)) {
+                visitSearchIndexMatch(fields, queryExpression, mode, options);
+                return;
+            }
+            MongoSearchStages.requireTextSupport(persistentEntity, fields.size(), mode, options);
+            if (textForbiddenDepth > 0) {
+                throw new UnsupportedOperationException("MongoDB $text cannot be combined with OR or negated: a full-text search must be a top-level condition, joined to the others with AND");
+            }
+            if (++queryState.textMatches > 1) {
+                // a second $text fails on the server with 'Too many text expressions', and $text cannot scope either to its field
+                throw new UnsupportedOperationException("MongoDB $text supports one search predicate per query: it searches the whole text index of the collection, so search several fields with one predicate");
+            }
+            if (!(queryExpression instanceof BindingParameter bindingParameter)) {
+                throw new IllegalStateException("A full-text search query must be a parameter, got: " + queryExpression);
+            }
+            for (Expression<?> field : fields) {
+                requireIndexedSearchField(field);
+            }
+            String converter = MongoTextSearchConverter.converterFor(mode);
+            BindingParameter converted = context -> TextSearchSupport.withConverter(bindingParameter.bind(context), converter);
+            int index = queryState.pushParameter(converted, newBindingContext(null));
+            Map<String, Object> text = new LinkedHashMap<>();
+            // the $search field of the $text operator, spelt like the aggregation stage
+            text.put(SEARCH_STAGE, Map.of(QUERY_PARAMETER_PLACEHOLDER, index));
+            text.put("$language", options.language() != null ? options.language() : TextSearchSupport.resolveLanguage(persistentEntity));
+            query.put(TEXT, text);
+        }
+
+        /**
+         * Rejects a searched field that is not in the collection's text index: {@code $text} cannot scope a
+         * search, so a property of a joined entity or a property without {@code @SearchField} would otherwise
+         * silently search the indexed fields of the root entity instead.
+         *
+         * @param field The searched field
+         */
+        private void requireIndexedSearchField(Expression<?> field) {
+            PersistentPropertyPath propertyPath = requireProperty(field).getPropertyPath();
+            if (!propertyPath.getAssociations().isEmpty()
+                || !TextSearchSupport.isSearchField(propertyPath.getProperty().getAnnotationMetadata())) {
+                throw new IllegalArgumentException("MongoDB $text can only search the @SearchField properties of "
+                    + persistentEntity.getName() + ", which form its text index, but [" + propertyPath.getPath()
+                    + "] is not one of them");
+            }
+        }
+
+        /** Rejects the options and query shapes a {@code $search} stage cannot hold. */
+        private void checkSearchIndexMatch(TextMatchOptions options) {
+            if (options.fuzziness() > MAX_FUZZINESS) {
+                throw new UnsupportedSearchFeatureException(SearchCapability.FUZZINESS, "MongoDB Search fuzzy matching beyond " + MAX_FUZZINESS + " edits");
+            }
+            if (options.language() != null) {
+                throw new UnsupportedSearchFeatureException(SearchCapability.LANGUAGE_OVERRIDE, "MongoDB Search, whose analyzer is fixed per index");
+            }
+            if (queryState.searchOperator != null) {
+                throw new UnsupportedOperationException("MongoDB $search supports one search predicate per query.");
+            }
+            if (textForbiddenDepth > 0) {
+                // the $search stage runs ahead of the $match, so it can neither be an alternative nor be negated
+                throw new UnsupportedOperationException("MongoDB $search cannot be combined with OR or negated, as the $search stage filters every document before the other conditions.");
+            }
+        }
+
+        /** Rejects a searched path the index does not hold: a non-search field of a static index, or one across a reference. */
+        private void checkSearchPath(PersistentPropertyPath propertyPath, boolean dynamic) {
+            if (!dynamic && (!propertyPath.getAssociations().isEmpty()
+                || !TextSearchSupport.isSearchField(propertyPath.getProperty().getAnnotationMetadata()))) {
+                throw new IllegalArgumentException("MongoDB $search can only search the @SearchField properties of "
+                    + queryState.getEntity().getName() + " when @MongoSearchIndex(dynamic = false), but [" + propertyPath.getPath()
+                    + "] is not one of them");
+            }
+            for (Association association : propertyPath.getAssociations()) {
+                if (!association.isEmbedded()) {
+                    throw new IllegalArgumentException("MongoDB $search cannot search across association path [" + propertyPath.getPath()
+                        + "] on " + queryState.getEntity().getName());
+                }
+            }
+        }
+
+        /** The boost of a searched path: the query's own, else the {@code @SearchField} weight, else 1. */
+        private static Number searchWeight(PersistentPropertyPath propertyPath, TextMatchOptions options) {
+            Double boost = options.boostFor(propertyPath.getPath());
+            if (boost != null) {
+                return boost;
+            }
+            SearchWeight resolvedWeight = TextSearchSupport.searchFieldWeight(propertyPath.getProperty().getAnnotationMetadata());
+            return resolvedWeight == null ? 1 : resolvedWeight.numericWeight();
+        }
+
+        /** Records the {@code $search} stage of a {@code @MongoSearchIndex} entity; the operator is rendered at runtime, see {@link #SEARCH_OPERATOR_PLACEHOLDER}. */
+        private void visitSearchIndexMatch(List<Expression<?>> fields, Expression<String> queryExpression, MatchMode mode, TextMatchOptions options) {
+            if (!(queryExpression instanceof BindingParameter bindingParameter)) {
+                throw new IllegalStateException("A full-text search query must be a parameter, got: " + queryExpression);
+            }
+            checkSearchIndexMatch(options);
+            boolean dynamic = queryState.getEntity().getAnnotationMetadata().booleanValue(MongoAnnotations.SEARCH_INDEX, "dynamic").orElse(false);
+            List<String> paths = new ArrayList<>(fields.size());
+            Map<String, Object> boosts = new LinkedHashMap<>();
+            for (Expression<?> field : fields) {
+                PersistentPropertyPath propertyPath = requireProperty(field).getPropertyPath();
+                checkSearchPath(propertyPath, dynamic);
+                String path = getPropertyPersistName(propertyPath);
+                paths.add(path);
+                Number weight = searchWeight(propertyPath, options);
+                if (weight.doubleValue() != 1d) {
+                    boosts.put(path, weight);
+                }
+            }
+            int index = queryState.pushParameter(bindingParameter, newBindingContext(null));
+            Map<String, Object> operator = new LinkedHashMap<>();
+            operator.put(QUERY_PARAMETER_PLACEHOLDER, index);
+            operator.put(SEARCH_OPERATOR_PLACEHOLDER, mode.name());
+            operator.put(SEARCH_PATHS, paths);
+            if (!boosts.isEmpty()) {
+                operator.put(SEARCH_BOOSTS, boosts);
+            }
+            if (options.fuzziness() > 0) {
+                operator.put(SEARCH_FUZZINESS, options.fuzziness());
+            }
+            queryState.searchOperator = operator;
+        }
+
+        @Override
         public void visitNear(Expression<?> leftExpression, Expression<?> geometryExpression, Expression<? extends Number> distanceExpression) {
             PersistentPropertyPath propertyPath = requireProperty(leftExpression).getPropertyPath();
             query.put(getPropertyPersistName(propertyPath), Map.of(
@@ -1593,16 +2038,24 @@ public final class MongoQueryBuilder implements QueryBuilder {
 
     private final class MongoSelectionVisitor implements SelectionVisitor {
 
+        private final QueryState queryState;
         private final Map<String, Object> projectionObj;
         private final Map<String, Object> groupObj;
         private final Map<String, Object> countObj;
+        private final Map<String, Object> addFieldsObj;
         @Nullable
         private String alias;
 
-        public MongoSelectionVisitor(Map<String, Object> projectionObj, Map<String, Object> groupObj, Map<String, Object> countObj) {
+        public MongoSelectionVisitor(QueryState queryState,
+                                     Map<String, Object> projectionObj,
+                                     Map<String, Object> groupObj,
+                                     Map<String, Object> countObj,
+                                     Map<String, Object> addFieldsObj) {
+            this.queryState = queryState;
             this.projectionObj = projectionObj;
             this.groupObj = groupObj;
             this.countObj = countObj;
+            this.addFieldsObj = addFieldsObj;
         }
 
         @Override
@@ -1663,13 +2116,13 @@ public final class MongoQueryBuilder implements QueryBuilder {
                 case COUNT -> {
                     // before adding support for count distinct in https://github.com/micronaut-projects/micronaut-data/issues/2695
                     // it was producing the same query as this, same as count basically
-                    countObj.put("$count", "result");
+                    countObj.put(COUNT_STAGE, "result");
                 }
                 case COUNT_DISTINCT -> {
                     if (expression instanceof PersistentEntityRoot) {
                         // before adding support for count distinct in https://github.com/micronaut-projects/micronaut-data/issues/2695
                         // it was producing the same query as this, same as count basically
-                        countObj.put("$count", "result");
+                        countObj.put(COUNT_STAGE, "result");
                     } else if (expression instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?>) {
                         throw new UnsupportedOperationException("Count distinct against property is not supported by Micronaut Data MongoDB.");
                     } else {
@@ -1692,7 +2145,39 @@ public final class MongoQueryBuilder implements QueryBuilder {
 
         @Override
         public void visit(FunctionExpression<?> functionExpression) {
-            throw new UnsupportedOperationException("Function expression is not supported by Micronaut Data MongoDB.");
+            String name = functionExpression.getName();
+            String scoreField = alias == null ? TextSearchSupport.SCORE_ALIAS : alias;
+            if (TextSearchSupport.SCORE_FUNCTION.equals(name)) {
+                selectSearchScore(scoreField);
+            } else if (TextSearchSupport.HIGHLIGHT_FUNCTION.equals(name)) {
+                selectHighlight(functionExpression);
+            } else if (VectorScoringDialectSupport.SCORE_FUNCTION.equals(name)) {
+                registerVectorSearch(queryState, functionExpression);
+                queryState.vectorScoreFields.add(scoreField);
+            } else if (TextSearchSupport.HYBRID_SCORE_FUNCTION.equals(name)) {
+                registerHybrid(queryState, functionExpression);
+                queryState.hybridScoreFields.add(scoreField);
+            } else {
+                throw new UnsupportedOperationException("Function expression is not supported by Micronaut Data MongoDB.");
+            }
+        }
+
+        private void selectSearchScore(String scoreField) {
+            if (usesSearchIndex(queryState.getEntity())) {
+                queryState.searchScoreFields.add(scoreField);
+            } else {
+                // The relevance score rides along the entity as an added field
+                addFieldsObj.put(scoreField, TEXT_SCORE);
+            }
+        }
+
+        private void selectHighlight(FunctionExpression<?> functionExpression) {
+            if (!usesSearchIndex(queryState.getEntity())) {
+                throw new UnsupportedSearchFeatureException(SearchCapability.HIGHLIGHT, "MongoDB $text");
+            }
+            PersistentPropertyPath propertyPath = requireProperty(functionExpression.getExpressions().get(0)).getPropertyPath();
+            String highlightAlias = alias == null ? TextSearchSupport.highlightAlias(propertyPath.getProperty().getName()) : alias;
+            queryState.highlights.put(highlightAlias, getPropertyPersistName(propertyPath));
         }
 
         @Override

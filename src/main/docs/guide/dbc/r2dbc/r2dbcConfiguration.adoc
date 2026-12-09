@@ -64,6 +64,8 @@ The `schema-generate` option is currently only recommended for simple applicatio
 
 Set `schema-generate-unique-constraints=true` to generate the JPA unique constraints, see the JDBC configuration for details.
 
+To add views, domains or other database objects to the generated schema, register an api:data.r2dbc.config.R2dbcSchemaContributor[] bean, as described for JDBC under <<schemaContributors, Schema Contributors>>.
+
 Please note that currently schema validation is not supported for Micronaut Data R2DBC.
 
 === Setting the Dialect
@@ -89,7 +91,7 @@ As seen in the configuration above you should also configure the dialect. Althou
 |SQL Server 2012 or above
 
 |api:data.model.query.builder.sql.Dialect#ORACLE[]
-|Oracle 12c or above
+|Oracle 19c or above. Generated SQL targets 19c by default; to use 23ai and later features such as the native `BOOLEAN` type, set the dialect version as described in <<sqlOracleBoolean, Oracle BOOLEAN>>
 
 |===
 

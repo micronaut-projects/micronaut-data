@@ -22,6 +22,7 @@ import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.connection.ConnectionStatus;
 import io.micronaut.data.connection.SynchronousConnectionManager;
+import io.micronaut.data.connection.support.DefaultConnectionStatus;
 import io.micronaut.transaction.SynchronousTransactionManager;
 import io.micronaut.transaction.TransactionCallback;
 import io.micronaut.transaction.TransactionDefinition;
@@ -114,6 +115,60 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
     protected abstract T createExistingTransactionStatus(@NonNull TransactionDefinition definition,
                                                          @NonNull T existingTransaction);
 
+    /**
+     * Creates the status of work joined to the transaction that the owner of a supplied connection controls.
+     * Called for connections supplied with {@code ownerControlsTransaction} set, see
+     * {@link ConnectionOperations#executeWithConnection(Object, ConnectionDefinition, boolean, java.util.function.Function)}.
+     *
+     * @param connectionStatus   The status of the supplied connection
+     * @param definition         The transaction definition
+     * @param suppliedConnection The state of the supplied connection, which receives the rollback
+     * @return The status
+     * @since 5.3.0
+     */
+    protected T createOwnerTransactionStatus(@NonNull ConnectionStatus<C> connectionStatus,
+                                             @NonNull TransactionDefinition definition,
+                                             DefaultConnectionStatus.SuppliedConnection suppliedConnection) {
+        throw new UnsupportedOperationException(getClass().getName() + " cannot join the transaction of a supplied connection");
+    }
+
+    private DefaultConnectionStatus.@Nullable SuppliedConnection ownerControlledConnection(@Nullable ConnectionStatus<C> connectionStatus) {
+        if (connectionStatus instanceof DefaultConnectionStatus<C> defaultStatus
+            && defaultStatus.getSuppliedConnection() != null
+            && defaultStatus.getSuppliedConnection().isOwnerControlsTransaction()) {
+            return defaultStatus.getSuppliedConnection();
+        }
+        return null;
+    }
+
+    private T joinOwnerTransaction(@NonNull TransactionDefinition definition,
+                                   @NonNull ConnectionStatus<C> connectionStatus,
+                                   DefaultConnectionStatus.SuppliedConnection suppliedConnection) {
+        validateExistingTransaction(definition);
+        if (suppliedConnection.isRollbackOnly()) {
+            // Work joined earlier rolled back and its exception was handled: the owner's transaction is doomed
+            throw new UnexpectedRollbackException("Transaction rolled back because the owner's transaction of the supplied connection has been marked as rollback-only");
+        }
+        T transaction = switch (definition.getPropagationBehavior()) {
+            case SUPPORTS, NOT_SUPPORTED -> createNoTxTransactionStatus(connectionStatus, definition);
+            default -> createOwnerTransactionStatus(connectionStatus, definition, suppliedConnection);
+        };
+        transaction.bindConnectionSynchronizationsToTransaction();
+        // Only a nested transaction begins: a savepoint in the owner's transaction
+        beginOrCleanup(transaction);
+        return transaction;
+    }
+
+    @Override
+    protected boolean appliesToCurrentConnection(T transactionStatus) {
+        // Work on a connection the caller supplied runs apart from the transactions around it: a transaction
+        // started there begins on the supplied connection instead of joining one on another connection
+        return connectionOperations.findConnectionStatus()
+            .filter(status -> status instanceof DefaultConnectionStatus<?> defaultStatus && defaultStatus.isSupplied())
+            .map(status -> status.getConnection() == transactionStatus.getConnection())
+            .orElse(true);
+    }
+
     @Override
     public boolean hasConnection() {
         return connectionOperations.findConnectionStatus().isPresent();
@@ -130,6 +185,17 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
     private <R extends @Nullable Object> R doExecuteWithoutSynchronousConnectionManager(TransactionDefinition definition, TransactionCallback<C, R> callback) {
         Optional<T> existingTransactionOptional = findTransactionStatusInternal();
         if (existingTransactionOptional.isEmpty()) {
+            ConnectionStatus<C> currentConnection = connectionOperations.findConnectionStatus().orElse(null);
+            DefaultConnectionStatus.SuppliedConnection ownerControlled = ownerControlledConnection(currentConnection);
+            if (currentConnection != null && ownerControlled != null) {
+                if (definition.getPropagationBehavior() == TransactionDefinition.Propagation.REQUIRES_NEW) {
+                    return connectionOperations.execute(
+                        ConnectionDefinition.REQUIRES_NEW,
+                        newConnectionStatus -> executeTransactional(createAndBeginTransaction(definition, newConnectionStatus), callback, definition)
+                    );
+                }
+                return executeTransactional(joinOwnerTransaction(definition, currentConnection, ownerControlled), callback, definition);
+            }
             return connectionOperations.execute(
                 txConnectionDefinition(definition),
                 connectionStatus -> executeTransactional(createAndBeginTransaction(definition, connectionStatus), callback, definition)
@@ -174,19 +240,7 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
             if (debugEnabled) {
                 logger.debug("Creating a new transaction with definition [{}]", definition);
             }
-            ConnectionStatus<C> connectionStatus = connectionOperations.findConnectionStatus().orElse(null);
-            if (connectionStatus == null) {
-                ConnectionStatus<C> newConnectionStatus = synchronousConnectionManager.getConnection(txConnectionDefinition(definition));
-                T transactionStatus = createAndBeginTransaction(definition, newConnectionStatus);
-                transactionStatus.registerInvocationSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCompletion(Status status) {
-                        synchronousConnectionManager.complete(newConnectionStatus);
-                    }
-                });
-                return transactionStatus;
-            }
-            return createAndBeginTransaction(definition, connectionStatus);
+            return getTransactionWithoutExistingTransaction(definition, synchronousConnectionManager);
         }
         if (debugEnabled) {
             logger.debug("Found existing transaction [{}]", existingTransaction);
@@ -195,19 +249,34 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
         if (definition.getPropagationBehavior() == TransactionDefinition.Propagation.REQUIRES_NEW || definition.getPropagationBehavior() == TransactionDefinition.Propagation.NOT_SUPPORTED) {
             doSuspend(existingTransaction);
             ConnectionStatus<C> newConnection = synchronousConnectionManager.getConnection(ConnectionDefinition.REQUIRES_NEW);
-            T newTransaction = createAndBeginTransaction(definition, newConnection);
-            newTransaction.registerInvocationSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCompletion(Status status) {
+            return createAndBeginTransaction(definition, newConnection, () -> {
+                try {
                     doResume(existingTransaction);
+                } finally {
                     synchronousConnectionManager.complete(newConnection);
                 }
             });
-            return newTransaction;
         }
         T existingTransactionStatus = createExistingTransactionStatus(definition, existingTransaction);
         begin(existingTransactionStatus);
         return existingTransactionStatus;
+    }
+
+    private T getTransactionWithoutExistingTransaction(TransactionDefinition definition,
+                                                       SynchronousConnectionManager<C> connectionManager) {
+        ConnectionStatus<C> connectionStatus = connectionOperations.findConnectionStatus().orElse(null);
+        DefaultConnectionStatus.SuppliedConnection ownerControlled = ownerControlledConnection(connectionStatus);
+        if (connectionStatus == null
+            || ownerControlled != null && definition.getPropagationBehavior() == TransactionDefinition.Propagation.REQUIRES_NEW) {
+            ConnectionStatus<C> newConnectionStatus = connectionManager.getConnection(
+                connectionStatus == null ? txConnectionDefinition(definition) : ConnectionDefinition.REQUIRES_NEW);
+            return createAndBeginTransaction(definition, newConnectionStatus,
+                () -> connectionManager.complete(newConnectionStatus));
+        }
+        if (ownerControlled != null) {
+            return joinOwnerTransaction(definition, connectionStatus, ownerControlled);
+        }
+        return createAndBeginTransactionOnExistingConnection(definition, connectionStatus);
     }
 
     /**
@@ -327,7 +396,7 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
                 throw priorityException;
             }
             if (definition.rollbackOn(e)) {
-                rollbackInternal(transaction);
+                rollbackInternal(transaction, e);
             } else {
                 commitInternal(transaction);
             }
@@ -385,6 +454,18 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
         return false;
     }
 
+    /**
+     * Rollback a transaction whose {@link #doBegin(InternalTransaction)} failed after it was partially started,
+     * before the connection state is restored. Implementations need to check whether the transaction was started.
+     * The default implementation does nothing.
+     *
+     * @param tx The transaction
+     * @since 5.3.0
+     */
+    protected void doRollbackAfterBeginFailure(T tx) {
+        // The default begin is not partially started
+    }
+
     private void begin(T transaction) {
         if (transaction.isNewTransaction()) {
             doBegin(transaction);
@@ -396,7 +477,9 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
     // Sonar java:S3776 -- the branching mirrors the commit state machine (rollback-only checks,
     // synchronization ordering, and the distinct recovery paths per exception type); the sequence
     // is only correct read as a whole.
-    @SuppressWarnings("java:S3776")
+    // Sonar java:S1181, java:S1141 -- errors must also trigger the final cleanup that restores the
+    // connection state, and the cleanup wraps the existing nested commit/rollback handling.
+    @SuppressWarnings({"java:S3776", "java:S1181", "java:S1141"})
     private void commitInternal(T tx) {
         if (tx.isCompleted()) {
             throw new IllegalTransactionStateException("Transaction is already completed - do not call commit or rollback more than once per transaction");
@@ -457,12 +540,21 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
                 tx.triggerAfterCompletion(TransactionSynchronization.Status.COMMITTED);
             }
 
-        } finally {
-            tx.cleanupAfterCompletion();
+        } catch (RuntimeException | Error e) {
+            cleanupAfterCompletion(tx, e);
+            throw e;
         }
+        cleanupAfterCompletion(tx, null);
     }
 
     private void rollbackInternal(T tx) {
+        rollbackInternal(tx, null);
+    }
+
+    // Sonar java:S1181, java:S1141 -- errors must also trigger the final cleanup that restores the
+    // connection state, and the cleanup wraps the existing nested rollback handling.
+    @SuppressWarnings({"java:S1181", "java:S1141"})
+    private void rollbackInternal(T tx, @Nullable Throwable cause) {
         try {
             try {
                 tx.triggerBeforeCompletion();
@@ -479,8 +571,31 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
             }
 
             tx.triggerAfterCompletion(TransactionSynchronization.Status.ROLLED_BACK);
-        } finally {
+        } catch (RuntimeException | Error e) {
+            cleanupAfterCompletion(tx, e);
+            throw e;
+        }
+        cleanupAfterCompletion(tx, cause);
+    }
+
+    /**
+     * Executes the final cleanup. A cleanup failure never replaces the outcome of the transaction:
+     * it's added as suppressed to the failure, or logged if the transaction completed.
+     *
+     * @param tx      The transaction
+     * @param failure The primary failure
+     */
+    // Sonar java:S1181 -- a cleanup error must not hide or change the transaction outcome
+    @SuppressWarnings("java:S1181")
+    private void cleanupAfterCompletion(T tx, @Nullable Throwable failure) {
+        try {
             tx.cleanupAfterCompletion();
+        } catch (RuntimeException | Error e) {
+            if (failure == null) {
+                logger.warn("Failed to restore the connection state after the transaction completed", e);
+            } else if (!failure.equals(e)) {
+                failure.addSuppressed(e);
+            }
         }
     }
 
@@ -530,6 +645,91 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
         T transaction = createTransaction(definition, connectionStatus);
         begin(transaction);
         return transaction;
+    }
+
+    /**
+     * Creates and begins a transaction owning a new connection. The connection state is restored
+     * and the connection released when the transaction completes, or when the begin fails.
+     *
+     * @param definition       The transaction definition
+     * @param connectionStatus The new connection status
+     * @param release          The release of the connection
+     * @return The transaction
+     */
+    // Sonar java:S1181 -- the connection needs to be released after any begin failure, errors included
+    @SuppressWarnings("java:S1181")
+    private T createAndBeginTransaction(@NonNull TransactionDefinition definition,
+                                        @NonNull ConnectionStatus<C> connectionStatus,
+                                        @NonNull Runnable release) {
+        T transaction;
+        try {
+            transaction = createTransaction(definition, connectionStatus);
+        } catch (RuntimeException | Error e) {
+            runAfterBeginFailure(release, e);
+            throw e;
+        }
+        transaction.bindConnectionSynchronizationsToTransaction(release);
+        beginOrCleanup(transaction);
+        return transaction;
+    }
+
+    private T createAndBeginTransactionOnExistingConnection(@NonNull TransactionDefinition definition,
+                                                           @NonNull ConnectionStatus<C> connectionStatus) {
+        T transaction = createTransaction(definition, connectionStatus);
+        // The connection is owned by an outer scope: the connection state changed by the transaction
+        // needs to be restored when the transaction completes, not when the outer scope completes
+        transaction.bindConnectionSynchronizationsToTransaction();
+        beginOrCleanup(transaction);
+        return transaction;
+    }
+
+    // Sonar java:S1181 -- the connection state must be restored after any begin failure, errors included
+    @SuppressWarnings("java:S1181")
+    private void beginOrCleanup(T transaction) {
+        try {
+            begin(transaction);
+        } catch (RuntimeException | Error e) {
+            if (!rollbackAfterBeginFailure(transaction, e)) {
+                // Restoring the auto-commit would commit the partially started transaction
+                logger.warn("Not restoring the connection state of a transaction that failed to begin and to roll back");
+                transaction.discardConnectionSynchronizations();
+            }
+            // Restores the connection state and releases a connection owned by the transaction
+            cleanupAfterCompletion(transaction, e);
+            throw e;
+        }
+    }
+
+    /**
+     * Rollback a partially started transaction after a begin failure.
+     *
+     * @param transaction The transaction
+     * @param failure     The begin failure
+     * @return true if the connection state can be restored
+     */
+    // Sonar java:S1181 -- the begin failure is the primary failure
+    @SuppressWarnings("java:S1181")
+    private boolean rollbackAfterBeginFailure(T transaction, Throwable failure) {
+        if (!transaction.isNewTransaction()) {
+            return true;
+        }
+        try {
+            doRollbackAfterBeginFailure(transaction);
+            return true;
+        } catch (RuntimeException | Error rollbackException) {
+            failure.addSuppressed(rollbackException);
+            return false;
+        }
+    }
+
+    // Sonar java:S1181 -- the begin failure is the primary failure
+    @SuppressWarnings("java:S1181")
+    private static void runAfterBeginFailure(Runnable runnable, Throwable failure) {
+        try {
+            runnable.run();
+        } catch (RuntimeException | Error e) {
+            failure.addSuppressed(e);
+        }
     }
 
     private T createTransaction(@NonNull TransactionDefinition definition, @NonNull ConnectionStatus<C> connectionStatus) {

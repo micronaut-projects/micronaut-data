@@ -30,6 +30,8 @@ import io.micronaut.core.type.Argument;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.data.annotation.Query;
 import io.micronaut.data.document.model.query.builder.MongoQueryBuilder;
+import io.micronaut.data.model.search.MatchMode;
+import io.micronaut.data.model.vector.Vector;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.intercept.annotation.DataMethod;
 import io.micronaut.data.model.PersistentPropertyPath;
@@ -68,6 +70,7 @@ import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
@@ -156,7 +159,7 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
                 findData = null;
             } else if (StringUtils.isEmpty(query)) {
                 aggregateData = null;
-                findData = new FindData(BsonDocument.parse(query));
+                findData = new FindData(EMPTY);
             } else if (query.startsWith("[")) {
                 aggregateData = new AggregateData(parseAggregation(query, storedQuery.isCount()));
                 findData = null;
@@ -164,7 +167,7 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
                 aggregateData = null;
                 findData = new FindData(BsonDocument.parse(query));
             }
-            isCount = operationType == OperationType.COUNT || storedQuery.isCount() || query.contains("$count");
+            isCount = operationType == OperationType.COUNT || storedQuery.isCount() || (query != null && query.contains("$count"));
         } else {
             aggregateData = null;
             findData = null;
@@ -215,7 +218,8 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
 
     private List<Bson> parseAggregation(String query, boolean isCount) {
         List<Bson> pipeline = BsonArray.parse(query).stream().<Bson>map(BsonValue::asDocument).toList();
-        if (isCount && pipeline.stream().noneMatch(p -> p.toBsonDocument().containsKey("$count"))) {
+        // a $searchMeta stage counts the hits of a search itself
+        if (isCount && pipeline.stream().noneMatch(p -> p.toBsonDocument().containsKey("$count") || p.toBsonDocument().containsKey("$searchMeta"))) {
             // We can probably remove sorting projection etc. or allow a user to specify a custom count pipeline
             List<Bson> countPipeline = new ArrayList<>(pipeline);
             countPipeline.add(BsonDocument.parse("{ $count: \"totalCount\" }"));
@@ -390,6 +394,30 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
         throw new IllegalStateException("Unrecognized value: " + value);
     }
 
+    /**
+     * Renders the MongoDB Search operator of a search predicate from the bound search string.
+     *
+     * @param placeholder The placeholder document carrying the mode, the paths and the boosts
+     * @param value The bound search string
+     * @return The operator
+     */
+    private static BsonDocument searchOperator(BsonDocument placeholder, @Nullable Object value) {
+        MatchMode mode = MatchMode.valueOf(placeholder.getString(MongoQueryBuilder.SEARCH_OPERATOR_PLACEHOLDER).getValue());
+        List<String> paths = placeholder.getArray(MongoQueryBuilder.SEARCH_PATHS).stream()
+            .map(path -> path.asString().getValue())
+            .toList();
+        Map<String, Number> boosts = new LinkedHashMap<>();
+        BsonDocument boostsDocument = placeholder.getDocument(MongoQueryBuilder.SEARCH_BOOSTS, null);
+        if (boostsDocument != null) {
+            for (Map.Entry<String, BsonValue> boost : boostsDocument.entrySet()) {
+                BsonValue number = boost.getValue();
+                boosts.put(boost.getKey(), number.isInt32() ? number.asInt32().getValue() : number.asNumber().doubleValue());
+            }
+        }
+        BsonValue fuzziness = placeholder.get(MongoQueryBuilder.SEARCH_FUZZINESS);
+        return MongoSearchOperators.render(value == null ? null : value.toString(), mode, paths, boosts, fuzziness == null ? 0 : fuzziness.asNumber().intValue());
+    }
+
     private List<Bson> replaceQueryParametersInList(List<Bson> values, @Nullable InvocationContext<?, ?> invocationContext, @Nullable E entity) {
         values = new ArrayList<>(values);
         for (int i = 0; i < values.size(); i++) {
@@ -467,6 +495,9 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
                 Map.Entry<QueryParameterBinding, Object> e = bind(queryParameterBinding, invocationContext, entity);
                 if (e == null) {
                     throw new DataAccessException("Cannot bind a value at index: " + index);
+                }
+                if (bsonDocument.containsKey(MongoQueryBuilder.SEARCH_OPERATOR_PLACEHOLDER)) {
+                    return searchOperator(bsonDocument, e.getValue());
                 }
                 BsonValue bsonValue = getValue(e.getKey(), e.getValue());
                 if (bsonDocument.containsKey(MongoQueryBuilder.NEGATE)) {
@@ -628,6 +659,24 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
         if (isIdentity && value instanceof String string) {
             return MongoUtils.generatedStringIdValue(string);
         }
+        if (value instanceof Vector vector) {
+            // the query vector of a $vectorSearch stage
+            value = vector.toDoubleArray();
+        }
+        if (value instanceof double[] doubles) {
+            BsonArray array = new BsonArray(doubles.length);
+            for (double d : doubles) {
+                array.add(new BsonDouble(d));
+            }
+            return array;
+        }
+        if (value instanceof float[] floats) {
+            BsonArray array = new BsonArray(floats.length);
+            for (float f : floats) {
+                array.add(new BsonDouble(f));
+            }
+            return array;
+        }
         if (value instanceof Object[] objects) {
             List<Object> valueList = Arrays.asList(objects);
             if (isIdentity) {
@@ -688,9 +737,8 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
             MongoAggregationOptions options = getOptions(invocationContext);
             Collation collation = getCollation(invocationContext, null);
             if (collation != null) {
-                if (options == null) {
-                    options = new MongoAggregationOptions();
-                }
+                // The options can be the cached ones or the caller's, so set the collation on a copy
+                options = options == null ? new MongoAggregationOptions() : new MongoAggregationOptions(options);
                 options.collation(collation);
             }
             return new MongoAggregation(Objects.requireNonNull(pipeline), options);
@@ -756,6 +804,9 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
             newOptions.hint(options.getHint());
             newOptions.hintString(options.getHintString());
             newOptions.arrayFilters(options.getArrayFilters());
+            newOptions.comment(options.getComment());
+            newOptions.let(options.getLet());
+            newOptions.sort(options.getSort());
             return newOptions;
         }
 
@@ -777,6 +828,15 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
             }
             if (from.getArrayFilters() != null) {
                 to.arrayFilters(from.getArrayFilters());
+            }
+            if (from.getComment() != null) {
+                to.comment(from.getComment());
+            }
+            if (from.getLet() != null) {
+                to.let(from.getLet());
+            }
+            if (from.getSort() != null) {
+                to.sort(from.getSort());
             }
         }
 
@@ -811,6 +871,8 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
         @NonNull
         private UpdateOptions getOptions(@Nullable InvocationContext<?, ?> invocationContext) {
             UpdateOptions options = this.options;
+            // The cached options and the caller's options must not be modified
+            boolean shared = true;
             if (optionsParameterIndex != -1) {
                 UpdateOptions paramOptions = getParameterAtIndex(invocationContext, optionsParameterIndex);
                 if (paramOptions != null) {
@@ -819,15 +881,17 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
                     } else {
                         options = copy(options);
                         copyNonNullFrom(options, paramOptions);
+                        shared = false;
                     }
                 }
             }
             if (options == null) {
                 options = new UpdateOptions();
+                shared = false;
             }
             Collation collation = getCollation(invocationContext, null);
             if (collation != null) {
-                if (options == this.options) {
+                if (shared) {
                     options = copy(options);
                 }
                 options.collation(collation);
@@ -1107,7 +1171,8 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
                 MongoFindOptions paramOptions = getParameterAtIndex(invocationContext, optionsParameterIndex);
                 if (paramOptions != null) {
                     if (options == null) {
-                        return paramOptions;
+                        // A copy, because the filter, collation, sort and projection are set on the result
+                        return new MongoFindOptions(paramOptions);
                     }
                     MongoFindOptions options = new MongoFindOptions(this.options);
                     options.copyNotNullFrom(paramOptions);
@@ -1178,6 +1243,8 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
         @NonNull
         private DeleteOptions getOptions(@Nullable InvocationContext<?, ?> invocationContext) {
             DeleteOptions options = this.options;
+            // The cached options and the caller's options must not be modified
+            boolean shared = true;
             if (optionsParameterIndex != -1) {
                 DeleteOptions paramOptions = getParameterAtIndex(invocationContext, optionsParameterIndex);
                 if (paramOptions != null) {
@@ -1186,15 +1253,17 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
                     } else {
                         options = copy(options);
                         copyNonNullFrom(options, paramOptions);
+                        shared = false;
                     }
                 }
             }
             if (options == null) {
                 options = new DeleteOptions();
+                shared = false;
             }
             Collation collation = getCollation(invocationContext, null);
             if (collation != null) {
-                if (this.options == options) {
+                if (shared) {
                     options = copy(options);
                 }
                 options.collation(collation);
@@ -1207,6 +1276,8 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
             newOptions.collation(options.getCollation());
             newOptions.hint(options.getHint());
             newOptions.hintString(options.getHintString());
+            newOptions.comment(options.getComment());
+            newOptions.let(options.getLet());
             return newOptions;
         }
 
@@ -1219,6 +1290,12 @@ final class DefaultMongoStoredQuery<E, R> extends DefaultBindableParametersStore
             }
             if (from.getHintString() != null) {
                 to.hintString(from.getHintString());
+            }
+            if (from.getComment() != null) {
+                to.comment(from.getComment());
+            }
+            if (from.getLet() != null) {
+                to.let(from.getLet());
             }
         }
 
