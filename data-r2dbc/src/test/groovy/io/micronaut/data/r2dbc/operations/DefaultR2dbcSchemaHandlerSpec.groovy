@@ -183,6 +183,50 @@ class DefaultR2dbcSchemaHandlerSpec extends Specification {
         e.message.contains('Invalid schema name')
     }
 
+    void "reads the schema setting with the query of each R2DBC dialect"() {
+        given:
+        Connection connection = Mock()
+        Statement statement = Mock()
+        Result result = Mock()
+
+        when:
+        String setting = Mono.from(handler.readSchemaSetting(connection, dialect)).block()
+
+        then:
+        1 * connection.createStatement(expectedSql) >> statement
+        1 * statement.execute() >> Flux.just(result)
+        1 * result.map(_ as BiFunction) >> Flux.just(Optional.of('saved'))
+        setting == 'saved'
+
+        where:
+        dialect            | expectedSql
+        Dialect.H2         | 'SELECT SCHEMA()'
+        Dialect.POSTGRES   | "SELECT current_setting('search_path')"
+        Dialect.MYSQL      | 'SELECT DATABASE()'
+        Dialect.SQL_SERVER | 'SELECT DB_NAME()'
+        Dialect.ORACLE     | "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL"
+    }
+
+    void "a schema setting that is absent fails the read, so that the connection isn't switched"() {
+        given: "for example no database selected on MySQL"
+        Connection connection = Mock()
+        Statement statement = Mock()
+        Result result = Mock()
+        connection.createStatement(_) >> statement
+        statement.execute() >> Flux.just(result)
+        result.map(_ as BiFunction) >> Flux.fromIterable(rows)
+
+        when:
+        Mono.from(handler.readSchemaSetting(connection, Dialect.MYSQL)).block()
+
+        then:
+        io.micronaut.data.exceptions.DataAccessException e = thrown()
+        e.message.contains('no current schema or database to switch back to')
+
+        where:
+        rows << [[Optional.empty()], []]
+    }
+
     void "a dialect without a schema setting query reads nothing"() {
         expect:
         Mono.from(handler.readSchemaSetting(Mock(Connection), Dialect.ANSI)).block() == null

@@ -159,18 +159,53 @@ class DefaultJdbcSchemaHandlerSpec extends Specification {
         Dialect.ORACLE     | "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL"
     }
 
-    void "reads no schema setting when the query returns no row or the dialect has none"() {
+    void "reads no schema setting when the dialect has none"() {
+        given:
+        Connection connection = Mock()
+
+        expect:
+        handler.readSchemaSetting(connection, Dialect.ANSI) == null
+    }
+
+    void "a schema setting that is absent fails the read, so that the connection isn't switched"() {
+        given: "for example no database selected on MySQL"
+        Connection connection = Mock()
+        Statement statement = Mock()
+        java.sql.ResultSet resultSet = Mock()
+        connection.createStatement() >> statement
+        statement.executeQuery(_) >> resultSet
+        resultSet.next() >> hasRow
+        resultSet.getString(1) >> null
+
+        when:
+        handler.readSchemaSetting(connection, dialect)
+
+        then:
+        DataAccessException e = thrown()
+        e.message.contains('no current schema or database to switch back to')
+
+        where:
+        dialect            | hasRow
+        Dialect.MYSQL      | true
+        Dialect.MYSQL      | false
+        Dialect.H2         | true
+        Dialect.POSTGRES   | true
+        Dialect.SQL_SERVER | true
+        Dialect.ORACLE     | true
+    }
+
+    void "an empty PostgreSQL search path is a schema setting"() {
         given:
         Connection connection = Mock()
         Statement statement = Mock()
         java.sql.ResultSet resultSet = Mock()
         connection.createStatement() >> statement
         statement.executeQuery(_) >> resultSet
-        resultSet.next() >> false
+        resultSet.next() >> true
+        resultSet.getString(1) >> ''
 
         expect:
-        handler.readSchemaSetting(connection, Dialect.H2) == null
-        handler.readSchemaSetting(connection, Dialect.ANSI) == null
+        handler.readSchemaSetting(connection, Dialect.POSTGRES) == ''
     }
 
     void "a failed read of the schema setting is a data access exception"() {

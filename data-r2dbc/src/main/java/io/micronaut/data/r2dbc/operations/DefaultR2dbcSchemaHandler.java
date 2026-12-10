@@ -78,15 +78,7 @@ final class DefaultR2dbcSchemaHandler implements R2dbcSchemaHandler {
 
     @Override
     public Publisher<String> readSchemaSetting(Connection connection, Dialect dialect) {
-        String query = switch (dialect) {
-            case H2 -> "SELECT SCHEMA()";
-            // The whole search path: the schema of a tenant replaces it
-            case POSTGRES -> "SELECT current_setting('search_path')";
-            case MYSQL -> "SELECT DATABASE()";
-            case SQL_SERVER -> "SELECT DB_NAME()";
-            case ORACLE -> "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL";
-            default -> null;
-        };
+        String query = SchemaNameUtils.schemaSettingQuery(dialect);
         if (query == null) {
             return Mono.empty();
         }
@@ -97,7 +89,10 @@ final class DefaultR2dbcSchemaHandler implements R2dbcSchemaHandler {
             .flatMap(result -> result.map((row, metadata) -> Optional.ofNullable(row.get(0, String.class))))
             // Consumes the whole result before the connection is used again
             .collectList()
-            .flatMap(values -> values.isEmpty() ? Mono.empty() : Mono.justOrEmpty(values.get(0)));
+            // For example no database selected on MySQL: there would be nothing to switch the connection back to
+            .flatMap(values -> values.isEmpty() || values.get(0).isEmpty()
+                ? Mono.error(SchemaNameUtils.absentSchemaSetting(dialect))
+                : Mono.just(values.get(0).get()));
     }
 
     @Override

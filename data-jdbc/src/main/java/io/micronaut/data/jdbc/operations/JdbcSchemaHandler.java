@@ -56,7 +56,9 @@ public interface JdbcSchemaHandler {
      *
      * @param connection The JDBC connection
      * @param dialect The dialect
-     * @return The schema setting, or {@code null} if it can't be read; the setting is then not restored
+     * @return The schema setting, or {@code null} if the handler doesn't read it; the setting is then not restored.
+     * A handler that reads it but finds no value to switch back to, such as no database selected on MySQL, throws an exception
+     * instead, so that the connection isn't switched to the schema of a tenant
      * @since 5.3.0
      */
     default @Nullable String readSchemaSetting(Connection connection, Dialect dialect) {

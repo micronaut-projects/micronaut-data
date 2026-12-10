@@ -86,26 +86,24 @@ final class DefaultJdbcSchemaHandler implements JdbcSchemaHandler {
 
     @Override
     public @Nullable String readSchemaSetting(Connection connection, Dialect dialect) {
-        String query = switch (dialect) {
-            case H2 -> "SELECT SCHEMA()";
-            // The whole search path: the schema of a tenant replaces it
-            case POSTGRES -> "SELECT current_setting('search_path')";
-            case MYSQL -> "SELECT DATABASE()";
-            case SQL_SERVER -> "SELECT DB_NAME()";
-            case ORACLE -> "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL";
-            default -> null;
-        };
+        String query = SchemaNameUtils.schemaSettingQuery(dialect);
         if (query == null) {
             return null;
         }
         if (DataSettings.QUERY_LOG.isTraceEnabled()) {
             DataSettings.QUERY_LOG.trace("Executing Query: {}", query);
         }
+        String setting;
         try (Statement statement = connection.createStatement(); ResultSet resultSet = statement.executeQuery(query)) {
-            return resultSet.next() ? resultSet.getString(1) : null;
+            setting = resultSet.next() ? resultSet.getString(1) : null;
         } catch (SQLException e) {
             throw new DataAccessException("Failed to read the schema setting: " + e.getMessage(), e);
         }
+        if (setting == null) {
+            // For example no database selected on MySQL: there would be nothing to switch the connection back to
+            throw SchemaNameUtils.absentSchemaSetting(dialect);
+        }
+        return setting;
     }
 
     @Override
