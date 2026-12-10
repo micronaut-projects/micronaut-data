@@ -1677,5 +1677,44 @@ class SequenceItem {
         'Order Items' | ''     || '"Order Items_seq"'
         'order_items' | ''     || 'order_items_seq'
         'Order_Items' | 'shop' || '"shop".Order_Items_seq'
+        'order.items' | ''     || '"order.items_seq"'
+        'order.items' | 'shop' || '"shop"."order.items_seq"'
+    }
+
+    @Unroll
+    void "test PostgreSQL sequence ref #ref of a table in schema '#schema' is kept as written"() {
+        given:
+        def entity = buildJpaEntity('test.SequenceRefItem', """
+import io.micronaut.data.annotation.GeneratedValue;
+import io.micronaut.data.annotation.Id;
+import io.micronaut.data.annotation.MappedEntity;
+
+@MappedEntity(value = "sequence_ref_item", schema = "${schema}")
+class SequenceRefItem {
+    @Id
+    @GeneratedValue(value = GeneratedValue.Type.SEQUENCE, ref = "${ref.replace('"', '\\"')}")
+    private Long id;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+}
+""")
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.POSTGRES)
+
+        when:
+        def create = builder.buildCreateTableStatements(entity).toList()
+        def insert = new SourcePersistentEntityCriteriaBuilderImpl(null).createCriteriaInsert(entity).build(builder).query
+
+        then:"A qualified ref names its own schema, an unqualified ref is qualified with the schema of the table"
+        create.contains("CREATE SEQUENCE ${sequence} MINVALUE 1 START WITH 1".toString())
+        insert.contains("nextval('${sequence}')".toString())
+
+        where:
+        ref                   | schema || sequence
+        'shared.item_seq'     | 'app'  || 'shared.item_seq'
+        'shared.item_seq'     | ''     || 'shared.item_seq'
+        '"Shared"."item.seq"' | 'app'  || '"Shared"."item.seq"'
+        'item_seq'            | 'app'  || '"app".item_seq'
+        '"item.seq"'          | 'app'  || '"app"."item.seq"'
+        'item_seq'            | ''     || 'item_seq'
     }
 }

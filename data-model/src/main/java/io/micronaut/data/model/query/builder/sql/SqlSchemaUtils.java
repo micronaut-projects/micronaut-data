@@ -22,7 +22,6 @@ import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.annotation.VectorIndexType;
-import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import io.micronaut.data.model.runtime.convert.DatabaseType;
 import io.micronaut.core.util.ArgumentUtils;
 import io.micronaut.core.util.CollectionUtils;
@@ -1300,37 +1299,37 @@ public final class SqlSchemaUtils {
     }
 
     /**
-     * Resolves the JSON keys and the columns of the fields of an embedded id in a JSON view: the fields declared by the
-     * embedded id type, each stored in the primary key column of the entity table at the same position.
+     * Resolves the JSON keys and the columns of the fields of an embedded id in a JSON view: the persistent properties of
+     * the embedded id, each stored in the primary key column of the entity table named after the same property, like the
+     * primary key columns are named when the table is created.
      *
      * @param entity The entity of the view table
      * @param identity The embedded id property of the view
-     * @param dialect The dialect
-     * @return The column names by the JSON keys, in the declaration order
+     * @return The column names by the JSON keys, in the order of the persistent properties
      * @since 5.3.0
      */
-    public static Map<String, String> jsonViewEmbeddedIdColumns(PersistentEntity entity, PersistentProperty identity, Dialect dialect) {
-        List<String> keys = embeddedIdFieldNames(identity);
-        List<SqlColumnMapping> primaryKeyColumns = getSqlTableMappings(entity, dialect).getFirst().primaryKeyColumns();
-        int primaryKeySize = primaryKeyColumns == null ? 0 : primaryKeyColumns.size();
-        if (keys.size() != primaryKeySize) {
-            throw new IllegalStateException("Declared fields array length (" + keys.size() + ") != table mapping primary key array length (" + primaryKeySize + ").");
+    public static Map<String, String> jsonViewEmbeddedIdColumns(PersistentEntity entity, PersistentProperty identity) {
+        if (!(identity instanceof Association embeddedId)) {
+            return Map.of();
         }
-        Map<String, String> columns = CollectionUtils.newLinkedHashMap(keys.size());
-        for (int i = 0; i < keys.size(); i++) {
-            columns.put(keys.get(i), primaryKeyColumns.get(i).getName());
+        // The primary key columns of the entity table by the property names of its embedded id
+        Map<String, String> primaryKeyColumns = new LinkedHashMap<>();
+        PersistentProperty entityIdentity = entity.hasIdentity() ? entity.getIdentity() : null;
+        if (entityIdentity != null) {
+            NamingStrategy namingStrategy = entity.getNamingStrategy();
+            PersistentEntityUtils.traversePersistentProperties(Collections.emptyList(), entityIdentity, (associations, property) ->
+                primaryKeyColumns.put(property.getName(), namingStrategy.mappedName(associations, property)));
+        }
+        Map<String, String> columns = new LinkedHashMap<>();
+        for (PersistentProperty idProperty : embeddedId.getAssociatedEntity().getPersistentProperties()) {
+            String column = primaryKeyColumns.get(idProperty.getName());
+            if (column == null) {
+                throw new IllegalStateException("Embedded id field [" + idProperty.getName() + "] of JSON view " + identity.getOwner().getName()
+                    + " is not a primary key property of entity " + entity.getName());
+            }
+            columns.put(idProperty.getName(), column);
         }
         return columns;
-    }
-
-    private static List<String> embeddedIdFieldNames(PersistentProperty identity) {
-        if (identity instanceof RuntimePersistentProperty<?> runtimeIdentity) {
-            return Arrays.stream(runtimeIdentity.getType().getDeclaredFields()).map(java.lang.reflect.Field::getName).toList();
-        }
-        if (identity instanceof Association embeddedId) {
-            return embeddedId.getAssociatedEntity().getPersistentProperties().stream().map(PersistentProperty::getName).toList();
-        }
-        return List.of();
     }
 
     /**
@@ -1402,35 +1401,72 @@ public final class SqlSchemaUtils {
     }
 
     /**
+     * Resolves the name of the sequence of a table: the explicit reference of {@code @GeneratedValue(ref = ...)}, or the
+     * identifier derived from the table name.
+     *
+     * @param table The table mapping owning the sequence
+     * @param sequence The sequence mapping
+     * @return The sequence name
+     * @since 5.3.0
+     */
+    public static SqlSequenceName sequenceName(SqlTableMapping table, SqlSequenceMapping sequence) {
+        return SqlSequenceName.of(sequence.definedName(), table.name());
+    }
+
+    /**
      * The PostgreSQL reference to a sequence, used both to create the sequence and in the {@code nextval('...')} of the inserts.
-     * The schema is quoted like the schema of the table. A sequence name that is a valid unquoted identifier is kept unquoted,
-     * so that PostgreSQL folds it to lower case as the inserts always did. Any other sequence name, like the default sequence
-     * {@code order-items_seq} of the quoted table {@code "order-items"}, is quoted to be a valid identifier.
-     * A name that is already qualified or quoted (a {@code ref} like {@code shared.item_seq}), or that contains a property
-     * placeholder, is kept as written.
+     * <ul>
+     *     <li>A derived sequence name is a single identifier: kept unquoted when it is a valid unquoted identifier, so that
+     *     PostgreSQL folds it to lower case as the inserts always did, otherwise quoted, like the default sequence
+     *     {@code "order.items_seq"} of the quoted table {@code "order.items"}. It is qualified with the schema of the table.</li>
+     *     <li>An explicit reference is SQL kept as written. A qualified reference, like {@code shared.item_seq}, names its
+     *     own schema, an unqualified one is qualified with the schema of the table.</li>
+     * </ul>
+     * The schema of the table is quoted like the schema of the table.
      *
      * @param schema The unquoted schema of the table or null
-     * @param sequenceName The sequence name, see {@link #resolveSequenceName(SqlTableMapping, SqlSequenceMapping, Dialect)}
+     * @param sequenceName The sequence name, see {@link #sequenceName(SqlTableMapping, SqlSequenceMapping)}
      * @param escape Whether the schema is quoted
      * @return The sequence reference
      * @since 5.3.0
      */
-    public static String postgresSequenceReference(@Nullable String schema, String sequenceName, boolean escape) {
-        String name = postgresSequenceIdentifier(sequenceName);
-        if (StringUtils.isEmpty(schema)) {
+    public static String postgresSequenceReference(@Nullable String schema, SqlSequenceName sequenceName, boolean escape) {
+        String name = sequenceName.name();
+        if (sequenceName.explicitRef() && isQualifiedPostgresName(name)) {
             return name;
         }
-        return (escape ? '"' + schema + '"' : schema) + '.' + name;
+        String identifier = sequenceName.explicitRef() ? name : postgresIdentifier(name);
+        if (StringUtils.isEmpty(schema)) {
+            return identifier;
+        }
+        return (escape ? '"' + schema + '"' : schema) + '.' + identifier;
     }
 
-    private static String postgresSequenceIdentifier(String sequenceName) {
-        if (POSTGRES_UNQUOTED_IDENTIFIER.matcher(sequenceName).matches()
-            || sequenceName.indexOf('.') >= 0
-            || sequenceName.indexOf('"') >= 0
-            || sequenceName.contains("${")) {
-            return sequenceName;
+    /**
+     * @return The identifier, quoted unless it is a valid unquoted identifier
+     */
+    private static String postgresIdentifier(String identifier) {
+        if (POSTGRES_UNQUOTED_IDENTIFIER.matcher(identifier).matches()) {
+            return identifier;
         }
-        return '"' + sequenceName + '"';
+        return '"' + identifier.replace("\"", "\"\"") + '"';
+    }
+
+    /**
+     * Parses the SQL name written by the user: it is qualified when it has a separator outside of the quoted identifiers.
+     */
+    private static boolean isQualifiedPostgresName(String name) {
+        boolean quoted = false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c == '"') {
+                // A doubled quote inside a quoted identifier toggles twice
+                quoted = !quoted;
+            } else if (c == '.' && !quoted) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

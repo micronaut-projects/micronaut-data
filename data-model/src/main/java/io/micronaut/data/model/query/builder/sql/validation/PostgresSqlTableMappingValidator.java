@@ -21,6 +21,7 @@ import io.micronaut.data.model.query.builder.sql.SqlDialectOptions;
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils;
 import io.micronaut.data.model.schema.sql.SqlColumnMapping;
 import io.micronaut.data.model.schema.sql.SqlDbType;
+import io.micronaut.data.model.schema.sql.SqlSequenceMapping;
 import io.micronaut.data.model.schema.sql.SqlTableMapping;
 import io.micronaut.data.model.schema.sql.metadata.SqlColumnMetadata;
 import jakarta.inject.Singleton;
@@ -54,8 +55,9 @@ final class PostgresSqlTableMappingValidator extends BaseSqlTableMappingValidato
     }
 
     @Override
-    public String getSequenceReference(SqlTableMapping tableMapping, String sequenceName) {
-        return SqlSchemaUtils.postgresSequenceReference(tableMapping.schema(), sequenceName, tableMapping.escape());
+    public String getSequenceReference(SqlTableMapping tableMapping, SqlSequenceMapping sequence, Dialect dialect) {
+        return SqlSchemaUtils.postgresSequenceReference(tableMapping.schema(), SqlSchemaUtils.sequenceName(tableMapping, sequence),
+            tableMapping.escape());
     }
 
     @Override

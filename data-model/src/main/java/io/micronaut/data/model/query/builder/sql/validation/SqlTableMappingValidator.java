@@ -124,7 +124,7 @@ public interface SqlTableMappingValidator {
      * {@link #getSequenceReferenceQuery()} is supported.
      *
      * @param tableMapping      The SQL table mapping from {@link PersistentEntity} to validate
-     * @param sequenceExists    Tests whether the sequence reference, see {@link #getSequenceReference(SqlTableMapping, String)},
+     * @param sequenceExists    Tests whether the sequence reference, see {@link #getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)},
      *                          resolves to an existing sequence
      * @param dialectOptions    The dialect options
      * @param result            The validation result collecting the problems found
@@ -140,7 +140,7 @@ public interface SqlTableMappingValidator {
                 continue;
             }
             String sequenceName = SqlSchemaUtils.resolveSequenceName(tableMapping, sequence, dialect);
-            if (!sequenceExists.test(getSequenceReference(tableMapping, sequenceName))) {
+            if (!sequenceExists.test(getSequenceReference(tableMapping, sequence, dialect))) {
                 addSequenceNotFoundError(tableMapping, sequence, sequenceName, result);
             }
         }
@@ -150,17 +150,19 @@ public interface SqlTableMappingValidator {
      * Returns the reference to the sequence as written in the SQL of the inserts.
      *
      * @param tableMapping The SQL table mapping owning the sequence
-     * @param sequenceName The sequence name, see {@link SqlSchemaUtils#resolveSequenceName(SqlTableMapping, SqlSequenceMapping, Dialect)}
+     * @param sequence The sequence mapping
+     * @param dialect The dialect
      * @return The sequence reference
      * @since 5.3.0
      */
-    default String getSequenceReference(SqlTableMapping tableMapping, String sequenceName) {
+    default String getSequenceReference(SqlTableMapping tableMapping, SqlSequenceMapping sequence, Dialect dialect) {
+        String sequenceName = SqlSchemaUtils.resolveSequenceName(tableMapping, sequence, dialect);
         String schema = tableMapping.schema();
         return schema == null || schema.isEmpty() ? sequenceName : schema + "." + sequenceName;
     }
 
     /**
-     * Returns the query testing whether a sequence reference, see {@link #getSequenceReference(SqlTableMapping, String)},
+     * Returns the query testing whether a sequence reference, see {@link #getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)},
      * resolves to an existing sequence the same way as the database resolves it in the inserts. The query has a single
      * parameter, the sequence reference, and selects a row when the sequence exists.
      * When supported, the sequences are validated with {@link #validateSequenceReferences(SqlTableMapping, Predicate, SqlDialectOptions, SchemaValidationResult)}

@@ -72,6 +72,9 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
           AND kcu.TABLE_SCHEMA = tc.TABLE_SCHEMA AND kcu.TABLE_NAME = tc.TABLE_NAME
         WHERE tc.CONSTRAINT_TYPE = 'PRIMARY KEY' AND tc.TABLE_SCHEMA = ?""";
 
+    // The suffix of each dimension of a normalized array type name, see normalizeTypeName
+    static final String ARRAY_DIMENSION = "[]";
+
     /**
      * Types defined through a column definition (by a definition provider or a spatial type) that are verified strictly.
      * Other custom definitions are verified on the best effort basis and a difference is only reported as a warning.
@@ -144,8 +147,6 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     private static final Pattern IDENTIFIER_BRACKETS = Pattern.compile("\\[([^\\[\\]\\s\\d][^\\[\\]]*)]");
     // The array suffix of a type, like integer[] or integer[3][3]
     private static final Pattern ARRAY_SUFFIX = Pattern.compile("(\\[\\d*])+$");
-    // The suffix of each dimension of a normalized array type name, see normalizeTypeName
-    static final String ARRAY_DIMENSION = "[]";
 
     @Override
     public final void validateTable(SqlTableMapping tableMapping,

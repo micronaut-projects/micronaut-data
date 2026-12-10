@@ -1053,7 +1053,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             sb.append("'_id': {");
         }
         // The same fields and columns as validated, see SqlSchemaUtils.getSqlJsonViewMapping
-        Iterator<Map.Entry<String, String>> idColumns = SqlSchemaUtils.jsonViewEmbeddedIdColumns(entity, identity, getDialect()).entrySet().iterator();
+        Iterator<Map.Entry<String, String>> idColumns = SqlSchemaUtils.jsonViewEmbeddedIdColumns(entity, identity).entrySet().iterator();
         while (idColumns.hasNext()) {
             Map.Entry<String, String> idColumn = idColumns.next();
             sb.append("'")
@@ -1267,7 +1267,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             String identityKey = jsonViewPropertyName(identity);
             if (!identity.getAnnotationMetadata().hasAnnotation(MappedProperty.class)
                 && identity.getAnnotationMetadata().hasAnnotation(EmbeddedId.class)) {
-                SqlSchemaUtils.jsonViewEmbeddedIdColumns(entity, identity, getDialect())
+                SqlSchemaUtils.jsonViewEmbeddedIdColumns(entity, identity)
                     .forEach((idKey, column) -> fields.add(new SqlJsonViewMapping.Field(table, idKey, column)));
             } else {
                 String column = Objects.requireNonNullElse(jsonViewColumnName(identity, identityKey, entity, List.of()), "");
@@ -1915,7 +1915,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         String sequenceName;
         if (dialect == Dialect.POSTGRES) {
             // Created with the same name as the inserts refer to it in nextval('...')
-            sequenceName = postgresSequenceName(table.schema(), resolveSequenceName(table, sequence), escape);
+            sequenceName = SqlSchemaUtils.postgresSequenceReference(table.schema(), SqlSchemaUtils.sequenceName(table, sequence), escape);
         } else {
             sequenceName = getObjectName(table.schema(), resolveSequenceName(table, sequence), escape, true);
         }
@@ -2445,22 +2445,16 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             .toArray(String[]::new);
     }
 
-    final String getSequenceStatement(String unescapedSchemaName, String unescapedTableName, PersistentProperty property, boolean escape) {
-        final String sequenceName = resolveSequenceName(property, unescapedTableName);
+    final String getSequenceStatement(String unescapedSchemaName, String unescapedTableName, PersistentProperty identity, boolean escape) {
+        final String sequenceName = resolveSequenceName(identity, unescapedTableName);
         return switch (dialect) {
             case ORACLE -> (StringUtils.isEmpty(unescapedSchemaName) ? "" : quote(unescapedSchemaName, true) + DOT) + quote(sequenceName, true) + ".nextval";
-            case POSTGRES -> "nextval('" + postgresSequenceName(unescapedSchemaName, sequenceName, escape).replace("'", "''") + "')";
+            case POSTGRES -> "nextval('" + SqlSchemaUtils.postgresSequenceReference(unescapedSchemaName,
+                SqlSequenceName.of(identity.getAnnotationMetadata().stringValue(GeneratedValue.class, "ref").orElse(null), unescapedTableName),
+                escape).replace("'", "''") + "')";
             case SQL_SERVER -> "NEXT VALUE FOR " + (StringUtils.isEmpty(unescapedSchemaName) ? "" : quote(unescapedSchemaName, true) + DOT) + quote(sequenceName, true);
             default -> throw new IllegalStateException("Cannot generate a sequence for dialect: " + dialect);
         };
-    }
-
-    /**
-     * The PostgreSQL sequence name used both to create the sequence and in the {@code nextval('...')} of the inserts,
-     * see {@link SqlSchemaUtils#postgresSequenceReference(String, String, boolean)}.
-     */
-    private static String postgresSequenceName(@Nullable String schema, String sequenceName, boolean escape) {
-        return SqlSchemaUtils.postgresSequenceReference(schema, sequenceName, escape);
     }
 
     private String resolveSequenceName(PersistentProperty identity, String unescapedTableName) {

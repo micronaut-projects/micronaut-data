@@ -50,6 +50,7 @@ class PostgresSequenceReferenceValidationSpec extends Specification implements P
         def dataSource = DelegatingDataSource.unwrapDataSource(context.getBean(DataSource))
         dropObjects(dataSource)
         execute(dataSource, 'CREATE SCHEMA shared')
+        execute(dataSource, 'CREATE SCHEMA app')
 
         when:"The schema is created and validated"
         ApplicationContext.run(properties + ['datasources.default.schema-generate': 'CREATE']).close()
@@ -61,12 +62,17 @@ class PostgresSequenceReferenceValidationSpec extends Specification implements P
         when:"The entities are inserted with the sequences"
         def orderItem = validateContext.getBean(OrderItemRepository).save(new OrderItem(name: 'first'))
         def sharedItem = validateContext.getBean(SharedSequenceItemRepository).save(new SharedSequenceItem(name: 'first'))
+        def dottedItem = validateContext.getBean(DottedOrderItemRepository).save(new DottedOrderItem(name: 'first'))
 
-        then:"The sequence \"order-items_seq\" and the sequence of the schema shared were used"
+        then:"The sequences \"order-items_seq\" and \"order.items_seq\" and the sequence of the schema shared were used"
         orderItem.id == 1L
         sharedItem.id == 1L
+        dottedItem.id == 1L
         query(dataSource, 'SELECT last_value FROM "order-items_seq"') == 1L
+        query(dataSource, 'SELECT last_value FROM "order.items_seq"') == 1L
         query(dataSource, 'SELECT last_value FROM shared.item_seq') == 1L
+        query(dataSource, "SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname = 'order'") == 0L
+        query(dataSource, 'SELECT count(*) FROM app.shared_sequence_item') == 1L
 
         cleanup:
         validateContext?.close()
@@ -75,16 +81,19 @@ class PostgresSequenceReferenceValidationSpec extends Specification implements P
     }
 
     void 'a sequence referenced in another schema than the one of the table is validated in that schema'() {
-        given:"The table in the default schema and its sequence in the schema shared"
+        given:"The table in the schema app and its sequence in the schema shared"
         def context = ApplicationContext.run(properties)
         def dataSource = DelegatingDataSource.unwrapDataSource(context.getBean(DataSource))
         def validateProperties = properties + ['datasources.default.schema-generate': 'VALIDATE']
         dropObjects(dataSource)
         execute(dataSource, 'CREATE SCHEMA shared')
-        execute(dataSource, 'CREATE TABLE shared_sequence_item (id BIGINT NOT NULL PRIMARY KEY, name VARCHAR(255) NOT NULL)')
+        execute(dataSource, 'CREATE SCHEMA app')
+        execute(dataSource, 'CREATE TABLE app.shared_sequence_item (id BIGINT NOT NULL PRIMARY KEY, name VARCHAR(255) NOT NULL)')
         execute(dataSource, 'CREATE SEQUENCE shared.item_seq')
         execute(dataSource, 'CREATE TABLE "order-items" (id BIGINT NOT NULL PRIMARY KEY, name VARCHAR(255) NOT NULL)')
         execute(dataSource, 'CREATE SEQUENCE "order-items_seq"')
+        execute(dataSource, 'CREATE TABLE "order.items" (id BIGINT NOT NULL PRIMARY KEY, name VARCHAR(255) NOT NULL)')
+        execute(dataSource, 'CREATE SEQUENCE "order.items_seq"')
 
         when:
         ApplicationContext.run(validateProperties).close()
@@ -92,19 +101,23 @@ class PostgresSequenceReferenceValidationSpec extends Specification implements P
         then:
         noExceptionThrown()
 
-        when:"The sequences only exist under other names: in the default schema, and with another case"
+        when:"The sequences only exist under other names: in the schema of the table, with another case, and split on the dot"
         execute(dataSource, 'DROP SEQUENCE shared.item_seq')
-        execute(dataSource, 'CREATE SEQUENCE item_seq')
+        execute(dataSource, 'CREATE SEQUENCE app.item_seq')
         execute(dataSource, 'DROP SEQUENCE "order-items_seq"')
         execute(dataSource, 'CREATE SEQUENCE "order-items_SEQ"')
+        execute(dataSource, 'DROP SEQUENCE "order.items_seq"')
+        execute(dataSource, 'CREATE SCHEMA "order"')
+        execute(dataSource, 'CREATE SEQUENCE "order".items_seq')
         ApplicationContext.run(validateProperties).close()
 
         then:
         def e = thrown(Exception)
         def message = rootMessage(e)
-        message.startsWith('Schema validation failed with 2 errors')
+        message.startsWith('Schema validation failed with 3 errors')
         message.contains('Expected sequence [shared.item_seq] for column [id] in table [shared_sequence_item] not found')
         message.contains('Expected sequence [order-items_seq] for column [id] in table [order-items] not found')
+        message.contains('Expected sequence [order.items_seq] for column [id] in table [order.items] not found')
 
         cleanup:
         dropObjects(dataSource)
@@ -112,12 +125,14 @@ class PostgresSequenceReferenceValidationSpec extends Specification implements P
     }
 
     private static void dropObjects(DataSource dataSource) {
-        execute(dataSource, 'DROP TABLE IF EXISTS shared_sequence_item')
         execute(dataSource, 'DROP TABLE IF EXISTS "order-items"')
-        execute(dataSource, 'DROP SEQUENCE IF EXISTS item_seq')
+        execute(dataSource, 'DROP TABLE IF EXISTS "order.items"')
         execute(dataSource, 'DROP SEQUENCE IF EXISTS "order-items_seq"')
         execute(dataSource, 'DROP SEQUENCE IF EXISTS "order-items_SEQ"')
+        execute(dataSource, 'DROP SEQUENCE IF EXISTS "order.items_seq"')
         execute(dataSource, 'DROP SCHEMA IF EXISTS shared CASCADE')
+        execute(dataSource, 'DROP SCHEMA IF EXISTS app CASCADE')
+        execute(dataSource, 'DROP SCHEMA IF EXISTS "order" CASCADE')
     }
 
     private static void execute(DataSource dataSource, String sql) {
@@ -153,7 +168,15 @@ class OrderItem {
     String name
 }
 
-@MappedEntity("shared_sequence_item")
+@MappedEntity(value = "order.items", escape = true)
+class DottedOrderItem {
+    @Id
+    @GeneratedValue(GeneratedValue.Type.SEQUENCE)
+    Long id
+    String name
+}
+
+@MappedEntity(value = "shared_sequence_item", schema = "app")
 class SharedSequenceItem {
     @Id
     @GeneratedValue(value = GeneratedValue.Type.SEQUENCE, ref = "shared.item_seq")
@@ -163,6 +186,10 @@ class SharedSequenceItem {
 
 @JdbcRepository(dialect = Dialect.POSTGRES)
 interface OrderItemRepository extends CrudRepository<OrderItem, Long> {
+}
+
+@JdbcRepository(dialect = Dialect.POSTGRES)
+interface DottedOrderItemRepository extends CrudRepository<DottedOrderItem, Long> {
 }
 
 @JdbcRepository(dialect = Dialect.POSTGRES)

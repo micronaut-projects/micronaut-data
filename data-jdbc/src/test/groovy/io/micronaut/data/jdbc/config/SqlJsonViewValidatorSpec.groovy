@@ -17,6 +17,9 @@ package io.micronaut.data.jdbc.config
 
 import io.micronaut.data.annotation.JsonView
 import io.micronaut.data.jdbc.oraclexe.jsonview.ApartmentView
+import io.micronaut.data.jdbc.oraclexe.jsonview.Warehouse
+import io.micronaut.data.jdbc.oraclexe.jsonview.WarehouseId
+import io.micronaut.data.jdbc.oraclexe.jsonview.WarehouseView
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils
 import io.micronaut.data.model.runtime.RuntimePersistentEntity
 import io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult
@@ -145,6 +148,25 @@ class SqlJsonViewValidatorSpec extends Specification {
         result.errors.size() == 2
         result.errors[0].startsWith('JSON view [apartment_view] field [buildingId] of table [TBL_APARTMENT] is stored in column [FLAT_ID] but the view entity maps it to column [')
         result.errors[1].startsWith('JSON view [apartment_view] field [flatId] of table [TBL_APARTMENT] is stored in column [BUILDING_ID] but the view entity maps it to column [')
+    }
+
+    void 'the embedded id with a static field of an entity with a join table is mapped to the primary key columns of the entity table'() {
+        given:"The view of an entity with a many-to-many join table and the composite id (regionId, siteId) declaring serialVersionUID"
+        def mapping = SqlSchemaUtils.getSqlJsonViewMapping(new RuntimePersistentEntity(WarehouseView))
+        def tables = [dbTable(0, null, 'TBL_WAREHOUSE', null, ALL)]
+
+        expect:"The embedded id fields are the persistent properties stored in the columns of the entity table, not of its join table"
+        WarehouseId.declaredFields.size() == 3
+        mapping.root().fields().collect { [it.key(), it.column()?.toUpperCase()] } == [['regionId', 'REGION_ID'], ['siteId', 'SITE_ID'], ['name', 'NAME']]
+        SqlSchemaUtils.jsonViewEmbeddedIdColumns(new RuntimePersistentEntity(Warehouse), new RuntimePersistentEntity(WarehouseView).identity)
+                .collectEntries { k, v -> [k, v.toUpperCase()] } == [regionId: 'REGION_ID', siteId: 'SITE_ID']
+
+        and:"The view as created is valid"
+        with(validate(mapping, new SqlJsonViewMetadata('WAREHOUSE_VIEW', 'VALID', tables,
+                [field(0, 'regionId', 'REGION_ID'), field(0, 'siteId', 'SITE_ID'), field(0, 'name', 'NAME')], []))) {
+            errors.isEmpty()
+            warnings.isEmpty()
+        }
     }
 
     void 'a JSON key stored in more columns of a table and a generated field are matched'() {
