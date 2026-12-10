@@ -159,7 +159,8 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
             return executeCallbackFlux(
                 existingTransaction(transactionStatus, definition),
                 handler
-            ).doOnError(throwable -> joinedScopeFailed(transactionStatus, definition, throwable));
+            ).onErrorMap(throwable -> normalizeJoinedScopeFailure(transactionStatus, throwable))
+                .doOnError(throwable -> joinedScopeFailed(transactionStatus, definition, throwable));
         }
         if (propagationBehavior == TransactionDefinition.Propagation.MANDATORY) {
             return Flux.error(expectedTransaction());
@@ -206,7 +207,8 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
                 return executeCallbackMono(
                     existingTransaction(transactionStatus, definition),
                     handler
-                ).doOnError(throwable -> joinedScopeFailed(transactionStatus, definition, throwable));
+                ).onErrorMap(throwable -> normalizeJoinedScopeFailure(transactionStatus, throwable))
+                    .doOnError(throwable -> joinedScopeFailed(transactionStatus, definition, throwable));
             }
             if (propagationBehavior == TransactionDefinition.Propagation.MANDATORY) {
                 return Mono.error(expectedTransaction());
@@ -335,12 +337,53 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
      * @param throwable  The failure of the scope
      */
     private void joinedScopeFailed(ReactiveTransactionStatus<C> existing, TransactionDefinition definition, Throwable throwable) {
+        if (throwable instanceof OracleTransactionPriorityException) {
+            // Oracle has rolled back the whole transaction: it must be rolled back whatever the propagation
+            // and the rollback rules of the scope, even if the caller recovers the failure
+            markFailedByJoinedScope(existing);
+            return;
+        }
         if (definition.getPropagationBehavior() == TransactionDefinition.Propagation.NESTED) {
             // The failure of a nested scope doesn't affect the transaction it runs in
             return;
         }
-        if (throwable instanceof OracleTransactionPriorityException || definition.rollbackOn(throwable)) {
+        if (rollbackOn(definition, throwable)) {
             markFailedByJoinedScope(existing);
+        }
+    }
+
+    /**
+     * The failure of a scope that joined a transaction reaches the caller before the transaction that owns
+     * the connection completes: an Oracle priority rollback is normalized there, so that the propagation
+     * and the rollback rules of the scope don't apply to it.
+     *
+     * @param existing  The transaction that was joined
+     * @param throwable The failure of the scope
+     * @return The normalized failure
+     */
+    private Throwable normalizeJoinedScopeFailure(ReactiveTransactionStatus<C> existing, Throwable throwable) {
+        if (existing instanceof DefaultReactiveTransactionStatus<C> status) {
+            return normalizePriorityRollback(status, throwable);
+        }
+        return throwable;
+    }
+
+    /**
+     * Applies the rollback rules of a definition. A rule that fails can't decide to commit the work:
+     * the transaction is rolled back and the failure of the rule is added to the failure of the work.
+     *
+     * @param definition The transaction definition
+     * @param throwable  The failure of the work
+     * @return Whether the work is rolled back
+     */
+    private static boolean rollbackOn(TransactionDefinition definition, Throwable throwable) {
+        try {
+            return definition.rollbackOn(throwable);
+        } catch (RuntimeException ruleFailure) {
+            if (ruleFailure != throwable) {
+                throwable.addSuppressed(ruleFailure);
+            }
+            return true;
         }
     }
 
@@ -471,7 +514,7 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
     @NonNull
     private Publisher<Void> doRollback(@NonNull DefaultReactiveTransactionStatus<C> status, @NonNull Throwable throwable) {
         TransactionDefinition definition = status.getTransactionDefinition();
-        if (!(throwable instanceof OracleTransactionPriorityException) && !definition.rollbackOn(throwable)) {
+        if (!(throwable instanceof OracleTransactionPriorityException) && !rollbackOn(definition, throwable)) {
             // Same as the synchronous transaction manager: the exception doesn't trigger a rollback, commit the work
             return commitOrRollbackOnly(status)
                 .onErrorResume(commitError -> {

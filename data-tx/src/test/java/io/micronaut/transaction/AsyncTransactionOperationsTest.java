@@ -18,16 +18,22 @@ package io.micronaut.transaction;
 import io.micronaut.transaction.async.AsyncTransactionOperations;
 import io.micronaut.transaction.async.AsyncUsingReactiveTransactionOperations;
 import io.micronaut.transaction.async.AsyncUsingSyncTransactionOperations;
+import io.micronaut.transaction.exceptions.OracleTransactionPriorityException;
 import io.micronaut.transaction.exceptions.UnexpectedRollbackException;
+import io.micronaut.transaction.impl.DefaultTransactionStatus;
 import io.micronaut.transaction.support.DefaultTransactionDefinition;
+import io.micronaut.transaction.support.TransactionUtil;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -150,6 +156,52 @@ class AsyncTransactionOperationsTest {
             assertSame(failure, e);
             assertEquals(NEW_TX, fixture.log());
         });
+    }
+
+    @TestFactory
+    List<DynamicTest> rollbackRuleThatThrows() {
+        return forEachBackend(fixture -> {
+            IllegalArgumentException ruleFailure = new IllegalArgumentException("rule");
+            DefaultTransactionDefinition failingRule = new DefaultTransactionDefinition() {
+                @Override
+                public boolean rollbackOn(Throwable e) {
+                    throw ruleFailure;
+                }
+            };
+            IllegalStateException failure = new IllegalStateException("work");
+
+            CompletableFuture<Object> result = fixture.operations.withTransaction(failingRule, status -> CompletableFuture.failedFuture(failure))
+                .toCompletableFuture();
+
+            // The caller doesn't wait for a transaction that is left open: the work is rolled back
+            Throwable e = assertThrows(ExecutionException.class, () -> result.get(10, TimeUnit.SECONDS)).getCause();
+            assertSame(failure, e);
+            assertTrue(List.of(e.getSuppressed()).contains(ruleFailure));
+            assertEquals(ROLLED_BACK, fixture.log());
+        });
+    }
+
+    @Test
+    void oraclePriorityRollbackOfAFailedStageIsRolledBackWhateverTheRollbackRules() {
+        OpLogger opLogger = new OpLogger();
+        SyncConnManager connectionManager = new SyncConnManager(opLogger);
+        AsyncTransactionOperations<String> operations = new AsyncUsingSyncTransactionOperations<>(new SyncTxManager(connectionManager, opLogger) {
+            @Override
+            protected boolean isOracleTransactionPriorityRollback(DefaultTransactionStatus<String> transaction, Throwable throwable) {
+                // The vendor-aware detection of the manager, as for an Oracle JDBC connection
+                return TransactionUtil.isOraclePriorityRollback(throwable);
+            }
+        });
+        DefaultTransactionDefinition noRollback = new DefaultTransactionDefinition();
+        noRollback.setDontRollbackOn(List.of(SQLException.class));
+        SQLException driverFailure = new SQLException("ORA-63300: transaction automatically rolled back", "61000", 63300);
+
+        Throwable e = failureOf(operations.withTransaction(noRollback, status -> CompletableFuture.failedFuture(driverFailure)));
+
+        // Oracle requires the rollback to be acknowledged, even when the definition opts out of rolling back
+        assertInstanceOf(OracleTransactionPriorityException.class, e);
+        assertSame(driverFailure, e.getCause());
+        assertEquals(ROLLED_BACK, opLogger.getLogs());
     }
 
     @TestFactory

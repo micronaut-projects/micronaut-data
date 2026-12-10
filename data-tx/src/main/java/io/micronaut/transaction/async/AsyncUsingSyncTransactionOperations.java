@@ -24,6 +24,7 @@ import io.micronaut.transaction.SynchronousTransactionManager;
 import io.micronaut.transaction.TransactionDefinition;
 import io.micronaut.transaction.TransactionStatus;
 import io.micronaut.transaction.exceptions.OracleTransactionPriorityException;
+import io.micronaut.transaction.support.AbstractTransactionOperations;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -97,14 +98,22 @@ public final class AsyncUsingSyncTransactionOperations<C> implements AsyncTransa
                                                        T value,
                                                        @Nullable Throwable throwable,
                                                        CompletableFuture<T> newResult) {
-        if (throwable != null && rollbackOn(definition, throwable)) {
+        if (throwable != null) {
+            Throwable rollbackFailure;
             try {
-                synchronousTransactionManager.rollback(status);
-            } catch (Throwable e) {
-                // Ignore rethrow
+                rollbackFailure = rollbackFailure(definition, status, throwable);
+            } catch (Throwable ruleFailure) {
+                // A rollback rule that fails can't decide to commit the work: roll it back
+                if (ruleFailure != throwable) {
+                    throwable.addSuppressed(ruleFailure);
+                }
+                rollbackFailure = throwable;
             }
-            newResult.completeExceptionally(throwable);
-            return;
+            if (rollbackFailure != null) {
+                rollback(status);
+                newResult.completeExceptionally(rollbackFailure);
+                return;
+            }
         }
         // Same as the synchronous transaction manager: an exception that doesn't trigger a rollback commits the work
         try {
@@ -120,10 +129,41 @@ public final class AsyncUsingSyncTransactionOperations<C> implements AsyncTransa
         }
     }
 
-    private static boolean rollbackOn(TransactionDefinition definition, Throwable throwable) {
+    @SuppressWarnings("java:S1181")
+    private void rollback(TransactionStatus<C> status) {
+        try {
+            synchronousTransactionManager.rollback(status);
+        } catch (Throwable e) {
+            // The failure of the work is the failure returned to the caller
+        }
+    }
+
+    /**
+     * Same as the synchronous transaction manager: an Oracle priority rollback is detected before the rollback rules
+     * of the definition are applied, because Oracle requires the transaction to be rolled back.
+     *
+     * @param definition The transaction definition
+     * @param status     The transaction status
+     * @param throwable  The failure of the work
+     * @return The failure to return to the caller after the rollback, or {@code null} if the work is committed
+     */
+    @Nullable
+    private Throwable rollbackFailure(TransactionDefinition definition, TransactionStatus<C> status, Throwable throwable) {
         // A dependent stage reports the failure wrapped in a CompletionException
         Throwable failure = throwable instanceof CompletionException && throwable.getCause() != null ? throwable.getCause() : throwable;
-        return failure instanceof OracleTransactionPriorityException || definition.rollbackOn(failure);
+        OracleTransactionPriorityException priorityRollback = priorityRollback(status, failure);
+        if (priorityRollback != null) {
+            return priorityRollback == failure ? throwable : priorityRollback;
+        }
+        return definition.rollbackOn(failure) ? throwable : null;
+    }
+
+    @Nullable
+    private OracleTransactionPriorityException priorityRollback(TransactionStatus<C> status, Throwable failure) {
+        if (synchronousTransactionManager instanceof AbstractTransactionOperations<?, C> transactionOperations) {
+            return transactionOperations.findOracleTransactionPriorityRollback(status, failure);
+        }
+        return failure instanceof OracleTransactionPriorityException priorityException ? priorityException : null;
     }
 
     private record DefaultAsyncTransactionStatus<T>(

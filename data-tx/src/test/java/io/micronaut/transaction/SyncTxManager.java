@@ -22,7 +22,7 @@ import io.micronaut.transaction.support.AbstractDefaultTransactionOperations;
  * The synchronous counterpart of {@link ReactiveTxManager}: records the transaction operations in the {@link OpLogger}.
  * A nested transaction is recorded as a savepoint, the same as the JDBC transaction manager implements it.
  */
-final class SyncTxManager extends AbstractDefaultTransactionOperations<String> {
+class SyncTxManager extends AbstractDefaultTransactionOperations<String> {
 
     private final OpLogger opLogger;
 

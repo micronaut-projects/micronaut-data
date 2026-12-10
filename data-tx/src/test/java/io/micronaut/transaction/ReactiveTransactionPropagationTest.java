@@ -17,15 +17,18 @@ package io.micronaut.transaction;
 
 import io.micronaut.transaction.TransactionDefinition.Propagation;
 import io.micronaut.transaction.exceptions.NoTransactionException;
+import io.micronaut.transaction.exceptions.OracleTransactionPriorityException;
 import io.micronaut.transaction.exceptions.TransactionUsageException;
 import io.micronaut.transaction.exceptions.UnexpectedRollbackException;
 import io.micronaut.transaction.reactive.ReactiveTransactionStatus;
 import io.micronaut.transaction.support.DefaultTransactionDefinition;
+import io.micronaut.transaction.support.TransactionUtil;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -117,6 +120,33 @@ class ReactiveTransactionPropagationTest {
             assertThrows(UnexpectedRollbackException.class, work::block);
             assertEquals(ROLLED_BACK, fixture.log());
         });
+    }
+
+    @TestFactory
+    List<DynamicTest> recoveredOraclePriorityRollbackOfAJoinedScopeFailsTheCommit() {
+        List<DynamicTest> tests = new ArrayList<>();
+        for (Propagation propagation : List.of(Propagation.REQUIRED, Propagation.NESTED)) {
+            tests.addAll(forEachShape("priority rollback " + propagation, fixture -> {
+                DefaultTransactionDefinition noRollback = new DefaultTransactionDefinition(propagation);
+                noRollback.setDontRollbackOn(List.of(SQLException.class));
+                SQLException driverFailure = new SQLException("ORA-63300: transaction automatically rolled back", "61000", 63300);
+                Mono<String> work = fixture.scope(TransactionDefinition.DEFAULT, outer ->
+                    fixture.<String>scope(noRollback, inner -> Mono.error(driverFailure))
+                        .onErrorResume(e -> {
+                            // The failure is normalized before it reaches the caller of the joined scope
+                            assertInstanceOf(OracleTransactionPriorityException.class, e);
+                            assertSame(driverFailure, e.getCause());
+                            assertTrue(outer.isRollbackOnly());
+                            return Mono.just("recovered");
+                        })
+                );
+
+                // Oracle requires the rollback, whatever the propagation and the rollback rules of the joined scope
+                assertThrows(UnexpectedRollbackException.class, work::block);
+                assertEquals(ROLLED_BACK, fixture.log());
+            }));
+        }
+        return tests;
     }
 
     @TestFactory
@@ -298,7 +328,13 @@ class ReactiveTransactionPropagationTest {
     private static final class Fixture {
 
         private final OpLogger opLogger = new OpLogger();
-        private final ReactiveTxManager txManager = new ReactiveTxManager(new ReactiveConnManager(opLogger), opLogger);
+        private final ReactiveTxManager txManager = new ReactiveTxManager(new ReactiveConnManager(opLogger), opLogger) {
+            @Override
+            protected boolean isOracleTransactionPriorityRollback(DefaultReactiveTransactionStatus<String> status, Throwable throwable) {
+                // The vendor-aware detection of a manager, as for an Oracle R2DBC connection
+                return TransactionUtil.isOraclePriorityRollback(throwable);
+            }
+        };
         private final Shape shape;
 
         private Fixture(Shape shape) {
