@@ -82,6 +82,26 @@ class ReactiveTransactionCancellationTest {
     }
 
     @Test
+    void cancelledTransactionMarkedAsRollbackOnlyIsRolledBackWithoutAWarning() {
+        Logger logger = (Logger) LoggerFactory.getLogger(DefaultReactiveConnectionStatus.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            String result = txManager.withTransactionFlux(status -> {
+                status.setRollbackOnly();
+                return Flux.just("first", "second");
+            }).next().block();
+
+            assertEquals("first", result);
+            assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, "ROLLBACK TX " + C1, "CLOSE " + C1), opLogger.getLogs());
+            assertEquals(List.of(), appender.list.stream().filter(event -> event.getLevel() == Level.WARN).toList());
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
     void connectionReusedByACancelledTransactionStaysOpenUntilTheCommitFinishes() throws Exception {
         Sinks.Empty<Void> commit = Sinks.empty();
         txManager.heldCommit = commit;
