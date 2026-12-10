@@ -30,10 +30,12 @@ import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Signal;
+import reactor.core.publisher.Sinks;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -52,6 +54,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReactiveConnectionSynchronizationErrorsTest {
 
     private static final String C1 = "CONNECTION_1";
+    private static final String INNER_SCOPE_COMPLETED = "inner scope completed";
+    private static final String COMMIT_STARTED = "commit started";
+    private static final String COMMIT_FINISHED = "commit finished";
 
     private final List<String> events = new CopyOnWriteArrayList<>();
     private final CountDownLatch firstAfterClose = new CountDownLatch(1);
@@ -190,13 +195,13 @@ class ReactiveConnectionSynchronizationErrorsTest {
                 register(inner, new Recording("inner"));
                 inner.registerSynchronization(new RecordingSynchronization());
                 return Mono.just("value");
-            }).doOnNext(value -> events.add("inner scope completed"))
+            }).doOnNext(value -> events.add(INNER_SCOPE_COMPLETED))
         ).block();
 
         assertEquals("value", result);
         // As a synchronous connection: executionComplete when the scope reusing the connection completes,
         // the close callbacks only for the scope that opened it
-        assertEquals(List.of("OPEN " + C1, "inner onComplete", "executionComplete", "inner scope completed", "CLOSE " + C1), events);
+        assertEquals(List.of("OPEN " + C1, "inner onComplete", "executionComplete", INNER_SCOPE_COMPLETED, "CLOSE " + C1), events);
     }
 
     @Test
@@ -223,6 +228,89 @@ class ReactiveConnectionSynchronizationErrorsTest {
 
         assertEquals(List.of("first"), values);
         assertEquals(List.of("OPEN " + C1, "inner onCancel", "CLOSE " + C1), events);
+    }
+
+    @Test
+    void connectionStaysOpenUntilTheCompletionOfACancelledScopeReusingItFinishes() throws Exception {
+        Sinks.Empty<Void> commit = Sinks.empty();
+        CompletableFuture<List<String>> result = operations.withConnectionFlux(outer ->
+            operations.withConnectionFlux(inner -> {
+                register(inner, new ReactiveConnectionSynchronization() {
+                    @Override
+                    public Publisher<Void> onCancel() {
+                        // An asynchronous commit, held open by the test
+                        events.add(COMMIT_STARTED);
+                        return commit.asMono().doOnSuccess(ignore -> events.add(COMMIT_FINISHED));
+                    }
+                });
+                return Flux.just("first", "second");
+            }).take(1)
+        ).collectList().toFuture();
+
+        assertEquals(List.of("OPEN " + C1, COMMIT_STARTED), events);
+        assertFalse(result.isDone());
+
+        commit.tryEmitEmpty();
+
+        assertEquals(List.of("first"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, COMMIT_STARTED, COMMIT_FINISHED, "CLOSE " + C1), events);
+    }
+
+    @Test
+    void scopeReusingTheConnectionStartsOnceTheCompletionOfACancelledScopeFinishes() throws Exception {
+        Sinks.Empty<Void> commit = Sinks.empty();
+        CompletableFuture<List<String>> result = operations.withConnectionFlux(outer ->
+            operations.withConnectionFlux(inner -> {
+                register(inner, new ReactiveConnectionSynchronization() {
+                    @Override
+                    public Publisher<Void> onCancel() {
+                        events.add(COMMIT_STARTED);
+                        return commit.asMono().doOnSuccess(ignore -> events.add(COMMIT_FINISHED));
+                    }
+                });
+                return Flux.just("first", "second");
+            }).take(1).concatWith(operations.withConnectionMono(next -> {
+                events.add("next scope");
+                return Mono.just("next");
+            }))
+        ).collectList().toFuture();
+
+        assertEquals(List.of("OPEN " + C1, COMMIT_STARTED), events);
+
+        commit.tryEmitEmpty();
+
+        assertEquals(List.of("first", "next"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, COMMIT_STARTED, COMMIT_FINISHED, "next scope", "CLOSE " + C1), events);
+    }
+
+    @Test
+    void synchronizationRegisteredThroughTheContextOfAReusedMonoScopeCompletesWithTheScope() {
+        String result = operations.withConnectionMono(outer ->
+            operations.withConnectionMono(inner -> Mono.deferContextual(ctx -> {
+                ConnectionStatus<String> status = operations.getConnectionStatus(ctx);
+                assertSame(inner, status);
+                status.registerSynchronization(new RecordingSynchronization());
+                return Mono.just("value");
+            })).doOnNext(value -> events.add(INNER_SCOPE_COMPLETED))
+        ).block();
+
+        assertEquals("value", result);
+        assertEquals(List.of("OPEN " + C1, "executionComplete", INNER_SCOPE_COMPLETED, "CLOSE " + C1), events);
+    }
+
+    @Test
+    void synchronizationRegisteredThroughTheContextOfAReusedFluxScopeCompletesWithTheScope() {
+        List<String> result = operations.withConnectionFlux(outer ->
+            operations.withConnectionFlux(inner -> Flux.deferContextual(ctx -> {
+                ConnectionStatus<String> status = operations.getConnectionStatus(ctx);
+                assertSame(inner, status);
+                status.registerSynchronization(new RecordingSynchronization());
+                return Flux.just("value");
+            })).doOnComplete(() -> events.add(INNER_SCOPE_COMPLETED))
+        ).collectList().block();
+
+        assertEquals(List.of("value"), result);
+        assertEquals(List.of("OPEN " + C1, "executionComplete", INNER_SCOPE_COMPLETED, "CLOSE " + C1), events);
     }
 
     private List<String> expectedEvents(String completion, String failingPhase, Failure failure) {

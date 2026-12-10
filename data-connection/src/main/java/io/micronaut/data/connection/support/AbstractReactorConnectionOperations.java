@@ -123,15 +123,17 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
     /**
      * The synchronizations registered for a scope that reuses a connection run when the scope completes,
      * as for a scope that opened the connection; the connection is closed by the scope that opened it.
+     * The status of the scope is the one found in the context of its work, and the completion of the scope
+     * when it is cancelled is coordinated with the scope it reuses the connection of.
      */
     private <T> Flux<T> existingConnectionFlux(ConnectionDefinition definition, Function<ConnectionStatus<C>, Flux<T>> callback, ConnectionStatus<C> existing) {
-        return Flux.usingWhen(
+        return awaitCompletionsOfCancelledScopes(existing).thenMany(Flux.usingWhen(
             Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing)),
-            connectionStatus -> applyCallbackFlux(callback, connectionStatus),
+            connectionStatus -> applyCallbackFlux(callback, connectionStatus).contextWrite(ctx -> addClientSession(ctx, connectionStatus)),
             connectionStatus -> connectionStatus.onComplete(NO_CLOSE),
             (connectionStatus, throwable) -> connectionStatus.onError(throwable, NO_CLOSE),
-            connectionStatus -> connectionStatus.onCancel(NO_CLOSE)
-        );
+            connectionStatus -> onCancelOfReusedConnection(existing, connectionStatus)
+        ));
     }
 
     private <T> Flux<T> openConnectionFlux(ConnectionDefinition definition, Function<ConnectionStatus<C>, Flux<T>> callback) {
@@ -168,19 +170,44 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
     /**
      * The synchronizations registered for a scope that reuses a connection run when the scope completes,
      * as for a scope that opened the connection; the connection is closed by the scope that opened it.
+     * The status of the scope is the one found in the context of its work, and the completion of the scope
+     * when it is cancelled is coordinated with the scope it reuses the connection of.
      */
     private <T> Mono<T> existingConnectionMono(ConnectionDefinition definition, Function<ConnectionStatus<C>, Mono<T>> callback, ConnectionStatus<C> existing) {
-        return Mono.usingWhen(
+        return awaitCompletionsOfCancelledScopes(existing).then(Mono.usingWhen(
             Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing)),
-            connectionStatus -> applyCallbackMono(callback, connectionStatus),
+            connectionStatus -> applyCallbackMono(callback, connectionStatus).contextWrite(ctx -> addClientSession(ctx, connectionStatus)),
             connectionStatus -> connectionStatus.onComplete(NO_CLOSE),
             (connectionStatus, throwable) -> connectionStatus.onError(throwable, NO_CLOSE),
-            connectionStatus -> connectionStatus.onCancel(NO_CLOSE)
-        );
+            connectionStatus -> onCancelOfReusedConnection(existing, connectionStatus)
+        ));
     }
 
     private DefaultReactiveConnectionStatus<C> reusedConnectionStatus(ConnectionDefinition definition, ConnectionStatus<C> existing) {
         return new DefaultReactiveConnectionStatus<>(existing.getConnection(), definition, this, false, executorOf(existing));
+    }
+
+    /**
+     * A scope that reuses a connection starts once the completions of the cancelled scopes that reused
+     * the connection before it have finished: they can still be using it.
+     */
+    private static <C> Mono<Void> awaitCompletionsOfCancelledScopes(ConnectionStatus<C> existing) {
+        if (existing instanceof DefaultReactiveConnectionStatus<C> existingStatus) {
+            return existingStatus.awaitCompletionsOfCancelledScopes();
+        }
+        return Mono.empty();
+    }
+
+    /**
+     * The subscriber of a cancelled scope doesn't wait for its completion, for example the commit or the rollback of
+     * its transaction: the scope that the connection is reused from waits for it before it goes on with the connection.
+     */
+    private Publisher<Void> onCancelOfReusedConnection(ConnectionStatus<C> existing, DefaultReactiveConnectionStatus<C> connectionStatus) {
+        Publisher<Void> completion = connectionStatus.onCancel(NO_CLOSE);
+        if (existing instanceof DefaultReactiveConnectionStatus<C> existingStatus) {
+            return existingStatus.trackCompletionOfCancelledScope(completion);
+        }
+        return completion;
     }
 
     private <T> Mono<T> openConnectionMono(ConnectionDefinition definition, Function<ConnectionStatus<C>, Mono<T>> callback) {

@@ -24,15 +24,20 @@ import io.micronaut.data.connection.reactive.DefaultReactiveConnectionStatus;
 import io.micronaut.data.connection.reactive.ReactorConnectionOperations;
 import io.micronaut.transaction.exceptions.UnexpectedRollbackException;
 import io.micronaut.transaction.support.AbstractReactorTransactionOperations;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * What happens to a reactive transaction when its subscriber cancels, for example by taking the first result only.
@@ -42,7 +47,8 @@ class ReactiveTransactionCancellationTest {
     private static final String C1 = "CONNECTION_1";
 
     private final OpLogger opLogger = new OpLogger();
-    private final TxManager txManager = new TxManager(new ReactiveConnManager(opLogger), opLogger);
+    private final ReactiveConnManager connectionManager = new ReactiveConnManager(opLogger);
+    private final TxManager txManager = new TxManager(connectionManager, opLogger);
 
     @Test
     void cancelledTransactionIsCommitted() {
@@ -75,12 +81,31 @@ class ReactiveTransactionCancellationTest {
         }
     }
 
+    @Test
+    void connectionReusedByACancelledTransactionStaysOpenUntilTheCommitFinishes() throws Exception {
+        Sinks.Empty<Void> commit = Sinks.empty();
+        txManager.heldCommit = commit;
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            txManager.withTransactionFlux(status -> Flux.just("first", "second")).take(1)
+        ).collectList().toFuture();
+
+        // The commit of the cancelled transaction is in progress: the connection isn't closed
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, "COMMIT STARTED " + C1), opLogger.getLogs());
+        assertFalse(result.isDone());
+
+        commit.tryEmitEmpty();
+
+        assertEquals(List.of("first"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, "COMMIT STARTED " + C1, "COMMIT TX " + C1, "CLOSE " + C1), opLogger.getLogs());
+    }
+
     /**
      * A transaction manager with the default handling of a cancelled transaction.
      */
     private static final class TxManager extends AbstractReactorTransactionOperations<String> {
 
         private final OpLogger opLogger;
+        private Sinks.@Nullable Empty<Void> heldCommit;
 
         private TxManager(ReactorConnectionOperations<String> connectionOperations, OpLogger opLogger) {
             super(connectionOperations);
@@ -94,7 +119,16 @@ class ReactiveTransactionCancellationTest {
 
         @Override
         protected Publisher<Void> commitTransaction(ConnectionStatus<String> connectionStatus, TransactionDefinition transactionDefinition) {
-            return Mono.fromRunnable(() -> opLogger.add("COMMIT TX " + connectionStatus.getConnection()));
+            Mono<Void> commit = Mono.fromRunnable(() -> opLogger.add("COMMIT TX " + connectionStatus.getConnection()));
+            Sinks.Empty<Void> held = heldCommit;
+            if (held == null) {
+                return commit;
+            }
+            // An asynchronous commit that finishes when the test lets it
+            return Mono.defer(() -> {
+                opLogger.add("COMMIT STARTED " + connectionStatus.getConnection());
+                return held.asMono().then(commit);
+            });
         }
 
         @Override

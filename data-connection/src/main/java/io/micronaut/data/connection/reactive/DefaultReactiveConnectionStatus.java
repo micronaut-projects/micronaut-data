@@ -26,12 +26,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.ListIterator;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -60,6 +63,9 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
 
     @Nullable
     private List<ReactiveConnectionSynchronization> connectionSynchronizations;
+
+    // The completions of cancelled scopes that reuse the connection, which can still be using it
+    private final Queue<Mono<Void>> pendingCompletions = new ConcurrentLinkedQueue<>();
 
     public DefaultReactiveConnectionStatus(C connection, ConnectionDefinition definition, ReactorConnectionOperations<C> connectionOperations, boolean isNew) {
         this(connection, definition, connectionOperations, isNew, null);
@@ -226,13 +232,50 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     }
 
     /**
+     * Runs the completion of a cancelled scope that reuses the connection of this status. A cancelled scope isn't
+     * waited for by its subscriber, so its completion, for example the commit or the rollback of its transaction,
+     * can still be using the connection when this scope goes on: this scope waits for it before it releases
+     * the connection, and a scope that reuses the connection waits for it before it starts.
+     *
+     * @param completion The completion of the cancelled scope
+     * @return The completion, tracked until it finishes
+     * @since 5.3.0
+     */
+    @Internal
+    public Mono<Void> trackCompletionOfCancelledScope(Publisher<Void> completion) {
+        return Mono.defer(() -> {
+            Sinks.Empty<Void> finished = Sinks.empty();
+            Mono<Void> pending = finished.asMono();
+            pendingCompletions.add(pending);
+            return Mono.from(completion).doFinally(signal -> {
+                pendingCompletions.remove(pending);
+                finished.tryEmitEmpty();
+            });
+        });
+    }
+
+    /**
+     * @return A publisher that completes once the completions of the cancelled scopes that reused the connection,
+     * tracked with {@link #trackCompletionOfCancelledScope(Publisher)}, have finished
+     * @since 5.3.0
+     */
+    @Internal
+    public Mono<Void> awaitCompletionsOfCancelledScopes() {
+        return Mono.defer(() -> {
+            List<Mono<Void>> pending = List.copyOf(pendingCompletions);
+            // A completion can start while waiting for the others
+            return pending.isEmpty() ? EMPTY : Mono.when(pending).then(awaitCompletionsOfCancelledScopes());
+        });
+    }
+
+    /**
      * Runs the completion callbacks and closes the connection. A failing step doesn't prevent the following ones:
      * its failure is collected.
      */
     private Mono<Void> release(Function<ReactiveConnectionSynchronization, Publisher<Void>> completion,
                                Supplier<Publisher<Void>> closeConnection,
                                List<Throwable> failures) {
-        Mono<Void> release = forEachSynchronizations(completion, failures);
+        Mono<Void> release = awaitCompletionsOfCancelledScopes().then(forEachSynchronizations(completion, failures));
         if (isNew) {
             release = release.then(forEachSynchronizations(ReactiveConnectionSynchronization::onClose, failures));
         }
