@@ -341,7 +341,8 @@ public abstract class AbstractSpecificationInterceptor<T, R> extends AbstractQue
 
         Root<?> root = criteriaQuery.getRoots().iterator().next();
         // Disjunct i: the keys before i equal the cursor and key i comes after it. Keys with an explicit null ordering
-        // are compared with the nulls at the requested end
+        // are compared with the nulls at the requested end, and case-insensitive keys with both sides in lower case, as
+        // the ORDER BY sorts them
         List<Predicate> orPredicates = new ArrayList<>(orders.size());
         for (int i = 0; i < orders.size(); ++i) {
             Sort.Order order = orders.get(i);
@@ -359,7 +360,7 @@ public abstract class AbstractSpecificationInterceptor<T, R> extends AbstractQue
                 if (previous.getNullOrdering() != Sort.Order.NullOrdering.NONE && previousValue == null) {
                     andPredicates.add(criteriaBuilder.isNull(path));
                 } else {
-                    andPredicates.add(criteriaBuilder.equal(path, previousValue));
+                    andPredicates.add(cursorKeyEquals(criteriaBuilder, previous, path, previousValue));
                 }
             }
             Path<Comparable> path = (Path) cursorPath(root, order.getProperty());
@@ -367,9 +368,7 @@ public abstract class AbstractSpecificationInterceptor<T, R> extends AbstractQue
                 // A null that is ordered first: every non-null value comes after it
                 andPredicates.add(criteriaBuilder.isNotNull(path));
             } else {
-                Predicate comparison = order.isAscending()
-                    ? criteriaBuilder.greaterThan(path, (Comparable) value)
-                    : criteriaBuilder.lessThan(path, (Comparable) value);
+                Predicate comparison = cursorKeyAfter(criteriaBuilder, order, path, value);
                 if (order.getNullOrdering() == Sort.Order.NullOrdering.LAST) {
                     comparison = criteriaBuilder.or(comparison, criteriaBuilder.isNull(path));
                 }
@@ -388,6 +387,38 @@ public abstract class AbstractSpecificationInterceptor<T, R> extends AbstractQue
         } else {
             criteriaQuery.where(criteriaBuilder.and(restriction, predicate));
         }
+    }
+
+    /**
+     * Whether a cursor key is compared in lower case: the order ignores case, so the {@code ORDER BY} sorts by
+     * {@code LOWER} of the property.
+     */
+    private static boolean foldsCase(Sort.Order order, @Nullable Object value) {
+        return order.isIgnoreCase() && value instanceof String;
+    }
+
+    private static Predicate cursorKeyEquals(CriteriaBuilder criteriaBuilder, Sort.Order order, Path<Object> path, @Nullable Object value) {
+        if (foldsCase(order, value)) {
+            return criteriaBuilder.equal(lower(criteriaBuilder, path), criteriaBuilder.lower(criteriaBuilder.literal((String) value)));
+        }
+        return criteriaBuilder.equal(path, value);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Predicate cursorKeyAfter(CriteriaBuilder criteriaBuilder, Sort.Order order, Path<Comparable> path, @Nullable Object value) {
+        if (foldsCase(order, value)) {
+            Expression<String> key = lower(criteriaBuilder, path);
+            Expression<String> folded = criteriaBuilder.lower(criteriaBuilder.literal((String) value));
+            return order.isAscending() ? criteriaBuilder.greaterThan(key, folded) : criteriaBuilder.lessThan(key, folded);
+        }
+        return order.isAscending()
+            ? criteriaBuilder.greaterThan(path, (Comparable) value)
+            : criteriaBuilder.lessThan(path, (Comparable) value);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Expression<String> lower(CriteriaBuilder criteriaBuilder, Path<?> path) {
+        return criteriaBuilder.lower((Expression<String>) path);
     }
 
     private static Path<Object> cursorPath(Root<?> root, String propertyPath) {

@@ -90,6 +90,11 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
     private ScoringFunction vectorScoringFunction;
     private final VectorScoringDialectSupport vectorScoringSupport;
     private final boolean bindPageableOrSort;
+    /**
+     * The index of the next positional parameter after an expanded query, which can have more parameters than
+     * bindings, or 0 when the query was not expanded.
+     */
+    private int nextParameterIndex;
 
     public DefaultSqlPreparedQuery(PreparedQuery<E, R> preparedQuery) {
         this(preparedQuery, (SqlStoredQuery<E, R>) ((DelegateStoredQuery<Object, Object>) preparedQuery).getStoredQueryDelegate(), null);
@@ -277,6 +282,7 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                 q.append(expandableQueryParts[queryParamIndex++]);
             }
             this.query = q.toString();
+            this.nextParameterIndex = inx;
         }
     }
 
@@ -367,7 +373,9 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
     }
 
     /**
-     * The ascending orders of the identity properties of an entity that the given orders do not sort by yet.
+     * The ascending orders of the identity properties of an entity that the given orders do not sort by yet. An
+     * order that ignores case does not count: identifiers that differ only in case tie in it, so the raw identifier
+     * still breaks the tie.
      */
     private static List<Order> identityOrders(PersistentEntity persistentEntity, List<Order> existing) {
         List<Order> orders = new ArrayList<>();
@@ -376,7 +384,8 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
                 String prefix = String.join(".", associations.stream().map(Association::getName).toList());
                 String propertyName = property.getName();
                 String name = StringUtils.isEmpty(prefix) ? propertyName : prefix + "." + propertyName;
-                if (existing.stream().noneMatch(o -> o.getProperty().equals(name)) && orders.stream().noneMatch(o -> o.getProperty().equals(name))) {
+                if (existing.stream().noneMatch(o -> o.getProperty().equals(name) && !o.isIgnoreCase())
+                    && orders.stream().noneMatch(o -> o.getProperty().equals(name))) {
                     orders.add(Order.asc(name));
                 }
             });
@@ -397,7 +406,9 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
         // the paging is appended after it
         int forUpdateIndex = this.query.lastIndexOf(SqlQueryBuilder.STANDARD_FOR_UPDATE_CLAUSE);
         StringBuilder builder = new StringBuilder(forUpdateIndex > -1 ? this.query.substring(0, forUpdateIndex) : this.query);
-        appendPageable(builder, pageable, limit, sort, null, storedQuery.getQueryBindings().size() + 1);
+        // The cursor parameters follow the query parameters, which an expanded IN list can outnumber the bindings
+        int paramIndex = nextParameterIndex > 0 ? nextParameterIndex : storedQuery.getQueryBindings().size() + 1;
+        appendPageable(builder, pageable, limit, sort, null, paramIndex);
         if (forUpdateIndex > -1) {
             builder.append(this.query, forUpdateIndex, this.query.length());
         }

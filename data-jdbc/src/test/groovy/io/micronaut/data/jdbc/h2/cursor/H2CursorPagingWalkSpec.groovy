@@ -63,6 +63,15 @@ class H2CursorPagingWalkSpec extends Specification implements H2TestPropertyProv
     CursorTeamRepository teamRepository = ctx.getBean(CursorTeamRepository)
 
     @Shared
+    CursorCodeRepository codeRepository = ctx.getBean(CursorCodeRepository)
+
+    @Shared
+    CursorCodeAsyncRepository codeAsyncRepository = ctx.getBean(CursorCodeAsyncRepository)
+
+    @Shared
+    CursorCodeReactiveRepository codeReactiveRepository = ctx.getBean(CursorCodeReactiveRepository)
+
+    @Shared
     ConnectionOperations<Connection> connectionOperations = ctx.getBean(ConnectionOperations)
 
     @Shared
@@ -99,14 +108,56 @@ class H2CursorPagingWalkSpec extends Specification implements H2TestPropertyProv
             path << PATHS
     }
 
-    void "a case-insensitive sort pages through every row"() {
-        given:
+    void "a case-insensitive sort pages through every row (#path)"() {
+        given: "a raw comparison after 'a' would skip 'B'"
             def ids = save(["a", "B", "c", "D"])
         when:
-            def walked = walk(CursoredPageable.from(1, Sort.of(Sort.Order.asc("name", true))), finders()["SQL"])
+            def walked = walk(CursoredPageable.from(1, Sort.of(Sort.Order.asc("name", true))), finders()[path])
         then:
             walked.forward == ids
             walked.backward == ids
+        where:
+            path << PATHS
+    }
+
+    void "a case-insensitive sort compares equal keys in lower case (#path)"() {
+        given: "'a' and 'A' tie in the sort, so the id decides between them"
+            def ids = save(["a", "A", "b", "B"])
+        when:
+            def walked = walk(CursoredPageable.from(1, Sort.of(Sort.Order.asc("name", true))), finders()[path])
+        then:
+            walked.forward == ids
+            walked.backward == ids
+        where:
+            path << PATHS
+    }
+
+    void "a case-insensitive sort on a string id breaks ties with the raw id (#path)"() {
+        given: "ids that differ only in case tie in LOWER(id)"
+            codeRepository.saveAll(["b", "A", "B", "a"].withIndex().collect { String id, int seq -> new CursorCode(id: id, seq: seq) })
+        when:
+            def walked = walk(CursoredPageable.from(1, Sort.of(Sort.Order.asc("id", true))), codeFinders()[path])
+        then: "H2 compares the raw ids by code point, so upper case comes first"
+            walked.forward == ["A", "a", "B", "b"]
+            walked.backward == walked.forward
+        cleanup:
+            codeRepository.deleteAll()
+        where:
+            path << PATHS
+    }
+
+    void "a descending case-insensitive sort on a string id breaks ties with the raw id (#path)"() {
+        given:
+            codeRepository.saveAll(["b", "A", "B", "a"].withIndex().collect { String id, int seq -> new CursorCode(id: id, seq: seq) })
+        when:
+            def walked = walk(CursoredPageable.from(1, Sort.of(Sort.Order.desc("id", true))), codeFinders()[path])
+        then: "the appended raw id stays ascending"
+            walked.forward == ["B", "b", "A", "a"]
+            walked.backward == walked.forward
+        cleanup:
+            codeRepository.deleteAll()
+        where:
+            path << PATHS
     }
 
     void "nulls last pages through the null group (#path)"() {
@@ -159,15 +210,17 @@ class H2CursorPagingWalkSpec extends Specification implements H2TestPropertyProv
             path << PATHS
     }
 
-    void "a descending case-insensitive sort with nulls first pages through every row"() {
+    void "a descending case-insensitive sort with nulls first pages through every row (#path)"() {
         given:
             def ids = save(["a", null, "B", null, "c"])
         when:
             def order = new Sort.Order("name", Sort.Order.Direction.DESC, true, Sort.Order.NullOrdering.FIRST)
-            def walked = walk(CursoredPageable.from(1, Sort.of(order)), finders()["SQL"])
+            def walked = walk(CursoredPageable.from(1, Sort.of(order)), finders()[path])
         then:
             walked.forward == [ids[1], ids[3], ids[4], ids[2], ids[0]]
             walked.backward == walked.forward
+        where:
+            path << PATHS
     }
 
     void "a sort on an embedded property pages through every row (#path)"() {
@@ -192,6 +245,15 @@ class H2CursorPagingWalkSpec extends Specification implements H2TestPropertyProv
             "criteria"         : { CursoredPageable p -> repository.findAll(PredicateSpecification.ALL, p) } as Function,
             "async criteria"   : { CursoredPageable p -> asyncRepository.findAllCursored(PredicateSpecification.ALL, p).join() } as Function,
             "reactive criteria": { CursoredPageable p -> reactiveRepository.findAllCursored(PredicateSpecification.ALL, p).block() } as Function
+        ]
+    }
+
+    private Map<String, Function<CursoredPageable, CursoredPage<CursorCode>>> codeFinders() {
+        return [
+            "SQL"              : { CursoredPageable p -> codeRepository.findBySeqGreaterThan(-1, p) } as Function,
+            "criteria"         : { CursoredPageable p -> codeRepository.findAll(PredicateSpecification.ALL, p) } as Function,
+            "async criteria"   : { CursoredPageable p -> codeAsyncRepository.findAllCursored(PredicateSpecification.ALL, p).join() } as Function,
+            "reactive criteria": { CursoredPageable p -> codeReactiveRepository.findAllCursored(PredicateSpecification.ALL, p).block() } as Function
         ]
     }
 
@@ -254,18 +316,18 @@ class H2CursorPagingWalkSpec extends Specification implements H2TestPropertyProv
     /**
      * Pages forward to the end, then backward from the last page, and returns the ids in sort order for both.
      */
-    private static Map<String, List<Long>> walk(CursoredPageable first, Function<CursoredPageable, CursoredPage<CursorRow>> finder) {
-        List<CursoredPage<CursorRow>> pages = []
-        CursoredPage<CursorRow> page = finder.apply(first)
+    private static Map<String, List<Object>> walk(CursoredPageable first, Function<CursoredPageable, CursoredPage<?>> finder) {
+        List<CursoredPage<?>> pages = []
+        CursoredPage<?> page = finder.apply(first)
         pages << page
         int guard = 0
         while (page.hasNext() && page.content && guard++ < 20) {
             page = finder.apply(page.nextPageable())
             pages << page
         }
-        List<Long> forward = pages.collectMany { it.content*.id }
+        List<Object> forward = pages.collectMany { it.content*.id }
 
-        List<Long> backward = []
+        List<Object> backward = []
         page = pages.findAll { it.content }.last()
         backward.addAll(0, page.content*.id)
         guard = 0
@@ -296,6 +358,26 @@ interface CursorRowRepository extends CrudRepository<CursorRow, Long>, JpaSpecif
 
     @Join(value = "team", type = Join.Type.LEFT_FETCH)
     CursoredPage<CursorRow> findBySeqLessThanOrName(int seq, String name, CursoredPageable pageable)
+}
+
+@JdbcRepository(dialect = Dialect.H2)
+interface CursorCodeRepository extends CrudRepository<CursorCode, String>, JpaSpecificationExecutor<CursorCode> {
+
+    CursoredPage<CursorCode> findAll(PredicateSpecification<CursorCode> spec, CursoredPageable pageable)
+
+    CursoredPage<CursorCode> findBySeqGreaterThan(int seq, CursoredPageable pageable)
+}
+
+@JdbcRepository(dialect = Dialect.H2)
+interface CursorCodeAsyncRepository extends AsyncCrudRepository<CursorCode, String>, AsyncJpaSpecificationExecutor<CursorCode> {
+
+    CompletableFuture<CursoredPage<CursorCode>> findAllCursored(PredicateSpecification<CursorCode> spec, CursoredPageable pageable)
+}
+
+@JdbcRepository(dialect = Dialect.H2)
+interface CursorCodeReactiveRepository extends ReactorCrudRepository<CursorCode, String>, ReactorJpaSpecificationExecutor<CursorCode> {
+
+    Mono<CursoredPage<CursorCode>> findAllCursored(PredicateSpecification<CursorCode> spec, CursoredPageable pageable)
 }
 
 @JdbcRepository(dialect = Dialect.H2)
@@ -332,6 +414,17 @@ class CursorRow {
     @Nullable
     @Relation(Relation.Kind.MANY_TO_ONE)
     CursorTeam team
+}
+
+/**
+ * An entity with a string id, which a case-insensitive sort folds.
+ */
+@MappedEntity
+class CursorCode {
+    @Id
+    String id
+
+    int seq
 }
 
 @MappedEntity
