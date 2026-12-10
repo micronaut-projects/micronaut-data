@@ -33,6 +33,7 @@ micronautBuild {
     importMicronautCatalog("micronaut-testresources")
     importMicronautCatalog("micronaut-validation")
     importMicronautCatalog("micronaut-mongo")
+    importMicronautCatalog("micronaut-neo4j")
     importMicronautCatalog("micronaut-flyway")
     importMicronautCatalog("micronaut-elasticsearch")
     importMicronautCatalog("micronaut-opensearch")
@@ -48,11 +49,17 @@ include 'data-runtime'
 include 'data-tx'
 include 'data-connection'
 include 'data-document-model'
+include 'data-serde'
+include 'data-serde-processor'
+include 'data-graph-model'
+include 'data-graph-processor'
+include 'data-graph-runtime'
 include 'data-jpa'
 
 // Test Compatibility Kit
 include 'data-tck'
 include 'data-document-tck'
+include 'data-graph-tck'
 include 'data-search-tck'
 
 // implementations
@@ -72,6 +79,11 @@ include 'data-tx-jdbc'
 
 include 'data-r2dbc'
 include 'data-mongodb'
+include 'data-neo4j'
+include 'data-postgres-age'
+include 'data-postgres-age-r2dbc'
+include 'data-oracle-graph'
+include 'data-oracle-graph-r2dbc'
 include 'data-azure-cosmos'
 
 // Full-text search stores
@@ -179,6 +191,30 @@ include 'doc-examples:mongo-reactive-example-kotlin'
 include 'doc-examples:mongo-example-records-java'
 include 'doc-examples:mongo-jackson-example-java'
 
+include 'doc-examples:neo4j-example-java'
+include 'doc-examples:neo4j-example-groovy'
+include 'doc-examples:neo4j-example-kotlin'
+include 'doc-examples:neo4j-example-python'
+include 'doc-examples:neo4j-example-kotlin-ksp'
+include 'doc-examples:neo4j-example-records-java'
+include 'doc-examples:neo4j-native-example-java'
+include 'doc-examples:oracle-graph-example-java'
+include 'doc-examples:oracle-graph-example-groovy'
+include 'doc-examples:oracle-graph-example-kotlin'
+include 'doc-examples:oracle-graph-example-python'
+include 'doc-examples:oracle-graph-r2dbc-example-java'
+include 'doc-examples:oracle-graph-r2dbc-example-groovy'
+include 'doc-examples:oracle-graph-r2dbc-example-kotlin'
+include 'doc-examples:oracle-graph-r2dbc-example-python'
+include 'doc-examples:age-example-java'
+include 'doc-examples:age-example-groovy'
+include 'doc-examples:age-example-kotlin'
+include 'doc-examples:age-example-python'
+include 'doc-examples:age-r2dbc-example-java'
+include 'doc-examples:age-r2dbc-example-groovy'
+include 'doc-examples:age-r2dbc-example-kotlin'
+include 'doc-examples:age-r2dbc-example-python'
+
 include 'doc-examples:mongo-multitenancy-database-example-java'
 include 'doc-examples:mongo-multitenancy-datasource-example-java'
 include 'doc-examples:mongo-multitenancy-discriminator-example-java'
@@ -209,9 +245,11 @@ include 'test-suite-data-jdbc-sqlite'
 include 'benchmarks:benchmark-micronaut-data-jpa'
 include 'benchmarks:benchmark-micronaut-data-jdbc'
 include 'benchmarks:benchmark-micronaut-data-mongodb'
+include 'benchmarks:benchmark-micronaut-data-graph'
 include 'benchmarks:benchmark-spring-data'
 include 'benchmarks:benchmark-spring-data-jdbc'
 include 'benchmarks:benchmark-spring-data-mongodb'
+include 'benchmarks:benchmark-spring-data-neo4j'
 
 include 'jakarta-data-tck:support'
 // the -tck suffix keeps it out of the BOM
@@ -219,6 +257,8 @@ project(':jakarta-data-tck:support').name = 'jakarta-data-support-tck'
 include 'jakarta-data-tck:hibernate'
 include 'jakarta-data-tck:jdbc'
 include 'jakarta-data-tck:mongodb'
+include 'jakarta-data-tck:neo4j'
+project(':jakarta-data-tck:neo4j').name = 'jakarta-data-neo4j-tck'
 include 'jakarta-data-tck:elasticsearch'
 include 'jakarta-data-tck:opensearch'
 include 'data-jpa-metamodel-processor'

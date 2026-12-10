@@ -399,26 +399,8 @@ public abstract class AbstractCriteriaMethodMatch implements MethodMatcher.Metho
             return getPropertyRestriction(expression, root, cb, parameters, equals);
         }
         Optional<String> optionalRestrictionName = PROPERTY_RESTRICTIONS.stream().filter(expression::endsWith).findFirst();
-        if (optionalRestrictionName.isPresent()) {
-            String restrictionName = optionalRestrictionName.get();
-            String propertyName = extractPropertyName(expression, restrictionName);
-            if (StringUtils.isEmpty(propertyName)) {
-                // A keyword without a property, such as `findBySearch(String)`, that is also a plain restriction
-                Restrictions.Restriction<Object> plainRestriction = Restrictions.findRestriction(restrictionName);
-                if (plainRestriction != null) {
-                    return getRestriction(root, cb, parameters, plainRestriction);
-                }
-                throw new MatchFailedException("Missing property name for restriction: " + restrictionName);
-            }
-            if (propertyName.endsWith(IGNORE_CASE)) {
-                restrictionName += IGNORE_CASE;
-                propertyName = extractPropertyName(propertyName, IGNORE_CASE);
-            }
-            Restrictions.PropertyRestriction<Object> restriction = Restrictions.findPropertyRestriction(restrictionName);
-            if (restriction == null) {
-                throw new MatchFailedException("Unknown restriction: " + restrictionName);
-            }
-            return getPropertyRestriction(propertyName, root, cb, parameters, restriction);
+        if (optionalRestrictionName.isPresent() && !isPropertyNamedLikeRestriction(root.getPersistentEntity(), expression, optionalRestrictionName.get())) {
+            return findPropertyRestrictionPredicate(expression, optionalRestrictionName.get(), root, cb, parameters);
         }
 
         Matcher matcher = RESTRICTIONS_PATTERN.matcher(expression);
@@ -436,10 +418,78 @@ public abstract class AbstractCriteriaMethodMatch implements MethodMatcher.Metho
         if (propertyName.endsWith(IGNORE_CASE)) {
             restrictionName += IGNORE_CASE;
             propertyName = extractPropertyName(propertyName, IGNORE_CASE);
+            rejectIgnoreCaseIn(root.getPersistentEntity(), propertyName);
         }
         Restrictions.PropertyRestriction<Object> restriction = Restrictions.findPropertyRestriction(restrictionName);
         Objects.requireNonNull(restriction, "Cannot find restriction for expression: " + expression);
         return getPropertyRestriction(propertyName, root, cb, parameters, restriction);
+    }
+
+    private <T> Predicate findPropertyRestrictionPredicate(String expression,
+                                                          String keyword,
+                                                          PersistentEntityRoot<T> root,
+                                                          PersistentEntityCriteriaBuilder cb,
+                                                          Iterator<ParameterElement> parameters) {
+        String restrictionName = keyword;
+        String propertyName = extractPropertyName(expression, restrictionName);
+        if (StringUtils.isEmpty(propertyName)) {
+            // A keyword without a property, such as `findBySearch(String)`, that is also a plain restriction
+            Restrictions.Restriction<Object> plainRestriction = Restrictions.findRestriction(restrictionName);
+            if (plainRestriction != null) {
+                return getRestriction(root, cb, parameters, plainRestriction);
+            }
+            throw new MatchFailedException("Missing property name for restriction: " + restrictionName);
+        }
+        if (propertyName.endsWith(IGNORE_CASE)) {
+            restrictionName += IGNORE_CASE;
+            propertyName = extractPropertyName(propertyName, IGNORE_CASE);
+        }
+        Restrictions.PropertyRestriction<Object> restriction = Restrictions.findPropertyRestriction(restrictionName);
+        if (restriction == null) {
+            throw new MatchFailedException("Unknown restriction: " + restrictionName);
+        }
+        return getPropertyRestriction(propertyName, root, cb, parameters, restriction);
+    }
+
+    /**
+     * In restrictions compare collections, which cannot ignore case. The {@code In} is a restriction token only
+     * when the whole name is not a property of the entity, so {@code findByBuiltInIgnoreCase} compares the
+     * property {@code builtIn}.
+     */
+    private static void rejectIgnoreCaseIn(PersistentEntity entity, String propertyName) {
+        if (isProperty(entity, propertyName)) {
+            return;
+        }
+        for (String inRestriction : List.of("NotIn", "InList", "In")) {
+            if (propertyName.endsWith(inRestriction) && propertyName.length() > inRestriction.length()) {
+                throw new MatchFailedException("IgnoreCase is not supported with " + inRestriction + ": compare the values with the case they are stored in, or use an explicit query");
+            }
+        }
+    }
+
+    /**
+     * Whether a name such as {@code BuiltIn} is a property of the entity, rather than a restriction such as
+     * {@code In} on a property named {@code Built}.
+     */
+    private static boolean isPropertyNamedLikeRestriction(PersistentEntity entity, String expression, String restrictionName) {
+        return isProperty(entity, expression) && !isProperty(entity, extractPropertyName(expression, restrictionName));
+    }
+
+    /**
+     * Whether a token of a method name, such as {@code BuiltIn}, names a property or a property path of the entity.
+     * An underscore path, such as {@code Author_NameLike}, whose tail does not resolve names neither: the token may
+     * still end with a restriction.
+     */
+    private static boolean isProperty(PersistentEntity entity, String token) {
+        String propertyName = NameUtils.decapitalize(token);
+        if (entity.getPropertyByName(propertyName) != null) {
+            return true;
+        }
+        try {
+            return PersistentEntityUtils.getPersistentPropertyPath(entity, propertyName).isPresent();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     /**
