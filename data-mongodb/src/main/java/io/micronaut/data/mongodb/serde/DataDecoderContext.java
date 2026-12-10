@@ -33,6 +33,7 @@ import io.micronaut.serde.Deserializer;
 import io.micronaut.serde.LimitingStream;
 import io.micronaut.serde.bson.BsonReaderDecoder;
 import io.micronaut.serde.bson.custom.CodecBsonDecoder;
+import io.micronaut.serde.config.DeserializationConfiguration;
 import io.micronaut.serde.config.naming.PropertyNamingStrategy;
 import io.micronaut.serde.exceptions.SerdeException;
 import io.micronaut.serde.reference.PropertyReference;
@@ -46,6 +47,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Optional;
 
 /**
  * The Micronaut Data's Serde's {@link Deserializer.DecoderContext}.
@@ -62,6 +64,13 @@ final class DataDecoderContext implements Deserializer.DecoderContext {
     private final AttributeConverterRegistry attributeConverterRegistry;
     private final Deserializer.DecoderContext parent;
     private final CodecRegistry codecRegistry;
+    // The decoders are stateless and created on first use, not while the registry is still building codecs
+    @SuppressWarnings("java:S3077")
+    @Nullable
+    private volatile CodecBsonDecoder<BsonDocument> documentDecoder;
+    @SuppressWarnings("java:S3077")
+    @Nullable
+    private volatile CodecBsonDecoder<BsonValue> valueDecoder;
 
     /**
      * Default constructor.
@@ -111,8 +120,7 @@ final class DataDecoderContext implements Deserializer.DecoderContext {
                             if (decoder.decodeNull()) {
                                 return null;
                             }
-                            CodecBsonDecoder<BsonDocument> codecBsonDecoder = new CodecBsonDecoder<>(new BsonDocumentCodec(codecRegistry));
-                            BsonDocument document = codecBsonDecoder.deserialize(decoder, decoderContext, type);
+                            BsonDocument document = documentDecoder().deserialize(decoder, decoderContext, type);
                             if (document == null || document.size() <= 1) {
                                 return null;
                             }
@@ -176,7 +184,8 @@ final class DataDecoderContext implements Deserializer.DecoderContext {
                             .orElseThrow(IllegalStateException::new);
                     Argument<Object> convertedType = Argument.of(converterPersistedType);
                     AttributeConverter<Object, Object> converter = attributeConverterRegistry.getConverter(converterClass);
-                    Deserializer<?> deserializer = findDeserializer(convertedType);
+                    // specialize for the persisted type, which may be Object when the converter declares none
+                    Deserializer<?> deserializer = findDeserializer(convertedType).createSpecific(decoderContext, convertedType);
                     return new Deserializer<>() {
                         @Override
                         public Object deserialize(Decoder decoder, DecoderContext decoderContext, Argument<? super Object> type) throws IOException {
@@ -209,11 +218,28 @@ final class DataDecoderContext implements Deserializer.DecoderContext {
         return parent.findCustomDeserializer(deserializerClass);
     }
 
+    private CodecBsonDecoder<BsonDocument> documentDecoder() {
+        CodecBsonDecoder<BsonDocument> decoder = documentDecoder;
+        if (decoder == null) {
+            decoder = new CodecBsonDecoder<>(new BsonDocumentCodec(codecRegistry));
+            documentDecoder = decoder;
+        }
+        return decoder;
+    }
+
+    private CodecBsonDecoder<BsonValue> valueDecoder() {
+        CodecBsonDecoder<BsonValue> decoder = valueDecoder;
+        if (decoder == null) {
+            decoder = new CodecBsonDecoder<>(codecRegistry.get(BsonValue.class));
+            valueDecoder = decoder;
+        }
+        return decoder;
+    }
+
     @Nullable
     private String decodeGeneratedStringId(Decoder decoder, Deserializer.DecoderContext decoderContext) throws IOException {
         if (decoder instanceof BsonReaderDecoder) {
-            CodecBsonDecoder<BsonValue> codecBsonDecoder = new CodecBsonDecoder<>(codecRegistry.get(BsonValue.class));
-            BsonValue value = codecBsonDecoder.deserialize(decoder, decoderContext, BSON_VALUE);
+            BsonValue value = valueDecoder().deserialize(decoder, decoderContext, BSON_VALUE);
             if (value == null || value.isNull()) {
                 return null;
             }
@@ -259,6 +285,11 @@ final class DataDecoderContext implements Deserializer.DecoderContext {
     @Override
     public void popManagedRef() {
         parent.popManagedRef();
+    }
+
+    @Override
+    public Optional<DeserializationConfiguration> getDeserializationConfiguration() {
+        return parent.getDeserializationConfiguration();
     }
 
     @Override

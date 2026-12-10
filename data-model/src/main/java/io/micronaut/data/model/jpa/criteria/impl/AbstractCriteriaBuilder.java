@@ -29,6 +29,10 @@ import io.micronaut.data.model.jpa.criteria.impl.predicate.DisjunctionPredicate;
 import io.micronaut.data.model.jpa.criteria.impl.predicate.ExistsSubqueryPredicate;
 import io.micronaut.data.model.jpa.criteria.impl.predicate.LikePredicate;
 import io.micronaut.data.model.jpa.criteria.impl.predicate.NearPredicate;
+import io.micronaut.data.model.jpa.criteria.impl.predicate.TextMatchPredicate;
+import io.micronaut.data.model.search.MatchMode;
+import io.micronaut.data.model.search.TextMatchOptions;
+import io.micronaut.data.model.search.TextSearchSupport;
 import io.micronaut.data.model.jpa.criteria.impl.predicate.NegatedPredicate;
 import io.micronaut.data.model.jpa.criteria.impl.predicate.BetweenPredicate;
 import io.micronaut.data.model.jpa.criteria.impl.predicate.BinaryPredicate;
@@ -68,6 +72,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -1357,6 +1362,57 @@ public abstract class AbstractCriteriaBuilder implements PersistentEntityCriteri
     @Override
     public Predicate arrayContains(Expression<?> x, Expression<?> y) {
         return predicate(x, y, PredicateBinaryOp.ARRAY_CONTAINS);
+    }
+
+    @Override
+    public Predicate textMatch(Expression<?> field, Expression<String> query, MatchMode mode) {
+        return new TextMatchPredicate(List.of(field), query, mode);
+    }
+
+    @Override
+    public Predicate textMatch(List<Expression<?>> fields, Expression<String> query, MatchMode mode) {
+        return new TextMatchPredicate(fields, query, mode);
+    }
+
+    @Override
+    public Predicate textMatch(List<Expression<?>> fields, Expression<String> query, MatchMode mode, TextMatchOptions options) {
+        return new TextMatchPredicate(fields, query, mode, options);
+    }
+
+    @Override
+    public Expression<Double> searchScore(List<Expression<?>> fields, Expression<String> query, MatchMode mode) {
+        return searchScore(fields, query, mode, TextMatchOptions.NONE);
+    }
+
+    @Override
+    public Expression<Double> searchScore(List<Expression<?>> fields, Expression<String> query, MatchMode mode, TextMatchOptions options) {
+        TextSearchSupport.validateOptions(fields, mode, options);
+        List<Expression<?>> args = new ArrayList<>(fields.size() + 3);
+        args.addAll(fields);
+        args.add(query);
+        args.add(new LiteralExpression<>(mode.name()));
+        if (!options.isDefault()) {
+            // a trailing literal the query builders read back with TextSearchSupport.scoreArguments
+            args.add(new LiteralExpression<>(options));
+        }
+        return new FunctionExpression<>(TextSearchSupport.SCORE_FUNCTION, args, Double.class);
+    }
+
+    @Override
+    public Expression<String> searchHighlight(Expression<?> field, Expression<String> query, MatchMode mode) {
+        return new FunctionExpression<>(TextSearchSupport.HIGHLIGHT_FUNCTION, List.of(field, query, new LiteralExpression<>(mode.name())), String.class);
+    }
+
+    @Override
+    public Expression<String> searchHighlight(Expression<?> field, Expression<String> query, MatchMode mode, TextMatchOptions options) {
+        // the same checks as textMatch and searchScore, so options a highlight cannot honour are not silently dropped
+        TextSearchSupport.validateOptions(List.of(field), mode, options);
+        if (options.isDefault()) {
+            return searchHighlight(field, query, mode);
+        }
+        // a trailing literal the query builders read back with TextSearchSupport.scoreArguments
+        return new FunctionExpression<>(TextSearchSupport.HIGHLIGHT_FUNCTION,
+            List.of(field, query, new LiteralExpression<>(mode.name()), new LiteralExpression<>(options)), String.class);
     }
 
     @Override

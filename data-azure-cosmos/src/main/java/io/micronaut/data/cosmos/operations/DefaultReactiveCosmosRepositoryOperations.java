@@ -342,7 +342,8 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
             RuntimePersistentEntity<T> rootEntity = runtimeEntityRegistry.getEntity(preparedQuery.getRootEntity());
             return item -> cosmosSerde.deserialize(rootEntity, item, argument);
         }
-        return item -> cosmosSerde.deserialize(item, argument);
+        RuntimePersistentEntity<R> resultEntity = runtimeEntityRegistry.getEntity(preparedQuery.getResultType());
+        return item -> cosmosSerde.deserialize(cosmosSerde.withSerializedIdentity(resultEntity, item), argument);
     }
 
     @Override

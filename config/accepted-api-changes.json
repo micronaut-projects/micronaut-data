@@ -1,2 +1,212 @@
 [
+  {
+    "type": "io.micronaut.data.document.processor.mapper.EmbeddableMapper",
+    "member": "Class io.micronaut.data.document.processor.mapper.EmbeddableMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper",
+    "member": "Class io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEntityMapper",
+    "member": "Class io.micronaut.data.document.processor.mapper.MappedEntityMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedIdMapper",
+    "member": "Class io.micronaut.data.document.processor.mapper.MappedIdMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedPropertyMapper",
+    "member": "Class io.micronaut.data.document.processor.mapper.MappedPropertyMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedRelationMapper",
+    "member": "Class io.micronaut.data.document.processor.mapper.MappedRelationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.TransientMapper",
+    "member": "Class io.micronaut.data.document.processor.mapper.TransientMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.EmbeddableMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.EmbeddableMapper.annotationType()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.EmbeddableMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.EmbeddableMapper.map(io.micronaut.core.annotation.AnnotationValue,io.micronaut.inject.visitor.VisitorContext)",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.EmbeddableMapper",
+    "member": "Constructor io.micronaut.data.document.processor.mapper.EmbeddableMapper()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.EmbeddableMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.TypedAnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.EmbeddableMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.AnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper.annotationType()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper.map(io.micronaut.core.annotation.AnnotationValue,io.micronaut.inject.visitor.VisitorContext)",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper",
+    "member": "Constructor io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.TypedAnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEmbeddedIdMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.AnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEntityMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedEntityMapper.annotationType()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEntityMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedEntityMapper.map(io.micronaut.core.annotation.AnnotationValue,io.micronaut.inject.visitor.VisitorContext)",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEntityMapper",
+    "member": "Constructor io.micronaut.data.document.processor.mapper.MappedEntityMapper()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEntityMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.TypedAnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedEntityMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.AnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedIdMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedIdMapper.annotationType()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedIdMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedIdMapper.map(io.micronaut.core.annotation.AnnotationValue,io.micronaut.inject.visitor.VisitorContext)",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedIdMapper",
+    "member": "Constructor io.micronaut.data.document.processor.mapper.MappedIdMapper()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedIdMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.TypedAnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedIdMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.AnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedPropertyMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedPropertyMapper.annotationType()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedPropertyMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedPropertyMapper.map(io.micronaut.core.annotation.AnnotationValue,io.micronaut.inject.visitor.VisitorContext)",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedPropertyMapper",
+    "member": "Constructor io.micronaut.data.document.processor.mapper.MappedPropertyMapper()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedPropertyMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.TypedAnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedPropertyMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.AnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedRelationMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedRelationMapper.annotationType()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedRelationMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.MappedRelationMapper.map(io.micronaut.core.annotation.AnnotationValue,io.micronaut.inject.visitor.VisitorContext)",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedRelationMapper",
+    "member": "Constructor io.micronaut.data.document.processor.mapper.MappedRelationMapper()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedRelationMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.TypedAnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.MappedRelationMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.AnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.TransientMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.TransientMapper.annotationType()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.TransientMapper",
+    "member": "Method io.micronaut.data.document.processor.mapper.TransientMapper.map(io.micronaut.core.annotation.AnnotationValue,io.micronaut.inject.visitor.VisitorContext)",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.TransientMapper",
+    "member": "Constructor io.micronaut.data.document.processor.mapper.TransientMapper()",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.TransientMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.TypedAnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  },
+  {
+    "type": "io.micronaut.data.document.processor.mapper.TransientMapper",
+    "member": "Implemented interface io.micronaut.inject.annotation.AnnotationMapper",
+    "reason": "Moved to micronaut-data-serde-processor, under the same name, which micronaut-data-document-processor depends on as an API dependency"
+  }
 ]
