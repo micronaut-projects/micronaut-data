@@ -29,12 +29,19 @@ dependencies {
 
     compileOnly projects.micronautDataJdbc
     compileOnly projects.micronautDataMongodb
+    compileOnly projects.micronautDataNeo4j
+    compileOnly projects.micronautDataGraphModel
+    compileOnly projects.micronautDataSearchElasticsearch
+    compileOnly projects.micronautDataSearchOpensearch
 }
 
 dependencies {
     constraints {
         api(libs.commons.lang3) {
             because("GHSA-j288-q9x7-2f5v, via jakarta.data-tck -> sigtest-maven-plugin -> maven-core")
+        }
+        api(libs.guava) {
+            because("GHSA-xxph-c9ww-hj94, via jakarta.data-tck -> sigtest-maven-plugin -> maven-core")
         }
     }
 }

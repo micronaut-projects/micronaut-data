@@ -89,9 +89,11 @@ dbc:
     sqlGeospatial: Geospatial Support
     sqlJsonType: JSON Column Support
     sqlReservable: Oracle Reservable Columns
+    sqlShardedTables: Oracle Sharded and Duplicated Tables
     sqlJsonView: JSON View
     sqlOracleBoolean: Oracle BOOLEAN Support
     sqlVectorType: SQL Vector Type Mapping
+    sqlTextSearch: Full-Text Search
     javaRecords: Support for Java Records
     kotlinData: Support for Kotlin immutable data classes
   dbcDataTypes: Data Types
@@ -100,6 +102,10 @@ dbc:
   dbcNativeQueries: Explicit Queries
   dbcExplicitQueriesPagination: Explicit Queries and Pagination
   dbcProcedures: Procedures
+  notifications:
+    title: Notifications
+    oracleQueryNotifications: Oracle Change Notifications
+    postgresChangeNotifications: PostgreSQL Change Notifications
 hibernate:
   title: Micronaut Data JPA Hibernate
   hibernateJpaAnnotations: JPA Annotations
@@ -133,6 +139,12 @@ mongo:
   mongoAttributeConverter: Using Attribute Converter
   mongoCriteriaSpecifications: Repositories with Criteria API
   mongoOptimisticLocking: Optimistic locking
+  mongoTextSearch: Full-Text Search
+searchDocumentStores:
+  title: Micronaut Data Elasticsearch and OpenSearch
+  searchDocumentQuickStart: Quick Start
+  searchDocumentMapping: Mapping and Indexes
+  searchDocumentQueries: Queries and Search
 azureCosmos:
   title: Micronaut Data Azure Cosmos
   azureCosmosQuickStart: Quick Start
@@ -143,6 +155,27 @@ azureCosmos:
   azureCosmosSpecifics: Azure Cosmos Specifics
   azureCosmosAttributeConverter: Using Attribute Converter
   azureCosmosOptimisticLocking: Optimistic locking
+graph:
+  title: Micronaut Data Graph
+  graphQuickStart:
+    title: Quick Start
+    graphNeo4jQuickStart: Neo4j
+    graphOracleQuickStart: Oracle Property Graphs
+    graphAgeQuickStart: Apache AGE
+  graphMapping: Mapping Nodes and Relationships
+  graphRepositories: Repositories and Finders
+  graphIndexesAndLocking: Indexes and Optimistic Locking
+  graphTraversal: Querying Relationships
+  graphPaths: Paths and Shortest Paths
+  graphExplicitQueries: Explicit Queries
+  graphSchemaless: Schemaless Data
+  graphReactive: Reactive Repositories
+  graphDatabases:
+    title: Databases
+    graphNeo4j: Neo4j
+    graphOracle: Oracle Property Graphs
+    graphAge: Apache AGE
+  graphGorm: Coming from GORM or Spring Data Neo4j
 howItWorks:
   title: How Micronaut Data Works
 graal:

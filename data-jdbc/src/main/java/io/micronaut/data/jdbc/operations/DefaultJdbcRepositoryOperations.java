@@ -85,7 +85,6 @@ import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.async.AsyncCapableRepository;
 import io.micronaut.data.operations.reactive.ReactiveCapableRepository;
 import io.micronaut.data.operations.reactive.ReactiveRepositoryOperations;
-import io.micronaut.data.runtime.convert.DatabaseConversionContextFactory;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.convert.RuntimePersistentPropertyConversionContext;
 import io.micronaut.data.runtime.date.DateTimeProvider;
@@ -186,6 +185,10 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
     private final Map<Dialect, List<SqlExceptionMapper>> sqlExceptionMappers = new EnumMap<>(Dialect.class);
     private final AtomicReference<JdbcBatchMetadata> cachedJdbcBatchMetadata = new AtomicReference<>();
     private final Set<DialectTargetVersion> checkedTargetVersions = ConcurrentHashMap.newKeySet();
+    // The last SQL target version normalized for a statement, a datasource normally has one
+    @SuppressWarnings("java:S3077") // NormalizedTargetVersion is an immutable record
+    @Nullable
+    private volatile NormalizedTargetVersion lastTargetVersion;
     // This @EachBean(DataSource.class) instance caches the successfully resolved version per datasource.
     private final SynchronizedLazyValue<DatabaseVersion> databaseVersion = new SynchronizedLazyValue<>();
     private final Map<Dialect, JdbcUpsertReturningExecutor> upsertReturningExecutors = new EnumMap<>(Dialect.class);
@@ -231,7 +234,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                                     JdbcSchemaHandler schemaHandler,
                                     @Nullable JsonMapper jsonMapper,
                                     SqlJsonColumnMapperProvider<ResultSet> sqlJsonColumnMapperProvider,
-                                    @Parameter DatabaseConversionContextFactory conversionContextFactory,
+                                    @Parameter JdbcDatabaseConversionContextFactory conversionContextFactory,
                                     List<JdbcUpsertReturningExecutor> upsertReturningExecutorList,
                                     List<SqlExceptionMapper> sqlExceptionMapperList) {
 
@@ -376,7 +379,9 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
 
     @Nullable
     private <T, R> R findOne(Connection connection, SqlPreparedQuery<T, R> preparedQuery) {
-        boolean isSearchResults = preparedQuery.getResultType().equals(SearchResults.class);
+        boolean isVectorSearchResults = preparedQuery.getResultType().equals(SearchResults.class);
+        boolean isTextSearchResults = preparedQuery.getResultType().equals(io.micronaut.data.model.search.SearchResults.class);
+        boolean isSearchResults = isVectorSearchResults || isTextSearchResults;
         boolean limitToSingleResult = !isSearchResults && !jdbcConfiguration.isUniqueResultOnFindOne();
         try (PreparedStatement ps = prepareStatement(connection::prepareStatement, preparedQuery, false, limitToSingleResult)) {
             preparedQuery.bindParameters(new JdbcParameterBinder(connection, ps, preparedQuery));
@@ -386,7 +391,9 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 if (isSearchResults) {
                     result = mapper.map(rs, preparedQuery.getResultType());
                     if (result == null) {
-                        result = (R) SearchResults.of(List.of());
+                        result = (R) (isTextSearchResults
+                            ? io.micronaut.data.model.search.SearchResults.empty()
+                            : SearchResults.of(List.of()));
                     }
                 } else if (mapper instanceof SqlResultEntityTypeMapper<ResultSet, R> entityTypeMapper) {
                     final boolean hasJoins = !preparedQuery.getJoinPaths().isEmpty();
@@ -427,7 +434,10 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         boolean returning = isReturningOperation(preparedQuery);
         if (preparedQuery.getDialect() == Dialect.ORACLE && returning) {
             preparedQuery.prepare(null);
-            try (CallableStatement cs = connection.prepareCall(preparedQuery.getQuery())) {
+            if (QUERY_LOG.isDebugEnabled()) {
+                QUERY_LOG.debug("Executing Query: {}", preparedQuery.getQuery());
+            }
+            try (CallableStatement cs = logSqlId(connection.prepareCall(preparedQuery.getQuery()))) {
                 JdbcParameterBinder parameterBinder = new JdbcParameterBinder(connection, cs, preparedQuery);
                 preparedQuery.bindParameters(parameterBinder);
                 OracleReturningSupport.OutParameterContext outCtx = OracleReturningSupport.registerOutParameters(
@@ -652,6 +662,19 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         return failure;
     }
 
+    @Override
+    protected <T, R> PreparedStatement prepareStatement(StatementSupplier<PreparedStatement> statementFunction,
+                                                        @NonNull PreparedQuery<T, R> preparedQuery,
+                                                        boolean isUpdate,
+                                                        boolean isSingleResult) throws SQLException {
+        return logSqlId(super.prepareStatement(statementFunction, preparedQuery, isUpdate, isSingleResult));
+    }
+
+    static <S extends Statement> S logSqlId(S statement) {
+        OracleSqlIdLogger.log(statement);
+        return statement;
+    }
+
     /**
      * Closes the result set, the statement and, if owned, the connection. Each one is closed even if closing
      * an earlier one fails.
@@ -742,7 +765,10 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
     }
 
     private <R> List<R> callProcedure(Connection connection, SqlPreparedQuery<?, R> preparedQuery) throws SQLException {
-        try (CallableStatement callableStatement = connection.prepareCall(preparedQuery.getQuery())) {
+        if (QUERY_LOG.isDebugEnabled()) {
+            QUERY_LOG.debug("Executing Query: {}", preparedQuery.getQuery());
+        }
+        try (CallableStatement callableStatement = logSqlId(connection.prepareCall(preparedQuery.getQuery()))) {
             preparedQuery.bindParameters(new JdbcParameterBinder(connection, callableStatement, preparedQuery));
             if (!preparedQuery.getResultArgument().isVoid()) {
                 DataType resultDataType = preparedQuery.getResultDataType();
@@ -1072,7 +1098,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         try {
             R result = null;
             try {
-                PreparedStatement ps = connectionCtx.connection.prepareStatement(sql);
+                PreparedStatement ps = logSqlId(connectionCtx.connection.prepareStatement(sql));
                 try {
                     result = callback.call(ps);
                     return result;
@@ -1331,7 +1357,9 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                                                        RuntimePersistentEntity<?> persistentEntity,
                                                        SqlStoredQuery<?, ?> storedQuery,
                                                        boolean requiresGeneratedKeys) {
-        if (storedQuery.getOperationType() == StoredQuery.OperationType.INSERT_RETURNING) {
+        if (storedQuery.getOperationType() == StoredQuery.OperationType.INSERT_RETURNING
+            // The generated id of a JSON view insert is an out parameter, which a batch cannot return
+            || storedQuery.getDialect() == Dialect.ORACLE && isJsonEntityGeneratedId(storedQuery, persistentEntity)) {
             return JdbcBatchInsertMode.FALLBACK;
         }
         return resolveBatchInsertMode(ctx, persistentEntity, requiresGeneratedKeys);
@@ -1341,10 +1369,11 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                                                        RuntimePersistentEntity<?> persistentEntity,
                                                        boolean requiresGeneratedKeys) {
         // JDBC metadata is only needed for MySQL, where Micronaut Data distinguishes MySQL from MariaDB
-        // and accounts for generated-key batch behavior
-        JdbcBatchMetadata metadata = ctx.dialect == Dialect.MYSQL && persistentEntity.hasIdentity()
-            ? getJdbcBatchMetadata(ctx)
-            : JdbcBatchMetadata.UNKNOWN;
+        // and accounts for generated-key batch behavior, and for Oracle generated identities, which batch
+        // only with a driver that returns the generated keys of a batch
+        boolean needsMetadata = ctx.dialect == Dialect.MYSQL && persistentEntity.hasIdentity()
+            || ctx.dialect == Dialect.ORACLE && persistentEntity.hasIdentity() && persistentEntity.getIdentity().isGenerated();
+        JdbcBatchMetadata metadata = needsMetadata ? getJdbcBatchMetadata(ctx) : JdbcBatchMetadata.UNKNOWN;
         return SqlBatchSupport.resolveJdbcBatchInsertMode(persistentEntity, ctx.dialect, metadata, requiresGeneratedKeys);
     }
 
@@ -1372,7 +1401,8 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 metaData.getDatabaseProductVersion(),
                 metaData.getDriverName(),
                 metaData.supportsBatchUpdates(),
-                metaData.supportsGetGeneratedKeys()
+                metaData.supportsGetGeneratedKeys(),
+                metaData.getDriverMajorVersion()
             );
         } catch (SQLException e) {
             LOG.debug("Unable to read JDBC batch metadata; using unknown batch capabilities", e);
@@ -1503,16 +1533,16 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 return;
             }
             Dialect dialect = storedQuery.getDialect();
-            Optional<String> normalizedTarget = SqlDialectOptions.of(dialect, target).version();
-            String targetVersion = normalizedTarget.orElse(target);
-            DialectTargetVersion targetVersionKey = new DialectTargetVersion(dialect, targetVersion);
+            NormalizedTargetVersion normalized = normalizeTargetVersion(dialect, target);
+            String targetVersion = normalized.key().version();
+            DialectTargetVersion targetVersionKey = normalized.key();
             // Only one caller validates a target version for this datasource. Other concurrent callers can proceed
             // without waiting because this diagnostic does not affect query execution.
             if (!checkedTargetVersions.add(targetVersionKey)) {
                 return;
             }
             try {
-                if (normalizedTarget.isEmpty()) {
+                if (!normalized.valid()) {
                     LOG.warn("SQL target version {} for dialect {} is invalid. JDBC target-version diagnostics are disabled for this target.",
                         target, dialect);
                     return;
@@ -1540,6 +1570,23 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 checkedTargetVersions.remove(targetVersionKey);
                 throw e;
             }
+        }
+
+        /**
+         * Normalizes a target version, reusing the result for the same dialect and target as the previous statement.
+         * Binders call this concurrently without locking: the holder is immutable, published through a volatile field
+         * and used only after checking that it matches the dialect and target of this call, so a race can at most
+         * normalize again. Checking each target once is left to {@code checkedTargetVersions}.
+         */
+        private NormalizedTargetVersion normalizeTargetVersion(Dialect dialect, String target) {
+            NormalizedTargetVersion normalized = lastTargetVersion;
+            if (normalized == null || normalized.dialect() != dialect || !normalized.target().equals(target)) {
+                Optional<String> normalizedTarget = SqlDialectOptions.of(dialect, target).version();
+                normalized = new NormalizedTargetVersion(dialect, target,
+                    new DialectTargetVersion(dialect, normalizedTarget.orElse(target)), normalizedTarget.isPresent());
+                lastTargetVersion = normalized;
+            }
+            return normalized;
         }
 
         @Nullable
@@ -1611,17 +1658,17 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                     if (isJsonEntityGeneratedId(storedQuery, persistentEntity)) {
                         // This is being closed in try with resources from where it is being called
                         @SuppressWarnings({"java:S2095"})
-                        CallableStatement callableStatement = connection.prepareCall(this.storedQuery.getQuery());
+                        CallableStatement callableStatement = logSqlId(connection.prepareCall(this.storedQuery.getQuery()));
                         // Auto generated id by the database will be only numeric in this case
                         callableStatement.registerOutParameter(storedQuery.getQueryBindings().size() + 1, Types.NUMERIC);
                         return callableStatement;
                     }
-                    return connection.prepareStatement(this.storedQuery.getQuery(), new String[]{persistentEntity.getIdentity().getPersistedName()});
+                    return logSqlId(connection.prepareStatement(this.storedQuery.getQuery(), new String[]{persistentEntity.getIdentity().getPersistedName()}));
                 } else {
-                    return connection.prepareStatement(this.storedQuery.getQuery(), readGeneratedId ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS);
+                    return logSqlId(connection.prepareStatement(this.storedQuery.getQuery(), readGeneratedId ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS));
                 }
             } else {
-                return connection.prepareStatement(this.storedQuery.getQuery());
+                return logSqlId(connection.prepareStatement(this.storedQuery.getQuery()));
             }
         }
 
@@ -1689,7 +1736,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
             // For Oracle, RETURNING is expressed via PL/SQL block with INTO placeholders.
             // Use CallableStatement and OUT parameter to capture the generated id and out field parameters.
             if (ctx.dialect == Dialect.ORACLE) {
-                try (CallableStatement cs = ctx.connection.prepareCall(storedQuery.getQuery())) {
+                try (CallableStatement cs = logSqlId(ctx.connection.prepareCall(storedQuery.getQuery()))) {
                     JdbcParameterBinder parameterBinder = new JdbcParameterBinder(ctx.connection, cs, storedQuery);
                     storedQuery.bindParameters(parameterBinder,
                         ctx.invocationContext, entity, previousValues);
@@ -1720,7 +1767,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 }
             }
             // Default path (e.g. Postgres) uses PreparedStatement and maps a result set
-            try (PreparedStatement ps = ctx.connection.prepareStatement(storedQuery.getQuery())) {
+            try (PreparedStatement ps = logSqlId(ctx.connection.prepareStatement(storedQuery.getQuery()))) {
                 storedQuery.bindParameters(new JdbcParameterBinder(ctx.connection, ps, storedQuery), ctx.invocationContext, entity, previousValues);
                 List<T> result = (List<T>) findAll(storedQuery, ps);
                 if (result.isEmpty()) {
@@ -1811,17 +1858,17 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                     if (isJsonEntityGeneratedId(storedQuery, persistentEntity)) {
                         // This is being closed in try with resources from where it is being called
                         @SuppressWarnings({"java:S2095"})
-                        CallableStatement callableStatement = connection.prepareCall(this.storedQuery.getQuery());
+                        CallableStatement callableStatement = logSqlId(connection.prepareCall(this.storedQuery.getQuery()));
                         // expected auto generated value in insert will be numeric
                         callableStatement.registerOutParameter(storedQuery.getQueryBindings().size() + 1, Types.NUMERIC);
                         return callableStatement;
                     }
-                    return connection.prepareStatement(storedQuery.getQuery(), new String[]{persistentEntity.getIdentity().getPersistedName()});
+                    return logSqlId(connection.prepareStatement(storedQuery.getQuery(), new String[]{persistentEntity.getIdentity().getPersistedName()}));
                 } else {
-                    return connection.prepareStatement(storedQuery.getQuery(), readGeneratedId ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS);
+                    return logSqlId(connection.prepareStatement(storedQuery.getQuery(), readGeneratedId ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS));
                 }
             } else {
-                return connection.prepareStatement(storedQuery.getQuery());
+                return logSqlId(connection.prepareStatement(storedQuery.getQuery()));
             }
         }
 
@@ -2065,6 +2112,17 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
     }
 
     private record DialectTargetVersion(Dialect dialect, String version) {
+    }
+
+    /**
+     * A target version as configured and its normalized key.
+     *
+     * @param dialect The dialect
+     * @param target  The target version as configured
+     * @param key     The dialect with the normalized version, or the configured one when it is invalid
+     * @param valid   Whether the configured version is valid
+     */
+    private record NormalizedTargetVersion(Dialect dialect, String target, DialectTargetVersion key, boolean valid) {
     }
 
     private static final class DatabaseVersionLookupException extends RuntimeException {
