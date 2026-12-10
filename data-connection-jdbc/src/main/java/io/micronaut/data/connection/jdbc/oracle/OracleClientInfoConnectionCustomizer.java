@@ -117,7 +117,8 @@ final class OracleClientInfoConnectionCustomizer implements ConnectionCustomizer
         return NameUtils.getShortenedName(clazz.getName().replace(INTERCEPTED_SUFFIX, ""));
     }
 
-    // Sonar java:S1181 -- the client info must be restored after any failure of the operation, errors included
+    // Sonar java:S1181 -- the client info must be restored after any failure of the operation, errors
+    // and checked exceptions thrown without being declared (for example by a Kotlin callback) included
     @SuppressWarnings("java:S1181")
     @Override
     public <R> Function<ConnectionStatus<Connection>, R> intercept(Function<ConnectionStatus<Connection>, R> operation) {
@@ -129,18 +130,25 @@ final class OracleClientInfoConnectionCustomizer implements ConnectionCustomizer
             try {
                 applyClientInfo(connectionStatus, newInfo);
                 result = operation.apply(connectionStatus);
-            } catch (RuntimeException | Error e) {
-                // The failure of the operation is the primary failure
-                try {
-                    setOldInfo(connectionStatus, oldInfo);
-                } catch (RuntimeException restoreFailure) {
-                    e.addSuppressed(restoreFailure);
-                }
+            } catch (Throwable e) {
+                restoreAfterFailure(connectionStatus, oldInfo, e);
+                // Rethrows the original failure, whatever its type
                 throw e;
             }
             setOldInfo(connectionStatus, oldInfo);
             return result;
         };
+    }
+
+    /**
+     * Restores the client info after the operation failed. The failure of the operation is the primary failure.
+     */
+    private void restoreAfterFailure(ConnectionStatus<Connection> connectionStatus, Properties oldInfo, Throwable operationFailure) {
+        try {
+            setOldInfo(connectionStatus, oldInfo);
+        } catch (RuntimeException restoreFailure) {
+            operationFailure.addSuppressed(restoreFailure);
+        }
     }
 
     private void setOldInfo(ConnectionStatus<Connection> connectionStatus, Properties oldInfo) {

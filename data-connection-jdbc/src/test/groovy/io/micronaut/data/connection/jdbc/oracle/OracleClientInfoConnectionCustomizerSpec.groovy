@@ -89,6 +89,45 @@ class OracleClientInfoConnectionCustomizerSpec extends Specification {
             e.suppressed[0].cause.is(restoreFailure)
     }
 
+    void "the client info is restored when the operation throws a checked exception"() {
+        given:
+            def oldInfo = new Properties()
+            oldInfo.setProperty("OCSID.ACTION", "previous")
+            def connection = Mock(Connection) {
+                getClientInfo() >> oldInfo
+            }
+            def status = new DefaultConnectionStatus<>(connection, ConnectionDefinition.DEFAULT, true, null)
+            // An undeclared checked exception, as thrown by a Kotlin JDBC callback
+            def operationFailure = new SQLException("operation")
+
+        when:
+            newCustomizer().intercept(throwing(operationFailure)).apply(status)
+
+        then:
+            1 * connection.setClientInfo(oldInfo)
+
+        and:
+            def e = thrown(SQLException)
+            e.is(operationFailure)
+            e.suppressed.length == 0
+    }
+
+    void "a failure to restore the client info doesn't replace a checked exception of the operation"() {
+        given:
+            def restoreFailure = new SQLClientInfoException()
+            def operationFailure = new SQLException("operation")
+            def status = statusOfConnectionFailingToRestore(restoreFailure)
+
+        when:
+            newCustomizer().intercept(throwing(operationFailure)).apply(status)
+
+        then:
+            def e = thrown(SQLException)
+            e.is(operationFailure)
+            e.suppressed.length == 1
+            e.suppressed[0].cause.is(restoreFailure)
+    }
+
     void "a failure to restore the client info fails a successful operation"() {
         given:
             def restoreFailure = new SQLClientInfoException()
@@ -100,6 +139,18 @@ class OracleClientInfoConnectionCustomizerSpec extends Specification {
         then:
             def e = thrown(RuntimeException)
             e.cause.is(restoreFailure)
+    }
+
+    /**
+     * An operation compiled as a class: it throws the checked exception without wrapping it, as a Kotlin callback does.
+     */
+    private static Function<Object, Object> throwing(Exception failure) {
+        return new Function<Object, Object>() {
+            @Override
+            Object apply(Object o) {
+                throw failure
+            }
+        }
     }
 
     private OracleClientInfoConnectionCustomizer newCustomizer() {
