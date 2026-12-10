@@ -53,6 +53,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -79,7 +80,8 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
     };
     private final String dataSourceName;
     private final List<ReactiveTransactionExecutionListener<Connection>> transactionExecutionListeners;
-    // The statuses given to the listeners of the transactions that haven't completed yet, by connection status of the transaction
+    private final boolean hasTransactionBoundListener;
+    // The statuses given to the transaction-bound listeners of the transactions that haven't completed yet, by connection status of the transaction
     private final Map<ConnectionStatus<Connection>, TransactionBoundConnectionStatus> listenerConnectionStatuses = new ConcurrentHashMap<>();
 
     @Inject
@@ -90,6 +92,7 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
         this.dataSourceName = dataSourceName;
         this.transactionExecutionListeners = new ArrayList<>(transactionExecutionListeners);
         OrderUtil.sort(this.transactionExecutionListeners);
+        this.hasTransactionBoundListener = this.transactionExecutionListeners.stream().anyMatch(TransactionBoundExecutionListener.class::isInstance);
     }
 
     DefaultR2dbcReactorTransactionOperations(@Parameter String dataSourceName,
@@ -120,23 +123,60 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
                 result = result.thenMany(Flux.defer(() -> connection.setTransactionIsolationLevel(isolationLevel)));
             }
         }
-        ConnectionStatus<Connection> listenerConnectionStatus = connectionStatus;
-        if (!transactionExecutionListeners.isEmpty()) {
-            TransactionBoundConnectionStatus transactionBoundStatus = new TransactionBoundConnectionStatus(connectionStatus);
+        // Only the listeners whose synchronizations belong to the transaction get the status bound to the transaction:
+        // the synchronizations of the other listeners keep the lifecycle of the connection
+        TransactionBoundConnectionStatus transactionBoundStatus = null;
+        if (hasTransactionBoundListener) {
+            transactionBoundStatus = new TransactionBoundConnectionStatus(connectionStatus);
             listenerConnectionStatuses.put(connectionStatus, transactionBoundStatus);
-            listenerConnectionStatus = transactionBoundStatus;
         }
         for (ReactiveTransactionExecutionListener<Connection> transactionExecutionListener : transactionExecutionListeners) {
-            ConnectionStatus<Connection> listenerStatus = listenerConnectionStatus;
+            ConnectionStatus<Connection> listenerStatus = listenerStatus(transactionExecutionListener, connectionStatus, transactionBoundStatus);
             result = result.thenMany(Flux.defer(() -> transactionExecutionListener.beforeBegin(listenerStatus, definition)));
         }
         // Deferred: some drivers (e.g. Oracle R2DBC) read the isolation level when beginTransaction is called
         result = result.thenMany(Flux.defer(() -> begin(connection, definition)));
         for (ReactiveTransactionExecutionListener<Connection> transactionExecutionListener : transactionExecutionListeners) {
-            ConnectionStatus<Connection> listenerStatus = listenerConnectionStatus;
+            ConnectionStatus<Connection> listenerStatus = listenerStatus(transactionExecutionListener, connectionStatus, transactionBoundStatus);
             result = result.thenMany(Flux.defer(() -> transactionExecutionListener.afterBegin(listenerStatus, definition)));
         }
         return result;
+    }
+
+    private static ConnectionStatus<Connection> listenerStatus(ReactiveTransactionExecutionListener<Connection> listener,
+                                                               ConnectionStatus<Connection> connectionStatus,
+                                                               @Nullable TransactionBoundConnectionStatus transactionBoundStatus) {
+        return transactionBoundStatus != null && listener instanceof TransactionBoundExecutionListener ? transactionBoundStatus : connectionStatus;
+    }
+
+    /**
+     * A transaction on the connection of an outer scope isn't completed by the connection when it is cancelled:
+     * it is completed when its publisher is cancelled, as a transaction on its own connection is, so that the
+     * synchronizations bound to it run and it is no longer tracked.
+     */
+    @Override
+    protected <R> Flux<R> executeTransactionFlux(DefaultReactiveTransactionStatus<Connection> txStatus, TransactionalCallback<Connection, R> handler) {
+        Flux<R> transaction = super.executeTransactionFlux(txStatus, handler);
+        return txStatus.getConnectionStatus().isNew() ? transaction : transaction.doOnCancel(() -> completeCancelled(txStatus));
+    }
+
+    @Override
+    protected <R> Mono<R> executeTransactionMono(DefaultReactiveTransactionStatus<Connection> txStatus, Function<ReactiveTransactionStatus<Connection>, Mono<R>> handler) {
+        Mono<R> transaction = super.executeTransactionMono(txStatus, handler);
+        return txStatus.getConnectionStatus().isNew() ? transaction : transaction.doOnCancel(() -> completeCancelled(txStatus));
+    }
+
+    private void completeCancelled(DefaultReactiveTransactionStatus<Connection> txStatus) {
+        if (txStatus.isCompleted()) {
+            return;
+        }
+        // There is no subscriber left to signal a failure to
+        Mono.from(doCancel(txStatus)).subscribe(null, failure -> {
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("Failed to complete the cancelled transaction for R2DBC connection: {} and configuration {}.",
+                    txStatus.getConnectionStatus().getConnection(), dataSourceName, failure);
+            }
+        });
     }
 
     /**

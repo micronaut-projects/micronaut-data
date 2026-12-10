@@ -38,23 +38,7 @@ class TransactionCompletionThrowingDriverSpec extends Specification {
     void "the listener synchronizations run when the driver throws instead of returning a failed commit"() {
         given:
             def completed = new AtomicBoolean()
-            def listener = new ReactiveTransactionExecutionListener<Connection>() {
-                @Override
-                Publisher<Void> beforeBegin(ConnectionStatus<Connection> status, TransactionDefinition definition) {
-                    ((ReactiveConnectionStatus<Connection>) status).registerReactiveSynchronization(new ReactiveConnectionSynchronization() {
-                        @Override
-                        Publisher<Void> onComplete() {
-                            return Mono.fromRunnable { completed.set(true) }
-                        }
-
-                        @Override
-                        Publisher<Void> onError(Throwable failure) {
-                            return onComplete()
-                        }
-                    })
-                    return Mono.empty()
-                }
-            }
+            def listener = new CompletionRecordingListener(completed)
             def connection = Stub(Connection) {
                 isAutoCommit() >> true
                 getTransactionIsolationLevel() >> IsolationLevel.READ_COMMITTED
@@ -77,5 +61,28 @@ class TransactionCompletionThrowingDriverSpec extends Specification {
         and: "the synchronizations ran and the transaction is no longer tracked"
             completed.get()
             operations.listenerConnectionStatuses.isEmpty()
+    }
+}
+
+/**
+ * A listener whose synchronizations belong to the transaction, as the reset of the Oracle transaction priority.
+ */
+class CompletionRecordingListener implements ReactiveTransactionExecutionListener<Connection>, TransactionBoundExecutionListener {
+
+    private final AtomicBoolean completed
+
+    CompletionRecordingListener(AtomicBoolean completed) {
+        this.completed = completed
+    }
+
+    @Override
+    Publisher<Void> beforeBegin(ConnectionStatus<Connection> status, TransactionDefinition definition) {
+        ((ReactiveConnectionStatus<Connection>) status).registerReactiveSynchronization(new ReactiveConnectionSynchronization() {
+            @Override
+            Publisher<Void> onComplete() {
+                return Mono.fromRunnable { completed.set(true) }
+            }
+        })
+        return Mono.empty()
     }
 }

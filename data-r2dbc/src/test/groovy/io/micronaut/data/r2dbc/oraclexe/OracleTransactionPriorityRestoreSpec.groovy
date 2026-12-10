@@ -103,6 +103,23 @@ class OracleTransactionPriorityRestoreSpec extends Specification implements Orac
             withConnection { connection -> currentPriority(connection) } == "MEDIUM"
     }
 
+    void "the priority of a cancelled transaction on a connection of an outer scope is restored"() {
+        given:
+            withConnection { connection -> setPriority(connection, "MEDIUM") }
+
+        when: "the transaction is cancelled after its first value, and the outer scope goes on with the connection"
+            def priorities = connectionOperations.withConnectionFlux(ConnectionDefinition.DEFAULT, outer ->
+                    Flux.from(transactionOperations.withTransaction(priority(OracleTransactional.Priority.LOW)) { status ->
+                        currentPriority(status.connection).concatWith(Mono.never())
+                    }).take(1).concatWith(Flux.defer(() -> awaitPriority(outer.connection, "MEDIUM")))
+            ).collectList().block()
+
+        then: "the outer scope sees the priority it had, and the transaction is no longer tracked"
+            priorities == ["LOW", "MEDIUM"]
+            transactionOperations.@listenerConnectionStatuses.isEmpty()
+            withConnection { connection -> currentPriority(connection) } == "MEDIUM"
+    }
+
     void "the priority is restored when the transaction is rolled back"() {
         given:
             withConnection { connection -> setPriority(connection, "MEDIUM") }
@@ -179,6 +196,14 @@ class OracleTransactionPriorityRestoreSpec extends Specification implements Orac
         return Flux.from(connection.createStatement("SELECT value FROM v\$parameter WHERE name = 'txn_priority'").execute())
                 .flatMap(result -> result.map((row, metadata) -> row.get(0, String)))
                 .next()
+    }
+
+    // The cancelled transaction is completed asynchronously
+    private static Mono<String> awaitPriority(Connection connection, String expected) {
+        return Mono.defer(() -> currentPriority(connection))
+                .filter(priority -> priority == expected)
+                .repeatWhenEmpty(50, attempts -> attempts.delayElements(java.time.Duration.ofMillis(100)))
+                .switchIfEmpty(Mono.defer(() -> currentPriority(connection)))
     }
 
     private static Mono<Long> setPriority(Connection connection, String priority) {

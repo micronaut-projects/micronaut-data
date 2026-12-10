@@ -50,7 +50,7 @@ import java.util.Optional;
 @Internal
 @Singleton
 @Requires(classes = OracleR2dbcOptions.class)
-final class OracleTransactionPriorityReactiveTransactionExecutionListener implements ReactiveTransactionExecutionListener<Connection> {
+final class OracleTransactionPriorityReactiveTransactionExecutionListener implements ReactiveTransactionExecutionListener<Connection>, TransactionBoundExecutionListener {
 
     private static final Logger LOG = LoggerFactory.getLogger(OracleTransactionPriorityReactiveTransactionExecutionListener.class);
     private static final int ORACLE_INVALID_ALTER_SESSION_OPTION = 2248;
