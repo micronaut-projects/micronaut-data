@@ -371,15 +371,19 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
     /**
      * Applies the rollback rules of a definition. A rule that fails can't decide to commit the work:
      * the transaction is rolled back and the failure of the rule is added to the failure of the work.
+     * Same as the asynchronous adapter, any failure of the rule is handled, including a checked exception
+     * thrown without being declared, for example by a Kotlin implementation.
      *
      * @param definition The transaction definition
      * @param throwable  The failure of the work
      * @return Whether the work is rolled back
      */
+    // Sonar java:S1181 -- whatever the rule throws, the transaction must not commit the failed work
+    @SuppressWarnings("java:S1181")
     private static boolean rollbackOn(TransactionDefinition definition, Throwable throwable) {
         try {
             return definition.rollbackOn(throwable);
-        } catch (RuntimeException ruleFailure) {
+        } catch (Throwable ruleFailure) {
             if (ruleFailure != throwable) {
                 throwable.addSuppressed(ruleFailure);
             }

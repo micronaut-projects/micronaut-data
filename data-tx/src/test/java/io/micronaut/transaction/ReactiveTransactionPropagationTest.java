@@ -28,6 +28,7 @@ import org.junit.jupiter.api.TestFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.io.IOException;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -120,6 +121,40 @@ class ReactiveTransactionPropagationTest {
             assertThrows(UnexpectedRollbackException.class, work::block);
             assertEquals(ROLLED_BACK, fixture.log());
         });
+    }
+
+    @TestFactory
+    List<DynamicTest> recoveredFailureOfAJoinedScopeWhoseRollbackRuleThrowsACheckedExceptionFailsTheCommit() {
+        return forEachShape("failing rule", fixture -> {
+            IOException ruleFailure = new IOException("rule");
+            DefaultTransactionDefinition failingRule = new DefaultTransactionDefinition() {
+                @Override
+                public boolean rollbackOn(Throwable e) {
+                    // An undeclared checked exception, as thrown by a Kotlin implementation
+                    throw ReactiveTransactionPropagationTest.<RuntimeException>sneakyThrow(ruleFailure);
+                }
+            };
+            IllegalStateException failure = new IllegalStateException("inner");
+            Mono<String> work = fixture.scope(TransactionDefinition.DEFAULT, outer ->
+                fixture.<String>scope(failingRule, inner -> Mono.error(failure))
+                    .onErrorResume(e -> {
+                        // The caller sees the failure of the work, the rule failure is suppressed
+                        assertSame(failure, e);
+                        assertTrue(List.of(e.getSuppressed()).contains(ruleFailure));
+                        assertTrue(outer.isRollbackOnly());
+                        return Mono.just("recovered");
+                    })
+            );
+
+            // A rule that fails can't decide to commit the failed work
+            assertThrows(UnexpectedRollbackException.class, work::block);
+            assertEquals(ROLLED_BACK, fixture.log());
+        });
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <E extends Throwable> E sneakyThrow(Throwable throwable) throws E {
+        throw (E) throwable;
     }
 
     @TestFactory

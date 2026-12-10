@@ -64,8 +64,16 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     @Nullable
     private List<ReactiveConnectionSynchronization> connectionSynchronizations;
 
-    // The completions of cancelled scopes that reuse the connection, which can still be using it
-    private final Queue<Mono<Void>> pendingCompletions = new ConcurrentLinkedQueue<>();
+    // The scopes that reuse the connection, from when they acquire it until their completion has finished
+    private final Queue<Mono<Void>> reusingScopes = new ConcurrentLinkedQueue<>();
+    // The scopes that reuse the connection and were cancelled, until their completion has finished
+    private final Queue<Mono<Void>> cancelledScopes = new ConcurrentLinkedQueue<>();
+
+    // For a scope that reuses the connection: the status it reuses the connection of, and the end of the scope
+    @Nullable
+    private DefaultReactiveConnectionStatus<C> reusedFrom;
+    private final Sinks.Empty<Void> scopeFinished = Sinks.empty();
+    private final Mono<Void> scopeDone = scopeFinished.asMono();
 
     public DefaultReactiveConnectionStatus(C connection, ConnectionDefinition definition, ReactorConnectionOperations<C> connectionOperations, boolean isNew) {
         this(connection, definition, connectionOperations, isNew, null);
@@ -232,39 +240,79 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     }
 
     /**
-     * Runs the completion of a cancelled scope that reuses the connection of this status. A cancelled scope isn't
-     * waited for by its subscriber, so its completion, for example the commit or the rollback of its transaction,
-     * can still be using the connection when this scope goes on: this scope waits for it before it releases
-     * the connection, and a scope that reuses the connection waits for it before it starts.
+     * Creates the status of a scope that reuses the connection of this status. The scope is tracked from now
+     * until its completion has finished, whether it completes, fails or is cancelled, and whenever its cancellation
+     * arrives: this status waits for it before it releases or closes the connection.
      *
-     * @param completion The completion of the cancelled scope
-     * @return The completion, tracked until it finishes
+     * @param definition           The definition of the scope
+     * @param connectionOperations The connection operations
+     * @return The status of the scope
      * @since 5.3.0
      */
     @Internal
-    public Mono<Void> trackCompletionOfCancelledScope(Publisher<Void> completion) {
-        return Mono.defer(() -> {
-            Sinks.Empty<Void> finished = Sinks.empty();
-            Mono<Void> pending = finished.asMono();
-            pendingCompletions.add(pending);
-            return Mono.from(completion).doFinally(signal -> {
-                pendingCompletions.remove(pending);
-                finished.tryEmitEmpty();
-            });
-        });
+    public DefaultReactiveConnectionStatus<C> reuse(ConnectionDefinition definition, ReactorConnectionOperations<C> connectionOperations) {
+        DefaultReactiveConnectionStatus<C> scope = new DefaultReactiveConnectionStatus<>(connection, definition, connectionOperations, false, executor);
+        scope.reusedFrom = this;
+        reusingScopes.add(scope.scopeDone);
+        return scope;
     }
 
     /**
-     * @return A publisher that completes once the completions of the cancelled scopes that reused the connection,
-     * tracked with {@link #trackCompletionOfCancelledScope(Publisher)}, have finished
+     * Runs the completion of a scope created with {@link #reuse(ConnectionDefinition, ReactorConnectionOperations)}
+     * after its work completed or failed, and ends the scope once it has finished.
+     *
+     * @param completion The completion of the scope
+     * @return The completion
+     * @since 5.3.0
+     */
+    @Internal
+    public Mono<Void> completeReusingScope(Publisher<Void> completion) {
+        return Mono.defer(() -> Mono.from(completion)).doFinally(signal -> endReusingScope());
+    }
+
+    /**
+     * Runs the completion of a scope created with {@link #reuse(ConnectionDefinition, ReactorConnectionOperations)}
+     * after it was cancelled. A cancelled scope isn't waited for by its subscriber, so its completion, for example
+     * the commit or the rollback of its transaction, can still be using the connection: a scope that reuses
+     * the connection afterwards waits for it before it starts.
+     *
+     * @param completion The completion of the scope
+     * @return The completion
+     * @since 5.3.0
+     */
+    @Internal
+    public Mono<Void> cancelReusingScope(Publisher<Void> completion) {
+        return Mono.defer(() -> {
+            if (reusedFrom != null) {
+                reusedFrom.cancelledScopes.add(scopeDone);
+            }
+            return completeReusingScope(completion);
+        });
+    }
+
+    private void endReusingScope() {
+        if (reusedFrom != null) {
+            reusedFrom.cancelledScopes.remove(scopeDone);
+            reusedFrom.reusingScopes.remove(scopeDone);
+        }
+        scopeFinished.tryEmitEmpty();
+    }
+
+    /**
+     * @return A publisher that completes once the completions of the cancelled scopes that reused the connection
+     * of this status have finished
      * @since 5.3.0
      */
     @Internal
     public Mono<Void> awaitCompletionsOfCancelledScopes() {
+        return awaitAll(cancelledScopes);
+    }
+
+    private static Mono<Void> awaitAll(Queue<Mono<Void>> scopes) {
         return Mono.defer(() -> {
-            List<Mono<Void>> pending = List.copyOf(pendingCompletions);
-            // A completion can start while waiting for the others
-            return pending.isEmpty() ? EMPTY : Mono.when(pending).then(awaitCompletionsOfCancelledScopes());
+            List<Mono<Void>> pending = List.copyOf(scopes);
+            // A scope can start or be cancelled while waiting for the others
+            return pending.isEmpty() ? EMPTY : Mono.when(pending).then(awaitAll(scopes));
         });
     }
 
@@ -275,7 +323,8 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     private Mono<Void> release(Function<ReactiveConnectionSynchronization, Publisher<Void>> completion,
                                Supplier<Publisher<Void>> closeConnection,
                                List<Throwable> failures) {
-        Mono<Void> release = awaitCompletionsOfCancelledScopes().then(forEachSynchronizations(completion, failures));
+        // The scopes that reuse the connection can still be using it
+        Mono<Void> release = awaitAll(reusingScopes).then(forEachSynchronizations(completion, failures));
         if (isNew) {
             release = release.then(forEachSynchronizations(ReactiveConnectionSynchronization::onClose, failures));
         }

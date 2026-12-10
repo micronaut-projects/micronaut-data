@@ -31,11 +31,15 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Signal;
 import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -281,6 +285,54 @@ class ReactiveConnectionSynchronizationErrorsTest {
 
         assertEquals(List.of("first", "next"), result.get(5, TimeUnit.SECONDS));
         assertEquals(List.of("OPEN " + C1, COMMIT_STARTED, COMMIT_FINISHED, "next scope", "CLOSE " + C1), events);
+    }
+
+    @Test
+    void connectionStaysOpenUntilALateCancellationOfAScopeReusingItIsCompleted() throws Exception {
+        // The cancellation is scheduled on an executor that the test runs when it wants
+        Queue<Runnable> heldTasks = new ConcurrentLinkedQueue<>();
+        Scheduler held = Schedulers.fromExecutor(heldTasks::add);
+        CompletableFuture<List<String>> result = operations.withConnectionFlux(outer ->
+            operations.withConnectionFlux(inner -> {
+                register(inner, new Recording("inner"));
+                return Flux.just("first", "second");
+            }).cancelOn(held).take(1)
+        ).collectList().toFuture();
+
+        // The work of the outer scope has completed, the cancellation of the inner scope hasn't reached it yet
+        assertEquals(List.of("OPEN " + C1), events);
+        assertFalse(result.isDone());
+
+        Runnable task;
+        while ((task = heldTasks.poll()) != null) {
+            task.run();
+        }
+
+        assertEquals(List.of("first"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, "inner onCancel", "CLOSE " + C1), events);
+    }
+
+    @Test
+    void synchronizationOfACancelledReusingScopeCanUseTheConnectionBeforeItIsClosed() throws Exception {
+        CompletableFuture<List<String>> result = operations.withConnectionFlux(outer ->
+            operations.withConnectionFlux(inner -> {
+                register(inner, new ReactiveConnectionSynchronization() {
+                    @Override
+                    public Publisher<Void> onCancel() {
+                        // Reuses the connection from the cancelled scope, not from the scope that waits for it
+                        return operations.withConnectionMono(status -> {
+                            assertFalse(status.isNew());
+                            events.add("synchronization uses " + status.getConnection());
+                            return Mono.empty();
+                        }).then();
+                    }
+                });
+                return Flux.just("first", "second");
+            }).take(1)
+        ).collectList().toFuture();
+
+        assertEquals(List.of("first"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, "synchronization uses " + C1, "CLOSE " + C1), events);
     }
 
     @Test
