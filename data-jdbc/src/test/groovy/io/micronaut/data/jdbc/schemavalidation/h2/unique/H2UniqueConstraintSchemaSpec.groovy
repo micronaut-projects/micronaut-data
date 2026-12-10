@@ -143,6 +143,29 @@ class H2UniqueConstraintSchemaSpec extends Specification {
         result.warnings.first() ==~ /Unique constraint \[UK_\w+_[0-9A-F]{8}\] on columns \[passport_id\] not found in table \[h2_join_unique_item\]/
     }
 
+    void 'a unique index with expression keys does not match a unique constraint on its plain columns'() {
+        given:"Unique indexes on (owner_id, code) and on (passport_id, lower(...)), whose expression key has no column"
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.H2 }
+        def mapping = SqlSchemaUtils.getSqlTableMappings(context.getBean(RuntimeEntityRegistry).getEntity(H2JoinUniqueItem), Dialect.H2).first()
+        def metadata = new SqlTableMetadata(null, null, 'h2_join_unique_item')
+        metadata.setIndexes([
+                new SqlIndexMetadata('uk_h2_join_unique_item_owner_code', true, ['OWNER_ID', 'CODE']),
+                new SqlIndexMetadata('uk_passport_expression', true, ['PASSPORT_ID'], expressions)
+        ])
+        def result = new SchemaValidationResult()
+
+        when:
+        validator.validateUniqueConstraints(mapping, metadata, result)
+
+        then:"The index with an expression key is not unique on passport_id alone"
+        !result.hasErrors()
+        result.warnings.size() == (expressions ? 1 : 0)
+        !expressions || result.warnings.first() ==~ /Unique constraint \[UK_\w+_[0-9A-F]{8}\] on columns \[passport_id\] not found in table \[h2_join_unique_item\]/
+
+        where:
+        expressions << [true, false]
+    }
+
     private static Map<String, List<String>> uniqueIndexColumns(DataSource dataSource, String table) {
         Map<String, Map<Integer, String>> indexes = [:]
         dataSource.connection.withCloseable { connection ->

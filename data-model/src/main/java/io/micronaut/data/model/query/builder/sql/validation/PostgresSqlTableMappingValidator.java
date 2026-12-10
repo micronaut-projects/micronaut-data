@@ -17,8 +17,11 @@ package io.micronaut.data.model.query.builder.sql.validation;
 
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.query.builder.sql.SqlDialectOptions;
+import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils;
 import io.micronaut.data.model.schema.sql.SqlColumnMapping;
 import io.micronaut.data.model.schema.sql.SqlDbType;
+import io.micronaut.data.model.schema.sql.SqlTableMapping;
 import io.micronaut.data.model.schema.sql.metadata.SqlColumnMetadata;
 import jakarta.inject.Singleton;
 
@@ -42,6 +45,17 @@ final class PostgresSqlTableMappingValidator extends BaseSqlTableMappingValidato
     @Override
     public String getSequenceNamesQuery() {
         return "SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = ?";
+    }
+
+    @Override
+    public String getSequenceReferenceQuery() {
+        // Resolved like nextval('reference') resolves it: a qualified reference in its schema, an unqualified one in the search path
+        return "SELECT 1 FROM pg_catalog.pg_class WHERE oid = to_regclass(?) AND relkind = 'S'";
+    }
+
+    @Override
+    public String getSequenceReference(SqlTableMapping tableMapping, String sequenceName) {
+        return SqlSchemaUtils.postgresSequenceReference(tableMapping.schema(), sequenceName, tableMapping.escape());
     }
 
     @Override
@@ -81,6 +95,24 @@ final class PostgresSqlTableMappingValidator extends BaseSqlTableMappingValidato
             CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, position)
             LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = ct.oid AND a.attnum = k.attnum AND k.attnum > 0
             WHERE n.nspname = ? AND k.position <= i.indnkeyatts""";
+    }
+
+    @Override
+    protected boolean matchingDialectDefinedColumnType(String expectedType, SqlColumnMetadata columnMetadata, SqlDialectOptions dialectOptions) {
+        return matchingArrayType(expectedType, columnMetadata);
+    }
+
+    /**
+     * PostgreSQL reports an array column with the name of its array type, the element type name prefixed with an underscore
+     * (like {@code _int4} for {@code integer[]}), whatever the number of dimensions.
+     */
+    private static boolean matchingArrayType(String expectedType, SqlColumnMetadata columnMetadata) {
+        String typeName = columnMetadata.typeName();
+        if (!expectedType.endsWith(ARRAY_DIMENSION) || typeName == null || !typeName.startsWith("_")) {
+            return false;
+        }
+        String expectedElementType = expectedType.substring(0, expectedType.indexOf(ARRAY_DIMENSION));
+        return expectedElementType.equals(normalizeTypeName(typeName.substring(1)));
     }
 
     @Override

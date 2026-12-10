@@ -175,6 +175,23 @@ final class JdbcSchemaMetadataReader {
     }
 
     /**
+     * Tests whether a sequence reference, as written in the inserts, resolves to an existing sequence.
+     *
+     * @param query The query testing the sequence reference, see {@link io.micronaut.data.model.query.builder.sql.validation.SqlTableMappingValidator#getSequenceReferenceQuery()}
+     * @param reference The sequence reference
+     * @return Whether the sequence exists
+     * @throws SQLException If the query fails
+     */
+    boolean sequenceReferenceExists(String query, String reference) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setString(1, reference);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next();
+            }
+        }
+    }
+
+    /**
      * Reads the full column type definitions of the schema tables with a single query, see
      * {@link io.micronaut.data.model.query.builder.sql.validation.SqlTableMappingValidator#getColumnTypeDefinitionsQuery()}.
      * <p>
@@ -416,7 +433,7 @@ final class JdbcSchemaMetadataReader {
         for (String tableKey : readTables) {
             List<SqlIndexMetadata> indexMetadata = new ArrayList<>();
             indexes.getOrDefault(tableKey, Map.of()).forEach((name, index) ->
-                indexMetadata.add(new SqlIndexMetadata(name, index.unique(), new ArrayList<>(index.columns().values()))));
+                indexMetadata.add(new SqlIndexMetadata(name, index.unique(), new ArrayList<>(index.columns().values()), index.hasExpressions())));
             Objects.requireNonNull(tables.get(tableKey)).setIndexes(indexMetadata);
         }
     }
@@ -433,7 +450,8 @@ final class JdbcSchemaMetadataReader {
     }
 
     /**
-     * Adds an index column, an index without a column name (an expression) is kept, since it can be matched by its name.
+     * Adds an index column. An index key without a column name (an expression) is not a column, the index is kept,
+     * since it can be matched by its name, and it is marked as having expressions so that it doesn't match its plain columns only.
      */
     private static void addIndexColumn(Map<String, Map<String, IndexColumns>> indexes,
                                        String tableKey,
@@ -445,9 +463,11 @@ final class JdbcSchemaMetadataReader {
             return;
         }
         IndexColumns index = indexes.computeIfAbsent(tableKey, k -> new LinkedHashMap<>())
-            .computeIfAbsent(indexName, name -> new IndexColumns(unique, new TreeMap<>()));
+            .computeIfAbsent(indexName, name -> new IndexColumns(unique));
         if (columnName != null) {
             index.columns().put(position, columnName);
+        } else {
+            index.markExpressions();
         }
     }
 
@@ -584,7 +604,33 @@ final class JdbcSchemaMetadataReader {
         void read(ResultSet resultSet) throws SQLException;
     }
 
-    private record IndexColumns(boolean unique, Map<Integer, String> columns) {
+    /**
+     * The columns of an index by position, and whether some index keys are expressions.
+     */
+    private static final class IndexColumns {
+        private final boolean unique;
+        private final Map<Integer, String> columns = new TreeMap<>();
+        private boolean expressions;
+
+        IndexColumns(boolean unique) {
+            this.unique = unique;
+        }
+
+        boolean unique() {
+            return unique;
+        }
+
+        Map<Integer, String> columns() {
+            return columns;
+        }
+
+        boolean hasExpressions() {
+            return expressions;
+        }
+
+        void markExpressions() {
+            expressions = true;
+        }
     }
 
     private static final class JsonViewBuilder {

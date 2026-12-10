@@ -140,6 +140,12 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
 
     private static final Pattern TYPE_ARGUMENTS = Pattern.compile("\\(\\s*(\\d+)\\s*(?:,\\s*(\\d+)\\s*)?\\)");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    // SQL Server brackets quoting an identifier, like [nvarchar], not an array suffix like [] or [3]
+    private static final Pattern IDENTIFIER_BRACKETS = Pattern.compile("\\[([^\\[\\]\\s\\d][^\\[\\]]*)]");
+    // The array suffix of a type, like integer[] or integer[3][3]
+    private static final Pattern ARRAY_SUFFIX = Pattern.compile("(\\[\\d*])+$");
+    // The suffix of each dimension of a normalized array type name, see normalizeTypeName
+    static final String ARRAY_DIMENSION = "[]";
 
     @Override
     public final void validateTable(SqlTableMapping tableMapping,
@@ -285,15 +291,24 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         if (typeName == null) {
             return "";
         }
-        String type = removeParenthesized(typeName.toUpperCase(Locale.ENGLISH)
+        // The identifier brackets of SQL Server are removed, the array suffixes ([] or [3]) are kept
+        String type = removeParenthesized(IDENTIFIER_BRACKETS.matcher(typeName.toUpperCase(Locale.ENGLISH)
             .replace("\"", "")
-            .replace("`", "")
-            .replace("[", "")
-            .replace("]", ""));
+            .replace("`", "")).replaceAll("$1"));
         StringBuilder normalized = new StringBuilder();
+        int arrayDimensions = 0;
         for (String token : WHITESPACE.splitAsStream(type.trim()).filter(t -> !t.isEmpty()).toList()) {
             if (!normalized.isEmpty() && TYPE_MODIFIER_KEYWORDS.contains(token)) {
                 break;
+            }
+            // An array suffix can follow the type arguments, like varchar(10)[]
+            Matcher arraySuffix = ARRAY_SUFFIX.matcher(token);
+            if (arraySuffix.find()) {
+                arrayDimensions += countArrayDimensions(arraySuffix.group());
+                token = token.substring(0, arraySuffix.start());
+            }
+            if (token.isEmpty()) {
+                continue;
             }
             if (!normalized.isEmpty()) {
                 normalized.append(' ');
@@ -305,7 +320,12 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         if (schemaSeparator >= 0 && name.indexOf(' ') < 0) {
             name = name.substring(schemaSeparator + 1);
         }
-        return TYPE_ALIASES.getOrDefault(name, name);
+        // The array size is not enforced, all the arrays of a type are the same
+        return TYPE_ALIASES.getOrDefault(name, name) + ARRAY_DIMENSION.repeat(arrayDimensions);
+    }
+
+    private static int countArrayDimensions(String arraySuffix) {
+        return (int) arraySuffix.chars().filter(c -> c == '[').count();
     }
 
     /**
@@ -623,7 +643,9 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
             return indexes.stream().anyMatch(index -> matchingIndexName(expectedName, index.name(), matcher, tableMapping.escape(), dialect)
                 && (index.columns().isEmpty() || indexColumnKeys(index, matcher).containsAll(columns)));
         }
-        return indexes.stream().anyMatch(index -> indexColumnKeys(index, matcher).equals(columns) && (!indexMapping.unique() || index.unique()));
+        // An index with expression keys is not an index on its plain columns only
+        return indexes.stream().anyMatch(index -> !index.expressions()
+            && indexColumnKeys(index, matcher).equals(columns) && (!indexMapping.unique() || index.unique()));
     }
 
     private static List<String> indexColumnKeys(SqlIndexMetadata index, SqlIdentifierMatcher matcher) {

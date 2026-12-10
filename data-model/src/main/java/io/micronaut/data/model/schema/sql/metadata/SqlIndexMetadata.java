@@ -25,13 +25,26 @@ import java.util.List;
  *
  * @param name The index name, can be null
  * @param unique Whether the index is unique
- * @param columns The indexed columns in index order
+ * @param columns The indexed columns in index order, without the expression keys
+ * @param expressions Whether the index has expression keys (like {@code lower(email)}), which are not in the columns.
+ *                    Such an index doesn't match an index or a unique constraint on its plain columns only
  * @since 5.3.0
  */
 @Internal
-public record SqlIndexMetadata(@Nullable String name, boolean unique, List<String> columns) {
+public record SqlIndexMetadata(@Nullable String name, boolean unique, List<String> columns, boolean expressions) {
 
     public SqlIndexMetadata {
         columns = List.copyOf(columns);
+    }
+
+    /**
+     * Creates the metadata of an index without expression keys.
+     *
+     * @param name The index name, can be null
+     * @param unique Whether the index is unique
+     * @param columns The indexed columns in index order
+     */
+    public SqlIndexMetadata(@Nullable String name, boolean unique, List<String> columns) {
+        this(name, unique, columns, false);
     }
 }

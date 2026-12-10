@@ -41,5 +41,14 @@ class NormalizeTypeNameSpec extends Specification {
         // Unbalanced parentheses: an unmatched closing one is dropped, an unclosed one removes the rest
         'VARCHAR(10'                              | 'VARCHAR'
         'VARCHAR)10'                              | 'VARCHAR10'
+        // Array suffixes are kept, the array size is ignored, SQL Server identifier brackets are removed
+        'integer[]'                               | 'INTEGER[]'
+        'int4[] NOT NULL'                         | 'INTEGER[]'
+        'integer[3]'                              | 'INTEGER[]'
+        'integer[][]'                             | 'INTEGER[][]'
+        'varchar(10)[]'                           | 'VARCHAR[]'
+        'pg_catalog.int4[]'                       | 'INTEGER[]'
+        '[dbo].[nvarchar](20)'                    | 'NVARCHAR'
+        '[int][]'                                 | 'INTEGER[]'
     }
 }

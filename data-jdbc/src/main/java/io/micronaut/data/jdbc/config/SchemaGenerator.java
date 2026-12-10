@@ -499,7 +499,6 @@ public class SchemaGenerator {
 
         for (Map.Entry<String, Map<String, SqlTableMapping>> schemaEntry : sqlTableMappingsBySchema.entrySet()) {
             Map<String, SqlTableMapping> sqlTableMappings = schemaEntry.getValue();
-            String schema = sqlTableMappings.values().iterator().next().schema();
             // The indexes are only read when some are validated
             boolean readIndexes = sqlTableMappings.values().stream().anyMatch(mapping -> !mapping.indexes().isEmpty()
                 || (configuration.isSchemaGenerateUniqueConstraints() && !mapping.uniqueConstraints().isEmpty()));
@@ -510,12 +509,17 @@ public class SchemaGenerator {
                 // Needed to verify the type arguments of columns with a definition, like the vector dimension
                 metadataReader.readColumnTypeDefinitions(columnTypeDefinitionsQuery, schemaTables);
             }
-            Set<String> sequenceNames = null;
-            boolean sequencesRead = false;
+            // The sequences are resolved by reference when supported, otherwise the sequence names of the schema are read once
+            String sequenceReferenceQuery = sqlTableMappingValidator.getSequenceReferenceQuery();
+            Set<String> sequenceNames = sequenceReferenceQuery == null
+                && sqlTableMappings.values().stream().anyMatch(mapping -> requiresSequence(mapping, dialect))
+                ? readSequenceNames(metadataReader, sqlTableMappingValidator, schemaTables.schema(), result) : null;
             for (Map.Entry<String, SqlTableMapping> sqlTableMappingEntry : sqlTableMappings.entrySet()) {
                 SqlTableMapping sqlTableMapping = sqlTableMappingEntry.getValue();
                 SqlTableMetadata dbSqlTableMetadata = schemaTables.tables().get(sqlTableMappingEntry.getKey());
                 if (dbSqlTableMetadata == null) {
+                    // The schema as mapped by the table, the tables of a group can map it differently (quoted Foo and unquoted foo)
+                    String schema = sqlTableMapping.schema();
                     String tableName = StringUtils.isNotEmpty(schema) ? schema + "." + sqlTableMapping.name() : sqlTableMapping.name();
                     result.addError("Expected table [" + tableName + "] not found");
                     continue;
@@ -524,15 +528,15 @@ public class SchemaGenerator {
                 if (configuration.isSchemaGenerateUniqueConstraints()) {
                     sqlTableMappingValidator.validateUniqueConstraints(sqlTableMapping, dbSqlTableMetadata, result);
                 }
-                if (sqlTableMapping.sequences().stream().anyMatch(sequence -> SqlSchemaUtils.requiresSequence(sequence, dialect))) {
-                    if (!sequencesRead) {
-                        sequenceNames = readSequenceNames(metadataReader, sqlTableMappingValidator, schemaTables.schema(), result);
-                        sequencesRead = true;
-                    }
-                    if (sequenceNames != null) {
-                        sqlTableMappingValidator.validateSequences(sqlTableMapping, sequenceNames, metadataReader.identifierMatcher(),
-                            dialectOptions, result);
-                    }
+                if (!requiresSequence(sqlTableMapping, dialect)) {
+                    continue;
+                }
+                if (sequenceReferenceQuery != null) {
+                    sqlTableMappingValidator.validateSequenceReferences(sqlTableMapping,
+                        reference -> sequenceReferenceExists(metadataReader, sequenceReferenceQuery, reference, result), dialectOptions, result);
+                } else if (sequenceNames != null) {
+                    sqlTableMappingValidator.validateSequences(sqlTableMapping, sequenceNames, metadataReader.identifierMatcher(),
+                        dialectOptions, result);
                 }
             }
         }
@@ -550,10 +554,10 @@ public class SchemaGenerator {
      * Validates the Oracle JSON relational duality views of the {@link JsonView} entities.
      * JSON views are only supported (created) for Oracle, they are skipped for the other dialects.
      */
-    private static void validateJsonViews(JdbcSchemaMetadataReader metadataReader,
-                                          PersistentEntity[] entities,
-                                          Dialect dialect,
-                                          SchemaValidationResult result) {
+    private void validateJsonViews(JdbcSchemaMetadataReader metadataReader,
+                                   PersistentEntity[] entities,
+                                   Dialect dialect,
+                                   SchemaValidationResult result) {
         if (dialect != Dialect.ORACLE) {
             // JSON views are only created for Oracle
             return;
@@ -563,7 +567,8 @@ public class SchemaGenerator {
             if (entity.getAnnotationMetadata().hasAnnotation(JsonView.class)) {
                 SqlJsonViewMapping jsonViewMapping = SqlSchemaUtils.getSqlJsonViewMapping(entity);
                 if (jsonViewMapping != null) {
-                    jsonViewMappings.add(jsonViewMapping);
+                    // Resolved like the placeholders of the SQL creating the view
+                    jsonViewMappings.add(jsonViewMapping.withNames(name -> resolveSql(propertyPlaceholderResolver, name)));
                 }
             }
         }
@@ -650,6 +655,25 @@ public class SchemaGenerator {
         } catch (SQLException e) {
             result.addWarning("Unable to read the sequences of schema [" + schema + "], the sequences are not validated: " + e.getMessage());
             return null;
+        }
+    }
+
+    private static boolean requiresSequence(SqlTableMapping sqlTableMapping, Dialect dialect) {
+        return sqlTableMapping.sequences().stream().anyMatch(sequence -> SqlSchemaUtils.requiresSequence(sequence, dialect));
+    }
+
+    /**
+     * @return Whether the sequence reference resolves to an existing sequence, true if the sequence cannot be read
+     */
+    private static boolean sequenceReferenceExists(JdbcSchemaMetadataReader metadataReader,
+                                                   String query,
+                                                   String reference,
+                                                   SchemaValidationResult result) {
+        try {
+            return metadataReader.sequenceReferenceExists(query, reference);
+        } catch (SQLException e) {
+            result.addWarning("Unable to read the sequence [" + reference + "], the sequence is not validated: " + e.getMessage());
+            return true;
         }
     }
 

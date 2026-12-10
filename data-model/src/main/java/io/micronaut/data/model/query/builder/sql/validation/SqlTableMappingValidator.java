@@ -31,6 +31,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -111,13 +112,73 @@ public interface SqlTableMappingValidator {
                 continue;
             }
             String sequenceName = SqlSchemaUtils.resolveSequenceName(tableMapping, sequence, dialect);
-            // The sequence must be the one the insert uses, PostgreSQL refers to it unquoted in nextval('name'), which folds the case
-            boolean escape = dialect != Dialect.POSTGRES && tableMapping.escape();
-            if (!sequenceNames.contains(identifierMatcher.mappedTableKey(sequenceName, escape))) {
-                result.addError(String.format("Expected sequence [%s] for column [%s] in table [%s] not found",
-                    sequenceName, sequence.columnName(), tableMapping.name()));
+            if (!sequenceNames.contains(identifierMatcher.mappedTableKey(sequenceName, tableMapping.escape()))) {
+                addSequenceNotFoundError(tableMapping, sequence, sequenceName, result);
             }
         }
+    }
+
+    /**
+     * Validates that the sequences used to generate identity values of the table exist in the database, resolving
+     * the sequence references the same way as the database does when executing the inserts. Used when
+     * {@link #getSequenceReferenceQuery()} is supported.
+     *
+     * @param tableMapping      The SQL table mapping from {@link PersistentEntity} to validate
+     * @param sequenceExists    Tests whether the sequence reference, see {@link #getSequenceReference(SqlTableMapping, String)},
+     *                          resolves to an existing sequence
+     * @param dialectOptions    The dialect options
+     * @param result            The validation result collecting the problems found
+     * @since 5.3.0
+     */
+    default void validateSequenceReferences(SqlTableMapping tableMapping,
+                                            Predicate<String> sequenceExists,
+                                            SqlDialectOptions dialectOptions,
+                                            SchemaValidationResult result) {
+        Dialect dialect = dialectOptions.dialect();
+        for (SqlSequenceMapping sequence : tableMapping.sequences()) {
+            if (!SqlSchemaUtils.requiresSequence(sequence, dialect)) {
+                continue;
+            }
+            String sequenceName = SqlSchemaUtils.resolveSequenceName(tableMapping, sequence, dialect);
+            if (!sequenceExists.test(getSequenceReference(tableMapping, sequenceName))) {
+                addSequenceNotFoundError(tableMapping, sequence, sequenceName, result);
+            }
+        }
+    }
+
+    /**
+     * Returns the reference to the sequence as written in the SQL of the inserts.
+     *
+     * @param tableMapping The SQL table mapping owning the sequence
+     * @param sequenceName The sequence name, see {@link SqlSchemaUtils#resolveSequenceName(SqlTableMapping, SqlSequenceMapping, Dialect)}
+     * @return The sequence reference
+     * @since 5.3.0
+     */
+    default String getSequenceReference(SqlTableMapping tableMapping, String sequenceName) {
+        String schema = tableMapping.schema();
+        return schema == null || schema.isEmpty() ? sequenceName : schema + "." + sequenceName;
+    }
+
+    /**
+     * Returns the query testing whether a sequence reference, see {@link #getSequenceReference(SqlTableMapping, String)},
+     * resolves to an existing sequence the same way as the database resolves it in the inserts. The query has a single
+     * parameter, the sequence reference, and selects a row when the sequence exists.
+     * When supported, the sequences are validated with {@link #validateSequenceReferences(SqlTableMapping, Predicate, SqlDialectOptions, SchemaValidationResult)}
+     * instead of {@link #getSequenceNamesQuery()}.
+     *
+     * @return The query or null if not supported
+     * @since 5.3.0
+     */
+    default @Nullable String getSequenceReferenceQuery() {
+        return null;
+    }
+
+    private static void addSequenceNotFoundError(SqlTableMapping tableMapping,
+                                                 SqlSequenceMapping sequence,
+                                                 String sequenceName,
+                                                 SchemaValidationResult result) {
+        result.addError(String.format("Expected sequence [%s] for column [%s] in table [%s] not found",
+            sequenceName, sequence.columnName(), tableMapping.name()));
     }
 
     /**
@@ -139,7 +200,8 @@ public interface SqlTableMappingValidator {
             Set<String> columns = Arrays.stream(uniqueConstraint.columns())
                 .map(column -> matcher.mappedColumnKey(column, tableMapping.escape()))
                 .collect(Collectors.toSet());
-            boolean found = indexes.stream().anyMatch(index -> index.unique()
+            // A unique index with expression keys, like (tenant_id, lower(email)), is not unique on its plain columns
+            boolean found = indexes.stream().anyMatch(index -> index.unique() && !index.expressions()
                 && index.columns().stream().map(matcher::columnKey).collect(Collectors.toSet()).equals(columns));
             if (!found) {
                 result.addWarning(String.format("Unique constraint [%s] on columns %s not found in table [%s]",

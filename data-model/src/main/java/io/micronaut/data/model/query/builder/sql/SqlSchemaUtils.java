@@ -23,6 +23,7 @@ import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.Experimental;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.annotation.VectorIndexType;
+import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import io.micronaut.data.model.runtime.convert.DatabaseType;
 import io.micronaut.core.util.ArgumentUtils;
 import io.micronaut.core.util.CollectionUtils;
@@ -94,6 +95,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -130,6 +132,8 @@ public final class SqlSchemaUtils {
     // The lowest common identifier length limit (Oracle before 12.2)
     private static final int MAX_SHORT_CONSTRAINT_NAME_LENGTH = 30;
     private static final int SHORT_CONSTRAINT_NAME_HASH_LENGTH = 8;
+    // A PostgreSQL identifier that can be written unquoted, PostgreSQL folds it to lower case
+    private static final Pattern POSTGRES_UNQUOTED_IDENTIFIER = Pattern.compile("[\\p{L}_][\\p{L}\\p{N}_$]*");
     private static final List<String> JPA_TABLE_ANNOTATIONS = List.of("jakarta.persistence.Table", "javax.persistence.Table");
     /**
      * The entity argument name, and the entity member of {@link JsonView} and {@link JsonSubView}.
@@ -1332,11 +1336,10 @@ public final class SqlSchemaUtils {
             String key = jsonViewKey(identity);
             if (identityMetadata.hasAnnotation(MappedProperty.class)) {
                 fields.add(new SqlJsonViewMapping.Field(table, key, identity.getPersistedName()));
-            } else if (identityMetadata.hasAnnotation(EmbeddedId.class) && identity instanceof Association embeddedId) {
-                // The embedded id fields are keyed by the property names, their columns are resolved by position
-                for (PersistentProperty idProperty : embeddedId.getAssociatedEntity().getPersistentProperties()) {
-                    fields.add(new SqlJsonViewMapping.Field(table, idProperty.getName(), null));
-                }
+            } else if (identityMetadata.hasAnnotation(EmbeddedId.class)) {
+                // The embedded id fields are stored in the primary key columns, the same way as the view is created
+                jsonViewEmbeddedIdColumns(entity, identity, Dialect.ORACLE)
+                    .forEach((idKey, column) -> fields.add(new SqlJsonViewMapping.Field(table, idKey, column)));
             } else {
                 addJsonViewField(entity, table, key, fields);
             }
@@ -1346,6 +1349,40 @@ public final class SqlSchemaUtils {
                 collectJsonViewProperty(property, entity, fields, children);
             }
         }
+    }
+
+    /**
+     * Resolves the JSON keys and the columns of the fields of an embedded id in a JSON view: the fields declared by the
+     * embedded id type, each stored in the primary key column of the entity table at the same position.
+     *
+     * @param entity The entity of the view table
+     * @param identity The embedded id property of the view
+     * @param dialect The dialect
+     * @return The column names by the JSON keys, in the declaration order
+     * @since 5.3.0
+     */
+    public static Map<String, String> jsonViewEmbeddedIdColumns(PersistentEntity entity, PersistentProperty identity, Dialect dialect) {
+        List<String> keys = embeddedIdFieldNames(identity);
+        List<SqlColumnMapping> primaryKeyColumns = getSqlTableMappings(entity, dialect).getFirst().primaryKeyColumns();
+        int primaryKeySize = primaryKeyColumns == null ? 0 : primaryKeyColumns.size();
+        if (keys.size() != primaryKeySize) {
+            throw new IllegalStateException("Declared fields array length (" + keys.size() + ") != table mapping primary key array length (" + primaryKeySize + ").");
+        }
+        Map<String, String> columns = CollectionUtils.newLinkedHashMap(keys.size());
+        for (int i = 0; i < keys.size(); i++) {
+            columns.put(keys.get(i), primaryKeyColumns.get(i).getName());
+        }
+        return columns;
+    }
+
+    private static List<String> embeddedIdFieldNames(PersistentProperty identity) {
+        if (identity instanceof RuntimePersistentProperty<?> runtimeIdentity) {
+            return Arrays.stream(runtimeIdentity.getType().getDeclaredFields()).map(java.lang.reflect.Field::getName).toList();
+        }
+        if (identity instanceof Association embeddedId) {
+            return embeddedId.getAssociatedEntity().getPersistentProperties().stream().map(PersistentProperty::getName).toList();
+        }
+        return List.of();
     }
 
     private static void collectJsonViewProperty(PersistentProperty property,
@@ -1486,6 +1523,38 @@ public final class SqlSchemaUtils {
             );
         }
         return table.name() + SqlQueryBuilderUtils.SEQ_SUFFIX;
+    }
+
+    /**
+     * The PostgreSQL reference to a sequence, used both to create the sequence and in the {@code nextval('...')} of the inserts.
+     * The schema is quoted like the schema of the table. A sequence name that is a valid unquoted identifier is kept unquoted,
+     * so that PostgreSQL folds it to lower case as the inserts always did. Any other sequence name, like the default sequence
+     * {@code order-items_seq} of the quoted table {@code "order-items"}, is quoted to be a valid identifier.
+     * A name that is already qualified or quoted (a {@code ref} like {@code shared.item_seq}), or that contains a property
+     * placeholder, is kept as written.
+     *
+     * @param schema The unquoted schema of the table or null
+     * @param sequenceName The sequence name, see {@link #resolveSequenceName(SqlTableMapping, SqlSequenceMapping, Dialect)}
+     * @param escape Whether the schema is quoted
+     * @return The sequence reference
+     * @since 5.3.0
+     */
+    public static String postgresSequenceReference(@Nullable String schema, String sequenceName, boolean escape) {
+        String name = postgresSequenceIdentifier(sequenceName);
+        if (StringUtils.isEmpty(schema)) {
+            return name;
+        }
+        return (escape ? '"' + schema + '"' : schema) + '.' + name;
+    }
+
+    private static String postgresSequenceIdentifier(String sequenceName) {
+        if (POSTGRES_UNQUOTED_IDENTIFIER.matcher(sequenceName).matches()
+            || sequenceName.indexOf('.') >= 0
+            || sequenceName.indexOf('"') >= 0
+            || sequenceName.contains("${")) {
+            return sequenceName;
+        }
+        return '"' + sequenceName + '"';
     }
 
     /**

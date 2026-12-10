@@ -106,6 +106,30 @@ class OracleJdbcJsonViewSchemaValidationSpec extends Specification {
         recreateView(StudentView)
     }
 
+    void 'JSON view composite id stored in swapped columns is reported'() {
+        given:"The apartment view with the columns of its composite id swapped"
+        def columns = SqlSchemaUtils.getSqlJsonViewMapping(runtimeEntityRegistry.getEntity(ApartmentView)).root().fields()*.column()
+        def ddl = new SqlQueryBuilder(Dialect.ORACLE).buildCreateTableStatements(runtimeEntityRegistry.getEntity(ApartmentView))
+                .find { it.contains('DUALITY VIEW') }
+        def swapped = ddl.replaceAll("(?i)\\b${columns[0]}\\b", 'SWAPPED_COLUMN')
+                .replaceAll("(?i)\\b${columns[1]}\\b", columns[0].toUpperCase())
+                .replace('SWAPPED_COLUMN', columns[1].toUpperCase())
+        execute(swapped)
+
+        when:
+        ApplicationContext.run(validateProperties()).close()
+
+        then:
+        columns.size() == 2
+        swapped != ddl
+        def e = thrown(Exception)
+        def message = findValidationException(e).message.toLowerCase()
+        message.contains("json view [apartment_view] field [buildingid] of table [tbl_apartment] is stored in column [${columns[1].toLowerCase()}] but the view entity maps it to column [${columns[0].toLowerCase()}]")
+
+        cleanup:
+        recreateView(ApartmentView)
+    }
+
     private Map<String, Object> validateProperties() {
         return [
                 'datasources.default.url'            : context.getRequiredProperty('datasources.default.url', String),

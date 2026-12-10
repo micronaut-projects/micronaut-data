@@ -20,6 +20,7 @@ import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.model.query.builder.sql.SqlDialectOptions
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder
 import io.micronaut.data.model.query.builder.sql.SqlSchemaNames
+import io.micronaut.data.processor.model.criteria.impl.SourcePersistentEntityCriteriaBuilderImpl
 import io.micronaut.data.processor.visitors.AbstractDataSpec
 import io.micronaut.data.tck.entities.Restaurant
 import io.micronaut.data.tck.jdbc.entities.Employee
@@ -1640,5 +1641,41 @@ class Test {
         Dialect.POSTGRES | 'CREATE TABLE "test" ("id" BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,"duration" VARCHAR(255) NOT NULL,"period" VARCHAR(255) NOT NULL);'
         Dialect.ORACLE   | 'CREATE TABLE "TEST" ("ID" NUMBER(19) NOT NULL PRIMARY KEY,"DURATION" INTERVAL DAY TO SECOND NOT NULL,"PERIOD" INTERVAL YEAR TO MONTH NOT NULL)' + System.lineSeparator() +
                            'CREATE SEQUENCE "TEST_SEQ" MINVALUE 1 START WITH 1 CACHE 100 NOCYCLE'
+    }
+
+    @Unroll
+    void "test PostgreSQL sequence of table #table is created and used as a valid identifier"() {
+        given:
+        def entity = buildJpaEntity('test.SequenceItem', """
+import io.micronaut.data.annotation.GeneratedValue;
+import io.micronaut.data.annotation.Id;
+import io.micronaut.data.annotation.MappedEntity;
+
+@MappedEntity(value = "${table}", schema = "${schema}")
+class SequenceItem {
+    @Id
+    @GeneratedValue(GeneratedValue.Type.SEQUENCE)
+    private Long id;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+}
+""")
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.POSTGRES)
+
+        when:
+        def create = builder.buildCreateTableStatements(entity).toList()
+        def insert = new SourcePersistentEntityCriteriaBuilderImpl(null).createCriteriaInsert(entity).build(builder).query
+
+        then:"The sequence is created with the name the inserts refer to"
+        create.contains("CREATE SEQUENCE ${sequence} MINVALUE 1 START WITH 1".toString())
+        insert.contains("nextval('${sequence}')".toString())
+
+        where:
+        table         | schema || sequence
+        'order-items' | ''     || '"order-items_seq"'
+        'order-items' | 'shop' || '"shop"."order-items_seq"'
+        'Order Items' | ''     || '"Order Items_seq"'
+        'order_items' | ''     || 'order_items_seq'
+        'Order_Items' | 'shop' || '"shop".Order_Items_seq'
     }
 }

@@ -73,6 +73,30 @@ class JdbcSchemaMetadataReaderSpec extends Specification {
         reader.readTables(null, ['READER_ITEM'] as Set, true).tables()['READER_ITEM'].indexes*.name().contains('IDX_READER_ITEM_NAME')
     }
 
+    void 'an index with an expression key is marked as having expressions and keeps its plain columns'() {
+        given:"The indexes query reports the expression key of an index without a column name, like PostgreSQL for lower(email)"
+        def indexesQuery = """
+            SELECT 'READER_ITEM', 'UK_READER_ITEM_EXPRESSION', 1, 'ID', 1 FROM DUAL WHERE ? IS NOT NULL
+            UNION ALL SELECT 'READER_ITEM', 'UK_READER_ITEM_EXPRESSION', 1, CAST(NULL AS VARCHAR), 2 FROM DUAL
+            UNION ALL SELECT 'READER_ITEM', 'IDX_READER_ITEM_NAME', 0, 'NAME', 1 FROM DUAL"""
+        def queries = new JdbcSchemaMetadataReader.MetadataQueries(null, indexesQuery)
+
+        when:
+        def indexes = new JdbcSchemaMetadataReader(connection, Dialect.H2, queries)
+            .readTables('PUBLIC', ['READER_ITEM'] as Set, true).tables()['READER_ITEM'].indexes
+
+        then:
+        with(indexes.find { it.name() == 'UK_READER_ITEM_EXPRESSION' }) {
+            it.unique()
+            it.columns() == ['ID']
+            it.expressions()
+        }
+        with(indexes.find { it.name() == 'IDX_READER_ITEM_NAME' }) {
+            it.columns() == ['NAME']
+            !it.expressions()
+        }
+    }
+
     void 'the quoted current schema keeps its case'() {
         given:"A connection with the quoted current schema \"Foo Bar\""
         def schemaConnection = DriverManager.getConnection('jdbc:h2:mem:schemaMetadataReaderCurrent;DB_CLOSE_DELAY=-1', 'sa', '')

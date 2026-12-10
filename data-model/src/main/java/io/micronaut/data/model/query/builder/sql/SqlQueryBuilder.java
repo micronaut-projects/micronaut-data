@@ -28,7 +28,6 @@ import io.micronaut.data.annotation.DataAnnotationUtils;
 import io.micronaut.data.annotation.EmbeddedId;
 import io.micronaut.data.annotation.Relation.Kind;
 import io.micronaut.data.annotation.search.OracleTextIndex;
-import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import io.micronaut.data.model.runtime.convert.GeometryWktConverter;
 import jakarta.persistence.criteria.JoinType;
 import io.micronaut.data.model.runtime.convert.DefinitionProvider;
@@ -84,7 +83,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.annotation.Annotation;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -1052,19 +1050,15 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         if (isTopLevel) {
             sb.append("'_id': {");
         }
-        Field[] fields = ((RuntimePersistentProperty<?>) identity).getType().getDeclaredFields();
-        List<SqlColumnMapping> columnMappings = SqlSchemaUtils.getSqlTableMappings(entity, getDialect()).getFirst().primaryKeyColumns();
-        if (fields.length != columnMappings.size()) {
-            throw new IllegalStateException("Declared fields array length (" + fields.length + ") != table mapping primary key array length (" + columnMappings.size() + ").");
-        }
-        for (int i = 0; i < fields.length; i++) {
-            String propertyPersistedName = columnMappings.get(i).getName();
-            String propertyName = fields[i].getName();
+        // The same fields and columns as validated, see SqlSchemaUtils.getSqlJsonViewMapping
+        Iterator<Map.Entry<String, String>> idColumns = SqlSchemaUtils.jsonViewEmbeddedIdColumns(entity, identity, getDialect()).entrySet().iterator();
+        while (idColumns.hasNext()) {
+            Map.Entry<String, String> idColumn = idColumns.next();
             sb.append("'")
-                .append(propertyName)
+                .append(idColumn.getKey())
                 .append("': ")
-                .append(jsonViewColumn(alias, propertyPersistedName, entity));
-            if (i != fields.length - 1) {
+                .append(jsonViewColumn(alias, idColumn.getValue(), entity));
+            if (idColumns.hasNext()) {
                 sb.append(COMMA)
                     .append(SPACE);
             }
@@ -2314,22 +2308,18 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         final String sequenceName = resolveSequenceName(property, unescapedTableName);
         return switch (dialect) {
             case ORACLE -> (StringUtils.isEmpty(unescapedSchemaName) ? "" : quote(unescapedSchemaName, true) + DOT) + quote(sequenceName, true) + ".nextval";
-            case POSTGRES -> "nextval('" + postgresSequenceName(unescapedSchemaName, sequenceName, escape) + "')";
+            case POSTGRES -> "nextval('" + postgresSequenceName(unescapedSchemaName, sequenceName, escape).replace("'", "''") + "')";
             case SQL_SERVER -> "NEXT VALUE FOR " + (StringUtils.isEmpty(unescapedSchemaName) ? "" : quote(unescapedSchemaName, true) + DOT) + quote(sequenceName, true);
             default -> throw new IllegalStateException("Cannot generate a sequence for dialect: " + dialect);
         };
     }
 
     /**
-     * The PostgreSQL sequence name used both to create the sequence and in the {@code nextval('...')} of the inserts.
-     * The schema is quoted like the schema of the table, the sequence name is unquoted and folded to lower case,
-     * as the inserts always referred to it.
+     * The PostgreSQL sequence name used both to create the sequence and in the {@code nextval('...')} of the inserts,
+     * see {@link SqlSchemaUtils#postgresSequenceReference(String, String, boolean)}.
      */
-    private String postgresSequenceName(@Nullable String schema, String sequenceName, boolean escape) {
-        if (StringUtils.isEmpty(schema)) {
-            return sequenceName;
-        }
-        return (escape ? quote(schema, true) : schema) + DOT + sequenceName;
+    private static String postgresSequenceName(@Nullable String schema, String sequenceName, boolean escape) {
+        return SqlSchemaUtils.postgresSequenceReference(schema, sequenceName, escape);
     }
 
     private String resolveSequenceName(PersistentProperty identity, String unescapedTableName) {

@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * The Oracle JSON relational duality view mapping extracted from a {@link JsonView} entity: the tree of the view tables
@@ -65,6 +66,16 @@ public record SqlJsonViewMapping(@Nullable String schema,
         return fields;
     }
 
+    /**
+     * Maps all the names of the view, like resolving the property placeholders the same way as in the SQL creating the view.
+     *
+     * @param nameMapper The name mapper
+     * @return The view mapping with the mapped names
+     */
+    public SqlJsonViewMapping withNames(UnaryOperator<String> nameMapper) {
+        return new SqlJsonViewMapping(schema == null ? null : nameMapper.apply(schema), nameMapper.apply(name), root.withNames(nameMapper));
+    }
+
     private static void collectTables(Table table, Set<String> tables) {
         tables.add(table.table());
         table.children().forEach(child -> collectTables(child, tables));
@@ -97,6 +108,12 @@ public record SqlJsonViewMapping(@Nullable String schema,
             fields = List.copyOf(fields);
             children = List.copyOf(children);
         }
+
+        Table withNames(UnaryOperator<String> nameMapper) {
+            return new Table(nameMapper.apply(table), key == null ? null : nameMapper.apply(key), nested, operations,
+                fields.stream().map(field -> field.withNames(nameMapper)).toList(),
+                children.stream().map(child -> child.withNames(nameMapper)).toList());
+        }
     }
 
     /**
@@ -107,5 +124,9 @@ public record SqlJsonViewMapping(@Nullable String schema,
      * @param column The column storing the field, null if it's not known (embedded id fields)
      */
     public record Field(String table, String key, @Nullable String column) {
+
+        Field withNames(UnaryOperator<String> nameMapper) {
+            return new Field(nameMapper.apply(table), nameMapper.apply(key), column == null ? null : nameMapper.apply(column));
+        }
     }
 }

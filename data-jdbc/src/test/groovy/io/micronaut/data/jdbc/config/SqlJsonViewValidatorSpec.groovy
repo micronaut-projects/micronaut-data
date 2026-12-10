@@ -16,6 +16,9 @@
 package io.micronaut.data.jdbc.config
 
 import io.micronaut.data.annotation.JsonView
+import io.micronaut.data.jdbc.oraclexe.jsonview.ApartmentView
+import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils
+import io.micronaut.data.model.runtime.RuntimePersistentEntity
 import io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult
 import io.micronaut.data.model.query.builder.sql.validation.SqlJsonViewValidator
 import io.micronaut.data.model.schema.sql.SqlJsonViewMapping
@@ -117,6 +120,31 @@ class SqlJsonViewValidatorSpec extends Specification {
             errors.isEmpty()
             warnings.isEmpty()
         }
+    }
+
+    void 'the embedded id fields are mapped to the primary key columns and swapped columns are an error'() {
+        given:"The view of an entity with the composite id (buildingId, flatId) stored in (BUILDING_ID, FLAT_ID)"
+        def mapping = SqlSchemaUtils.getSqlJsonViewMapping(new RuntimePersistentEntity(ApartmentView))
+        def tables = [dbTable(0, null, 'TBL_APARTMENT', null, ALL)]
+
+        expect:"The embedded id fields have the columns used to create the view"
+        mapping.root().fields().collect { [it.key(), it.column()?.toUpperCase()] } == [['buildingId', 'BUILDING_ID'], ['flatId', 'FLAT_ID']]
+
+        and:
+        with(validate(mapping, new SqlJsonViewMetadata('APARTMENT_VIEW', 'VALID', tables,
+                [field(0, 'buildingId', 'BUILDING_ID'), field(0, 'flatId', 'FLAT_ID')], []))) {
+            errors.isEmpty()
+            warnings.isEmpty()
+        }
+
+        when:"The view stores the id fields in the swapped columns"
+        def result = validate(mapping, new SqlJsonViewMetadata('APARTMENT_VIEW', 'VALID', tables,
+                [field(0, 'buildingId', 'FLAT_ID'), field(0, 'flatId', 'BUILDING_ID')], []))
+
+        then:
+        result.errors.size() == 2
+        result.errors[0].startsWith('JSON view [apartment_view] field [buildingId] of table [TBL_APARTMENT] is stored in column [FLAT_ID] but the view entity maps it to column [')
+        result.errors[1].startsWith('JSON view [apartment_view] field [flatId] of table [TBL_APARTMENT] is stored in column [BUILDING_ID] but the view entity maps it to column [')
     }
 
     private static SchemaValidationResult validate(SqlJsonViewMapping mapping, SqlJsonViewMetadata metadata) {
