@@ -99,6 +99,14 @@ class H2FindAllFetchSizeSpec extends Specification {
             streamed == 5
             recorder.fetchSizes == [50]
 
+        when: "a stream without a connection scope reads all its rows, as a query returning a list"
+            recorder.fetchSizes.clear()
+            def streamedWithoutScope = repository.findByIdGreaterThan(0L).withCloseable { it.count() }
+
+        then:
+            streamedWithoutScope == 5
+            recorder.fetchSizes == [500]
+
         cleanup:
             context?.close()
     }
