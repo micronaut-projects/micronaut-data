@@ -74,6 +74,7 @@ import io.micronaut.data.model.query.builder.QueryResult;
 import io.micronaut.data.model.runtime.convert.SqlIndexDefinitionProvider;
 import io.micronaut.data.model.schema.sql.SqlColumnMapping;
 import io.micronaut.data.model.schema.sql.SqlIndexMapping;
+import io.micronaut.data.model.schema.sql.SqlJsonViewMapping;
 import io.micronaut.data.model.schema.sql.SqlSequenceMapping;
 import io.micronaut.data.model.schema.sql.SqlTableDistribution;
 import io.micronaut.data.model.schema.sql.SqlTableMapping;
@@ -86,6 +87,7 @@ import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -1178,9 +1180,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             resolveJoinTableAssociatedColumns(annotationMetadata, !isAssociationOwner, targetEntity, targetEntity.getNamingStrategy()));
         List<String> targetJoinTableColumns = quoteColumns(escapeJoinTable,
             SqlQueryBuilderUtils.resolveJoinTableJoinColumns(annotationMetadata, !isAssociationOwner, targetEntity, joinTableNamingStrategy));
-        String joinTableName = annotationMetadata
-            .stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, "name")
-            .orElseGet(() -> getMappedName(joinTableNamingStrategy, owningAssociation));
+        String joinTableName = jsonViewJoinTableName(entityAssociation);
         String joinTableSchema = annotationMetadata
             .stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, SqlMembers.SCHEMA)
             .filter(StringUtils::isNotEmpty)
@@ -1208,6 +1208,147 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             .append(WHERE_CLAUSE);
         buildJoinColumnMatchPart(sb, joinTableQualifier, entity.getAliasName(), ownerColumns, ownerJoinTableColumns);
         sb.append("]");
+    }
+
+    // The unquoted name of the join table read by a to-many association, see appendJoinTableArray
+    private String jsonViewJoinTableName(Association entityAssociation) {
+        Association owningAssociation = entityAssociation.getInverseSide().map(Association.class::cast).orElse(entityAssociation);
+        return owningAssociation.getAnnotationMetadata()
+            .stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, "name")
+            .orElseGet(() -> getMappedName(owningAssociation.getOwner().getNamingStrategy(), owningAssociation));
+    }
+
+    /**
+     * Builds the mapping of a JSON view: the tree of its tables, each with its JSON key, relationship, allowed operations
+     * and JSON fields, as {@link #buildCreateTableStatements(PersistentEntity)} creates the view.
+     *
+     * @param viewEntity The {@link JsonView} entity
+     * @return The mapping or null if the view entity has no entity
+     */
+    @Nullable SqlJsonViewMapping buildJsonViewMapping(PersistentEntity viewEntity) {
+        PersistentEntity entity = getJsonViewEntity(viewEntity).orElse(null);
+        if (entity == null) {
+            return null;
+        }
+        return new SqlJsonViewMapping(SqlQueryBuilderUtils.getSchemaName(viewEntity), viewEntity.getPersistedName(),
+            jsonViewMappingTable(viewEntity, entity, null, false, true));
+    }
+
+    // The table of a view or sub view, as createJsonViewQuery reads it
+    private SqlJsonViewMapping.Table jsonViewMappingTable(PersistentEntity viewEntity,
+                                                          PersistentEntity entity,
+                                                          @Nullable String key,
+                                                          boolean nested,
+                                                          boolean deleteAllowed) {
+        String table = entity.getPersistedName();
+        List<SqlJsonViewMapping.Field> fields = new ArrayList<>();
+        List<SqlJsonViewMapping.Table> children = new ArrayList<>();
+        addJsonViewMappingIdentities(viewEntity, entity, fields);
+        for (PersistentProperty property : viewEntity.getPersistentProperties()) {
+            // A flex column has no JSON key
+            if (property.getDataType() != DataType.OBJECT) {
+                addJsonViewMappingProperty(property, entity, List.of(), fields, children);
+            }
+        }
+        Class<? extends Annotation> viewAnnotation = viewEntity.getAnnotationMetadata().hasAnnotation(JsonView.class) ? JsonView.class : JsonSubView.class;
+        for (String hiddenPropertyName : viewEntity.getAnnotationMetadata().stringValues(viewAnnotation, "hidden")) {
+            PersistentProperty hiddenProperty = entity.getPropertyByName(hiddenPropertyName);
+            if (hiddenProperty != null) {
+                fields.add(new SqlJsonViewMapping.Field(table, hiddenPropertyName, hiddenProperty.getPersistedName()));
+            }
+        }
+        return new SqlJsonViewMapping.Table(table, key, nested, jsonViewMappingOperations(viewEntity, deleteAllowed), fields, children);
+    }
+
+    // The id fields of a view or sub view, as appendJsonViewIdentities reads them
+    private void addJsonViewMappingIdentities(PersistentEntity viewEntity, PersistentEntity entity, List<SqlJsonViewMapping.Field> fields) {
+        String table = entity.getPersistedName();
+        for (PersistentProperty identity : viewEntity.getIdentityProperties()) {
+            String identityKey = jsonViewPropertyName(identity);
+            if (!identity.getAnnotationMetadata().hasAnnotation(MappedProperty.class)
+                && identity.getAnnotationMetadata().hasAnnotation(EmbeddedId.class)) {
+                SqlSchemaUtils.jsonViewEmbeddedIdColumns(entity, identity, getDialect())
+                    .forEach((idKey, column) -> fields.add(new SqlJsonViewMapping.Field(table, idKey, column)));
+            } else {
+                String column = Objects.requireNonNullElse(jsonViewColumnName(identity, identityKey, entity, List.of()), "");
+                fields.add(new SqlJsonViewMapping.Field(table, identityKey, column));
+            }
+        }
+    }
+
+    // The operations of a view or sub view table, as appendJsonViewTableAnnotations writes them
+    private Set<JsonView.Operation> jsonViewMappingOperations(PersistentEntity viewEntity, boolean deleteAllowed) {
+        Set<JsonView.Operation> operations = EnumSet.noneOf(JsonView.Operation.class);
+        for (JsonView.Operation operation : getViewSupportedOperations(viewEntity)) {
+            if (operation != JsonView.Operation.DELETE || deleteAllowed) {
+                operations.add(operation);
+            }
+        }
+        return operations;
+    }
+
+    // A property of a view or sub view, as createJsonViewColumnQuery reads it
+    private void addJsonViewMappingProperty(PersistentProperty property,
+                                            PersistentEntity entity,
+                                            List<String> embeddedPath,
+                                            List<SqlJsonViewMapping.Field> fields,
+                                            List<SqlJsonViewMapping.Table> children) {
+        String table = entity.getPersistedName();
+        String key = jsonViewPropertyName(property);
+        if (property instanceof Association association) {
+            addJsonViewMappingAssociation(association, entity, key, embeddedPath, fields, children);
+        } else if (property.getAnnotationMetadata().hasAnnotation(JsonViewGenerated.class)) {
+            // A generated field is not stored in a column
+            fields.add(new SqlJsonViewMapping.Field(table, key, null));
+        } else if (property.getDataType() != DataType.OBJECT) {
+            String column = jsonViewColumnName(property, key, entity, embeddedPath);
+            if (column != null) {
+                fields.add(new SqlJsonViewMapping.Field(table, key, column));
+            }
+        }
+    }
+
+    // An association of a view or sub view, as processAssociation reads it
+    private void addJsonViewMappingAssociation(Association association,
+                                               PersistentEntity entity,
+                                               String key,
+                                               List<String> embeddedPath,
+                                               List<SqlJsonViewMapping.Field> fields,
+                                               List<SqlJsonViewMapping.Table> children) {
+        if (association.getKind() == Kind.EMBEDDED) {
+            // The embedded properties are stored in the same table, with the embedded path in their column names
+            List<String> propertiesPath = new ArrayList<>(embeddedPath);
+            propertiesPath.add(association.getName());
+            for (PersistentProperty embeddedProperty : association.getAssociatedEntity().getPersistentProperties()) {
+                addJsonViewMappingProperty(embeddedProperty, entity, propertiesPath, fields, children);
+            }
+            return;
+        }
+        PersistentEntity subView = association.getAssociatedEntity();
+        PersistentEntity subEntity = getJsonSubViewEntity(subView).orElse(null);
+        if (subEntity == null) {
+            return;
+        }
+        if (association.getKind().isSingleEnded()) {
+            String subViewKey = association.getAnnotationMetadata().hasAnnotation(JsonUnwrapped.class) ? null : key;
+            children.add(jsonViewMappingTable(subView, subEntity, subViewKey, false, true));
+            return;
+        }
+        Association entityAssociation = createAssociationPath(entity, association).getAssociation();
+        if (readsJoinTable(entityAssociation) && entityAssociation.getAssociatedEntity().getName().equals(subEntity.getName())) {
+            // The join table is the array, each of its rows holds the unnested associated row, which can't be deleted
+            children.add(new SqlJsonViewMapping.Table(jsonViewJoinTableName(entityAssociation), key, true,
+                EnumSet.of(JsonView.Operation.UPDATE, JsonView.Operation.INSERT, JsonView.Operation.DELETE), List.of(),
+                List.of(jsonViewMappingTable(subView, subEntity, null, false, false))));
+        } else {
+            children.add(jsonViewMappingTable(subView, subEntity, key, true, true));
+        }
+    }
+
+    private static String jsonViewPropertyName(PersistentProperty property) {
+        AnnotationMetadata annotationMetadata = property.getAnnotationMetadata();
+        return annotationMetadata.stringValue(SERDE_CONFIG_ANNOTATION, "property")
+            .orElse(annotationMetadata.stringValue(JSON_PROPERTY_ANNOTATION).orElse(property.getName()));
     }
 
     private List<String> quoteColumns(boolean escape, List<String> columns) {

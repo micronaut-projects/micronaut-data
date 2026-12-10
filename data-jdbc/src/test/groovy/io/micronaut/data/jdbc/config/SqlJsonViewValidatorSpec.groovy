@@ -147,6 +147,34 @@ class SqlJsonViewValidatorSpec extends Specification {
         result.errors[1].startsWith('JSON view [apartment_view] field [flatId] of table [TBL_APARTMENT] is stored in column [BUILDING_ID] but the view entity maps it to column [')
     }
 
+    void 'a JSON key stored in more columns of a table and a generated field are matched'() {
+        given:"The top level label and the label of an embedded object, and a generated total without a column"
+        def mapping = new SqlJsonViewMapping(null, 'parcel_view', new SqlJsonViewMapping.Table('PARCEL', null, false, ALL, [
+                new SqlJsonViewMapping.Field('PARCEL', '_id', 'ID'),
+                new SqlJsonViewMapping.Field('PARCEL', 'label', 'PARCEL_LABEL'),
+                new SqlJsonViewMapping.Field('PARCEL', 'label', 'LABEL'),
+                new SqlJsonViewMapping.Field('PARCEL', 'total', null)
+        ], []))
+        def tables = [dbTable(0, null, 'PARCEL', null, ALL)]
+
+        expect:
+        with(validate(mapping, new SqlJsonViewMetadata('PARCEL_VIEW', 'VALID', tables,
+                [field(0, '_id', 'ID'), field(0, 'label', 'LABEL'), field(0, 'label', 'PARCEL_LABEL'), field(0, 'total', null)], []))) {
+            errors.isEmpty()
+            warnings.isEmpty()
+        }
+
+        when:"The label of the embedded object is stored in another column, and the generated field is missing"
+        def result = validate(mapping, new SqlJsonViewMetadata('PARCEL_VIEW', 'VALID', tables,
+                [field(0, '_id', 'ID'), field(0, 'label', 'NAME'), field(0, 'label', 'PARCEL_LABEL')], []))
+
+        then:
+        result.errors == [
+                'JSON view [parcel_view] field [label] of table [PARCEL] is stored in column [NAME, PARCEL_LABEL] but the view entity maps it to column [LABEL]',
+                'JSON view [parcel_view] field [total] of table [PARCEL] not found'
+        ]
+    }
+
     private static SchemaValidationResult validate(SqlJsonViewMapping mapping, SqlJsonViewMetadata metadata) {
         def result = new SchemaValidationResult()
         SqlJsonViewValidator.validate(mapping, metadata, result)

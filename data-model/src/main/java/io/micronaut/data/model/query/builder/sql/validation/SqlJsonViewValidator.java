@@ -28,6 +28,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -96,7 +97,9 @@ public final class SqlJsonViewValidator {
         private final String label;
         private final SchemaValidationResult result;
         private final Map<Integer, List<SqlJsonViewMetadata.Table>> childrenByParent = new HashMap<>();
-        private final Map<Integer, Map<String, String>> columnsByTable = new HashMap<>();
+        // The columns of the JSON keys of each table: the keys of the embedded objects are not qualified, so a key
+        // can be stored in more columns of a table (label and details.label), a generated field has no column
+        private final Map<Integer, Map<String, List<@Nullable String>>> columnsByTable = new HashMap<>();
         private final List<SqlJsonViewMetadata.Link> links;
 
         private ViewValidation(String label, SqlJsonViewMetadata metadata, SchemaValidationResult result) {
@@ -110,7 +113,8 @@ public final class SqlJsonViewValidator {
                 }
             }
             for (SqlJsonViewMetadata.Field field : metadata.fields()) {
-                columnsByTable.computeIfAbsent(field.tableNumber(), number -> new LinkedHashMap<>()).put(field.key(), field.column());
+                columnsByTable.computeIfAbsent(field.tableNumber(), number -> new LinkedHashMap<>())
+                    .computeIfAbsent(field.key(), key -> new ArrayList<>()).add(field.column());
             }
         }
 
@@ -142,17 +146,19 @@ public final class SqlJsonViewValidator {
         }
 
         private void validateFields(SqlJsonViewMapping.Table mappedTable, SqlJsonViewMetadata.Table table, String location) {
-            Map<String, String> columns = columnsByTable.getOrDefault(table.number(), Map.of());
+            Map<String, List<@Nullable String>> columns = columnsByTable.getOrDefault(table.number(), Map.of());
             Set<String> mappedKeys = new HashSet<>();
             for (SqlJsonViewMapping.Field field : mappedTable.fields()) {
                 mappedKeys.add(field.key());
                 // The JSON keys are case-sensitive
-                String column = columns.get(field.key());
-                if (column == null) {
+                List<@Nullable String> keyColumns = columns.get(field.key());
+                String mappedColumn = field.column();
+                if (keyColumns == null) {
                     result.addError(label + field(field.key(), field.table()) + NOT_FOUND + location);
-                } else if (field.column() != null && !field.column().equalsIgnoreCase(column)) {
-                    result.addError(label + field(field.key(), field.table()) + location
-                        + " is stored in column [" + column + "] but the view entity maps it to column [" + field.column() + "]");
+                } else if (mappedColumn != null && keyColumns.stream().noneMatch(mappedColumn::equalsIgnoreCase)) {
+                    result.addError(label + field(field.key(), field.table()) + location + " is stored in column ["
+                        + String.join(", ", keyColumns.stream().filter(Objects::nonNull).toList())
+                        + "] but the view entity maps it to column [" + mappedColumn + "]");
                 }
             }
             columns.keySet().stream().filter(key -> !mappedKeys.contains(key)).forEach(key ->

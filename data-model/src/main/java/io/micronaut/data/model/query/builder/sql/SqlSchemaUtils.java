@@ -17,7 +17,6 @@ package io.micronaut.data.model.query.builder.sql;
 
 import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
 import io.micronaut.core.annotation.Experimental;
@@ -32,7 +31,6 @@ import io.micronaut.data.annotation.Duplicated;
 import io.micronaut.data.annotation.GeneratedValue;
 import io.micronaut.data.annotation.Index;
 import io.micronaut.data.annotation.Indexes;
-import io.micronaut.data.annotation.EmbeddedId;
 import io.micronaut.data.annotation.JsonSubView;
 import io.micronaut.data.annotation.JsonView;
 import io.micronaut.data.annotation.VectorIndex;
@@ -83,7 +81,6 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -139,8 +136,6 @@ public final class SqlSchemaUtils {
      * The entity argument name, and the entity member of {@link JsonView} and {@link JsonSubView}.
      */
     private static final String ENTITY = "entity";
-    private static final String JSON_PROPERTY_ANNOTATION = "com.fasterxml.jackson.annotation.JsonProperty";
-    private static final String SERDE_CONFIG_ANNOTATION = "io.micronaut.serde.config.annotation.SerdeConfig";
 
     private static final String JAKARTA_SIZE = "jakarta.validation.constraints.Size";
     private static final String JAKARTA_POSITIVE = "jakarta.validation.constraints.Positive";
@@ -1300,55 +1295,8 @@ public final class SqlSchemaUtils {
      * @since 5.3.0
      */
     public static @Nullable SqlJsonViewMapping getSqlJsonViewMapping(PersistentEntity viewEntity) {
-        PersistentEntity entity = viewEntity.getAnnotationMetadata().classValue(JsonView.class, ENTITY).map(PersistentEntity::of).orElse(null);
-        if (entity == null) {
-            return null;
-        }
-        return new SqlJsonViewMapping(
-            SqlQueryBuilderUtils.getSchemaName(viewEntity),
-            viewEntity.getPersistedName(),
-            jsonViewTable(viewEntity, entity, null, false)
-        );
-    }
-
-    private static SqlJsonViewMapping.Table jsonViewTable(PersistentEntity viewEntity, PersistentEntity entity, @Nullable String key, boolean nested) {
-        Set<SqlJsonViewMapping.Field> fields = new LinkedHashSet<>();
-        List<SqlJsonViewMapping.Table> children = new ArrayList<>();
-        collectJsonViewFields(viewEntity, entity, fields, children);
-        return new SqlJsonViewMapping.Table(entity.getPersistedName(), key, nested, jsonViewOperations(viewEntity),
-            new ArrayList<>(fields), children);
-    }
-
-    private static Set<JsonView.Operation> jsonViewOperations(PersistentEntity viewEntity) {
-        AnnotationMetadata annotationMetadata = viewEntity.getAnnotationMetadata();
-        Class<? extends Annotation> viewAnnotation = annotationMetadata.hasAnnotation(JsonView.class) ? JsonView.class : JsonSubView.class;
-        JsonView.Operation[] operations = annotationMetadata.enumValues(viewAnnotation, "operations", JsonView.Operation.class);
-        return operations.length == 0 ? EnumSet.allOf(JsonView.Operation.class) : EnumSet.copyOf(Arrays.asList(operations));
-    }
-
-    private static void collectJsonViewFields(PersistentEntity viewEntity,
-                                              PersistentEntity entity,
-                                              Set<SqlJsonViewMapping.Field> fields,
-                                              List<SqlJsonViewMapping.Table> children) {
-        String table = entity.getPersistedName();
-        for (PersistentProperty identity : viewEntity.getIdentityProperties()) {
-            AnnotationMetadata identityMetadata = identity.getAnnotationMetadata();
-            String key = jsonViewKey(identity);
-            if (identityMetadata.hasAnnotation(MappedProperty.class)) {
-                fields.add(new SqlJsonViewMapping.Field(table, key, identity.getPersistedName()));
-            } else if (identityMetadata.hasAnnotation(EmbeddedId.class)) {
-                // The embedded id fields are stored in the primary key columns, the same way as the view is created
-                jsonViewEmbeddedIdColumns(entity, identity, Dialect.ORACLE)
-                    .forEach((idKey, column) -> fields.add(new SqlJsonViewMapping.Field(table, idKey, column)));
-            } else {
-                addJsonViewField(entity, table, key, fields);
-            }
-        }
-        for (PersistentProperty property : viewEntity.getPersistentProperties()) {
-            if (property.getDataType() != DataType.OBJECT || isFlexColumn(property)) {
-                collectJsonViewProperty(property, entity, fields, children);
-            }
-        }
+        // Built by the query builder creating the view, so that the mapping follows the created view
+        return new SqlQueryBuilder(Dialect.ORACLE).buildJsonViewMapping(viewEntity);
     }
 
     /**
@@ -1383,78 +1331,6 @@ public final class SqlSchemaUtils {
             return embeddedId.getAssociatedEntity().getPersistentProperties().stream().map(PersistentProperty::getName).toList();
         }
         return List.of();
-    }
-
-    private static void collectJsonViewProperty(PersistentProperty property,
-                                                PersistentEntity entity,
-                                                Set<SqlJsonViewMapping.Field> fields,
-                                                List<SqlJsonViewMapping.Table> children) {
-        String table = entity.getPersistedName();
-        if (property instanceof Association association) {
-            if (association.getKind() == Relation.Kind.EMBEDDED) {
-                // The embedded properties are stored in the same table
-                for (PersistentProperty embeddedProperty : association.getAssociatedEntity().getPersistentProperties()) {
-                    collectJsonViewProperty(embeddedProperty, entity, fields, children);
-                }
-            } else {
-                PersistentEntity subView = association.getAssociatedEntity();
-                PersistentEntity subEntity = subView.getAnnotationMetadata().classValue(JsonSubView.class, ENTITY)
-                    .map(PersistentEntity::of).orElse(null);
-                if (subEntity != null) {
-                    children.add(jsonSubViewTable(association, subView, subEntity, entity));
-                }
-            }
-        } else if (property.getDataType() != DataType.OBJECT) {
-            String key = jsonViewKey(property);
-            if (property.getAnnotationMetadata().hasAnnotation(MappedProperty.class)) {
-                fields.add(new SqlJsonViewMapping.Field(table, key, property.getPersistedName()));
-            } else {
-                addJsonViewField(entity, table, key, fields);
-            }
-        }
-    }
-
-    /**
-     * The sub view table, created the same way as the view: a to-one association is an object, unnested when annotated with
-     * {@code @JsonUnwrapped}, and a to-many association is an array, nested in an unnested join table when the join table
-     * entity has an embedded id.
-     */
-    private static SqlJsonViewMapping.Table jsonSubViewTable(Association association,
-                                                             PersistentEntity subView,
-                                                             PersistentEntity subEntity,
-                                                             PersistentEntity entity) {
-        String key = jsonViewKey(association);
-        if (association.getKind().isSingleEnded()) {
-            return jsonViewTable(subView, subEntity, association.getAnnotationMetadata().hasAnnotation(JsonUnwrapped.class) ? null : key, false);
-        }
-        // A composite identity (more than one @Id) has no single identity property, getIdentity() fails for it
-        if (SqlQueryBuilderUtils.isForeignKeyWithJoinTable(association) && subEntity.hasIdentity()
-            && subEntity.getIdentity().getAnnotationMetadata().hasAnnotation(EmbeddedId.class)
-            && entity.getPropertyByName(association.getName()) instanceof Association joinAssociation) {
-            String joinTable = joinAssociation.getAnnotationMetadata().stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, "name")
-                .orElseGet(() -> entity.getNamingStrategy().mappedName(joinAssociation));
-            return new SqlJsonViewMapping.Table(joinTable, null, false, EnumSet.allOf(JsonView.Operation.class), List.of(),
-                List.of(jsonViewTable(subView, subEntity, key, true)));
-        }
-        return jsonViewTable(subView, subEntity, key, true);
-    }
-
-    private static void addJsonViewField(PersistentEntity entity, String table, String key, Set<SqlJsonViewMapping.Field> fields) {
-        PersistentProperty entityProperty = entity.getPropertyByName(key);
-        if (entityProperty != null) {
-            fields.add(new SqlJsonViewMapping.Field(table, key, entityProperty.getPersistedName()));
-        }
-    }
-
-    private static String jsonViewKey(PersistentProperty property) {
-        AnnotationMetadata annotationMetadata = property.getAnnotationMetadata();
-        return annotationMetadata.stringValue(SERDE_CONFIG_ANNOTATION, "property")
-            .orElseGet(() -> annotationMetadata.stringValue(JSON_PROPERTY_ANNOTATION).orElse(property.getName()));
-    }
-
-    private static boolean isFlexColumn(PersistentProperty property) {
-        AnnotationMetadata annotationMetadata = property.getAnnotationMetadata();
-        return annotationMetadata.hasAnnotation(JsonAnyGetter.class) || annotationMetadata.hasAnnotation(JsonAnySetter.class);
     }
 
     /**

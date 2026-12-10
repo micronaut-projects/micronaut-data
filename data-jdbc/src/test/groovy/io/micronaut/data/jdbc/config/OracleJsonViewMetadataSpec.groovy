@@ -18,12 +18,18 @@ package io.micronaut.data.jdbc.config
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource
 import io.micronaut.data.jdbc.oraclexe.jsonview.AirplaneView
 import io.micronaut.data.jdbc.oraclexe.jsonview.ApartmentView
+import io.micronaut.data.jdbc.oraclexe.jsonview.BuildingDeleteOnlyApartmentsView
 import io.micronaut.data.jdbc.oraclexe.jsonview.BuildingView
+import io.micronaut.data.jdbc.oraclexe.jsonview.ClubView
 import io.micronaut.data.jdbc.oraclexe.jsonview.CarView
 import io.micronaut.data.jdbc.oraclexe.jsonview.CrocodileView
+import io.micronaut.data.jdbc.oraclexe.jsonview.ParcelView
 import io.micronaut.data.jdbc.oraclexe.jsonview.PersonView
+import io.micronaut.data.jdbc.oraclexe.jsonview.ProductView
+import io.micronaut.data.jdbc.oraclexe.jsonview.ShelfView
 import io.micronaut.data.jdbc.oraclexe.jsonview.StudentView
 import io.micronaut.data.jdbc.oraclexe.jsonview.TeacherView
+import io.micronaut.data.jdbc.oraclexe.jsonview.TenantView
 import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils
 import io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult
@@ -64,18 +70,37 @@ class OracleJsonViewMetadataSpec extends Specification {
         result.warnings.isEmpty()
 
         where:
-        viewType << [StudentView, TeacherView, CarView, BuildingView, CrocodileView, PersonView, AirplaneView, ApartmentView]
+        viewType << [StudentView, TeacherView, CarView, BuildingView, CrocodileView, PersonView, AirplaneView, ApartmentView,
+                     ShelfView, ClubView, ProductView, ParcelView, TenantView, BuildingDeleteOnlyApartmentsView]
     }
 
     void 'the sub view tree of the view entity mirrors the created view'() {
         when:
         def root = SqlSchemaUtils.getSqlJsonViewMapping(runtimeEntityRegistry.getEntity(BuildingView)).root()
 
-        then:"An embedded id many-to-many is an array nested in the unnested join table"
+        then:"A many-to-many is the array of the join table rows, each with the unnested associated row"
         root.children().size() == 1
-        root.children()[0].key() == null
-        !root.children()[0].nested()
-        root.children()[0].children()[0].key() == 'apartments'
-        root.children()[0].children()[0].nested()
+        root.children()[0].table().equalsIgnoreCase('building_apartment')
+        root.children()[0].key() == 'apartments'
+        root.children()[0].nested()
+        root.children()[0].children()[0].table() == 'TBL_APARTMENT'
+        root.children()[0].children()[0].key() == null
+        !root.children()[0].children()[0].nested()
+    }
+
+    void 'generated, hidden and embedded fields of the view entity are mapped like the created view'() {
+        when:
+        def product = SqlSchemaUtils.getSqlJsonViewMapping(runtimeEntityRegistry.getEntity(ProductView)).root()
+        def parcel = SqlSchemaUtils.getSqlJsonViewMapping(runtimeEntityRegistry.getEntity(ParcelView)).root()
+
+        then:"A generated field has no column, the hidden fields are mapped"
+        product.fields().collect { [it.key(), it.column()?.toUpperCase()] }.containsAll([
+                ['total', null], ['label', null], ['price', 'PRICE'], ['quantity', 'QUANTITY']
+        ])
+
+        and:"The embedded fields are stored in the columns named after their embedded path"
+        parcel.fields().collect { [it.key(), it.column()?.toUpperCase()] } == [
+                ['_id', 'ID'], ['label', 'PARCEL_LABEL'], ['label', 'LABEL'], ['city', 'DEST_CITY'], ['sender', 'SENDER']
+        ]
     }
 }

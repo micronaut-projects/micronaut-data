@@ -70,9 +70,9 @@ public record SqlJsonViewMetadata(String name,
      *
      * @param tableNumber The number of the table storing the field
      * @param key The JSON key
-     * @param column The column storing the field
+     * @param column The column storing the field, null for a generated field
      */
-    public record Field(int tableNumber, String key, String column) {
+    public record Field(int tableNumber, String key, @Nullable String column) {
     }
 
     /**
