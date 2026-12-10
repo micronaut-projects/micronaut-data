@@ -186,22 +186,6 @@ class CosmosBulkOperationsSpec extends Specification implements AzureCosmosTestP
             !repository.findById("1").isPresent()
     }
 
-    void "a bulk update by query of a document that is not found is not counted"() {
-        given:
-            repository.insert(new BulkDoc("1", "eu", "a"))
-        when: "the document is looked up in another partition, as its partition key is changed"
-            def updated = repository.updateAll(new UpdateSpecification<BulkDoc>() {
-                @Override
-                Predicate toPredicate(Root<BulkDoc> root, CriteriaUpdate<?> query, CriteriaBuilder criteriaBuilder) {
-                    query.set("region", "us")
-                    return criteriaBuilder.equal(root.get("name"), "a")
-                }
-            })
-        then:
-            updated == 0
-            repository.findById("1").get().region == "eu"
-    }
-
     void "documents read by a list query have their version, so a concurrent change is detected"() {
         given:
             def saved = repository.insert(new BulkDoc("1", "eu", "a"))

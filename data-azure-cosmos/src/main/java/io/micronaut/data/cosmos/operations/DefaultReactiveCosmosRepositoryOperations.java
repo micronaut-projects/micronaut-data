@@ -94,7 +94,6 @@ import io.netty.handler.codec.http.HttpResponseStatus;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.util.function.Tuple2;
@@ -853,13 +852,12 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
         }
         final String partitionKeyField = partitionKeyDefinition;
         for (ObjectNode item : items) {
-            if (handleItem != null) {
-                item = handleItem.apply(item);
-            }
+            // The operation targets the document that the query selected, so its id and partition key
+            // are read before the item is changed: an update of the partition key must not move the write to another partition
             String id = getItemId(item);
-            ObjectNode finalItem = item;
-            PartitionKey partitionKey = optPartitionKey.orElseGet(() -> getPartitionKey(partitionKeyField, finalItem));
-            bulkOperations.add(new ItemBulkOperation<>(bulkOperationType.cosmosItemOperationType, id, partitionKey, requestOptions, item, null));
+            PartitionKey partitionKey = optPartitionKey.orElseGet(() -> getPartitionKey(partitionKeyField, item));
+            ObjectNode operationItem = handleItem != null ? handleItem.apply(item) : item;
+            bulkOperations.add(new ItemBulkOperation<>(bulkOperationType.cosmosItemOperationType, id, partitionKey, requestOptions, operationItem, null));
         }
         return bulkOperations;
     }
@@ -915,8 +913,10 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
                                                           boolean ignoreNotFound) {
         Exception exception = bulkOperationResponse.getException();
         if (exception != null) {
-            // The item failed without a response
-            throw Exceptions.propagate(exception);
+            // The item failed without a response. The responses of the other items are still processed,
+            // as their writes can have been committed, and the exception is propagated after them
+            result.addException(exception);
+            return null;
         }
         CosmosBulkItemResponse response = bulkOperationResponse.getResponse();
         if (response == null) {
@@ -944,12 +944,17 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
     /**
      * Gets the number of items affected by a bulk operation, or an error if any of its items failed.
      * The bulk operation is not transactional, the other items are not rolled back.
+     * The responses of all items have been processed, so the items that succeeded have their versions
+     * even when an error is returned.
      *
      * @param result the result of the bulk operation
      * @param bulkOperationType the bulk operation type
      * @return the number of affected items or an error
      */
     private static Mono<Number> getBulkRowsAffected(BulkResult result, BulkOperationType bulkOperationType) {
+        if (result.exception != null) {
+            return Mono.error(result.exception);
+        }
         if (result.preconditionFailed > 0) {
             return Mono.error(new OptimisticLockException("Operation failed due to optimistic locking conflict."));
         }
@@ -1172,6 +1177,8 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
         private int rejected;
         private int rejectedStatusCode;
         private boolean diagnosticsProcessed;
+        @Nullable
+        private Exception exception;
 
         private void addRejected(int statusCode) {
             if (rejected == 0) {
@@ -1180,15 +1187,13 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
             }
             rejected++;
         }
-    }
 
-    /**
-     * Identifies an item of a bulk operation. An id is unique only within a partition.
-     *
-     * @param id the item id
-     * @param partitionKey the partition key of the item
-     */
-    private record BulkItemKey(String id, PartitionKey partitionKey) {
+        private void addException(Exception itemException) {
+            if (exception == null) {
+                // The exception of the first failed item is propagated
+                exception = itemException;
+            }
+        }
     }
 
     /**
@@ -1345,21 +1350,18 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
             // Update/replace using partition key calculated from each item
             Mono<Tuple2<List<Data>, Long>> entitiesWithRowsUpdated = entities
                 .flatMap(e -> {
-                    // An id is unique only within its partition
-                    Map<BulkItemKey, T> entitiesByKey = HashMap.newHashMap(e.size());
-                    List<ItemBulkOperation<?, ?>> notVetoedEntities = e.stream().filter(this::notVetoed).map(x -> {
+                    List<ItemBulkOperation<ObjectNode, T>> notVetoedEntities = e.stream().filter(this::notVetoed).map(x -> {
                         if (generateId) {
                             generateId(persistentEntity, x.entity);
                         }
                         ObjectNode item = cosmosSerde.serialize(persistentEntity, x.entity, arg);
-                        ItemBulkOperation<?, ?> itemBulkOperation = createItemBulkOperation(item, partitionKeyField, operationType.cosmosItemOperationType, insert);
-                        entitiesByKey.put(new BulkItemKey(itemBulkOperation.getId(), itemBulkOperation.getPartitionKeyValue()), x.entity);
-                        return itemBulkOperation;
+                        // The entity is the context of its own operation: distinct entities can have the same id and partition key
+                        return createItemBulkOperation(item, x.entity, partitionKeyField, operationType.cosmosItemOperationType, insert);
                     }).collect(Collectors.toList());
                     if (notVetoedEntities.isEmpty()) {
                         return Mono.just(Tuples.of(e, 0L));
                     }
-                    return executeAndGetRowsUpdated(notVetoedEntities, entitiesByKey)
+                    return executeAndGetRowsUpdated(notVetoedEntities)
                         .map(Number::longValue)
                         .map(rowsUpdated ->  Tuples.of(e, rowsUpdated));
                 })
@@ -1369,13 +1371,13 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
             rowsUpdated = entitiesWithRowsUpdated.map(Tuple2::getT2);
         }
 
-        private Mono<Number> executeAndGetRowsUpdated(List<ItemBulkOperation<?, ?>> bulkOperations, Map<BulkItemKey, T> entitiesByKey) {
+        private Mono<Number> executeAndGetRowsUpdated(List<ItemBulkOperation<ObjectNode, T>> bulkOperations) {
             return ctx.getContainer().executeBulkOperations(Flux.fromIterable(bulkOperations))
                 .reduceWith(BulkResult::new, (result, bulkOperationResponse) -> {
                     CosmosBulkItemResponse response = acceptBulkItemResponse(result, bulkOperationResponse, operationType, versionField != null, false);
                     if (response != null && setETagVersion) {
-                        CosmosItemOperation itemOperation = bulkOperationResponse.getOperation();
-                        T entity = entitiesByKey.get(new BulkItemKey(itemOperation.getId(), itemOperation.getPartitionKeyValue()));
+                        // Each entity is the context of its own operation
+                        T entity = bulkOperationResponse.getOperation().getContext();
                         if (entity != null) {
                             setETagVersion(persistentEntity, entity, versionField, response.getETag());
                         }
@@ -1385,7 +1387,8 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
                 .flatMap(result -> getBulkRowsAffected(result, operationType));
         }
 
-        private ItemBulkOperation<?, ?> createItemBulkOperation(ObjectNode item, String partitionKeyField, CosmosItemOperationType cosmosItemOperationType, boolean insert) {
+        private ItemBulkOperation<ObjectNode, T> createItemBulkOperation(ObjectNode item, T entity, String partitionKeyField,
+                                                                         CosmosItemOperationType cosmosItemOperationType, boolean insert) {
             String id = getItemId(item);
             PartitionKey partitionKey = getPartitionKey(partitionKeyField, item);
             RequestOptions requestOptions = new RequestOptions();
@@ -1395,7 +1398,7 @@ public final class DefaultReactiveCosmosRepositoryOperations extends AbstractRep
                     requestOptions.setIfMatchETag(versionValue.textValue());
                 }
             }
-            return new ItemBulkOperation<>(cosmosItemOperationType, id, partitionKey, requestOptions, item, null);
+            return new ItemBulkOperation<>(cosmosItemOperationType, id, partitionKey, requestOptions, item, entity);
         }
     }
 }
