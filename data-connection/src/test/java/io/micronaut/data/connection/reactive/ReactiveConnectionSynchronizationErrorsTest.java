@@ -21,6 +21,7 @@ import io.micronaut.data.connection.ConnectionSynchronization;
 import io.micronaut.data.connection.support.AbstractReactorConnectionOperations;
 import io.micronaut.data.connection.support.RecordingReactorConnectionOperations;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -55,6 +56,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * What happens when a synchronization callback of a reactive connection fails: which callbacks still run,
  * in which order, and what the subscriber sees.
  */
+// A coordination failure makes a test wait for a connection that is never released: fail it instead of hanging
+@Timeout(60)
 class ReactiveConnectionSynchronizationErrorsTest {
 
     private static final String C1 = "CONNECTION_1";
@@ -333,6 +336,41 @@ class ReactiveConnectionSynchronizationErrorsTest {
 
         assertEquals(List.of("first"), result.get(5, TimeUnit.SECONDS));
         assertEquals(List.of("OPEN " + C1, "synchronization uses " + C1, "CLOSE " + C1), events);
+    }
+
+    @Test
+    void connectionStaysOpenUntilAScopeStartedByTheCompletionOfACancelledScopeHasFinished() throws Exception {
+        Sinks.Empty<Void> childCleanup = Sinks.empty();
+        CompletableFuture<List<String>> result = operations.withConnectionFlux(outer ->
+            operations.withConnectionFlux(inner -> {
+                register(inner, new ReactiveConnectionSynchronization() {
+                    @Override
+                    public Publisher<Void> onCancel() {
+                        // Starts a scope on the connection and cancels it: its completion is still running
+                        return operations.withConnectionFlux(child -> {
+                            register(child, new ReactiveConnectionSynchronization() {
+                                @Override
+                                public Publisher<Void> onCancel() {
+                                    events.add("child cleanup started");
+                                    return childCleanup.asMono().doOnSuccess(ignore -> events.add("child cleanup finished"));
+                                }
+                            });
+                            return Flux.just(1, 2);
+                        }).take(1).then();
+                    }
+                });
+                return Flux.just("first", "second");
+            }).take(1)
+        ).collectList().toFuture();
+
+        // The scope that cancelled the child ends once the child has finished: the connection isn't closed
+        assertEquals(List.of("OPEN " + C1, "child cleanup started"), events);
+        assertFalse(result.isDone());
+
+        childCleanup.tryEmitEmpty();
+
+        assertEquals(List.of("first"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, "child cleanup started", "child cleanup finished", "CLOSE " + C1), events);
     }
 
     @Test

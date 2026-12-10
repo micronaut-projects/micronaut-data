@@ -68,6 +68,9 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     private final Queue<Mono<Void>> reusingScopes = new ConcurrentLinkedQueue<>();
     // The scopes that reuse the connection and were cancelled, until their completion has finished
     private final Queue<Mono<Void>> cancelledScopes = new ConcurrentLinkedQueue<>();
+    // For the status that opened the connection: the scopes reusing it that run a transaction, in the order
+    // they started it, until their completion has finished. Guarded by itself.
+    private final List<DefaultReactiveConnectionStatus<C>> transactionalScopes = new ArrayList<>(1);
 
     // For a scope that reuses the connection: the status it reuses the connection of, and the end of the scope
     @Nullable
@@ -267,7 +270,13 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
      */
     @Internal
     public Mono<Void> completeReusingScope(Publisher<Void> completion) {
-        return Mono.defer(() -> Mono.from(completion)).doFinally(signal -> endReusingScope());
+        // The completion can start scopes that reuse the connection from this scope, for example a synchronization
+        // that runs a statement and cancels it: this scope ends once they have finished too
+        Mono<Void> awaitScopesOfTheCompletion = awaitAll(reusingScopes);
+        return Mono.defer(() -> Mono.from(completion))
+            .onErrorResume(failure -> awaitScopesOfTheCompletion.then(Mono.error(failure)))
+            .then(awaitScopesOfTheCompletion)
+            .doFinally(signal -> endReusingScope());
     }
 
     /**
@@ -294,8 +303,66 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         if (reusedFrom != null) {
             reusedFrom.cancelledScopes.remove(scopeDone);
             reusedFrom.reusingScopes.remove(scopeDone);
+            List<DefaultReactiveConnectionStatus<C>> transactional = root().transactionalScopes;
+            synchronized (transactional) {
+                transactional.remove(this);
+            }
         }
         scopeFinished.tryEmitEmpty();
+    }
+
+    /**
+     * Waits before a transaction starts on the connection of a scope that reuses it. A connection carries
+     * one transaction at a time, but a scope isn't told that its subscriber no longer wants its results until
+     * the cancellation reaches it, which can be scheduled: a scope that reused the connection before can still
+     * have its transaction open, and commit or roll it back later, when the next scope has started its own.
+     * The transaction of this scope therefore starts once every scope that started a transaction on the same
+     * connection before it has finished its completion, its commit or rollback included.
+     * <p>
+     * Only transactions wait for one another: scopes that reuse the connection without a transaction, for example
+     * repository operations combined with {@code zip} inside an enclosing connection scope, still run concurrently.
+     * Two transactions on the same connection, which couldn't be correct concurrently, run one after the other.
+     *
+     * @return A publisher that completes when the transaction of this scope can start
+     * @since 5.3.0
+     */
+    @Internal
+    public Mono<Void> awaitEarlierTransactions() {
+        if (reusedFrom == null) {
+            // The connection was opened for this scope
+            return EMPTY;
+        }
+        return Mono.defer(() -> {
+            List<DefaultReactiveConnectionStatus<C>> transactional = root().transactionalScopes;
+            List<Mono<Void>> earlier = new ArrayList<>();
+            synchronized (transactional) {
+                for (DefaultReactiveConnectionStatus<C> scope : transactional) {
+                    // A scope this scope runs in can't finish before this one
+                    if (!isWithin(scope)) {
+                        earlier.add(scope.scopeDone);
+                    }
+                }
+                transactional.add(this);
+            }
+            return earlier.isEmpty() ? EMPTY : Mono.when(earlier);
+        });
+    }
+
+    private DefaultReactiveConnectionStatus<C> root() {
+        DefaultReactiveConnectionStatus<C> root = this;
+        while (root.reusedFrom != null) {
+            root = root.reusedFrom;
+        }
+        return root;
+    }
+
+    private boolean isWithin(DefaultReactiveConnectionStatus<C> scope) {
+        for (DefaultReactiveConnectionStatus<C> current = reusedFrom; current != null; current = current.reusedFrom) {
+            if (current == scope) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

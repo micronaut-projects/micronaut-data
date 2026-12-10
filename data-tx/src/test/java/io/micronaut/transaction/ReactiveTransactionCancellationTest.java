@@ -26,13 +26,19 @@ import io.micronaut.transaction.exceptions.UnexpectedRollbackException;
 import io.micronaut.transaction.support.AbstractReactorTransactionOperations;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.reactivestreams.Publisher;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -42,6 +48,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 /**
  * What happens to a reactive transaction when its subscriber cancels, for example by taking the first result only.
  */
+// A coordination failure makes a test wait for a connection that is never released: fail it instead of hanging
+@Timeout(60)
 class ReactiveTransactionCancellationTest {
 
     private static final String C1 = "CONNECTION_1";
@@ -99,6 +107,53 @@ class ReactiveTransactionCancellationTest {
         } finally {
             logger.detachAppender(appender);
         }
+    }
+
+    @Test
+    void nextTransactionOnAReusedConnectionStartsAfterTheLateCancellationOfThePreviousOneIsCompleted() throws Exception {
+        // The cancellation is scheduled on an executor that the test runs when it wants
+        Queue<Runnable> heldTasks = new ConcurrentLinkedQueue<>();
+        Scheduler held = Schedulers.fromExecutor(heldTasks::add);
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            txManager.withTransactionFlux(first -> Flux.just("first", "second"))
+                .cancelOn(held)
+                .take(1)
+                .concatWith(txManager.withTransactionFlux(next -> {
+                    opLogger.add("NEXT WORK " + next.getConnection());
+                    return Flux.just("next");
+                }))
+        ).collectList().toFuture();
+
+        // The first transaction hasn't been cancelled yet: the next one doesn't start on the same connection
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1), opLogger.getLogs());
+        assertFalse(result.isDone());
+
+        Runnable task;
+        while ((task = heldTasks.poll()) != null) {
+            task.run();
+        }
+
+        assertEquals(List.of("first", "next"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of(
+            "OPEN " + C1, "BEGIN TX " + C1, "COMMIT TX " + C1,
+            "BEGIN TX " + C1, "NEXT WORK " + C1, "COMMIT TX " + C1,
+            "CLOSE " + C1), opLogger.getLogs());
+    }
+
+    @Test
+    void transactionsOfConcurrentScopesReusingAConnectionRunOneAfterTheOther() {
+        List<String> result = connectionManager.withConnectionFlux(connection ->
+            Flux.merge(
+                txManager.withTransactionFlux(a -> Flux.just("a").doOnNext(opLogger::add)),
+                txManager.withTransactionFlux(b -> Flux.just("b").doOnNext(opLogger::add))
+            )
+        ).collectList().block(Duration.ofSeconds(5));
+
+        assertEquals(List.of("a", "b"), result);
+        assertEquals(List.of(
+            "OPEN " + C1, "BEGIN TX " + C1, "a", "COMMIT TX " + C1,
+            "BEGIN TX " + C1, "b", "COMMIT TX " + C1,
+            "CLOSE " + C1), opLogger.getLogs());
     }
 
     @Test
