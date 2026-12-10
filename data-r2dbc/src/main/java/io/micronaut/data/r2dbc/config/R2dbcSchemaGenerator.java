@@ -36,6 +36,7 @@ import io.micronaut.data.r2dbc.operations.R2dbcSchemaHandler;
 import io.micronaut.data.runtime.config.DataSettings;
 import io.micronaut.data.runtime.config.SchemaGenerate;
 import io.micronaut.data.runtime.config.SqlDialectOptionsConfiguration;
+import io.micronaut.data.runtime.multitenancy.internal.SchemaNameUtils;
 import io.micronaut.data.runtime.schema.SchemaContext;
 import io.micronaut.data.runtime.schema.SchemaContributions;
 import io.r2dbc.spi.Connection;
@@ -140,46 +141,54 @@ public class R2dbcSchemaGenerator {
                 String configuredVersion = configuration.getDialectOptions().getVersion();
                 SchemaContributions configuredContributions = contributions(placeholderResolver, configuration, configuredVersion, entities);
                 if (!configuredContributions.isEmpty()) {
-                    Mono.from(configuration.getConnectionFactory().create()).flatMap(connection -> {
-                        Dialect dialect = configuration.getDialect();
-                        String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, configuration.getName()));
-                        SchemaContributions contributions;
-                        try {
-                            // The contributors see the version that was detected, as the tables do
-                            contributions = Objects.equals(dialectVersion, configuredVersion)
-                                ? configuredContributions
-                                : contributions(placeholderResolver, configuration, dialectVersion, entities);
-                        } catch (RuntimeException e) {
-                            return Mono.from(connection.close()).then(Mono.error(e));
-                        }
-                        PersistentEntity[] tableEntities = contributions.tableEntities();
-                        SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
-                        List<String> schemaNames = configuration.getSchemaGenerateNames();
-                        if (schemaNames != null && !schemaNames.isEmpty()) {
-                            return restoringSchemaSetting(connection, dialect, Mono.defer(() -> {
-                                Mono<Void> result = Mono.empty();
-                                for (String schemaName : schemaNames) {
-                                    result = result.then(Mono.from(schemaHandler.createSchema(connection, dialect, schemaName)))
-                                        .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaName)))
-                                        .then(generate(connection, configuration, tableEntities, builder, contributions));
-                                }
-                                return result;
-                            })).then(Mono.from(connection.close()));
-                        }
-                        String schemaGenerateName = configuration.getSchemaGenerateName();
-                        if (schemaGenerateName != null) {
-                            return restoringSchemaSetting(connection, dialect, Mono.defer(() ->
-                                Mono.from(schemaHandler.createSchema(connection, dialect, schemaGenerateName))
-                                    .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaGenerateName)))
-                                    .then(generate(connection, configuration, tableEntities, builder, contributions))
-                            )).then(Mono.from(connection.close()));
-                        }
-                        return generate(connection, configuration, tableEntities, builder, contributions)
-                            .then(Mono.from(connection.close()));
-                    }).block();
+                    // Every exit closes the connection, after the schema setting is restored: it may go back to a pool
+                    Mono.usingWhen(
+                        configuration.getConnectionFactory().create(),
+                        connection -> Mono.defer(() -> generate(placeholderResolver, configuration, configuredVersion, configuredContributions, entities, connection)),
+                        Connection::close,
+                        (connection, error) -> connection.close(),
+                        Connection::close
+                    ).block();
                 }
             }
         }
+    }
+
+    private Mono<Void> generate(PropertyPlaceholderResolver placeholderResolver,
+                                DataR2dbcConfiguration configuration,
+                                @Nullable String configuredVersion,
+                                SchemaContributions configuredContributions,
+                                PersistentEntity[] entities,
+                                Connection connection) {
+        Dialect dialect = configuration.getDialect();
+        String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, configuration.getName()));
+        // The contributors see the version that was detected, as the tables do
+        SchemaContributions contributions = Objects.equals(dialectVersion, configuredVersion)
+            ? configuredContributions
+            : contributions(placeholderResolver, configuration, dialectVersion, entities);
+        PersistentEntity[] tableEntities = contributions.tableEntities();
+        SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
+        List<String> schemaNames = configuration.getSchemaGenerateNames();
+        if (schemaNames != null && !schemaNames.isEmpty()) {
+            return restoringSchemaSetting(connection, dialect, Mono.defer(() -> {
+                Mono<Void> result = Mono.empty();
+                for (String schemaName : schemaNames) {
+                    result = result.then(Mono.from(schemaHandler.createSchema(connection, dialect, schemaName)))
+                        .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaName)))
+                        .then(generate(connection, configuration, tableEntities, builder, contributions));
+                }
+                return result;
+            }));
+        }
+        String schemaGenerateName = configuration.getSchemaGenerateName();
+        if (schemaGenerateName != null) {
+            return restoringSchemaSetting(connection, dialect, Mono.defer(() ->
+                Mono.from(schemaHandler.createSchema(connection, dialect, schemaGenerateName))
+                    .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaGenerateName)))
+                    .then(generate(connection, configuration, tableEntities, builder, contributions))
+            ));
+        }
+        return restoringSchemaSetting(connection, dialect, generate(connection, configuration, tableEntities, builder, contributions), false);
     }
 
     private SchemaContributions contributions(PropertyPlaceholderResolver placeholderResolver,
@@ -393,22 +402,47 @@ public class R2dbcSchemaGenerator {
      * @return The publisher
      */
     private Mono<Void> restoringSchemaSetting(Connection connection, Dialect dialect, Mono<Void> generation) {
-        Mono<Optional<String>> previousSchemaSetting = Mono.defer(() -> Mono.from(schemaHandler.readSchemaSetting(connection, dialect)))
-            .map(Optional::of)
-            .defaultIfEmpty(Optional.empty());
+        return restoringSchemaSetting(connection, dialect, generation, true);
+    }
+
+    /**
+     * Runs a generation, and switches the connection back to the schema it used before, also when the generation fails:
+     * the connection may go back to a pool. The schema handler restores the schema setting it read; if it doesn't read it,
+     * the generator switches an Oracle session back to its schema itself, as it did before the schema handlers restored it.
+     *
+     * @param connection     The connection
+     * @param dialect        The dialect
+     * @param generation     The generation
+     * @param switchesSchema Whether the generation switches the connection to the generated schemas
+     * @return The publisher
+     */
+    private Mono<Void> restoringSchemaSetting(Connection connection, Dialect dialect, Mono<Void> generation, boolean switchesSchema) {
+        Mono<Mono<Void>> handlerRestore = switchesSchema
+            ? Mono.defer(() -> Mono.from(schemaHandler.readSchemaSetting(connection, dialect)))
+                .map(setting -> Mono.defer(() -> Mono.from(schemaHandler.restoreSchemaSetting(connection, dialect, setting))))
+            : Mono.empty();
+        Mono<Mono<Void>> restore = handlerRestore
+            .switchIfEmpty(dialect == Dialect.ORACLE ? oracleSchemaRestore(connection) : Mono.empty())
+            .defaultIfEmpty(Mono.empty());
         return Mono.usingWhen(
-            previousSchemaSetting,
-            setting -> generation,
-            setting -> restoreSchemaSetting(connection, dialect, setting),
-            (setting, error) -> restoreSchemaSetting(connection, dialect, setting),
-            setting -> restoreSchemaSetting(connection, dialect, setting)
+            restore,
+            r -> generation,
+            r -> r,
+            (r, error) -> r,
+            r -> r
         );
     }
 
-    private Mono<Void> restoreSchemaSetting(Connection connection, Dialect dialect, Optional<String> setting) {
-        return setting
-            .map(value -> Mono.from(schemaHandler.restoreSchemaSetting(connection, dialect, value)))
-            .orElse(Mono.empty());
+    private static Mono<Mono<Void>> oracleSchemaRestore(Connection connection) {
+        return Mono.defer(() -> Flux.from(connection.createStatement("SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL").execute())
+                .flatMap(result -> result.map((row, metadata) -> Optional.ofNullable(row.get(0, String.class))))
+                .collectList())
+            .flatMap(values -> values.isEmpty() ? Mono.empty() : Mono.justOrEmpty(values.get(0)))
+            .map(schema -> Mono.defer(() -> Flux.from(connection.createStatement(SchemaNameUtils.ORACLE_RESTORE_CURRENT_SCHEMA)
+                    .bind(0, schema)
+                    .execute())
+                .flatMap(result -> Flux.from(result.getRowsUpdated()))
+                .then()));
     }
 
     private Mono<Void> execute(Connection connection, String sql) {
