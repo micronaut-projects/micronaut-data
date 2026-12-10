@@ -29,6 +29,7 @@ import io.micronaut.data.jdbc.annotation.JdbcRepository
 import io.micronaut.data.jdbc.h2.H2TestPropertyProvider
 import io.micronaut.data.model.CursoredPage
 import io.micronaut.data.model.CursoredPageable
+import io.micronaut.data.model.Pageable
 import io.micronaut.data.model.Sort
 import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.repository.CrudRepository
@@ -154,6 +155,22 @@ class H2CursorPagingWalkSpec extends Specification implements H2TestPropertyProv
         then: "the appended raw id stays ascending"
             walked.forward == ["B", "b", "A", "a"]
             walked.backward == walked.forward
+        cleanup:
+            codeRepository.deleteAll()
+        where:
+            path << PATHS
+    }
+
+    void "a one-value cursor on a case-insensitive string id still pages (#path)"() {
+        given: "a cursor issued before the raw id became the tie-breaker has a single value"
+            codeRepository.saveAll(["b", "A", "B", "a", "c"].withIndex().collect { String id, int seq -> new CursorCode(id: id, seq: seq) })
+            def sort = Sort.of(Sort.Order.asc("id", true))
+        when: "the added raw id comparison reuses the cursor value"
+            def after = codeFinders()[path].apply(Pageable.afterCursor(Pageable.Cursor.of("a"), 0, 2, sort))
+            def before = codeFinders()[path].apply(Pageable.beforeCursor(Pageable.Cursor.of("B"), 0, 2, sort))
+        then:
+            after.content*.id == ["B", "b"]
+            before.content*.id == ["A", "a"]
         cleanup:
             codeRepository.deleteAll()
         where:

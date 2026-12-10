@@ -394,7 +394,63 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
     }
 
     public static CursoredPageable enhancePageable(CursoredPageable cursored, PersistentEntity persistentEntity) {
-        return cursored.withSort(enhanceCursoredSort(cursored.getSort(), cursored.isBackward(), persistentEntity));
+        int requestedOrders = cursored.getSort().getOrderBy().size();
+        Sort sort = enhanceCursoredSort(cursored.getSort(), cursored.isBackward(), persistentEntity);
+        CursoredPageable enhanced = cursored.withSort(sort);
+        Optional<Cursor> cursor = cursored.cursor();
+        if (cursor.isPresent()) {
+            Cursor expanded = expandCursor(cursor.get(), requestedOrders, sort.getOrderBy());
+            if (expanded != cursor.get()) {
+                enhanced = CursoredPageable.from(enhanced.getNumber(), expanded, enhanced.getMode(), enhanced.getSize(), sort, enhanced.requestTotal());
+            }
+        }
+        return enhanced;
+    }
+
+    /**
+     * Fills in the raw identity values of a cursor issued before a case-insensitive identity order got the raw
+     * identity as a tie-breaker. Such a cursor has one value for the identity, which the added order reuses.
+     *
+     * @param cursor The cursor
+     * @param requestedOrders The number of orders before the identity orders were appended
+     * @param orders The orders, with the identity orders appended
+     * @return The cursor with a value for each order, or the given cursor if it needs no change
+     */
+    private static Cursor expandCursor(Cursor cursor, int requestedOrders, List<Order> orders) {
+        int[] reused = new int[orders.size()];
+        int reusedCount = 0;
+        for (int i = requestedOrders; i < orders.size(); i++) {
+            reused[i] = caseInsensitiveOrderOf(orders.get(i).getProperty(), orders, requestedOrders);
+            if (reused[i] >= 0) {
+                reusedCount++;
+            }
+        }
+        if (reusedCount == 0 || cursor.size() != orders.size() - reusedCount) {
+            return cursor;
+        }
+        List<Object> values = new ArrayList<>(orders.size());
+        int next = 0;
+        for (int i = 0; i < orders.size(); i++) {
+            if (i >= requestedOrders && reused[i] >= 0) {
+                values.add(cursor.get(reused[i]));
+            } else {
+                values.add(cursor.get(next++));
+            }
+        }
+        return Cursor.of(values);
+    }
+
+    /**
+     * The index of the case-insensitive order on the given property among the requested orders, or -1.
+     */
+    private static int caseInsensitiveOrderOf(String property, List<Order> orders, int requestedOrders) {
+        for (int j = 0; j < requestedOrders; j++) {
+            Order order = orders.get(j);
+            if (order.isIgnoreCase() && order.getProperty().equals(property)) {
+                return j;
+            }
+        }
+        return -1;
     }
 
     @Override
