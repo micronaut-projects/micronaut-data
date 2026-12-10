@@ -150,6 +150,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -416,48 +417,62 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         if (LOG.isDebugEnabled()) {
             LOG.debug("Creating a new Connection for DataSource: " + dataSourceName);
         }
+        // One resource scope: whether the work completes, fails or is cancelled, the connection is switched back to its schema
+        // and its state is restored before it is closed (returned to the pool), one after the other
         return Flux.usingWhen(
-            Mono.<Connection>from(connectionFactory.create()).map(connection -> new StatefulConnection(connection, R2dbcConnectionState.capture(connection))),
-            statefulConnection -> tenantAwareHandler(handler).apply(statefulConnection.connection()),
-            statefulConnection -> {
-                if (LOG.isDebugEnabled()) {
-                    LOG.debug("Closing Connection for DataSource: " + dataSourceName);
-                }
-                return statefulConnection.state().restore(statefulConnection.connection(), LOG)
-                    .then(Mono.from(statefulConnection.connection().close()));
-            });
+            Mono.<Connection>from(connectionFactory.create()).map(connection ->
+                new StatefulConnection(connection, R2dbcConnectionState.capture(connection), new AtomicReference<>())),
+            statefulConnection -> tenantAware(statefulConnection, handler),
+            this::release,
+            (statefulConnection, throwable) -> release(statefulConnection),
+            this::release);
     }
 
-    private <K> Function<Connection, Publisher<? extends K>> tenantAwareHandler(Function<Connection, Publisher<? extends K>> handler) {
-        Function<Connection, Publisher<? extends K>> theHandler;
-        if (schemaTenantResolver == null) {
-            theHandler = handler;
-        } else {
-            theHandler = connection -> {
-                String schemaName = schemaTenantResolver.resolveTenantSchemaName();
-                if (schemaName != null) {
-                    Dialect dialect = configuration.getDialect();
-                    // The connection is returned to the pool: it is switched back to its schema before it is closed
-                    return Flux.usingWhen(
-                        Mono.from(schemaHandler.readSchemaSetting(connection, dialect)).map(Optional::of).defaultIfEmpty(Optional.empty()),
-                        previousSetting -> Mono.fromDirect(schemaHandler.useSchema(connection, dialect, schemaName))
-                            .thenReturn(connection)
-                            .flatMapMany(handler::apply),
-                        previousSetting -> restoreSchemaSetting(connection, dialect, previousSetting),
-                        (previousSetting, throwable) -> restoreSchemaSetting(connection, dialect, previousSetting),
-                        previousSetting -> restoreSchemaSetting(connection, dialect, previousSetting)
-                    );
-                }
-                return handler.apply(connection);
-            };
+    /**
+     * Runs the work on the connection, switched to the schema of the current tenant if there is one. The schema setting of
+     * the connection is read before the switch, and recorded as it is read, so that the connection is switched back
+     * however the work ends, also when it is cancelled during the switch.
+     *
+     * @param statefulConnection The connection
+     * @param handler            The work
+     * @param <K>                The result type
+     * @return The publisher
+     */
+    private <K> Publisher<? extends K> tenantAware(StatefulConnection statefulConnection, Function<Connection, Publisher<? extends K>> handler) {
+        Connection connection = statefulConnection.connection();
+        String schemaName = schemaTenantResolver == null ? null : schemaTenantResolver.resolveTenantSchemaName();
+        if (schemaName == null) {
+            return handler.apply(connection);
         }
-        return theHandler;
+        Dialect dialect = configuration.getDialect();
+        return Mono.defer(() -> Mono.from(schemaHandler.readSchemaSetting(connection, dialect)))
+            .doOnNext(statefulConnection.schemaSetting()::set)
+            .then(Mono.defer(() -> Mono.fromDirect(schemaHandler.useSchema(connection, dialect, schemaName))))
+            .thenMany(Flux.defer(() -> handler.apply(connection)));
     }
 
-    private Mono<Void> restoreSchemaSetting(Connection connection, Dialect dialect, Optional<String> previousSetting) {
-        return previousSetting
-            .map(setting -> Mono.from(schemaHandler.restoreSchemaSetting(connection, dialect, setting)))
-            .orElse(Mono.empty());
+    /**
+     * Switches the connection back to its schema, restores its state, and closes it (returns it to the pool), also when
+     * the switch back fails.
+     *
+     * @param statefulConnection The connection
+     * @return The publisher
+     */
+    private Mono<Void> release(StatefulConnection statefulConnection) {
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("Closing Connection for DataSource: " + dataSourceName);
+        }
+        Connection connection = statefulConnection.connection();
+        Mono<Void> close = Mono.defer(() -> Mono.from(connection.close()));
+        return Mono.defer(() -> {
+                String schemaSetting = statefulConnection.schemaSetting().get();
+                return schemaSetting == null
+                    ? Mono.<Void>empty()
+                    : Mono.from(schemaHandler.restoreSchemaSetting(connection, configuration.getDialect(), schemaSetting));
+            })
+            .then(statefulConnection.state().restore(connection, LOG))
+            .onErrorResume(e -> close.then(Mono.error(e)))
+            .then(close);
     }
 
     @NonNull
@@ -1801,9 +1816,10 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
     /**
      * The connection with its state when it was opened.
      *
-     * @param connection The connection
-     * @param state      The state to restore before the connection is closed
+     * @param connection    The connection
+     * @param state         The state to restore before the connection is closed
+     * @param schemaSetting The schema setting to restore before the connection is closed, once the connection is switched to the schema of a tenant
      */
-    private record StatefulConnection(Connection connection, R2dbcConnectionState state) {
+    private record StatefulConnection(Connection connection, R2dbcConnectionState state, AtomicReference<String> schemaSetting) {
     }
 }
