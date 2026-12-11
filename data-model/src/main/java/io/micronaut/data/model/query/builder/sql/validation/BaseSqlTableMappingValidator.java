@@ -111,8 +111,11 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     // or (255 CHAR), at most 9 digits to fit an int. The type name is normalized to decide whether the argument is a
     // length, the parentheses of a later clause like a default are not read
     private static final String TYPE_NAME_PART = "(?:\"[^\"]+\"|`[^`]+`|\\[[^\\]]+]|[A-Za-z_][\\w$]*)";
+    // The schema qualifiers of a type name, like pg_catalog. or "pg_catalog" . in "pg_catalog" . "varchar"
+    private static final String TYPE_QUALIFIERS = "(?:" + TYPE_NAME_PART + "\\s*\\.\\s*)*";
+    private static final Pattern LEADING_TYPE_QUALIFIERS = Pattern.compile("^\\s*" + TYPE_QUALIFIERS);
     private static final Pattern LEADING_TYPE_ARGUMENT = Pattern.compile(
-        "^\\s*((?:" + TYPE_NAME_PART + "\\s*\\.\\s*)*" + TYPE_NAME_PART + "(?:\\s+" + TYPE_NAME_PART + ")*)"
+        "^\\s*(" + TYPE_QUALIFIERS + TYPE_NAME_PART + "(?:\\s+" + TYPE_NAME_PART + ")*)"
             + "\\s*\\(\\s*(\\d{1,9})\\s*(?:CHAR|BYTE)?\\s*\\)",
         Pattern.CASE_INSENSITIVE);
     private static final Set<String> CHARACTER_TYPES = Set.of(VARCHAR_TYPE, NVARCHAR_TYPE, "CHAR", "NCHAR", "VARCHAR_IGNORECASE");
@@ -308,8 +311,10 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         if (typeName == null) {
             return "";
         }
+        // The schema qualifiers are removed, like pg_catalog. in pg_catalog.varchar, quoted or not
         // The identifier brackets of SQL Server are removed, the array suffixes ([] or [3]) are kept
-        String type = removeParenthesized(IDENTIFIER_BRACKETS.matcher(typeName.toUpperCase(Locale.ENGLISH)
+        String unqualified = LEADING_TYPE_QUALIFIERS.matcher(typeName).replaceFirst("");
+        String type = removeParenthesized(IDENTIFIER_BRACKETS.matcher(unqualified.toUpperCase(Locale.ENGLISH)
             .replace("\"", "")
             .replace("`", "")).replaceAll("$1"));
         StringBuilder normalized = new StringBuilder();
@@ -333,10 +338,6 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
             normalized.append(token);
         }
         String name = normalized.toString();
-        int schemaSeparator = name.lastIndexOf('.');
-        if (schemaSeparator >= 0 && name.indexOf(' ') < 0) {
-            name = name.substring(schemaSeparator + 1);
-        }
         // The array size is not enforced, all the arrays of a type are the same
         return TYPE_ALIASES.getOrDefault(name, name) + ARRAY_DIMENSION.repeat(arrayDimensions);
     }
