@@ -81,6 +81,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -286,6 +287,7 @@ public final class SqlSchemaUtils {
         List<String> auxiliaryStatements = getAuxiliaryStatements(entity, tableName, namingStrategy, dialect);
         List<SqlIndexMapping> indexes = getSqlIndexMappings(entity, dialect, sqlIndexDefinitionProviders);
         List<SqlIndexMapping> uniqueConstraints = getSqlUniqueConstraintMappings(entity,
+            primaryKeyColumns.stream().map(SqlColumnMapping::getName).toList(),
             Stream.concat(primaryKeyColumns.stream(), columns.stream()).map(SqlColumnMapping::getName).toList());
         // The unique constraints are only created when enabled, they are checked when the statements are built
         validateReservableColumns(entity, primaryKeyColumns, columns, indexes);
@@ -974,23 +976,33 @@ public final class SqlSchemaUtils {
      * (including the columns of embedded values and of a composite identity), the {@code @JoinColumn(unique = true)} join columns of the to-one associations
      * and {@code @Table(uniqueConstraints = @UniqueConstraint(...))}.
      *
+     * <p>A unique constraint on exactly the primary key columns is skipped: the primary key already enforces it and
+     * a second index on the same columns is rejected by some databases (Oracle ORA-01408).
+     *
      * @param entity The entity
+     * @param primaryKeyColumns The primary key columns
      * @param tableColumns The table columns
      * @return The unique constraints
      */
-    private static List<SqlIndexMapping> getSqlUniqueConstraintMappings(PersistentEntity entity, List<String> tableColumns) {
+    private static List<SqlIndexMapping> getSqlUniqueConstraintMappings(PersistentEntity entity,
+                                                                        List<String> primaryKeyColumns,
+                                                                        List<String> tableColumns) {
         String tableName = entity.getPersistedName();
         Set<SqlIndexMapping> uniqueConstraints = new LinkedHashSet<>();
         addUniqueIdentityColumns(tableName, entity, uniqueConstraints);
         addUniqueColumns(tableName, entity, entity.getNamingStrategy(), Collections.emptyList(), uniqueConstraints);
         addJpaUniqueConstraints(entity, tableName, tableColumns, uniqueConstraints);
-        return new ArrayList<>(uniqueConstraints);
+        Set<String> primaryKey = new HashSet<>(primaryKeyColumns);
+        return uniqueConstraints.stream()
+            .filter(uniqueConstraint -> primaryKey.isEmpty() || !primaryKey.equals(new HashSet<>(Arrays.asList(uniqueConstraint.columns()))))
+            .toList();
     }
 
     /**
      * Adds the unique columns of a composite identity: the {@code @Column(unique = true)} components of an
      * {@code @EmbeddedId} or of an {@code @IdClass} identity, which aren't part of the persistent properties.
-     * A unique column of a single column identity is the primary key and doesn't need a constraint.
+     * A unique column of a single column identity is the primary key and doesn't need a constraint, a constraint
+     * on all the primary key columns is skipped by the caller.
      */
     private static void addUniqueIdentityColumns(String tableName, PersistentEntity entity, Set<SqlIndexMapping> uniqueConstraints) {
         List<PersistentProperty> identities = entity.getIdentityProperties();

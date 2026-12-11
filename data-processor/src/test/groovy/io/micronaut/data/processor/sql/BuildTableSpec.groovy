@@ -842,6 +842,58 @@ class ShipmentKey {
         sql.contains('(`tracking_no`)')
     }
 
+    void "a unique component of a single column embedded id is not a second index of the primary key"() {
+        given:
+        def entity = buildJpaEntity('test.Parcel', '''
+@Entity
+@Table(name = "parcel")
+class Parcel {
+    @EmbeddedId
+    private ParcelKey key;
+
+    private String label;
+
+    ParcelKey getKey() {
+        return key;
+    }
+
+    void setKey(ParcelKey key) {
+        this.key = key;
+    }
+
+    String getLabel() {
+        return label;
+    }
+
+    void setLabel(String label) {
+        this.label = label;
+    }
+}
+
+@Embeddable
+class ParcelKey {
+    @Column(name = "tracking_no", unique = true)
+    private String trackingNo;
+
+    String getTrackingNo() {
+        return trackingNo;
+    }
+
+    void setTrackingNo(String trackingNo) {
+        this.trackingNo = trackingNo;
+    }
+}
+''')
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.ORACLE)
+        def mapping = io.micronaut.data.model.query.builder.sql.SqlSchemaUtils.getSqlTableMappings(entity, Dialect.ORACLE).first()
+        def sql = builder.buildBatchCreateTableStatement(List.of(), io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true), entity)
+
+        expect:"The primary key already indexes the column"
+        mapping.primaryKeyColumns()*.name == ['tracking_no']
+        mapping.uniqueConstraints().isEmpty()
+        !sql.contains('UNIQUE INDEX')
+    }
+
     @Unroll
     void "test build create table for JSON type for dialect #dialect"() {
         given:

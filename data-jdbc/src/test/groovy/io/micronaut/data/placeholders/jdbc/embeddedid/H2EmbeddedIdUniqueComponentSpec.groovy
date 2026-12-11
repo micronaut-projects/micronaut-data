@@ -72,6 +72,19 @@ class H2EmbeddedIdUniqueComponentSpec extends Specification {
         noExceptionThrown()
     }
 
+    void 'the unique component of a single column key is only indexed by the primary key'() {
+        given:
+        def dataSource = DelegatingDataSource.unwrapDataSource(context.getBean(DataSource))
+        def entity = context.getBean(RuntimeEntityRegistry).getEntity(SingleEmbeddedIdUniqueItem)
+
+        when:
+        def uniqueIndexes = uniqueIndexColumns(dataSource, 'single_embedded_id_unique_item')
+
+        then:"No unique constraint duplicates the primary key"
+        SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first().uniqueConstraints().isEmpty()
+        uniqueIndexes.values().toList() == [['tracking_no']]
+    }
+
     void 'a missing unique index of the unique component is reported'() {
         given:"The table has only the primary key index"
         def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.H2 }
@@ -119,5 +132,19 @@ class EmbeddedIdUniqueKey {
 class EmbeddedIdUniqueItem {
     @EmbeddedId
     EmbeddedIdUniqueKey id
+    String label
+}
+
+@Embeddable
+class SingleEmbeddedIdUniqueKey {
+    @Column(name = "tracking_no", unique = true)
+    String trackingNo
+}
+
+@Entity
+@Table(name = "single_embedded_id_unique_item")
+class SingleEmbeddedIdUniqueItem {
+    @EmbeddedId
+    SingleEmbeddedIdUniqueKey id
     String label
 }

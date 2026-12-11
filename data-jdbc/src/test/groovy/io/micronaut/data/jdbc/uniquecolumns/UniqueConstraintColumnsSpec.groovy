@@ -95,6 +95,27 @@ class UniqueConstraintColumnsSpec extends Specification {
         statements.count { it.startsWith('CREATE UNIQUE INDEX') } == 1
     }
 
+    void 'a unique constraint on the primary key columns is not created'() {
+        given:
+        def entity = new RuntimePersistentEntity(type)
+        def builder = new SqlQueryBuilder(Dialect.ORACLE)
+
+        when:
+        def mapping = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.ORACLE).first()
+        def statements = builder.buildCreateTableStatements([], [entity] as PersistentEntity[], Dialect.ORACLE,
+                SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true)) as List<String>
+
+        then:"The primary key already indexes the columns, Oracle rejects a second index on them"
+        mapping.primaryKeyColumns()*.name == primaryKey
+        mapping.uniqueConstraints()*.columns()*.toList() == unique
+        statements.count { it.contains('UNIQUE INDEX') } == unique.size()
+
+        where:
+        type                    | primaryKey                   | unique
+        SingleUniqueComponentItem | ['tracking_no']            | []
+        PrimaryKeyConstraintItem  | ['carrier', 'tracking_no'] | [['label']]
+    }
+
     void 'unique constraint column is resolved by the exact name when columns differ only by the case'() {
         when:
         def mapping = SqlSchemaUtils.getSqlTableMappings(new RuntimePersistentEntity(CaseUniqueItem), Dialect.POSTGRES).first()
@@ -321,5 +342,37 @@ class UniqueComponentId {
 class UniqueComponentItem {
     @EmbeddedId
     UniqueComponentId id
+    String label
+}
+
+@Embeddable
+class SingleUniqueComponentId {
+    @Column(name = "tracking_no", unique = true)
+    String trackingNo
+}
+
+@Entity
+@Table(name = "single_unique_component_item")
+class SingleUniqueComponentItem {
+    @EmbeddedId
+    SingleUniqueComponentId id
+    String label
+}
+
+@Embeddable
+class PrimaryKeyConstraintId {
+    Long carrier
+    @Column(name = "tracking_no")
+    String trackingNo
+}
+
+@Entity
+@Table(name = "primary_key_constraint_item", uniqueConstraints = [
+        @UniqueConstraint(columnNames = ["tracking_no", "carrier"]),
+        @UniqueConstraint(columnNames = "label")
+])
+class PrimaryKeyConstraintItem {
+    @EmbeddedId
+    PrimaryKeyConstraintId id
     String label
 }
