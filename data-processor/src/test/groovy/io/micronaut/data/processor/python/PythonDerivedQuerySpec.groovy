@@ -60,6 +60,7 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         "persist_item" | 'INSERT INTO `item` (`code`,`first_name`,`id`) VALUES (?,?,?)'
         "save_one"     | 'INSERT INTO `item` (`code`,`first_name`,`id`) VALUES (?,?,?)'
         "save_created_by_user" | 'INSERT INTO `item` (`code`,`first_name`,`id`) VALUES (?,?,?)'
+        "savebook_by_author" | 'INSERT INTO `item` (`code`,`first_name`,`id`) VALUES (?,?,?)'
         "updateItem"   | 'UPDATE `item` SET `code`=?,`first_name`=? WHERE (`id` = ?)'
         "update_item"  | 'UPDATE `item` SET `code`=?,`first_name`=? WHERE (`id` = ?)'
         "update_code"  | 'UPDATE `item` SET `code`=?,`first_name`=? WHERE (`id` = ?)'
