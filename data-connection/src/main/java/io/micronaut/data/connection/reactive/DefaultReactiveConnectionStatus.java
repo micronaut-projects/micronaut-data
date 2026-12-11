@@ -395,6 +395,7 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
      * Runs the completion of a scope created with {@link #reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)}
      * after its work completed, failed or was cancelled, and ends the scope once it has finished, together with the
      * scopes that the completion started on the connection, for example a synchronization that runs a statement.
+     * The scope ends before the completion signals its end, so the work that follows the scope finds it ended.
      *
      * @param completion The completion of the scope
      * @return The completion
@@ -409,7 +410,9 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
             })
             .onErrorResume(failure -> awaitScopesOfTheCompletion.then(Mono.error(failure)))
             .then(awaitScopesOfTheCompletion)
-            .doFinally(signal -> endReusingScope());
+            // Ends the scope before the signal reaches the subscriber, which can use the connection next
+            .doOnTerminate(this::endReusingScope)
+            .doOnCancel(this::endReusingScope);
     }
 
     private void endReusingScope() {

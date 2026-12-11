@@ -67,6 +67,8 @@ class ReactiveTransactionCancellationTest {
     private static final String COMMIT_STARTED = "COMMIT STARTED ";
     private static final String NEXT_REJECTED = "NEXT REJECTED";
     private static final String INSERT_REJECTED = "INSERT REJECTED";
+    private static final String FIRST_WORK = "FIRST WORK ";
+    private static final String SECOND_WORK = "SECOND WORK ";
 
     private final OpLogger opLogger = new OpLogger();
     private final ReactiveConnManager connectionManager = new ReactiveConnManager(opLogger);
@@ -410,6 +412,92 @@ class ReactiveTransactionCancellationTest {
 
         assertEquals(List.of("tx"), result);
         assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, TX_WORK + C1, "COMMIT TX " + C1, "CLOSE " + C1), opLogger.getLogs());
+    }
+
+    @Test
+    void transactionsThatFollowOneAnotherInTheCompletionOfAScopeCommitInOrder() throws Exception {
+        Sinks.Empty<Void> commit = Sinks.empty();
+        txManager.heldCommit = commit;
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            connectionManager.withConnectionFlux(plain -> {
+                completedWith(plain, txManager.withTransactionMono(first -> {
+                    opLogger.add(FIRST_WORK + first.getConnection());
+                    return Mono.just("first");
+                }).then(txManager.withTransactionMono(second -> {
+                    opLogger.add(SECOND_WORK + second.getConnection());
+                    return Mono.just("second");
+                })));
+                return Flux.just("plain");
+            })
+        ).collectList().toFuture();
+
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, FIRST_WORK + C1, COMMIT_STARTED + C1), opLogger.getLogs());
+
+        // The first transaction ends before the second one starts: the second one doesn't find it completing
+        commit.tryEmitEmpty();
+
+        assertEquals(List.of("plain"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of(
+            "OPEN " + C1, "BEGIN TX " + C1, FIRST_WORK + C1, COMMIT_STARTED + C1, "COMMIT TX " + C1,
+            "BEGIN TX " + C1, SECOND_WORK + C1, COMMIT_STARTED + C1, "COMMIT TX " + C1,
+            "CLOSE " + C1), opLogger.getLogs());
+    }
+
+    @Test
+    void transactionThatFollowsAScopeWithoutATransactionInTheCompletionOfAScopeRuns() throws Exception {
+        List<String> result = connectionManager.withConnectionFlux(connection ->
+            connectionManager.withConnectionFlux(plain -> {
+                completedWith(plain, connectionManager.withConnectionMono(first -> {
+                    opLogger.add(FIRST_WORK + first.getConnection());
+                    return Mono.just("first");
+                }).then(txManager.withTransactionMono(second -> {
+                    opLogger.add(SECOND_WORK + second.getConnection());
+                    return Mono.just("second");
+                })));
+                return Flux.just("plain");
+            })
+        ).collectList().toFuture().get(5, TimeUnit.SECONDS);
+
+        assertEquals(List.of("plain"), result);
+        assertEquals(List.of("OPEN " + C1, FIRST_WORK + C1, "BEGIN TX " + C1, SECOND_WORK + C1, "COMMIT TX " + C1, "CLOSE " + C1),
+            opLogger.getLogs());
+    }
+
+    @Test
+    void transactionsThatFollowOneAnotherOnAReusedConnectionCommitInOrder() throws Exception {
+        Sinks.Empty<Void> commit = Sinks.empty();
+        txManager.heldCommit = commit;
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            txManager.withTransactionMono(first -> {
+                opLogger.add(FIRST_WORK + first.getConnection());
+                return Mono.just("first");
+            }).then(txManager.withTransactionMono(second -> {
+                opLogger.add(SECOND_WORK + second.getConnection());
+                return Mono.just("second");
+            })).flux()
+        ).collectList().toFuture();
+
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, FIRST_WORK + C1, COMMIT_STARTED + C1), opLogger.getLogs());
+
+        commit.tryEmitEmpty();
+
+        assertEquals(List.of("second"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of(
+            "OPEN " + C1, "BEGIN TX " + C1, FIRST_WORK + C1, COMMIT_STARTED + C1, "COMMIT TX " + C1,
+            "BEGIN TX " + C1, SECOND_WORK + C1, COMMIT_STARTED + C1, "COMMIT TX " + C1,
+            "CLOSE " + C1), opLogger.getLogs());
+    }
+
+    /**
+     * Runs the work when the scope completes, as a synchronization.
+     */
+    private static void completedWith(ConnectionStatus<String> scope, Mono<String> work) {
+        ((ReactiveConnectionStatus<String>) scope).registerReactiveSynchronization(new ReactiveConnectionSynchronization() {
+            @Override
+            public Publisher<Void> onComplete() {
+                return work.then();
+            }
+        });
     }
 
     @Test
