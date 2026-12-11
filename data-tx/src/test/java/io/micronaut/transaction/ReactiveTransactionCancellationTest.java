@@ -413,6 +413,68 @@ class ReactiveTransactionCancellationTest {
     }
 
     @Test
+    void transactionsStartedByTheCompletionsOfSiblingScopesDoNotWaitForEachOther() throws Exception {
+        // Both scopes are completing before either completion starts its transaction
+        AtomicInteger arrived = new AtomicInteger();
+        Sinks.Empty<Void> barrier = Sinks.empty();
+        Function<String, Mono<String>> scope = name -> connectionManager.withConnectionMono(plain -> {
+            ((ReactiveConnectionStatus<String>) plain).registerReactiveSynchronization(new ReactiveConnectionSynchronization() {
+                @Override
+                public Publisher<Void> onComplete() {
+                    return Mono.defer(() -> {
+                        if (arrived.incrementAndGet() == 2) {
+                            barrier.tryEmitEmpty();
+                        }
+                        return barrier.asMono();
+                    }).thenMany(rejectionLogged(name, txManager.withTransactionFlux(tx -> {
+                        opLogger.add(name + " WORK " + tx.getConnection());
+                        return Flux.just(name);
+                    }))).then();
+                }
+            });
+            return Mono.just(name);
+        });
+
+        List<String> result = connectionManager.withConnectionFlux(connection ->
+            Flux.merge(scope.apply("A"), scope.apply("B"))
+        ).collectList().toFuture().get(5, TimeUnit.SECONDS);
+
+        // The transaction of A would wait for B, whose completion waits for its own transaction: A is rejected
+        assertEquals(List.of("A", "B"), result);
+        assertEquals(List.of("OPEN " + C1, "A REJECTED", "BEGIN TX " + C1, "B WORK " + C1, "COMMIT TX " + C1, "CLOSE " + C1),
+            opLogger.getLogs());
+    }
+
+    @Test
+    void scopeRunningBesideTheCommitOfACompletedTransactionIsRejected() throws Exception {
+        Sinks.Empty<Void> commit = Sinks.empty();
+        txManager.heldCommit = commit;
+        Sinks.Empty<Void> startInsert = Sinks.empty();
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            Flux.<String>merge(
+                txManager.<String>withTransactionFlux(a -> Flux.just("a")),
+                startInsert.asMono().thenMany(rejectionLogged("INSERT", connectionManager.withConnectionFlux(insert -> {
+                    opLogger.add("INSERT " + insert.getConnection());
+                    return Flux.just("inserted");
+                })))
+            )
+        ).collectList().toFuture();
+
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, COMMIT_STARTED + C1), opLogger.getLogs());
+
+        // The commit of a transaction that completed is part of its work
+        startInsert.tryEmitEmpty();
+
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, COMMIT_STARTED + C1, INSERT_REJECTED), opLogger.getLogs());
+
+        commit.tryEmitEmpty();
+
+        assertEquals(List.of("a", "INSERT rejected"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, COMMIT_STARTED + C1, INSERT_REJECTED, "COMMIT TX " + C1, "CLOSE " + C1),
+            opLogger.getLogs());
+    }
+
+    @Test
     void scopesWithinATransactionShareItsConnection() throws Exception {
         Sinks.Empty<Void> firstHeld = Sinks.empty();
         CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->

@@ -57,10 +57,14 @@ import java.util.function.Supplier;
  *     within is running, so that the statements of that scope can't end up in the transaction.</li>
  *     <li>Scopes without a transaction run concurrently with one another, as do the scopes within one
  *     transaction.</li>
- *     <li>A scope that would be rejected by a scope whose work has already ended waits for the completion of
- *     that scope to finish instead, then acquires the connection following the same rules: a completion doesn't
- *     depend on the scopes beside it, so the wait always ends. A sequence of transactions on a reused connection
- *     doesn't fail when the cancellation of one of them arrives late.</li>
+ *     <li>The work of a scope ends when it is cancelled, or when it completes or fails: the commit or rollback of
+ *     a transaction that completes or fails is part of its work, while the commit or rollback of a cancelled
+ *     transaction is part of its completion. A scope that would be rejected by a scope whose work has already ended
+ *     waits for the completion of that scope to finish instead, then acquires the connection following the same
+ *     rules, unless one of the scopes it runs in is completing: such a scope is rejected. Only a completing scope
+ *     waits for the scopes that run in it, so a waiting scope is never waited for, and waits never form a cycle.
+ *     A transaction that follows a cancelled one, for example after taking the first result of the cancelled one,
+ *     waits for its commit or rollback; it fails when the cancellation hasn't arrived yet.</li>
  * </ul>
  * <p>The status that opened the connection, and every scope, ends once the scopes that reuse its connection have
  * finished.</p>
@@ -109,6 +113,7 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     private DefaultReactiveConnectionStatus<C> reusedFrom;
     private boolean owner;
     private boolean working;
+    private boolean completing;
     private final Sinks.Empty<Void> scopeFinished = Sinks.empty();
     private final Mono<Void> scopeDone = scopeFinished.asMono();
 
@@ -312,14 +317,14 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     public Mono<Void> acquire() {
         return Mono.defer(() -> {
             List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
-            List<Mono<Void>> completing = new ArrayList<>(1);
+            List<DefaultReactiveConnectionStatus<C>> completing = new ArrayList<>(1);
             synchronized (rootAcquisitions) {
                 for (DefaultReactiveConnectionStatus<C> acquired : rootAcquisitions) {
                     if (overlapsWith(acquired)) {
                         if (acquired.working) {
                             return Mono.error(overlapFailure(acquired));
                         }
-                        completing.add(acquired.scopeDone);
+                        completing.add(acquired);
                     }
                 }
                 if (completing.isEmpty()) {
@@ -327,10 +332,23 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
                     rootAcquisitions.add(this);
                     return EMPTY;
                 }
+                if (runsInACompletingScope()) {
+                    // The completing scope this scope runs in waits for it: waiting could close a cycle
+                    return Mono.error(overlapFailure(completing.get(0)));
+                }
             }
-            // A completion doesn't depend on the scopes beside it
-            return Mono.when(completing).then(acquire());
+            // Neither a completion nor what it waits for depends on this scope
+            return Mono.when(completing.stream().map(acquired -> acquired.scopeDone).toList()).then(acquire());
         });
+    }
+
+    private boolean runsInACompletingScope() {
+        for (DefaultReactiveConnectionStatus<C> current = reusedFrom; current != null; current = current.reusedFrom) {
+            if (current.completing) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -409,6 +427,7 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
         synchronized (rootAcquisitions) {
             working = false;
+            completing = true;
         }
     }
 
