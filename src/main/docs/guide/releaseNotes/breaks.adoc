@@ -21,10 +21,6 @@ With `schema-generate-name` or `schema-generate-names`, JDBC and R2DBC schema ge
 
 The repositories now use the generated tables only when the entities name the schema, with `@MappedEntity(schema = ...)`, or when the data source uses it as its default schema. With schema multi-tenancy, the schema of the tenant is still used for each operation.
 
-=== Schema multi-tenancy on MySQL and MariaDB needs a default database
-
-A connection is switched back to its schema (its current database on MySQL and MariaDB) after it was switched to the schema of a tenant or to a generated schema. A connection without a current database can't be switched back to it, so with JDBC and R2DBC, schema multi-tenancy and schema generation with `schema-generate-name` or `schema-generate-names` now fail with a `DataAccessException` when the data source URL names no database. Name a default database in the URL of the data source.
-
 === Hibernate read-only transactions inside an existing session scope
 
 A Hibernate session opened by an outer scope, for example a `@Connectable` method, is now treated like a pre-bound session for transactions started inside it, consistent with Spring:

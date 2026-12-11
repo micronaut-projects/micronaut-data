@@ -27,6 +27,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SchemaNameUtilsTest {
 
     @Test
+    void anAbsentSchemaSettingIsReportedOnce() {
+        SchemaNameUtils.warnAbsentSchemaSetting(Dialect.MYSQL);
+        assertFalse(SchemaNameUtils.warnAbsentSchemaSetting(Dialect.MYSQL));
+    }
+
+    @Test
     void simpleNamesArePreservedForEveryDialectButOracle() {
         for (Dialect dialect : Dialect.values()) {
             if (dialect != Dialect.ORACLE) {

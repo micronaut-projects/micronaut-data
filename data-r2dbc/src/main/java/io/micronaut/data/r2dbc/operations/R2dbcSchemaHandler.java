@@ -61,9 +61,8 @@ public interface R2dbcSchemaHandler {
      * @param connection The R2DBC connection
      * @param dialect    The dialect
      *
-     * @return The schema setting, or an empty publisher if the handler doesn't read it; the setting is then not restored.
-     * A handler that reads it but finds no value to switch back to, such as no database selected on MySQL, signals an error
-     * instead, so that the connection isn't switched to the schema of a tenant
+     * @return The schema setting, or an empty publisher if the handler doesn't read it or the connection has none, such as no
+     * database selected on MySQL; the setting is then not restored
      * @since 5.3.0
      */
     default Publisher<String> readSchemaSetting(Connection connection, Dialect dialect) {

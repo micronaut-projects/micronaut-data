@@ -207,7 +207,7 @@ class DefaultR2dbcSchemaHandlerSpec extends Specification {
         Dialect.ORACLE     | "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL"
     }
 
-    void "a schema setting that is absent fails the read, so that the connection isn't switched"() {
+    void "a schema setting that is absent is read as none, so that it isn't restored, as before"() {
         given: "for example no database selected on MySQL"
         Connection connection = Mock()
         Statement statement = Mock()
@@ -216,12 +216,8 @@ class DefaultR2dbcSchemaHandlerSpec extends Specification {
         statement.execute() >> Flux.just(result)
         result.map(_ as BiFunction) >> Flux.fromIterable(rows)
 
-        when:
-        Mono.from(handler.readSchemaSetting(connection, Dialect.MYSQL)).block()
-
-        then:
-        io.micronaut.data.exceptions.DataAccessException e = thrown()
-        e.message.contains('no current schema or database to switch back to')
+        expect:
+        Mono.from(handler.readSchemaSetting(connection, Dialect.MYSQL)).block() == null
 
         where:
         rows << [[Optional.empty()], []]

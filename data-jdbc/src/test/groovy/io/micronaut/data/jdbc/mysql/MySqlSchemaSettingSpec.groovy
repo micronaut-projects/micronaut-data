@@ -1,6 +1,5 @@
 package io.micronaut.data.jdbc.mysql
 
-import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.jdbc.AbstractSchemaSettingSpec
 import io.micronaut.data.jdbc.operations.JdbcSchemaHandler
 import io.micronaut.data.model.query.builder.sql.Dialect
@@ -29,12 +28,8 @@ class MySqlSchemaSettingSpec extends AbstractSchemaSettingSpec implements MySQLT
                     context.getRequiredProperty("datasources.default.password", String))
             def schemaHandler = context.getBean(JdbcSchemaHandler)
 
-        when:
-            schemaHandler.readSchemaSetting(connection, Dialect.MYSQL)
-
-        then: "the read fails, so that the connection isn't switched to the schema of a tenant"
-            DataAccessException e = thrown()
-            e.message.contains("no current schema or database to switch back to")
+        expect: "nothing is read, so the setting isn't restored, as before"
+            schemaHandler.readSchemaSetting(connection, Dialect.MYSQL) == null
 
         cleanup:
             connection?.close()

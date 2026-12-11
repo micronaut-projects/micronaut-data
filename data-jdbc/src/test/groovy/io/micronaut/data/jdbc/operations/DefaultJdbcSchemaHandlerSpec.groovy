@@ -167,7 +167,7 @@ class DefaultJdbcSchemaHandlerSpec extends Specification {
         handler.readSchemaSetting(connection, Dialect.ANSI) == null
     }
 
-    void "a schema setting that is absent fails the read, so that the connection isn't switched"() {
+    void "a schema setting that is absent is read as none, so that it isn't restored, as before"() {
         given: "for example no database selected on MySQL"
         Connection connection = Mock()
         Statement statement = Mock()
@@ -177,12 +177,8 @@ class DefaultJdbcSchemaHandlerSpec extends Specification {
         resultSet.next() >> hasRow
         resultSet.getString(1) >> null
 
-        when:
-        handler.readSchemaSetting(connection, dialect)
-
-        then:
-        DataAccessException e = thrown()
-        e.message.contains('no current schema or database to switch back to')
+        expect:
+        handler.readSchemaSetting(connection, dialect) == null
 
         where:
         dialect            | hasRow

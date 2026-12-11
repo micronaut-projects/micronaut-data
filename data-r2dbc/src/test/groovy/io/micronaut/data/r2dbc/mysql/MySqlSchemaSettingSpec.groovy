@@ -1,6 +1,5 @@
 package io.micronaut.data.r2dbc.mysql
 
-import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.r2dbc.AbstractSchemaSettingSpec
 import io.micronaut.data.r2dbc.operations.R2dbcSchemaHandler
@@ -31,13 +30,9 @@ class MySqlSchemaSettingSpec extends AbstractSchemaSettingSpec implements MySqlT
                     .build()
             def schemaHandler = context.getBean(R2dbcSchemaHandler)
 
-        when:
+        expect: "nothing is read, so the setting isn't restored, as before"
             Mono.usingWhen(Mono.from(ConnectionFactories.get(options).create()),
                     (Connection connection) -> Mono.from(schemaHandler.readSchemaSetting(connection, Dialect.MYSQL)),
-                    (Connection connection) -> connection.close()).block()
-
-        then: "the read fails, so that the connection isn't switched to the schema of a tenant"
-            DataAccessException e = thrown()
-            e.message.contains("no current schema or database to switch back to")
+                    (Connection connection) -> connection.close()).block() == null
     }
 }

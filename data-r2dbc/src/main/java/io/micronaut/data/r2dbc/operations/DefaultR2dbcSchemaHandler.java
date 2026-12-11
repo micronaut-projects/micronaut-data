@@ -91,10 +91,14 @@ final class DefaultR2dbcSchemaHandler implements R2dbcSchemaHandler {
             .flatMap(result -> result.map((row, metadata) -> Optional.ofNullable(row.get(0, String.class))))
             // Consumes the whole result before the connection is used again
             .collectList()
-            // For example no database selected on MySQL: there would be nothing to switch the connection back to
-            .flatMap(values -> values.isEmpty() || values.get(0).isEmpty()
-                ? Mono.error(SchemaNameUtils.absentSchemaSetting(dialect))
-                : Mono.just(values.get(0).get()));
+            // No database selected on MySQL: there is nothing to switch the connection back to
+            .flatMap(values -> {
+                Optional<String> setting = values.isEmpty() ? Optional.empty() : values.get(0);
+                if (setting.isEmpty()) {
+                    SchemaNameUtils.warnAbsentSchemaSetting(dialect);
+                }
+                return Mono.justOrEmpty(setting);
+            });
     }
 
     @Override

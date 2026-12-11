@@ -108,8 +108,8 @@ class SchemaGeneratorSchemaRestoreSpec extends Specification {
             restored == ["APP"]
     }
 
-    void "the generator doesn't switch the connection when the schema setting can't be read"() {
-        given:
+    void "the generator switches a connection that has no schema setting, without switching it back, as before"() {
+        given: "no database selected on MySQL"
             def handler = Mock(JdbcSchemaHandler)
             def connection = oracleConnection("APP")
 
@@ -117,11 +117,12 @@ class SchemaGeneratorSchemaRestoreSpec extends Specification {
             generator(handler, Dialect.MYSQL, "GEN").createOrValidateSchema(beanLocator(connection))
 
         then:
-            1 * handler.readSchemaSetting(_, Dialect.MYSQL) >> { throw SchemaNameUtils.absentSchemaSetting(Dialect.MYSQL) }
-            0 * handler.createSchema(*_)
-            0 * handler.useSchema(*_)
+            1 * handler.readSchemaSetting(_, Dialect.MYSQL) >> null
+            1 * handler.createSchema(_, Dialect.MYSQL, "GEN")
+            1 * handler.useSchema(_, Dialect.MYSQL, "GEN")
+            0 * handler.restoreSchemaSetting(*_)
+            0 * connection.prepareCall(_)
             1 * connection.close()
-            thrown(io.micronaut.data.exceptions.DataAccessException)
     }
 
     private SchemaGenerator generator(JdbcSchemaHandler handler, Dialect dialect, String generatedSchema) {

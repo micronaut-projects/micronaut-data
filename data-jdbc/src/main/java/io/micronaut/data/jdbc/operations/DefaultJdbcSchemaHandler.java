@@ -102,8 +102,8 @@ final class DefaultJdbcSchemaHandler implements JdbcSchemaHandler {
             throw new DataAccessException("Failed to read the schema setting: " + e.getMessage(), e);
         }
         if (setting == null) {
-            // For example no database selected on MySQL: there would be nothing to switch the connection back to
-            throw SchemaNameUtils.absentSchemaSetting(dialect);
+            // No database selected on MySQL: there is nothing to switch the connection back to
+            SchemaNameUtils.warnAbsentSchemaSetting(dialect);
         }
         return setting;
     }

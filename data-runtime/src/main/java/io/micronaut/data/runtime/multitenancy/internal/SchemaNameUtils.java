@@ -16,10 +16,13 @@
 package io.micronaut.data.runtime.multitenancy.internal;
 
 import io.micronaut.core.annotation.Internal;
-import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.query.builder.sql.SqlSchemaNames;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Utilities for safely rendering schema names in schema-switching SQL.
@@ -35,6 +38,9 @@ public final class SchemaNameUtils {
      */
     public static final String ORACLE_RESTORE_CURRENT_SCHEMA =
         "BEGIN EXECUTE IMMEDIATE 'ALTER SESSION SET CURRENT_SCHEMA = ' || DBMS_ASSERT.ENQUOTE_NAME(?, FALSE); END;";
+
+    private static final Logger LOG = LoggerFactory.getLogger(SchemaNameUtils.class);
+    private static final AtomicBoolean ABSENT_SCHEMA_SETTING_WARNED = new AtomicBoolean();
 
     private SchemaNameUtils() {
     }
@@ -60,17 +66,21 @@ public final class SchemaNameUtils {
     }
 
     /**
-     * The failure of a read of the schema setting that returned no value, such as {@code DATABASE()} on MySQL
-     * when the connection has no database selected. The connection couldn't be switched back after it was switched to
-     * another schema, so it isn't switched: it would return to the pool in that schema.
+     * Reports a read of the schema setting that returned no value, such as {@code DATABASE()} on MySQL and MariaDB when
+     * the data source URL names no database. There is no statement that switches a connection back to no database,
+     * so the setting isn't restored, as before the schema setting was restored: a warning is logged once.
      *
      * @param dialect The SQL dialect
-     * @return The exception
+     * @return Whether the warning was logged by this call
      * @since 5.3.0
      */
-    public static DataAccessException absentSchemaSetting(Dialect dialect) {
-        return new DataAccessException("The connection has no current schema or database to switch back to, so it isn't switched to another schema: "
-            + "configure a default schema or database for the data source (" + dialect + ")");
+    public static boolean warnAbsentSchemaSetting(Dialect dialect) {
+        if (ABSENT_SCHEMA_SETTING_WARNED.compareAndSet(false, true)) {
+            LOG.warn("The {} connection has no current database, so it can't be switched back after it is switched to the schema of a tenant "
+                + "or to a generated schema: name a default database in the URL of the data source", dialect);
+            return true;
+        }
+        return false;
     }
 
     /**
