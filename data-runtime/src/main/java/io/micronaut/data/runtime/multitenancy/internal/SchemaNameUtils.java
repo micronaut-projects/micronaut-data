@@ -75,8 +75,12 @@ public final class SchemaNameUtils {
      * @since 5.3.0
      */
     public static boolean warnAbsentSchemaSetting(Dialect dialect) {
-        if (ABSENT_SCHEMA_SETTING_WARNED.compareAndSet(false, true)) {
-            LOG.warn("The {} connection has no current database, so it can't be switched back after it is switched to the schema of a tenant "
+        return warnAbsentSchemaSetting(dialect, LOG, ABSENT_SCHEMA_SETTING_WARNED);
+    }
+
+    static boolean warnAbsentSchemaSetting(Dialect dialect, Logger log, AtomicBoolean warned) {
+        if (warned.compareAndSet(false, true)) {
+            log.warn("The {} connection has no current database, so it can't be switched back after it is switched to the schema of a tenant "
                 + "or to a generated schema: name a default database in the URL of the data source", dialect);
             return true;
         }
