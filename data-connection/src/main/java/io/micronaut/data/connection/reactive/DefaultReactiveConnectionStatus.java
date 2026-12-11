@@ -317,28 +317,28 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     public Mono<Void> acquire() {
         return Mono.defer(() -> {
             List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
-            List<DefaultReactiveConnectionStatus<C>> completing = new ArrayList<>(1);
+            List<DefaultReactiveConnectionStatus<C>> completingScopes = new ArrayList<>(1);
             synchronized (rootAcquisitions) {
                 for (DefaultReactiveConnectionStatus<C> acquired : rootAcquisitions) {
                     if (overlapsWith(acquired)) {
                         if (acquired.working) {
                             return Mono.error(overlapFailure(acquired));
                         }
-                        completing.add(acquired);
+                        completingScopes.add(acquired);
                     }
                 }
-                if (completing.isEmpty()) {
+                if (completingScopes.isEmpty()) {
                     working = true;
                     rootAcquisitions.add(this);
                     return EMPTY;
                 }
                 if (runsInACompletingScope()) {
                     // The completing scope this scope runs in waits for it: waiting could close a cycle
-                    return Mono.error(overlapFailure(completing.get(0)));
+                    return Mono.error(overlapFailure(completingScopes.get(0)));
                 }
             }
             // Neither a completion nor what it waits for depends on this scope
-            return Mono.when(completing.stream().map(acquired -> acquired.scopeDone).toList()).then(acquire());
+            return Mono.when(completingScopes.stream().map(acquired -> acquired.scopeDone).toList()).then(acquire());
         });
     }
 
