@@ -39,6 +39,8 @@ import java.sql.Statement;
 @Internal
 final class DefaultJdbcSchemaHandler implements JdbcSchemaHandler {
 
+    private static final String INVALID_SCHEMA_NAME = "Invalid schema name: ";
+
     @Override
     public void createSchema(Connection connection, Dialect dialect, String name) {
         try {
@@ -51,7 +53,7 @@ final class DefaultJdbcSchemaHandler implements JdbcSchemaHandler {
         } catch (SQLException e) {
             throw new DataAccessException("Failed to create the schema: " + e.getMessage(), e);
         } catch (IllegalArgumentException e) {
-            throw new DataAccessException("Invalid schema name: " + e.getMessage(), e);
+            throw new DataAccessException(INVALID_SCHEMA_NAME + e.getMessage(), e);
         }
     }
 
@@ -80,7 +82,7 @@ final class DefaultJdbcSchemaHandler implements JdbcSchemaHandler {
         } catch (SQLException e) {
             throw new DataAccessException("Failed to change the schema: " + e.getMessage(), e);
         } catch (IllegalArgumentException e) {
-            throw new DataAccessException("Invalid schema name: " + e.getMessage(), e);
+            throw new DataAccessException(INVALID_SCHEMA_NAME + e.getMessage(), e);
         }
     }
 
@@ -127,7 +129,7 @@ final class DefaultJdbcSchemaHandler implements JdbcSchemaHandler {
         } catch (SQLException e) {
             throw new DataAccessException("Failed to restore the schema setting: " + e.getMessage(), e);
         } catch (IllegalArgumentException e) {
-            throw new DataAccessException("Invalid schema name: " + e.getMessage(), e);
+            throw new DataAccessException(INVALID_SCHEMA_NAME + e.getMessage(), e);
         }
     }
 

@@ -39,13 +39,15 @@ import java.util.Optional;
 @Internal
 final class DefaultR2dbcSchemaHandler implements R2dbcSchemaHandler {
 
+    private static final String INVALID_SCHEMA_NAME = "Invalid schema name: ";
+
     @Override
     public Publisher<Void> createSchema(Connection connection, Dialect dialect, String name) {
         String schemaName;
         try {
             schemaName = SchemaNameUtils.render(dialect, name);
         } catch (IllegalArgumentException e) {
-            return Mono.error(new DataAccessException("Invalid schema name: " + e.getMessage(), e));
+            return Mono.error(new DataAccessException(INVALID_SCHEMA_NAME + e.getMessage(), e));
         }
         if (dialect == Dialect.ORACLE) {
             return executeQuery(connection, SchemaNameUtils.oracleCreateSchemaStatement(name));
@@ -60,7 +62,7 @@ final class DefaultR2dbcSchemaHandler implements R2dbcSchemaHandler {
         try {
             schemaName = SchemaNameUtils.render(dialect, name);
         } catch (IllegalArgumentException e) {
-            return Mono.error(new DataAccessException("Invalid schema name: " + e.getMessage(), e));
+            return Mono.error(new DataAccessException(INVALID_SCHEMA_NAME + e.getMessage(), e));
         }
         return switch (dialect) {
             case ORACLE -> executeQuery(connection, "ALTER SESSION SET CURRENT_SCHEMA=" + schemaName);
@@ -113,7 +115,7 @@ final class DefaultR2dbcSchemaHandler implements R2dbcSchemaHandler {
                 default -> useSchema(connection, dialect, setting);
             };
         } catch (IllegalArgumentException e) {
-            return Mono.error(new DataAccessException("Invalid schema name: " + e.getMessage(), e));
+            return Mono.error(new DataAccessException(INVALID_SCHEMA_NAME + e.getMessage(), e));
         }
     }
 
