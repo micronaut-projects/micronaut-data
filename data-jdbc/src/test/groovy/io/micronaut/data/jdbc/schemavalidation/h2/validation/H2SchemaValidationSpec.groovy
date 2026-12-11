@@ -280,7 +280,34 @@ class H2SchemaValidationSpec extends Specification {
         'VARCHAR(36)'  | 'VARCHAR(50)'   | 20         | 30         | ['Column [uuid_field] in table [uuid_item] has length [20] which is less than the mapped length [36]'] | ['Column [name] in table [uuid_item] has length [30] which is less than the mapped length [50]']
         'VARCHAR(20)'  | 'VARCHAR(50)'   | 20         | 50         | ['Column [uuid_field] in table [uuid_item] has length [20] which is less than the mapped length [36]'] | []
         'VARCHAR(36)'  | 'VARCHAR(50)'   | 36         | 255        | []                                                                                                   | []
-        'VARCHAR(40)'  | 'VARCHAR'       | 38         | 10         | ['Column [uuid_field] in table [uuid_item] has length [38] which is less than the mapped length [40]'] | []
+        'VARCHAR(40)'  | 'VARCHAR'       | 38         | 10         | []                                                                                                   | ['Column [uuid_field] in table [uuid_item] has length [38] which is less than the mapped length [40]']
+    }
+
+    void 'the declared length is read from the argument of the character type only: #definition'() {
+        given:
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.POSTGRES }
+        def mapping = new SqlTableMapping(null, 'text_item', false, SqlTableMapping.TableType.MAIN, [], [
+                new SqlColumnMapping('name', DataType.STRING, SqlDbType.VARCHAR, false, 255, false, false, GeneratedValue.Type.AUTO, definition)
+        ])
+        def metadata = new SqlTableMetadata(null, null, 'text_item')
+        metadata.addColumn(new SqlColumnMetadata('name', Types.VARCHAR, 'varchar', 30, 0, true))
+        def result = new SchemaValidationResult()
+
+        when:
+        validator.validateTable(mapping, metadata, SqlDialectOptions.defaults(Dialect.POSTGRES), result)
+
+        then:
+        noExceptionThrown()
+        result.errors.isEmpty()
+        result.warnings == expectedWarnings
+
+        where:
+        definition                          | expectedWarnings
+        "VARCHAR DEFAULT '(2147483648)'"    | []
+        "VARCHAR(20) DEFAULT '(2147483648)'" | []
+        'VARCHAR(2147483648)'               | []
+        'CHARACTER VARYING(50)'             | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        'VARCHAR(50) DEFAULT (1)'           | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
     }
 
     void 'MySQL ENUM column length is not compared to the mapped length'() {

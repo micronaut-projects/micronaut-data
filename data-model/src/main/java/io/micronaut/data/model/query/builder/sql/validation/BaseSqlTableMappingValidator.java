@@ -106,7 +106,12 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     private static final String VARCHAR_TYPE = "VARCHAR";
     private static final String NVARCHAR_TYPE = "NVARCHAR";
     private static final String NUMERIC_TYPE = "NUMERIC";
-    private static final Set<String> CHARACTER_DEFINITION_TYPES = Set.of(VARCHAR_TYPE, NVARCHAR_TYPE, "CHAR", "NCHAR");
+    // The length argument of a character type at the start of a column definition, like VARCHAR(255) or
+    // CHARACTER VARYING(255 CHAR), at most 9 digits to fit an int, not the parentheses of a later clause like a default
+    private static final Pattern CHARACTER_TYPE_LENGTH = Pattern.compile(
+        "^\\s*[\"`\\[]?(?:NATIONAL\\s+)?(?:N?VARCHAR2?|N?CHAR|NCHAR\\s+VARYING|CHARACTER(?:\\s+VARYING)?|VARCHAR_IGNORECASE)[\"`\\]]?"
+            + "\\s*\\(\\s*(\\d{1,9})\\s*(?:CHAR|BYTE)?\\s*\\)",
+        Pattern.CASE_INSENSITIVE);
     private static final int UUID_STRING_LENGTH = 36;
 
     /**
@@ -541,8 +546,8 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
 
     /**
      * Reports a character column shorter than the length declared by the explicit column definition, like
-     * {@code VARCHAR(255)}, and a UUID stored as a string in a column shorter than a UUID string (36 characters),
-     * whatever the definition declares.
+     * {@code VARCHAR(255)}, as a warning, since only the longer values cannot be stored, and a UUID stored as a string
+     * in a column shorter than a UUID string (36 characters) as an error, whatever the definition declares.
      */
     private static void validateDefinedLength(SqlColumnMapping columnMapping,
                                               String definition,
@@ -552,18 +557,24 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         if (columnMetadata.columnSize() <= 0) {
             return;
         }
-        int expectedSize = 0;
-        Matcher matcher = TYPE_ARGUMENTS.matcher(definition);
-        String definedType = normalizeTypeName(definition);
-        if (CHARACTER_DEFINITION_TYPES.contains(definedType) && matcher.find()) {
-            expectedSize = Integer.parseInt(matcher.group(1));
+        if (columnMapping.getDataType() == DataType.UUID && columnMetadata.columnSize() < UUID_STRING_LENGTH) {
+            validateLength(columnMapping, columnMetadata, UUID_STRING_LENGTH, true, tableName, result);
+            return;
         }
-        if (columnMapping.getDataType() == DataType.UUID) {
-            expectedSize = Math.max(expectedSize, UUID_STRING_LENGTH);
+        int declaredLength = declaredCharacterLength(definition);
+        if (declaredLength > 0) {
+            validateLength(columnMapping, columnMetadata, declaredLength, false, tableName, result);
         }
-        if (expectedSize > 0) {
-            validateLength(columnMapping, columnMetadata, expectedSize, tableName, result);
-        }
+    }
+
+    /**
+     * @return The length declared by a character type definition, like {@code VARCHAR(255)} or
+     * {@code CHARACTER VARYING(255 CHAR)}, read from the argument list of the type only, or 0 if it declares none
+     * (or a length that isn't a valid int)
+     */
+    private static int declaredCharacterLength(String definition) {
+        Matcher matcher = CHARACTER_TYPE_LENGTH.matcher(definition);
+        return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
     }
 
     /**
@@ -575,6 +586,18 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
                                        int expectedSize,
                                        String tableName,
                                        SchemaValidationResult result) {
+        validateLength(columnMapping, columnMetadata, expectedSize, columnMapping.getDataType() == DataType.UUID, tableName, result);
+    }
+
+    /**
+     * Reports a character column shorter than the expected length, as an error or as a warning.
+     */
+    private static void validateLength(SqlColumnMapping columnMapping,
+                                       SqlColumnMetadata columnMetadata,
+                                       int expectedSize,
+                                       boolean error,
+                                       String tableName,
+                                       SchemaValidationResult result) {
         // The MySQL ENUM column size is the length of the longest value, which fits an enum mapping by definition
         boolean enumValues = isEnumColumn(columnMetadata) && columnMapping.getDataType() != DataType.UUID;
         if (!isCharacterType(columnMetadata.type()) || columnMetadata.columnSize() >= expectedSize || enumValues) {
@@ -582,7 +605,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         }
         String message = String.format("Column [%s] in table [%s] has length [%d] which is less than the mapped length [%d]",
             columnMetadata.name(), tableName, columnMetadata.columnSize(), expectedSize);
-        if (columnMapping.getDataType() == DataType.UUID) {
+        if (error) {
             result.addError(message);
         } else {
             result.addWarning(message);
