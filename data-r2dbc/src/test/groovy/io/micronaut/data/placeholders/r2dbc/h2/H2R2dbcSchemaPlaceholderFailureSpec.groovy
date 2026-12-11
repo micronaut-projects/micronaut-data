@@ -22,6 +22,7 @@ import io.micronaut.context.event.BeanCreatedEventListener
 import io.micronaut.data.annotation.GeneratedValue
 import io.micronaut.data.annotation.Id
 import io.micronaut.data.annotation.MappedEntity
+import io.micronaut.data.placeholders.r2dbc.h2.generated.GeneratedPlaceholderItem
 import io.micronaut.data.runtime.config.SchemaGenerate
 import io.r2dbc.spi.Connection
 import io.r2dbc.spi.ConnectionFactory
@@ -69,6 +70,31 @@ class H2R2dbcSchemaPlaceholderFailureSpec extends Specification {
 
         where:
         batch << [true, false]
+    }
+
+    void 'an entity outside the configured packages is not generated, its placeholders without a value do not fail the generation'() {
+        given:
+        ApplicationContext context = ApplicationContext.run([
+                'spec.name'                                : 'H2R2dbcSchemaPlaceholderFailureSpec',
+                'r2dbc.datasources.default.url'            : 'r2dbc:h2:mem:///placeholderotherpackage;DB_CLOSE_DELAY=10',
+                'r2dbc.datasources.default.username'       : '',
+                'r2dbc.datasources.default.password'       : '',
+                'r2dbc.datasources.default.dialect'        : 'h2',
+                'r2dbc.datasources.default.schema-generate': SchemaGenerate.CREATE.name(),
+                'r2dbc.datasources.default.packages'       : GeneratedPlaceholderItem.package.name
+        ])
+
+        when:"The table of the configured package was created"
+        Long count = Mono.usingWhen(context.getBean(ConnectionFactory).create(),
+                connection -> Mono.from(connection.createStatement('SELECT COUNT(*) FROM generated_placeholder_item').execute())
+                        .flatMap(result -> Mono.from(result.map((row, metadata) -> row.get(0, Long)))),
+                Connection::close).block()
+
+        then:
+        count == 0L
+
+        cleanup:
+        context?.close()
     }
 
     private static String rootMessage(Throwable e) {
