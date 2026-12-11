@@ -184,6 +184,46 @@ class UniqueConstraintColumnsSpec extends Specification {
         uniqueIndexes.every { !it.contains('UK_DUPLICATE_B_A') }
     }
 
+    void 'Oracle creates a single index per column list for #type.simpleName'() {
+        given:
+        def entity = new RuntimePersistentEntity(type)
+
+        when:
+        def mapping = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.ORACLE).first()
+        def statements = new SqlQueryBuilder(Dialect.ORACLE).buildCreateTableStatements([], [entity] as PersistentEntity[], Dialect.ORACLE,
+                SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true)) as List<String>
+        def indexes = statements.collect { it =~ /^CREATE (UNIQUE )?INDEX "(\w+)" ON "\w+" \((.*)\)$/ }.findAll { it.matches() }.collect {
+            [it.group(2), it.group(1) != null, it.group(3).replace('"', '').split(', ').toList()]
+        }
+        def primaryKey = mapping.primaryKeyColumns()*.name*.toUpperCase()
+
+        then:"The validated unique constraints are the created ones"
+        mapping.uniqueConstraints()*.name()*.toUpperCase() == uniqueConstraints
+        indexes.collect { it[0] } == createdIndexes
+
+        and:"No created index repeats the column list of the primary key or of another index (ORA-01408)"
+        indexes.every { it[2] != primaryKey }
+        indexes.collect { it[2] }.toSet().size() == indexes.size()
+
+        where:
+        type                         | uniqueConstraints      | createdIndexes
+        AssignedIdColumnUniqueItem   | []                     | []
+        UniqueIndexColumnItem        | []                     | ['IDX_UNIQUE_EMAIL']
+        UniqueIndexConstraintItem    | []                     | ['IDX_UNIQUE_A_B']
+        PlainIndexColumnItem         | []                     | ['IDX_PLAIN_EMAIL']
+        PlainIndexOtherOrderItem     | ['UK_PLAIN_B_A']       | ['IDX_PLAIN_A_B', 'UK_PLAIN_B_A']
+        DuplicateUniqueItem          | ['UK_DUPLICATE_EMAIL', 'UK_DUPLICATE_A_B'] | ['UK_DUPLICATE_EMAIL', 'UK_DUPLICATE_A_B']
+        UncoveredUniqueItem          | ['UK_UNCOVERED_CODE']  | ['IDX_UNCOVERED_EMAIL', 'UK_UNCOVERED_CODE']
+    }
+
+    void 'a unique constraint on the column list of a non unique index is created by the other databases'() {
+        when:
+        def mapping = SqlSchemaUtils.getSqlTableMappings(new RuntimePersistentEntity(PlainIndexColumnItem), Dialect.POSTGRES).first()
+
+        then:"Only Oracle rejects a second index on the same column list, elsewhere the uniqueness is enforced"
+        mapping.uniqueConstraints()*.columns()*.toList() == [['email']]
+    }
+
     void 'unique constraint column is resolved by the exact name when columns differ only by the case'() {
         when:
         def mapping = SqlSchemaUtils.getSqlTableMappings(new RuntimePersistentEntity(CaseUniqueItem), Dialect.POSTGRES).first()
@@ -494,4 +534,54 @@ class DuplicateUniqueItem {
     String email
     String a
     String b
+}
+
+@Entity
+@Table(name = "unique_index_column_item", indexes = @jakarta.persistence.Index(name = "idx_unique_email", columnList = "email", unique = true))
+class UniqueIndexColumnItem {
+    @Id
+    Long id
+    @Column(unique = true)
+    String email
+}
+
+@Entity
+@Table(name = "unique_index_constraint_item",
+        indexes = @jakarta.persistence.Index(name = "idx_unique_a_b", columnList = "a, b", unique = true),
+        uniqueConstraints = @UniqueConstraint(name = "uk_unique_b_a", columnNames = ["b", "a"]))
+class UniqueIndexConstraintItem {
+    @Id
+    Long id
+    String a
+    String b
+}
+
+@Entity
+@Table(name = "plain_index_column_item", indexes = @jakarta.persistence.Index(name = "idx_plain_email", columnList = "email"))
+class PlainIndexColumnItem {
+    @Id
+    Long id
+    @Column(unique = true)
+    String email
+}
+
+@Entity
+@Table(name = "plain_index_other_order_item",
+        indexes = @jakarta.persistence.Index(name = "idx_plain_a_b", columnList = "a, b"),
+        uniqueConstraints = @UniqueConstraint(name = "uk_plain_b_a", columnNames = ["b", "a"]))
+class PlainIndexOtherOrderItem {
+    @Id
+    Long id
+    String a
+    String b
+}
+
+@Entity
+@Table(name = "uncovered_unique_item", indexes = @jakarta.persistence.Index(name = "idx_uncovered_email", columnList = "email"),
+        uniqueConstraints = @UniqueConstraint(name = "uk_uncovered_code", columnNames = "code"))
+class UncoveredUniqueItem {
+    @Id
+    Long id
+    String email
+    String code
 }

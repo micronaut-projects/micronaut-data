@@ -108,6 +108,19 @@ class H2EmbeddedIdUniqueComponentSpec extends Specification {
         result.warnings.isEmpty()
     }
 
+    void 'a unique column covered by a declared unique index is created and validated once'() {
+        given:
+        def dataSource = DelegatingDataSource.unwrapDataSource(context.getBean(DataSource))
+        def entity = context.getBean(RuntimeEntityRegistry).getEntity(IndexedEmailUniqueItem)
+
+        when:
+        def uniqueIndexes = uniqueIndexColumns(dataSource, 'indexed_email_unique_item')
+
+        then:"Only the declared unique index is created, the validation expects no other"
+        uniqueIndexes.findAll { it.value == ['email'] }.keySet() == ['idx_indexed_email'] as Set
+        SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first().uniqueConstraints().isEmpty()
+    }
+
     void 'a missing unique index of the unique component is reported'() {
         given:"The table has only the primary key index"
         def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.H2 }
@@ -175,6 +188,15 @@ class SingleEmbeddedIdUniqueItem {
 @Entity
 @Table(name = "named_email_unique_item", uniqueConstraints = @UniqueConstraint(name = "uk_named_email", columnNames = "email"))
 class NamedEmailUniqueItem {
+    @Id
+    Long id
+    @Column(unique = true)
+    String email
+}
+
+@Entity
+@Table(name = "indexed_email_unique_item", indexes = @jakarta.persistence.Index(name = "idx_indexed_email", columnList = "email", unique = true))
+class IndexedEmailUniqueItem {
     @Id
     Long id
     @Column(unique = true)
