@@ -106,10 +106,12 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     private static final String VARCHAR_TYPE = "VARCHAR";
     private static final String NVARCHAR_TYPE = "NVARCHAR";
     private static final String NUMERIC_TYPE = "NUMERIC";
-    // The length argument of a character type at the start of a column definition, like VARCHAR(255) or
-    // CHARACTER VARYING(255 CHAR), at most 9 digits to fit an int, not the parentheses of a later clause like a default
+    // The length argument of a character type at the start of a column definition, like VARCHAR(255),
+    // pg_catalog.varchar(255) or CHARACTER VARYING(255 CHAR), at most 9 digits to fit an int, not the parentheses of
+    // a later clause like a default. The type can be qualified by a schema, quoted or not, like the type normalization accepts
     private static final Pattern CHARACTER_TYPE_LENGTH = Pattern.compile(
-        "^\\s*[\"`\\[]?(?:NATIONAL\\s+)?(?:N?VARCHAR2?|N?CHAR|NCHAR\\s+VARYING|CHARACTER(?:\\s+VARYING)?|VARCHAR_IGNORECASE)[\"`\\]]?"
+        "^\\s*(?:(?:\"[^\"]+\"|`[^`]+`|\\[[^\\]]+]|[A-Za-z_][\\w$]*)\\s*\\.\\s*)*"
+            + "[\"`\\[]?(?:NATIONAL\\s+)?(?:N?VARCHAR2?|N?CHAR|NCHAR\\s+VARYING|CHARACTER(?:\\s+VARYING)?|VARCHAR_IGNORECASE)[\"`\\]]?"
             + "\\s*\\(\\s*(\\d{1,9})\\s*(?:CHAR|BYTE)?\\s*\\)",
         Pattern.CASE_INSENSITIVE);
     private static final int UUID_STRING_LENGTH = 36;

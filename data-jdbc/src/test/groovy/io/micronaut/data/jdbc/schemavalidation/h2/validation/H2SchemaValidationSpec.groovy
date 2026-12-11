@@ -308,6 +308,8 @@ class H2SchemaValidationSpec extends Specification {
         'VARCHAR(2147483648)'               | []
         'CHARACTER VARYING(50)'             | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
         'VARCHAR(50) DEFAULT (1)'           | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        'pg_catalog.varchar(50)'            | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        '"pg_catalog"."varchar"(50)'        | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
     }
 
     void 'MySQL ENUM column length is not compared to the mapped length'() {
