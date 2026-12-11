@@ -56,10 +56,10 @@ import java.util.function.Supplier;
  *     <li>A scope that acquires the connection outside the subtree of an owning transaction, with or without a
  *     transaction, waits until the owning transactions that acquired the connection before it have finished,
  *     in order.</li>
- *     <li>A transaction also waits until the scopes without a transaction that acquired the connection before it
- *     have finished, so that their statements don't run in the transaction.</li>
  *     <li>Scopes without a transaction don't wait for one another: they run concurrently when no transaction
- *     owns the connection.</li>
+ *     owns the connection. A transaction doesn't wait for scopes without a transaction that are already running:
+ *     such a scope can depend on the transaction (for example both are combined with {@code zip}), or start
+ *     a transaction of its own, so waiting for it could never end. Their statements can run in the transaction.</li>
  *     <li>A scope never waits for a scope it runs in (its ancestors), for a scope outside the subtree of the nearest
  *     owning transaction it runs in (such a scope waits for that transaction), or for a scope that waits, directly
  *     or not, for one of its ancestors: each of these would wait for the scope in return.</li>
@@ -101,9 +101,9 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
 
     // The scopes that reuse the connection, from when they acquire it until their completion has finished
     private final Queue<Mono<Void>> reusingScopes = new ConcurrentLinkedQueue<>();
-    // For the status that opened the connection: the scopes reusing it, in the order they acquired it, until their
-    // completion has finished. Guarded by itself, as are the scopes each of them waits for.
-    private final List<DefaultReactiveConnectionStatus<C>> acquisitions = new ArrayList<>(2);
+    // For the status that opened the connection: the transactions that own it for their subtree, in the order they
+    // acquired it, until their completion has finished. Guarded by itself, as are the scopes each of them waits for.
+    private final List<DefaultReactiveConnectionStatus<C>> owners = new ArrayList<>(1);
 
     // For a scope that reuses the connection: the status it reuses the connection of, whether it owns the connection
     // for its subtree, what it waits for before its work starts, and the end of the scope
@@ -300,16 +300,18 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         scope.reusedFrom = this;
         scope.owner = transaction;
         reusingScopes.add(scope.scopeDone);
-        List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
-        synchronized (rootAcquisitions) {
+        List<DefaultReactiveConnectionStatus<C>> rootOwners = root().owners;
+        synchronized (rootOwners) {
             DefaultReactiveConnectionStatus<C> enclosingOwner = scope.nearestOwnerAncestor();
             List<DefaultReactiveConnectionStatus<C>> ahead = new ArrayList<>(1);
-            for (DefaultReactiveConnectionStatus<C> acquired : rootAcquisitions) {
-                if (scope.mustWaitFor(acquired, enclosingOwner)) {
-                    ahead.add(acquired);
+            for (DefaultReactiveConnectionStatus<C> existingOwner : rootOwners) {
+                if (scope.mustWaitFor(existingOwner, enclosingOwner)) {
+                    ahead.add(existingOwner);
                 }
             }
-            rootAcquisitions.add(scope);
+            if (transaction) {
+                rootOwners.add(scope);
+            }
             if (!ahead.isEmpty()) {
                 scope.waitingFor = ahead;
                 scope.ownersAhead = Mono.when(ahead.stream().map(acquired -> acquired.scopeDone).toList())
@@ -331,29 +333,26 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     }
 
     private void stopWaiting() {
-        List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
-        synchronized (rootAcquisitions) {
+        List<DefaultReactiveConnectionStatus<C>> rootOwners = root().owners;
+        synchronized (rootOwners) {
             waitingFor = List.of();
         }
     }
 
     /**
-     * Whether this new scope waits for a scope that acquired the connection before it. See the class documentation.
+     * Whether this new scope waits for a transaction that acquired the connection before it.
+     * See the class documentation.
      */
-    private boolean mustWaitFor(DefaultReactiveConnectionStatus<C> acquired, @Nullable DefaultReactiveConnectionStatus<C> enclosingOwner) {
-        if (isWithin(acquired)) {
-            // A scope this scope runs in
+    private boolean mustWaitFor(DefaultReactiveConnectionStatus<C> existingOwner, @Nullable DefaultReactiveConnectionStatus<C> enclosingOwner) {
+        if (isWithin(existingOwner)) {
+            // A transaction this scope runs in
             return false;
         }
-        if (enclosingOwner != null && !acquired.isWithin(enclosingOwner)) {
+        if (enclosingOwner != null && !existingOwner.isWithin(enclosingOwner)) {
             // Waits for the transaction this scope runs in
             return false;
         }
-        if (!acquired.owner && !owner) {
-            // Scopes without a transaction run concurrently
-            return false;
-        }
-        return !acquired.waitsForAncestorOf(this);
+        return !existingOwner.waitsForAncestorOf(this);
     }
 
     /**
@@ -426,9 +425,9 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     private void endReusingScope() {
         if (reusedFrom != null) {
             reusedFrom.reusingScopes.remove(scopeDone);
-            List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
-            synchronized (rootAcquisitions) {
-                rootAcquisitions.remove(this);
+            List<DefaultReactiveConnectionStatus<C>> rootOwners = root().owners;
+            synchronized (rootOwners) {
+                rootOwners.remove(this);
                 waitingFor = List.of();
             }
         }

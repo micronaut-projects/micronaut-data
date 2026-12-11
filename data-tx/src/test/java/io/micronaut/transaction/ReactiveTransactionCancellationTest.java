@@ -42,6 +42,8 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -148,20 +150,26 @@ class ReactiveTransactionCancellationTest {
         Sinks.Empty<Void> firstHeld = Sinks.empty();
         CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
             Flux.<String>merge(
-                txManager.<String>withTransactionFlux(a -> firstHeld.asMono().thenReturn("a").flux()),
-                txManager.withTransactionFlux(b -> Flux.just("b"))
+                txManager.<String>withTransactionFlux(a -> {
+                    opLogger.add("A WORK");
+                    return firstHeld.asMono().thenReturn("a").flux();
+                }),
+                txManager.withTransactionFlux(b -> {
+                    opLogger.add("B WORK");
+                    return Flux.just("b");
+                }).doOnSubscribe(subscription -> opLogger.add("B SUBSCRIBED"))
             )
         ).collectList().toFuture();
 
-        // The second transaction is subscribed, but the first owns the connection
-        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1), opLogger.getLogs());
+        // The second transaction is subscribed, but the first owns the connection: it hasn't begun
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, "A WORK", "B SUBSCRIBED"), opLogger.getLogs());
 
         firstHeld.tryEmitEmpty();
 
         assertEquals(List.of("a", "b"), result.get(5, TimeUnit.SECONDS));
         assertEquals(List.of(
-            "OPEN " + C1, "BEGIN TX " + C1, "COMMIT TX " + C1,
-            "BEGIN TX " + C1, "COMMIT TX " + C1,
+            "OPEN " + C1, "BEGIN TX " + C1, "A WORK", "B SUBSCRIBED", "COMMIT TX " + C1,
+            "BEGIN TX " + C1, "B WORK", "COMMIT TX " + C1,
             "CLOSE " + C1), opLogger.getLogs());
     }
 
@@ -233,7 +241,7 @@ class ReactiveTransactionCancellationTest {
     }
 
     @Test
-    void transactionWaitsForARunningScopeWithoutATransaction() throws Exception {
+    void transactionDoesNotWaitForARunningScopeWithoutATransaction() throws Exception {
         Sinks.Empty<Void> plainHeld = Sinks.empty();
         CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
             Mono.zip(
@@ -249,31 +257,60 @@ class ReactiveTransactionCancellationTest {
             ).flatMapIterable(values -> values)
         ).collectList().toFuture();
 
-        // The statement of the running scope must not run in the transaction: the transaction hasn't begun
-        assertEquals(List.of("OPEN " + C1, PLAIN_STATEMENT + C1), opLogger.getLogs());
-        assertFalse(result.isDone());
+        // The running scope can depend on the transaction: the transaction doesn't wait for it (documented limitation)
+        assertEquals(List.of("OPEN " + C1, PLAIN_STATEMENT + C1, "BEGIN TX " + C1, TX_WORK + C1, "COMMIT TX " + C1), opLogger.getLogs());
 
         plainHeld.tryEmitEmpty();
 
-        // The scope without a transaction doesn't depend on the transaction: it completes, then the transaction begins
         assertEquals(List.of("plain", "tx"), result.get(5, TimeUnit.SECONDS));
-        assertEquals(List.of("OPEN " + C1, PLAIN_STATEMENT + C1, "BEGIN TX " + C1, TX_WORK + C1, "COMMIT TX " + C1, "CLOSE " + C1),
-            opLogger.getLogs());
     }
 
     @Test
     void transactionZippedWithAFluxWithoutATransactionDoesNotDeadlock() throws Exception {
+        for (int prefetch : new int[] {1, 32}) {
+            OpLogger log = new OpLogger();
+            ReactiveConnManager connections = new ReactiveConnManager(log);
+            TxManager transactions = new TxManager(connections, log);
+            List<String> result = connections.withConnectionFlux(connection ->
+                Flux.zip(
+                    values -> (String) values[0] + values[1],
+                    prefetch,
+                    connections.withConnectionFlux(plain -> Flux.just("p1", "p2", "p3")),
+                    transactions.withTransactionFlux(tx -> Flux.just("t1", "t2", "t3"))
+                )
+            ).collectList().toFuture().get(5, TimeUnit.SECONDS);
+
+            assertEquals(List.of("p1t1", "p2t2", "p3t3"), result, () -> "prefetch " + prefetch);
+            assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, "COMMIT TX " + C1, "CLOSE " + C1), log.getLogs(), () -> "prefetch " + prefetch);
+        }
+    }
+
+    @Test
+    void scopesWithoutATransactionThatEachStartATransactionDoNotDeadlock() throws Exception {
+        // Both scopes are running before either starts its transaction
+        AtomicInteger arrived = new AtomicInteger();
+        Sinks.Empty<Void> barrier = Sinks.empty();
+        Function<String, Mono<String>> scope = name -> connectionManager.withConnectionMono(plain ->
+            Mono.defer(() -> {
+                if (arrived.incrementAndGet() == 2) {
+                    barrier.tryEmitEmpty();
+                }
+                return barrier.asMono();
+            }).then(txManager.withTransactionMono(tx -> {
+                opLogger.add(name + " WORK " + tx.getConnection());
+                return Mono.just(name);
+            }))
+        );
+
         List<String> result = connectionManager.withConnectionFlux(connection ->
-            Flux.zip(
-                connectionManager.withConnectionFlux(plain -> Flux.just("p1", "p2", "p3").doOnNext(opLogger::add)),
-                txManager.withTransactionFlux(tx -> Flux.just("t1", "t2", "t3").doOnNext(opLogger::add)),
-                (plain, tx) -> plain + tx
-            )
+            Flux.merge(scope.apply("A"), scope.apply("B"))
         ).collectList().toFuture().get(5, TimeUnit.SECONDS);
 
-        assertEquals(List.of("p1t1", "p2t2", "p3t3"), result);
-        assertEquals(List.of("OPEN " + C1, "p1", "p2", "p3", "BEGIN TX " + C1, "t1", "t2", "t3", "COMMIT TX " + C1, "CLOSE " + C1),
-            opLogger.getLogs());
+        assertEquals(2, result.size());
+        // The transactions run one after the other
+        List<String> log = opLogger.getLogs();
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, log.get(2), "COMMIT TX " + C1, "BEGIN TX " + C1, log.get(5), "COMMIT TX " + C1, "CLOSE " + C1), log);
+        assertEquals(List.of("A WORK " + C1, "B WORK " + C1), List.of(log.get(2), log.get(5)).stream().sorted().toList());
     }
 
     @Test
@@ -292,12 +329,13 @@ class ReactiveTransactionCancellationTest {
     }
 
     @Test
-    void scopeStartedByARunningScopeAfterAWaitingTransactionDoesNotWaitForIt() throws Exception {
+    void scopeStartedByARunningScopeWaitsForATransactionThatAcquiredTheConnectionMeanwhile() throws Exception {
         Sinks.Empty<Void> plainHeld = Sinks.empty();
+        Sinks.Empty<Void> txHeld = Sinks.empty();
         CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
             Mono.zip(
                 connectionManager.withConnectionMono(plain ->
-                    // The nested scope acquires the connection after the transaction, which waits for this scope
+                    // The nested scope acquires the connection after the transaction
                     plainHeld.asMono().then(connectionManager.withConnectionMono(nested -> {
                         opLogger.add("NESTED STATEMENT " + nested.getConnection());
                         return Mono.just("plain");
@@ -305,18 +343,21 @@ class ReactiveTransactionCancellationTest {
                 ),
                 txManager.withTransactionMono(tx -> {
                     opLogger.add(TX_WORK + tx.getConnection());
-                    return Mono.just("tx");
+                    return txHeld.asMono().thenReturn("tx");
                 }),
                 (plain, tx) -> List.of(plain, tx)
             ).flatMapIterable(values -> values)
         ).collectList().toFuture();
 
-        assertEquals(List.of("OPEN " + C1), opLogger.getLogs());
-
         plainHeld.tryEmitEmpty();
 
+        // The transaction owns the connection: the nested statement isn't run in it
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, TX_WORK + C1), opLogger.getLogs());
+
+        txHeld.tryEmitEmpty();
+
         assertEquals(List.of("plain", "tx"), result.get(5, TimeUnit.SECONDS));
-        assertEquals(List.of("OPEN " + C1, "NESTED STATEMENT " + C1, "BEGIN TX " + C1, TX_WORK + C1, "COMMIT TX " + C1, "CLOSE " + C1),
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, TX_WORK + C1, "COMMIT TX " + C1, "NESTED STATEMENT " + C1, "CLOSE " + C1),
             opLogger.getLogs());
     }
 
