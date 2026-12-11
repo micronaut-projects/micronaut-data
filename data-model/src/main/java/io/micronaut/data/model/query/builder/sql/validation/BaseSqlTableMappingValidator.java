@@ -106,14 +106,16 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     private static final String VARCHAR_TYPE = "VARCHAR";
     private static final String NVARCHAR_TYPE = "NVARCHAR";
     private static final String NUMERIC_TYPE = "NUMERIC";
-    // The length argument of a character type at the start of a column definition, like VARCHAR(255),
-    // pg_catalog.varchar(255) or CHARACTER VARYING(255 CHAR), at most 9 digits to fit an int, not the parentheses of
-    // a later clause like a default. The type can be qualified by a schema, quoted or not, like the type normalization accepts
-    private static final Pattern CHARACTER_TYPE_LENGTH = Pattern.compile(
-        "^\\s*(?:(?:\"[^\"]+\"|`[^`]+`|\\[[^\\]]+]|[A-Za-z_][\\w$]*)\\s*\\.\\s*)*"
-            + "[\"`\\[]?(?:NATIONAL\\s+)?(?:N?VARCHAR2?|N?CHAR|NCHAR\\s+VARYING|CHARACTER(?:\\s+VARYING)?|VARCHAR_IGNORECASE)[\"`\\]]?"
+    // A type name at the start of a column definition, optionally qualified by a schema, quoted or not, like
+    // varchar, pg_catalog.bpchar, "pg_catalog"."varchar" or CHARACTER VARYING, followed by its first argument, like (255)
+    // or (255 CHAR), at most 9 digits to fit an int. The type name is normalized to decide whether the argument is a
+    // length, the parentheses of a later clause like a default are not read
+    private static final String TYPE_NAME_PART = "(?:\"[^\"]+\"|`[^`]+`|\\[[^\\]]+]|[A-Za-z_][\\w$]*)";
+    private static final Pattern LEADING_TYPE_ARGUMENT = Pattern.compile(
+        "^\\s*((?:" + TYPE_NAME_PART + "\\s*\\.\\s*)*" + TYPE_NAME_PART + "(?:\\s+" + TYPE_NAME_PART + ")*)"
             + "\\s*\\(\\s*(\\d{1,9})\\s*(?:CHAR|BYTE)?\\s*\\)",
         Pattern.CASE_INSENSITIVE);
+    private static final Set<String> CHARACTER_TYPES = Set.of(VARCHAR_TYPE, NVARCHAR_TYPE, "CHAR", "NCHAR", "VARCHAR_IGNORECASE");
     private static final int UUID_STRING_LENGTH = 36;
 
     /**
@@ -137,6 +139,11 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         Map.entry("CHARACTER VARYING", VARCHAR_TYPE),
         Map.entry("NVARCHAR2", NVARCHAR_TYPE),
         Map.entry("NATIONAL CHARACTER VARYING", NVARCHAR_TYPE),
+        Map.entry("NATIONAL CHAR VARYING", NVARCHAR_TYPE),
+        Map.entry("NCHAR VARYING", NVARCHAR_TYPE),
+        Map.entry("CHAR VARYING", VARCHAR_TYPE),
+        Map.entry("NATIONAL CHARACTER", "NCHAR"),
+        Map.entry("NATIONAL CHAR", "NCHAR"),
         Map.entry("CHARACTER", "CHAR"),
         Map.entry("BPCHAR", "CHAR"),
         Map.entry("DECIMAL", NUMERIC_TYPE),
@@ -570,13 +577,23 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     }
 
     /**
-     * @return The length declared by a character type definition, like {@code VARCHAR(255)} or
-     * {@code CHARACTER VARYING(255 CHAR)}, read from the argument list of the type only, or 0 if it declares none
-     * (or a length that isn't a valid int)
+     * @return The length declared by a character type definition, like {@code VARCHAR(255)},
+     * {@code pg_catalog.bpchar(255)} or {@code CHARACTER VARYING(255 CHAR)}, read from the argument list that follows
+     * the type name, which is a character type once normalized, or 0 if it declares none (or a length that isn't a valid int)
      */
     private static int declaredCharacterLength(String definition) {
-        Matcher matcher = CHARACTER_TYPE_LENGTH.matcher(definition);
-        return matcher.find() ? Integer.parseInt(matcher.group(1)) : 0;
+        Matcher matcher = LEADING_TYPE_ARGUMENT.matcher(definition);
+        if (!matcher.find()) {
+            return 0;
+        }
+        String typeName = matcher.group(1);
+        // A modifier, like VARCHAR DEFAULT (1), ends the type name: the argument doesn't belong to the type
+        boolean modifier = WHITESPACE.splitAsStream(typeName.trim())
+            .anyMatch(token -> TYPE_MODIFIER_KEYWORDS.contains(token.toUpperCase(Locale.ENGLISH)));
+        if (modifier || !CHARACTER_TYPES.contains(normalizeTypeName(typeName))) {
+            return 0;
+        }
+        return Integer.parseInt(matcher.group(2));
     }
 
     /**

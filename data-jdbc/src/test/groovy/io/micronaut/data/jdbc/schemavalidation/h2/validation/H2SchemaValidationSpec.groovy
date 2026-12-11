@@ -290,7 +290,7 @@ class H2SchemaValidationSpec extends Specification {
                 new SqlColumnMapping('name', DataType.STRING, SqlDbType.VARCHAR, false, 255, false, false, GeneratedValue.Type.AUTO, definition)
         ])
         def metadata = new SqlTableMetadata(null, null, 'text_item')
-        metadata.addColumn(new SqlColumnMetadata('name', Types.VARCHAR, 'varchar', 30, 0, true))
+        metadata.addColumn(new SqlColumnMetadata('name', actualType == 'bpchar' ? Types.CHAR : Types.VARCHAR, actualType, 30, 0, true))
         def result = new SchemaValidationResult()
 
         when:
@@ -302,14 +302,18 @@ class H2SchemaValidationSpec extends Specification {
         result.warnings == expectedWarnings
 
         where:
-        definition                          | expectedWarnings
-        "VARCHAR DEFAULT '(2147483648)'"    | []
-        "VARCHAR(20) DEFAULT '(2147483648)'" | []
-        'VARCHAR(2147483648)'               | []
-        'CHARACTER VARYING(50)'             | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
-        'VARCHAR(50) DEFAULT (1)'           | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
-        'pg_catalog.varchar(50)'            | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
-        '"pg_catalog"."varchar"(50)'        | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        definition                           | actualType | expectedWarnings
+        "VARCHAR DEFAULT '(2147483648)'"     | 'varchar'  | []
+        "VARCHAR(20) DEFAULT '(2147483648)'" | 'varchar'  | []
+        'VARCHAR(2147483648)'                | 'varchar'  | []
+        'CHARACTER VARYING(50)'              | 'varchar'  | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        'VARCHAR(50) DEFAULT (1)'            | 'varchar'  | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        'pg_catalog.varchar(50)'             | 'varchar'  | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        '"pg_catalog"."varchar"(50)'         | 'varchar'  | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        'pg_catalog.bpchar(50)'              | 'bpchar'   | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        'BPCHAR(50)'                         | 'bpchar'   | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        'CHAR(50)'                           | 'bpchar'   | ['Column [name] in table [text_item] has length [30] which is less than the mapped length [50]']
+        'VARCHAR COLLATE "C"'                | 'varchar'  | []
     }
 
     void 'MySQL ENUM column length is not compared to the mapped length'() {
