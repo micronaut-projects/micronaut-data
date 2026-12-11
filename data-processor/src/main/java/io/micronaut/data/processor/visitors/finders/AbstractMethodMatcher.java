@@ -92,8 +92,9 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
         }
         String prefix = matcher.group(1) + (matcher.group(2) == null ? "" : ALL[0]);
         if (!isWholeStem(prefix)) {
-            // A stem such as `updateone` only starts with a supported prefix.
-            if (!methodName.contains("_by_")) {
+            // A stem such as `updateone` only starts with a supported prefix. A matcher without a By predicate,
+            // such as save in `savebook_by_author`, treats the rest of the name as descriptive.
+            if (!supportsPredicate || !methodName.contains("_by_")) {
                 return parser.tryMatch(methodName);
             }
             throw unsupportedPythonQuery(methodName);
