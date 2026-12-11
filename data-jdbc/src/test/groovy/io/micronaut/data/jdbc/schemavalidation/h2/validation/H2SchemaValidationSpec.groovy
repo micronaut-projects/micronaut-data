@@ -341,6 +341,56 @@ class H2SchemaValidationSpec extends Specification {
         definition << ['données.geometry', '"a""b".geometry', 'public . geometry(Point, 4326)', 'a-b.geometry']
     }
 
+    void 'the vector arguments are read after the schema qualifiers: #definition'() {
+        given:
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.POSTGRES }
+        def mapping = new SqlTableMapping(null, 'vector_item', false, SqlTableMapping.TableType.MAIN, [], [
+                new SqlColumnMapping('embedding', DataType.OBJECT, SqlDbType.OTHER, false, null, false, false, GeneratedValue.Type.AUTO, definition)
+        ])
+        def metadata = new SqlTableMetadata(null, null, 'vector_item')
+        metadata.addColumn(new SqlColumnMetadata('embedding', Types.OTHER, 'vector', 2147483647, 0, true))
+        metadata.setColumnTypeDefinition('embedding', 'vector(3)')
+        def result = new SchemaValidationResult()
+
+        when:
+        validator.validateTable(mapping, metadata, SqlDialectOptions.defaults(Dialect.POSTGRES), result)
+
+        then:
+        result.errors == expectedErrors
+        result.warnings.isEmpty()
+
+        where:
+        definition                  | expectedErrors
+        '"extensions(v2)".vector(3)' | []
+        'extensions.vector(3)'      | []
+        '"extensions(v2)".vector(4)' | ['Column [embedding] in table [vector_item] has vector dimension [3] but the mapped dimension is [4]']
+    }
+
+    void 'the declared precision and scale are read after the schema qualifiers: #definition'() {
+        given:
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.POSTGRES }
+        def mapping = new SqlTableMapping(null, 'amount_item', false, SqlTableMapping.TableType.MAIN, [], [
+                new SqlColumnMapping('amount', DataType.BIGDECIMAL, SqlDbType.NUMERIC, false, null, false, false, GeneratedValue.Type.AUTO, definition)
+        ])
+        def metadata = new SqlTableMetadata(null, null, 'amount_item')
+        metadata.addColumn(new SqlColumnMetadata('amount', Types.NUMERIC, 'numeric', precision, scale, true))
+        def result = new SchemaValidationResult()
+
+        when:
+        validator.validateTable(mapping, metadata, SqlDialectOptions.defaults(Dialect.POSTGRES), result)
+
+        then:
+        result.errors.isEmpty()
+        result.warnings == expectedWarnings
+
+        where:
+        definition                    | precision | scale | expectedWarnings
+        'pg_catalog.numeric(10,2)'    | 10        | 2     | []
+        '"x(1,1)".numeric(10, 2)'     | 10        | 2     | []
+        'pg_catalog . numeric(10,2)'  | 8         | 2     | ['Column [amount] in table [amount_item] has precision and scale [8,2] which is different from the mapped [10,2]']
+        '"x(1,1)".numeric(10,2)'      | 10        | 3     | ['Column [amount] in table [amount_item] has precision and scale [10,3] which is different from the mapped [10,2]']
+    }
+
     void 'MySQL ENUM column length is not compared to the mapped length'() {
         given:"A native ENUM column reported with the length of its longest value"
         def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.MYSQL }

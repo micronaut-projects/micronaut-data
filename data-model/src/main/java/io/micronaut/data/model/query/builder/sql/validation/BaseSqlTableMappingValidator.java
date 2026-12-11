@@ -115,9 +115,10 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     // The schema qualifiers of a type name, like pg_catalog. or "pg_catalog" . in "pg_catalog" . "varchar"
     private static final String TYPE_QUALIFIERS = "(?:" + TYPE_NAME_PART + "\\s*\\.\\s*)*";
     private static final Pattern LEADING_TYPE_QUALIFIERS = Pattern.compile("^\\s*" + TYPE_QUALIFIERS);
+    // Applied to the type text without its qualifiers, see stripQualifiers
     private static final Pattern LEADING_TYPE_ARGUMENT = Pattern.compile(
-        "^\\s*(" + TYPE_QUALIFIERS + TYPE_NAME_PART + "(?:\\s+" + TYPE_NAME_PART + ")*)"
-            + "\\s*\\(\\s*(\\d{1,9})\\s*(?:CHAR|BYTE)?\\s*\\)",
+        "^\\s*(" + TYPE_NAME_PART + "(?:\\s+" + TYPE_NAME_PART + ")*)"
+            + "\\s*\\(\\s*(\\d{1,9})\\s*(?:CHAR|BYTE)?\\s*(?:,\\s*(\\d{1,9})\\s*)?\\)",
         Pattern.CASE_INSENSITIVE);
     private static final Set<String> CHARACTER_TYPES = Set.of(VARCHAR_TYPE, NVARCHAR_TYPE, "CHAR", "NCHAR", "VARCHAR_IGNORECASE");
     private static final int UUID_STRING_LENGTH = 36;
@@ -346,7 +347,8 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     /**
      * Removes the schema qualifiers of the type name, like {@code pg_catalog.} or {@code "données" . }. Should a qualifier
      * not be parsed, the type name is taken after the last dot of the leading type name outside the quotes, so a
-     * qualifier is never compared as a part of the type name.
+     * qualifier is never compared as a part of the type name. Every reading of a type name or of its arguments
+     * (length, precision and scale, vector dimension) is done on the returned text, of the mapped and of the actual type.
      */
     private static String stripQualifiers(String typeName) {
         String unqualified = LEADING_TYPE_QUALIFIERS.matcher(typeName).replaceFirst("");
@@ -467,7 +469,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         if (StringUtils.isNotEmpty(definition)) {
             validateDefinedColumnType(definition, columnMetadata, tableMetadata.getColumnTypeDefinition(columnMetadata.name()),
                 dialectOptions, tableName, result);
-            validateDefinedLength(columnMapping, definition, columnMetadata, tableName, result);
+            validateDefinedArguments(columnMapping, definition, columnMetadata, tableName, result);
             // Nullability is part of the definition, which is the responsibility of the user
             return;
         }
@@ -564,7 +566,9 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     /**
      * @return the arguments of the first parenthesized type arguments list, e.g. [3, FLOAT32] for {@code VECTOR(3, FLOAT32) NOT NULL}
      */
-    private static List<String> typeArguments(String definition) {
+    private static List<String> typeArguments(String typeDefinition) {
+        // The parentheses of a quoted schema qualifier, like "extensions(v2)".vector(3), are not the type arguments
+        String definition = stripQualifiers(typeDefinition);
         int start = definition.indexOf('(');
         int end = start < 0 ? -1 : definition.indexOf(')', start);
         if (end < 0) {
@@ -589,7 +593,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         }
         String sqlType = columnMapping.getSqlType(dialectOptions);
         String expectedType = normalizeTypeName(sqlType);
-        Matcher matcher = TYPE_ARGUMENTS.matcher(sqlType);
+        Matcher matcher = TYPE_ARGUMENTS.matcher(stripQualifiers(sqlType));
         if (!matcher.find()) {
             return;
         }
@@ -610,12 +614,14 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
      * Reports a character column shorter than the length declared by the explicit column definition, like
      * {@code VARCHAR(255)}, as a warning, since only the longer values cannot be stored, and a UUID stored as a string
      * in a column shorter than a UUID string (36 characters) as an error, whatever the definition declares.
+     * A numeric column with a smaller precision or a different scale than declared, like {@code NUMERIC(10, 2)},
+     * is a warning, like for the inferred types.
      */
-    private static void validateDefinedLength(SqlColumnMapping columnMapping,
-                                              String definition,
-                                              SqlColumnMetadata columnMetadata,
-                                              String tableName,
-                                              SchemaValidationResult result) {
+    private static void validateDefinedArguments(SqlColumnMapping columnMapping,
+                                                 String definition,
+                                                 SqlColumnMetadata columnMetadata,
+                                                 String tableName,
+                                                 SchemaValidationResult result) {
         if (columnMetadata.columnSize() <= 0) {
             return;
         }
@@ -623,30 +629,36 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
             validateLength(columnMapping, columnMetadata, UUID_STRING_LENGTH, true, tableName, result);
             return;
         }
-        int declaredLength = declaredCharacterLength(definition);
-        if (declaredLength > 0) {
-            validateLength(columnMapping, columnMetadata, declaredLength, false, tableName, result);
+        DeclaredTypeArguments declared = declaredTypeArguments(definition);
+        if (declared == null) {
+            return;
+        }
+        if (CHARACTER_TYPES.contains(declared.type())) {
+            validateLength(columnMapping, columnMetadata, declared.size(), false, tableName, result);
+        } else if (NUMERIC_TYPE.equals(declared.type())) {
+            validatePrecision(columnMetadata, declared.size(), declared.scale(), tableName, result);
         }
     }
 
     /**
-     * @return The length declared by a character type definition, like {@code VARCHAR(255)},
-     * {@code pg_catalog.bpchar(255)} or {@code CHARACTER VARYING(255 CHAR)}, read from the argument list that follows
-     * the type name, which is a character type once normalized, or 0 if it declares none (or a length that isn't a valid int)
+     * @return The normalized type and the arguments declared by a type definition, like {@code VARCHAR(255)},
+     * {@code pg_catalog.bpchar(255)}, {@code CHARACTER VARYING(255 CHAR)} or {@code NUMERIC(10, 2)}, read from the
+     * argument list that follows the type name, or null if it declares none (or an argument that isn't a valid int)
      */
-    private static int declaredCharacterLength(String definition) {
-        Matcher matcher = LEADING_TYPE_ARGUMENT.matcher(definition);
+    private static @Nullable DeclaredTypeArguments declaredTypeArguments(String definition) {
+        Matcher matcher = LEADING_TYPE_ARGUMENT.matcher(stripQualifiers(definition));
         if (!matcher.find()) {
-            return 0;
+            return null;
         }
         String typeName = matcher.group(1);
         // A modifier, like VARCHAR DEFAULT (1), ends the type name: the argument doesn't belong to the type
         boolean modifier = WHITESPACE.splitAsStream(typeName.trim())
             .anyMatch(token -> TYPE_MODIFIER_KEYWORDS.contains(token.toUpperCase(Locale.ENGLISH)));
-        if (modifier || !CHARACTER_TYPES.contains(normalizeTypeName(typeName))) {
-            return 0;
+        if (modifier) {
+            return null;
         }
-        return Integer.parseInt(matcher.group(2));
+        int scale = matcher.group(3) == null ? 0 : Integer.parseInt(matcher.group(3));
+        return new DeclaredTypeArguments(normalizeTypeName(typeName), Integer.parseInt(matcher.group(2)), scale);
     }
 
     /**
@@ -911,5 +923,15 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
 
     private static boolean isBooleanOrBit(int typeCode) {
         return typeCode == Types.BOOLEAN || typeCode == Types.BIT;
+    }
+
+    /**
+     * The arguments declared by a type definition.
+     *
+     * @param type The normalized type name
+     * @param size The length or the precision
+     * @param scale The scale, 0 if not declared
+     */
+    private record DeclaredTypeArguments(String type, int size, int scale) {
     }
 }
