@@ -780,6 +780,68 @@ class MetadataKey {
         sql == 'CREATE TABLE `asset` (`container_id` UUID NOT NULL,`asset_id` INT NOT NULL,`title` VARCHAR(255) NOT NULL, PRIMARY KEY(`container_id`,`asset_id`));'
     }
 
+    void "a unique component of an embedded id is a unique constraint"() {
+        given:
+        def entity = buildJpaEntity('test.Shipment', '''
+@Entity
+@Table(name = "shipment")
+class Shipment {
+    @EmbeddedId
+    private ShipmentKey key;
+
+    private String label;
+
+    ShipmentKey getKey() {
+        return key;
+    }
+
+    void setKey(ShipmentKey key) {
+        this.key = key;
+    }
+
+    String getLabel() {
+        return label;
+    }
+
+    void setLabel(String label) {
+        this.label = label;
+    }
+}
+
+@Embeddable
+class ShipmentKey {
+    private Long carrier;
+
+    @Column(name = "tracking_no", unique = true)
+    private String trackingNo;
+
+    Long getCarrier() {
+        return carrier;
+    }
+
+    void setCarrier(Long carrier) {
+        this.carrier = carrier;
+    }
+
+    String getTrackingNo() {
+        return trackingNo;
+    }
+
+    void setTrackingNo(String trackingNo) {
+        this.trackingNo = trackingNo;
+    }
+}
+''')
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.H2)
+        def mapping = io.micronaut.data.model.query.builder.sql.SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first()
+        def sql = builder.buildBatchCreateTableStatement(List.of(), io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true), entity)
+
+        expect:"Only the component declared unique gets a unique constraint"
+        mapping.uniqueConstraints()*.columns() == [['tracking_no'] as String[]]
+        sql.count('CREATE UNIQUE INDEX') == 1
+        sql.contains('(`tracking_no`)')
+    }
+
     @Unroll
     void "test build create table for JSON type for dialect #dialect"() {
         given:

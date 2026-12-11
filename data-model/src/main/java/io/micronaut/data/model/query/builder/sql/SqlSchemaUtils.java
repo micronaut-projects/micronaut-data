@@ -971,7 +971,7 @@ public final class SqlSchemaUtils {
 
     /**
      * Returns the JPA unique constraints of the entity table as unique indexes: the {@code @Column(unique = true)} columns
-     * (including the columns of embedded values), the {@code @JoinColumn(unique = true)} join columns of the to-one associations
+     * (including the columns of embedded values and of a composite identity), the {@code @JoinColumn(unique = true)} join columns of the to-one associations
      * and {@code @Table(uniqueConstraints = @UniqueConstraint(...))}.
      *
      * @param entity The entity
@@ -981,9 +981,30 @@ public final class SqlSchemaUtils {
     private static List<SqlIndexMapping> getSqlUniqueConstraintMappings(PersistentEntity entity, List<String> tableColumns) {
         String tableName = entity.getPersistedName();
         Set<SqlIndexMapping> uniqueConstraints = new LinkedHashSet<>();
+        addUniqueIdentityColumns(tableName, entity, uniqueConstraints);
         addUniqueColumns(tableName, entity, entity.getNamingStrategy(), Collections.emptyList(), uniqueConstraints);
         addJpaUniqueConstraints(entity, tableName, tableColumns, uniqueConstraints);
         return new ArrayList<>(uniqueConstraints);
+    }
+
+    /**
+     * Adds the unique columns of a composite identity: the {@code @Column(unique = true)} components of an
+     * {@code @EmbeddedId} or of an {@code @IdClass} identity, which aren't part of the persistent properties.
+     * A unique column of a single column identity is the primary key and doesn't need a constraint.
+     */
+    private static void addUniqueIdentityColumns(String tableName, PersistentEntity entity, Set<SqlIndexMapping> uniqueConstraints) {
+        List<PersistentProperty> identities = entity.getIdentityProperties();
+        NamingStrategy namingStrategy = entity.getNamingStrategy();
+        for (PersistentProperty identity : identities) {
+            if (identity instanceof Association association) {
+                if (association.getKind() == Relation.Kind.EMBEDDED) {
+                    addUniqueColumns(tableName, association.getAssociatedEntity(), namingStrategy, List.of(association), uniqueConstraints);
+                }
+            } else if (identities.size() > 1 && SqlQueryBuilderUtils.isUniqueColumn(identity.getAnnotationMetadata())) {
+                String columnName = namingStrategy.mappedName(Collections.emptyList(), identity);
+                uniqueConstraints.add(new SqlIndexMapping(uniqueConstraintName(tableName, List.of(columnName)), true, new String[]{columnName}));
+            }
+        }
     }
 
     private static void addUniqueColumns(String tableName,

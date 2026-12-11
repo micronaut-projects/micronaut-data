@@ -78,6 +78,23 @@ class UniqueConstraintColumnsSpec extends Specification {
         mapping.uniqueConstraints()*.columns() == [['owner_a'] as String[]]
     }
 
+    void 'a unique component of an embedded id is a unique constraint'() {
+        given:
+        def entity = new RuntimePersistentEntity(UniqueComponentItem)
+        def builder = new SqlQueryBuilder(Dialect.H2)
+
+        when:
+        def mapping = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first()
+        def statements = builder.buildCreateTableStatements([], [entity] as PersistentEntity[], Dialect.H2,
+                SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true)) as List<String>
+
+        then:"Only the component declared unique gets a unique constraint"
+        mapping.primaryKeyColumns()*.name == ['carrier', 'tracking_no']
+        mapping.uniqueConstraints()*.columns() == [['tracking_no'] as String[]]
+        statements.count { it.startsWith('CREATE UNIQUE INDEX') && it.contains('(`tracking_no`)') } == 1
+        statements.count { it.startsWith('CREATE UNIQUE INDEX') } == 1
+    }
+
     void 'unique constraint column is resolved by the exact name when columns differ only by the case'() {
         when:
         def mapping = SqlSchemaUtils.getSqlTableMappings(new RuntimePersistentEntity(CaseUniqueItem), Dialect.POSTGRES).first()
@@ -290,4 +307,19 @@ class AmbiguousUniqueItem {
     @Column(name = "Code")
     String upperCode
     String code
+}
+
+@Embeddable
+class UniqueComponentId {
+    Long carrier
+    @Column(name = "tracking_no", unique = true)
+    String trackingNo
+}
+
+@Entity
+@Table(name = "unique_component_item")
+class UniqueComponentItem {
+    @EmbeddedId
+    UniqueComponentId id
+    String label
 }

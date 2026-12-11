@@ -1,0 +1,123 @@
+/*
+ * Copyright 2017-2026 original authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.data.placeholders.jdbc.embeddedid
+
+import io.micronaut.context.ApplicationContext
+import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils
+import io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult
+import io.micronaut.data.model.query.builder.sql.validation.SqlTableMappingValidator
+import io.micronaut.data.model.runtime.RuntimeEntityRegistry
+import io.micronaut.data.model.schema.sql.metadata.SqlIndexMetadata
+import io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata
+import jakarta.persistence.Column
+import jakarta.persistence.Embeddable
+import jakarta.persistence.EmbeddedId
+import jakarta.persistence.Entity
+import jakarta.persistence.Table
+import spock.lang.AutoCleanup
+import spock.lang.Shared
+import spock.lang.Specification
+
+import javax.sql.DataSource
+
+/**
+ * A {@code @Column(unique = true)} component of an {@code @EmbeddedId} is a unique constraint of its own column.
+ */
+class H2EmbeddedIdUniqueComponentSpec extends Specification {
+
+    static final Map<String, String> PROPERTIES = [
+            'datasources.default.url'            : 'jdbc:h2:mem:embeddedIdUnique;LOCK_TIMEOUT=10000;DB_CLOSE_ON_EXIT=FALSE;DB_CLOSE_DELAY=-1',
+            'datasources.default.schema-generate': 'CREATE_DROP',
+            'datasources.default.dialect'        : 'H2',
+            'datasources.default.username'       : '',
+            'datasources.default.password'       : '',
+            'datasources.default.packages'       : H2EmbeddedIdUniqueComponentSpec.package.name,
+            'datasources.default.driverClassName': 'org.h2.Driver',
+            'datasources.default.schema-generate-unique-constraints': 'true'
+    ]
+
+    @Shared
+    @AutoCleanup
+    ApplicationContext context = ApplicationContext.run(PROPERTIES)
+
+    void 'the unique component of a composite key is created as a unique index and validated'() {
+        given:
+        def dataSource = DelegatingDataSource.unwrapDataSource(context.getBean(DataSource))
+
+        when:
+        def uniqueIndexes = uniqueIndexColumns(dataSource, 'embedded_id_unique_item')
+
+        then:"The primary key covers both columns, only the unique component has an index of its own"
+        uniqueIndexes.values().toSet() == [['carrier', 'tracking_no'], ['tracking_no']].toSet()
+
+        when:"The created schema is validated"
+        ApplicationContext.run(PROPERTIES + ['datasources.default.schema-generate': 'VALIDATE']).close()
+
+        then:
+        noExceptionThrown()
+    }
+
+    void 'a missing unique index of the unique component is reported'() {
+        given:"The table has only the primary key index"
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.H2 }
+        def entity = context.getBean(RuntimeEntityRegistry).getEntity(EmbeddedIdUniqueItem)
+        def mapping = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first()
+        def metadata = new SqlTableMetadata(null, null, 'embedded_id_unique_item')
+        metadata.setIndexes([new SqlIndexMetadata('pk_embedded_id_unique_item', true, ['CARRIER', 'TRACKING_NO'])])
+        def result = new SchemaValidationResult()
+
+        when:
+        validator.validateUniqueConstraints(mapping, metadata, result)
+
+        then:"The composite primary key doesn't make the component unique"
+        !result.hasErrors()
+        result.warnings.size() == 1
+        result.warnings.first() ==~ /Unique constraint \[\w+\] on columns \[tracking_no\] not found in table \[embedded_id_unique_item\]/
+    }
+
+    private static Map<String, List<String>> uniqueIndexColumns(DataSource dataSource, String table) {
+        Map<String, Map<Integer, String>> indexes = [:]
+        dataSource.connection.withCloseable { connection ->
+            // The table name can be stored as declared (escaped) or in upper case
+            [table, table.toUpperCase(Locale.ENGLISH)].each { tableName ->
+                connection.metaData.getIndexInfo(null, null, tableName, true, true).withCloseable { rs ->
+                    while (rs.next()) {
+                        indexes.computeIfAbsent(rs.getString('INDEX_NAME').toLowerCase(Locale.ENGLISH), k -> new TreeMap<>())
+                            .put(rs.getInt('ORDINAL_POSITION'), rs.getString('COLUMN_NAME').toLowerCase(Locale.ENGLISH))
+                    }
+                }
+            }
+        }
+        return indexes.collectEntries { name, columns -> [name, columns.values().toList()] }
+    }
+}
+
+@Embeddable
+class EmbeddedIdUniqueKey {
+    Long carrier
+    @Column(name = "tracking_no", unique = true)
+    String trackingNo
+}
+
+@Entity
+@Table(name = "embedded_id_unique_item")
+class EmbeddedIdUniqueItem {
+    @EmbeddedId
+    EmbeddedIdUniqueKey id
+    String label
+}
