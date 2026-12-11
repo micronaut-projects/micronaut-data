@@ -43,6 +43,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
+import reactor.util.context.ContextView;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -53,6 +55,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -83,12 +86,16 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
     private final boolean hasTransactionBoundListener;
     // The statuses given to the transaction-bound listeners of the transactions that haven't completed yet, by connection status of the transaction
     private final Map<ConnectionStatus<Connection>, TransactionBoundConnectionStatus> listenerConnectionStatuses = new ConcurrentHashMap<>();
+    // The transactions that haven't completed yet, by connection: a connection runs one transaction at a time
+    private final Map<Connection, TransactionClaim> transactionClaims = new ConcurrentHashMap<>();
+    private final DefaultR2dbcReactorConnectionOperations connectionOperations;
 
     @Inject
     DefaultR2dbcReactorTransactionOperations(@Parameter String dataSourceName,
                                              @Parameter DefaultR2dbcReactorConnectionOperations connectionOperations,
                                              List<ReactiveTransactionExecutionListener<Connection>> transactionExecutionListeners) {
         super(connectionOperations);
+        this.connectionOperations = connectionOperations;
         this.dataSourceName = dataSourceName;
         this.transactionExecutionListeners = new ArrayList<>(transactionExecutionListeners);
         OrderUtil.sort(this.transactionExecutionListeners);
@@ -150,32 +157,139 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
     }
 
     /**
+     * A transaction waits for the completion of the previous transaction on its connection, such as a cancelled
+     * transaction on the connection of an outer scope, which completes after its subscriber is gone.
+     * <p>
      * A transaction on the connection of an outer scope isn't completed by the connection when it is cancelled:
      * it is completed when its publisher is cancelled, as a transaction on its own connection is, so that the
-     * synchronizations bound to it run and it is no longer tracked.
+     * synchronizations bound to it run and it is no longer tracked. The connection is closed (returned to the pool)
+     * only once that completion is done.
      */
     @Override
     protected <R> Flux<R> executeTransactionFlux(DefaultReactiveTransactionStatus<Connection> txStatus, TransactionalCallback<Connection, R> handler) {
-        Flux<R> transaction = super.executeTransactionFlux(txStatus, handler);
-        return txStatus.getConnectionStatus().isNew() ? transaction : transaction.doOnCancel(() -> completeCancelled(txStatus));
+        Connection connection = txStatus.getConnectionStatus().getConnection();
+        return awaitPreviousTransaction(connection).thenMany(Flux.deferContextual(contextView -> {
+            // Not tracked if another transaction is open on the connection
+            transactionClaims.putIfAbsent(connection, new TransactionClaim(txStatus));
+            Flux<R> transaction = super.executeTransactionFlux(txStatus, handler);
+            return txStatus.getConnectionStatus().isNew()
+                ? transaction
+                : transaction.doOnCancel(() -> completeCancelled(txStatus, connectionOwner(txStatus, contextView)));
+        }));
     }
 
     @Override
     protected <R> Mono<R> executeTransactionMono(DefaultReactiveTransactionStatus<Connection> txStatus, Function<ReactiveTransactionStatus<Connection>, Mono<R>> handler) {
-        Mono<R> transaction = super.executeTransactionMono(txStatus, handler);
-        return txStatus.getConnectionStatus().isNew() ? transaction : transaction.doOnCancel(() -> completeCancelled(txStatus));
+        Connection connection = txStatus.getConnectionStatus().getConnection();
+        return awaitPreviousTransaction(connection).then(Mono.deferContextual(contextView -> {
+            // Not tracked if another transaction is open on the connection
+            transactionClaims.putIfAbsent(connection, new TransactionClaim(txStatus));
+            Mono<R> transaction = super.executeTransactionMono(txStatus, handler);
+            return txStatus.getConnectionStatus().isNew()
+                ? transaction
+                : transaction.doOnCancel(() -> completeCancelled(txStatus, connectionOwner(txStatus, contextView)));
+        }));
     }
 
-    private void completeCancelled(DefaultReactiveTransactionStatus<Connection> txStatus) {
-        if (txStatus.isCompleted()) {
-            return;
+    private Mono<Void> awaitPreviousTransaction(Connection connection) {
+        return Mono.defer(() -> {
+            TransactionClaim previous = transactionClaims.get(connection);
+            return previous == null || previous.state.get() == ClaimState.OPEN ? Mono.empty() : previous.completion();
+        });
+    }
+
+    private @Nullable TransactionClaim claimOf(ConnectionStatus<Connection> connectionStatus) {
+        TransactionClaim claim = transactionClaims.get(connectionStatus.getConnection());
+        return claim != null && claim.txStatus.getConnectionStatus() == connectionStatus ? claim : null;
+    }
+
+    private @Nullable ReactiveConnectionStatus<Connection> connectionOwner(DefaultReactiveTransactionStatus<Connection> txStatus, ContextView contextView) {
+        ConnectionStatus<Connection> owner = connectionOperations.findConnectionStatus(contextView).orElse(null);
+        if (owner instanceof ReactiveConnectionStatus<Connection> reactiveOwner
+            && owner.isNew() && owner.getConnection() == txStatus.getConnectionStatus().getConnection()) {
+            return reactiveOwner;
         }
+        return null;
+    }
+
+    /**
+     * Completes a cancelled transaction on the connection of an outer scope. The scope that owns the connection
+     * closes it only after the completion.
+     *
+     * @param txStatus The transaction status
+     * @param owner    The connection status of the scope that owns the connection
+     */
+    private void completeCancelled(DefaultReactiveTransactionStatus<Connection> txStatus, @Nullable ReactiveConnectionStatus<Connection> owner) {
         // There is no subscriber left to signal a failure to
-        Mono.from(doCancel(txStatus)).subscribe(null, failure -> {
-            if (LOG.isWarnEnabled()) {
-                LOG.warn("Failed to complete the cancelled transaction for R2DBC connection: {} and configuration {}.",
-                    txStatus.getConnectionStatus().getConnection(), dataSourceName, failure);
+        Mono<Void> completion = Mono.from(doCancel(txStatus))
+            .onErrorResume(failure -> {
+                if (LOG.isWarnEnabled()) {
+                    LOG.warn("Failed to complete the cancelled transaction for R2DBC connection: {} and configuration {}.",
+                        txStatus.getConnectionStatus().getConnection(), dataSourceName, failure);
+                }
+                return Mono.empty();
+            })
+            .cache();
+        if (owner != null) {
+            owner.registerReactiveSynchronization(new ReactiveConnectionSynchronization() {
+                @Override
+                public Publisher<Void> onClose() {
+                    return completion;
+                }
+            });
+        }
+        completion.subscribe();
+    }
+
+    /**
+     * Completes a cancelled transaction, unless its commit or rollback was already started: one of the completion,
+     * the failure and the cancellation of the transaction claims its commit or rollback. A cancellation that comes
+     * second waits for the commit or rollback in flight.
+     *
+     * @param status The transaction status
+     * @return The publisher
+     */
+    @Override
+    protected Publisher<Void> doCancel(DefaultReactiveTransactionStatus<Connection> status) {
+        return Mono.defer(() -> {
+            TransactionClaim claim = claimOf(status.getConnectionStatus());
+            if (claim == null || claim.txStatus != status) {
+                // Completed, or not tracked
+                return status.isCompleted() ? Mono.<Void>empty() : Mono.from(super.doCancel(status));
             }
+            if (!claim.state.compareAndSet(ClaimState.OPEN, ClaimState.CLAIMED)) {
+                return claim.completion();
+            }
+            return Mono.from(super.doCancel(status)).contextWrite(context -> context.put(claim, Boolean.TRUE));
+        });
+    }
+
+    /**
+     * Runs the commit or the rollback of a transaction if this terminal operation claims it, or belongs to the one that
+     * did. The operation runs to its end, also when its subscriber cancels: the synchronizations of the transaction run,
+     * and a cancellation that comes second waits for it.
+     *
+     * @param connectionStatus The connection status of the transaction
+     * @param operation        The commit or rollback, followed by the synchronizations of the transaction
+     * @param rollback         Whether it is a rollback
+     * @return The publisher
+     */
+    private Mono<Void> claimed(ConnectionStatus<Connection> connectionStatus, Mono<Void> operation, boolean rollback) {
+        return Mono.deferContextual(contextView -> {
+            TransactionClaim claim = claimOf(connectionStatus);
+            if (claim == null || contextView.hasKey(claim)) {
+                return operation;
+            }
+            if (claim.state.compareAndSet(ClaimState.OPEN, ClaimState.CLAIMED)
+                || rollback && claim.state.compareAndSet(ClaimState.PRIORITY_ROLLBACK, ClaimState.CLAIMED)) {
+                Mono<Void> result = operation.contextWrite(contextView).cache();
+                result.subscribe(null, failure -> {
+                    // Signalled to the subscriber of the result
+                });
+                return result;
+            }
+            // Another terminal operation completes the transaction
+            return claim.completion();
         });
     }
 
@@ -200,7 +314,8 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
             LOG.debug("Committing transaction for R2DBC connection: {} and configuration {}.", connectionStatus.getConnection(), dataSourceName);
         }
         // Deferred: a driver that throws instead of returning a failed publisher still completes the transaction
-        return completeTransaction(connectionStatus, Mono.defer(() -> Mono.from(connectionStatus.getConnection().commitTransaction())), true);
+        return claimed(connectionStatus,
+            completeTransaction(connectionStatus, Mono.defer(() -> Mono.from(connectionStatus.getConnection().commitTransaction())), true), false);
     }
 
     @Override
@@ -209,7 +324,8 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
             LOG.debug("Rolling back transaction for R2DBC connection: {} and configuration {}.", connectionStatus.getConnection(), dataSourceName);
         }
         // Deferred: a driver that throws instead of returning a failed publisher still completes the transaction
-        return completeTransaction(connectionStatus, Mono.defer(() -> Mono.from(connectionStatus.getConnection().rollbackTransaction())), false);
+        return claimed(connectionStatus,
+            completeTransaction(connectionStatus, Mono.defer(() -> Mono.from(connectionStatus.getConnection().rollbackTransaction())), false), true);
     }
 
     /**
@@ -221,14 +337,26 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
      * @return The publisher
      */
     private Mono<Void> completeTransaction(ConnectionStatus<Connection> connectionStatus, Mono<Void> completion, boolean commit) {
+        Connection connection = connectionStatus.getConnection();
         Mono<Void> afterCompletion = Mono.defer(() -> {
             TransactionBoundConnectionStatus transactionBoundStatus = listenerConnectionStatuses.remove(connectionStatus);
             return transactionBoundStatus == null ? Mono.empty() : transactionBoundStatus.complete();
+        }).doFinally(signal -> {
+            TransactionClaim claim = claimOf(connectionStatus);
+            if (claim != null && transactionClaims.remove(connection, claim)) {
+                // Completed before the claim is released: a later cancellation doesn't complete it again
+                markCompleted(claim.txStatus);
+                claim.completed.tryEmitEmpty();
+            }
         });
         return completion
             .onErrorResume(failure -> {
-                if (commit && isOraclePriorityRollback(connectionStatus.getConnection(), failure)) {
+                if (commit && isOraclePriorityRollback(connection, failure)) {
                     // The transaction is rolled back next: the session accepts other statements only after the rollback
+                    TransactionClaim claim = claimOf(connectionStatus);
+                    if (claim != null) {
+                        claim.state.compareAndSet(ClaimState.CLAIMED, ClaimState.PRIORITY_ROLLBACK);
+                    }
                     return Mono.error(failure);
                 }
                 return afterCompletion
@@ -285,6 +413,42 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
                                             TransactionDefinition definition,
                                             TransactionalCallback<Connection, T> handler) {
         return withTransactionFlux(status, definition, handler);
+    }
+
+    /**
+     * The state of the commit or rollback of a transaction.
+     */
+    private enum ClaimState {
+        /**
+         * Neither committed nor rolled back.
+         */
+        OPEN,
+        /**
+         * A commit or rollback was started.
+         */
+        CLAIMED,
+        /**
+         * The commit failed with an Oracle priority rollback: the rollback that follows belongs to it.
+         */
+        PRIORITY_ROLLBACK
+    }
+
+    /**
+     * The claim of the commit or rollback of a transaction by its completion, its failure or its cancellation.
+     */
+    private static final class TransactionClaim {
+
+        private final DefaultReactiveTransactionStatus<Connection> txStatus;
+        private final AtomicReference<ClaimState> state = new AtomicReference<>(ClaimState.OPEN);
+        private final Sinks.Empty<Void> completed = Sinks.empty();
+
+        private TransactionClaim(DefaultReactiveTransactionStatus<Connection> txStatus) {
+            this.txStatus = txStatus;
+        }
+
+        private Mono<Void> completion() {
+            return completed.asMono();
+        }
     }
 
     /**

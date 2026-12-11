@@ -17,6 +17,8 @@ package io.micronaut.data.r2dbc.transaction
 
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.annotation.Requires
+import io.micronaut.context.event.BeanCreatedEvent
+import io.micronaut.context.event.BeanCreatedEventListener
 import io.micronaut.data.connection.ConnectionDefinition
 import io.micronaut.data.connection.ConnectionStatus
 import io.micronaut.data.connection.reactive.ReactiveConnectionStatus
@@ -26,6 +28,7 @@ import io.micronaut.transaction.TransactionDefinition
 import io.micronaut.transaction.support.DefaultTransactionDefinition
 import io.micronaut.transaction.support.ReactiveTransactionExecutionListener
 import io.r2dbc.spi.Connection
+import io.r2dbc.spi.ConnectionFactory
 import jakarta.inject.Singleton
 import org.reactivestreams.Publisher
 import reactor.core.publisher.Flux
@@ -34,7 +37,14 @@ import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
 
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * The synchronizations of a listener follow the lifecycle of the connection, unless the listener's synchronizations
@@ -68,6 +78,8 @@ class TransactionListenerLifecycleSpec extends Specification {
     void setup() {
         execute("DELETE FROM lifecycle_note")
         events.clear()
+        events.completeDelay = null
+        events.rollbackDelay = null
         // Independent of the previous feature
         transactionOperations.listenerConnectionStatuses.clear()
     }
@@ -103,11 +115,75 @@ class TransactionListenerLifecycleSpec extends Specification {
                     }).take(1)
             ).blockLast()
 
-        then: "the transaction is committed, its synchronizations ran and it is no longer tracked"
+        then: "the transaction is committed, its synchronizations ran before the scope closed the connection and it is no longer tracked"
             first == "first"
-            eventually { events.transaction == ["onComplete"] }
+            events.transaction == ["onComplete"]
             transactionOperations.listenerConnectionStatuses.isEmpty()
+            transactionOperations.transactionClaims.isEmpty()
             countRows() == 1
+    }
+
+    void "the scope that owns the connection closes it after the completion of a cancelled transaction"() {
+        given: "a synchronization of the transaction that takes a while"
+            events.completeDelay = Duration.ofMillis(300)
+
+        when:
+            def first = connectionOperations.withConnectionFlux(ConnectionDefinition.DEFAULT, outer ->
+                    Flux.from(transactionOperations.withTransaction(new DefaultTransactionDefinition()) { status ->
+                        Flux.just("first", "second")
+                    }).take(1)
+            ).blockLast()
+
+        then:
+            first == "first"
+            events.order == ["begin", "commit", "onComplete", "close"]
+    }
+
+    void "the next transaction on the connection of an outer scope begins after the completion of a cancelled transaction"() {
+        given: "a synchronization of the transaction that takes a while"
+            events.completeDelay = Duration.ofMillis(300)
+
+        when: "the outer scope begins the next transaction right after the cancel"
+            def values = connectionOperations.withConnectionFlux(ConnectionDefinition.DEFAULT, outer ->
+                    Flux.from(transactionOperations.withTransaction(new DefaultTransactionDefinition()) { status ->
+                        Flux.just("first", "second")
+                    }).take(1).concatWith(Flux.defer(() -> {
+                        events.completeDelay = null
+                        return transactionOperations.withTransaction(new DefaultTransactionDefinition()) { status -> Mono.just("next") }
+                    }))
+            ).collectList().block()
+
+        then:
+            values == ["first", "next"]
+            events.order == ["begin", "commit", "onComplete", "begin", "commit", "onComplete", "close"]
+    }
+
+    void "a transaction cancelled during its rollback isn't committed"() {
+        given: "a rollback that takes a while"
+            events.rollbackDelay = Duration.ofMillis(300)
+            def rollingBack = new CountDownLatch(1)
+            events.rollingBack = rollingBack
+            def closed = new CountDownLatch(1)
+            events.closed = closed
+            Flux<Object> failing = Flux.from(transactionOperations.withTransaction(new DefaultTransactionDefinition()) { status ->
+                Mono.error(new IllegalStateException("failed"))
+            })
+            Flux<Object> transaction = reused
+                    ? connectionOperations.withConnectionFlux(ConnectionDefinition.DEFAULT, outer -> failing)
+                    : failing
+
+        when: "the transaction is cancelled while it is rolled back"
+            def subscription = transaction.subscribe(value -> {}, error -> {})
+            assert rollingBack.await(10, TimeUnit.SECONDS)
+            subscription.dispose()
+
+        then: "the connection is closed once the rollback completed, and nothing is committed"
+            closed.await(10, TimeUnit.SECONDS)
+            events.order == ["begin", "rollback", "rolled back", "onComplete", "close"]
+            transactionOperations.transactionClaims.isEmpty()
+
+        where:
+            reused << [false, true]
     }
 
     void "a transaction on a connection of an outer scope that completes before the cancel isn't completed again"() {
@@ -124,13 +200,6 @@ class TransactionListenerLifecycleSpec extends Specification {
             events.transaction == ["onComplete"]
             transactionOperations.listenerConnectionStatuses.isEmpty()
             countRows() == 1
-    }
-
-    private static void eventually(Closure<Boolean> condition) {
-        for (int i = 0; i < 50 && !condition.call(); i++) {
-            Thread.sleep(100)
-        }
-        assert condition.call()
     }
 
     private long countRows() {
@@ -161,10 +230,82 @@ class TransactionListenerLifecycleSpec extends Specification {
 class LifecycleEvents {
     final List<String> connection = new CopyOnWriteArrayList<>()
     final List<String> transaction = new CopyOnWriteArrayList<>()
+    // The begin, commit, rollback and close of the transactions, and the completion of their synchronizations, in order
+    final List<String> order = new CopyOnWriteArrayList<>()
+    volatile Duration completeDelay
+    volatile Duration rollbackDelay
+    volatile CountDownLatch rollingBack
+    volatile CountDownLatch closed
 
     void clear() {
         connection.clear()
         transaction.clear()
+        order.clear()
+        rollingBack = null
+        closed = null
+    }
+}
+
+/**
+ * Records the begin, commit, rollback and close of the R2DBC connections, and delays the rollback.
+ */
+@Requires(property = "transaction-listener-lifecycle-spec")
+@Singleton
+class LifecycleConnectionRecorder implements BeanCreatedEventListener<ConnectionFactory> {
+
+    private final LifecycleEvents events
+
+    LifecycleConnectionRecorder(LifecycleEvents events) {
+        this.events = events
+    }
+
+    @Override
+    ConnectionFactory onCreated(BeanCreatedEvent<ConnectionFactory> event) {
+        ConnectionFactory factory = event.bean
+        return proxy(ConnectionFactory, factory) { Method method, Object[] args, Closure<Object> invoke ->
+            Object result = invoke()
+            return method.name == "create" ? Mono.from(result as Publisher<Connection>).map(this::recording) : result
+        }
+    }
+
+    private Connection recording(Connection connection) {
+        return proxy(Connection, connection) { Method method, Object[] args, Closure<Object> invoke ->
+            switch (method.name) {
+                case "beginTransaction":
+                    return Mono.from(invoke() as Publisher<Void>).doOnSubscribe { events.order << "begin" }
+                case "commitTransaction":
+                    return Mono.from(invoke() as Publisher<Void>).doOnSubscribe { events.order << "commit" }
+                case "rollbackTransaction":
+                    Duration delay = events.rollbackDelay
+                    Mono<Void> rollback = Mono.defer {
+                        events.order << "rollback"
+                        events.rollingBack?.countDown()
+                        Mono<Void> result = Mono.from(invoke() as Publisher<Void>)
+                        return (delay == null ? result : Mono.delay(delay).then(result)).doOnSuccess { events.order << "rolled back" }
+                    }
+                    return rollback
+                case "close":
+                    return Mono.from(invoke() as Publisher<Void>).doOnSuccess {
+                        events.order << "close"
+                        events.closed?.countDown()
+                    }
+                default:
+                    return invoke()
+            }
+        }
+    }
+
+    private static <T> T proxy(Class<T> type, T delegate, Closure<Object> handler) {
+        return (T) Proxy.newProxyInstance(LifecycleConnectionRecorder.classLoader, [type] as Class[], { Object proxy, Method method, Object[] args ->
+            Closure<Object> invoke = {
+                try {
+                    return method.invoke(delegate, args)
+                } catch (InvocationTargetException e) {
+                    throw e.cause
+                }
+            }
+            return handler.call(method, args, invoke)
+        } as InvocationHandler)
     }
 }
 
@@ -223,10 +364,16 @@ class TransactionBoundLifecycleListener implements ReactiveTransactionExecutionL
 
     @Override
     Publisher<Void> beforeBegin(ConnectionStatus<Connection> status, TransactionDefinition definition) {
+        // Read when the transaction begins
+        Duration delay = events.completeDelay
         ((ReactiveConnectionStatus<Connection>) status).registerReactiveSynchronization(new ReactiveConnectionSynchronization() {
             @Override
             Publisher<Void> onComplete() {
-                return Mono.fromRunnable { events.transaction << "onComplete" }
+                Mono<Void> complete = Mono.fromRunnable {
+                    events.transaction << "onComplete"
+                    events.order << "onComplete"
+                }
+                return delay == null ? complete : Mono.delay(delay).then(complete)
             }
         })
         return Mono.empty()
