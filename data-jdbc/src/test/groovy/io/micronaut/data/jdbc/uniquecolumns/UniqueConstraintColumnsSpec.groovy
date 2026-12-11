@@ -163,6 +163,27 @@ class UniqueConstraintColumnsSpec extends Specification {
         dialect << Dialect.values()
     }
 
+    void 'unique constraints on the same columns are created once, with the explicit name'() {
+        given:
+        def entity = new RuntimePersistentEntity(DuplicateUniqueItem)
+
+        when:
+        def mapping = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.ORACLE).first()
+        def statements = new SqlQueryBuilder(Dialect.ORACLE).buildCreateTableStatements([], [entity] as PersistentEntity[], Dialect.ORACLE,
+                SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true)) as List<String>
+        def uniqueIndexes = statements.findAll { it.startsWith('CREATE UNIQUE INDEX') }
+
+        then:"@Column(unique = true) on email gives way to the named constraint, the first of two named constraints on (a, b) is kept"
+        mapping.uniqueConstraints().collect { [it.name(), it.columns().toList()] } == [
+                ['uk_duplicate_email', ['email']],
+                ['uk_duplicate_a_b', ['a', 'b']]
+        ]
+        uniqueIndexes.size() == 2
+        uniqueIndexes[0] == 'CREATE UNIQUE INDEX "UK_DUPLICATE_EMAIL" ON "DUPLICATE_UNIQUE_ITEM" ("EMAIL")'
+        uniqueIndexes[1] == 'CREATE UNIQUE INDEX "UK_DUPLICATE_A_B" ON "DUPLICATE_UNIQUE_ITEM" ("A", "B")'
+        uniqueIndexes.every { !it.contains('UK_DUPLICATE_B_A') }
+    }
+
     void 'unique constraint column is resolved by the exact name when columns differ only by the case'() {
         when:
         def mapping = SqlSchemaUtils.getSqlTableMappings(new RuntimePersistentEntity(CaseUniqueItem), Dialect.POSTGRES).first()
@@ -458,4 +479,19 @@ class AssignedIdColumnUniqueItem {
     @Column(unique = true)
     Long id
     String label
+}
+
+@Entity
+@Table(name = "duplicate_unique_item", uniqueConstraints = [
+        @UniqueConstraint(name = "uk_duplicate_email", columnNames = "email"),
+        @UniqueConstraint(name = "uk_duplicate_a_b", columnNames = ["a", "b"]),
+        @UniqueConstraint(name = "uk_duplicate_b_a", columnNames = ["b", "a"])
+])
+class DuplicateUniqueItem {
+    @Id
+    Long id
+    @Column(unique = true)
+    String email
+    String a
+    String b
 }

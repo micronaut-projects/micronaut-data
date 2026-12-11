@@ -29,6 +29,8 @@ import jakarta.persistence.Embeddable
 import jakarta.persistence.EmbeddedId
 import jakarta.persistence.Entity
 import jakarta.persistence.Table
+import jakarta.persistence.UniqueConstraint
+import jakarta.persistence.Id
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
@@ -83,6 +85,27 @@ class H2EmbeddedIdUniqueComponentSpec extends Specification {
         then:"No unique constraint duplicates the primary key"
         SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first().uniqueConstraints().isEmpty()
         uniqueIndexes.values().toList() == [['tracking_no']]
+    }
+
+    void 'a unique column with a named unique constraint on it is created and validated once'() {
+        given:
+        def dataSource = DelegatingDataSource.unwrapDataSource(context.getBean(DataSource))
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.H2 }
+        def entity = context.getBean(RuntimeEntityRegistry).getEntity(NamedEmailUniqueItem)
+        def mapping = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first()
+
+        when:
+        def uniqueIndexes = uniqueIndexColumns(dataSource, 'named_email_unique_item')
+        def metadata = new SqlTableMetadata(null, null, 'named_email_unique_item')
+        metadata.setIndexes([new SqlIndexMetadata('uk_named_email', true, ['EMAIL'])])
+        def result = new SchemaValidationResult()
+        validator.validateUniqueConstraints(mapping, metadata, result)
+
+        then:"Only the named unique index is created and expected"
+        uniqueIndexes.findAll { it.value == ['email'] }.keySet() == ['uk_named_email'] as Set
+        mapping.uniqueConstraints()*.name() == ['uk_named_email']
+        !result.hasErrors()
+        result.warnings.isEmpty()
     }
 
     void 'a missing unique index of the unique component is reported'() {
@@ -147,4 +170,13 @@ class SingleEmbeddedIdUniqueItem {
     @EmbeddedId
     SingleEmbeddedIdUniqueKey id
     String label
+}
+
+@Entity
+@Table(name = "named_email_unique_item", uniqueConstraints = @UniqueConstraint(name = "uk_named_email", columnNames = "email"))
+class NamedEmailUniqueItem {
+    @Id
+    Long id
+    @Column(unique = true)
+    String email
 }

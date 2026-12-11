@@ -977,7 +977,8 @@ public final class SqlSchemaUtils {
      * and {@code @Table(uniqueConstraints = @UniqueConstraint(...))}.
      *
      * <p>A unique constraint on exactly the primary key columns is skipped: the primary key already enforces it and
-     * a second index on the same columns is rejected by some databases (Oracle ORA-01408).
+     * a second index on the same columns is rejected by some databases (Oracle ORA-01408). For the same reason the
+     * constraints are deduplicated by their column set, see {@link #deduplicateUniqueConstraints(Collection, Set)}.
      *
      * @param entity The entity
      * @param primaryKeyColumns The primary key columns declared by the table, empty when the table has no primary key
@@ -992,11 +993,36 @@ public final class SqlSchemaUtils {
         Set<SqlIndexMapping> uniqueConstraints = new LinkedHashSet<>();
         addUniqueIdentityColumns(tableName, entity, uniqueConstraints);
         addUniqueColumns(tableName, entity, entity.getNamingStrategy(), Collections.emptyList(), uniqueConstraints);
-        addJpaUniqueConstraints(entity, tableName, tableColumns, uniqueConstraints);
+        Set<SqlIndexMapping> namedConstraints = new HashSet<>();
+        addJpaUniqueConstraints(entity, tableName, tableColumns, uniqueConstraints, namedConstraints);
         Set<String> primaryKey = new HashSet<>(primaryKeyColumns);
-        return uniqueConstraints.stream()
-            .filter(uniqueConstraint -> primaryKey.isEmpty() || !primaryKey.equals(new HashSet<>(Arrays.asList(uniqueConstraint.columns()))))
+        return deduplicateUniqueConstraints(uniqueConstraints, namedConstraints).stream()
+            .filter(uniqueConstraint -> primaryKey.isEmpty() || !primaryKey.equals(uniqueColumnSet(uniqueConstraint)))
             .toList();
+    }
+
+    /**
+     * Keeps a single unique constraint for each set of columns, regardless of the column order, since a database
+     * can reject a second index on the same columns (Oracle ORA-01408). An explicitly named constraint
+     * ({@code @UniqueConstraint(name = ...)}) replaces a constraint with a generated name, among explicitly named
+     * constraints the first declared one is kept.
+     *
+     * @param uniqueConstraints The unique constraints in the declaration order
+     * @param namedConstraints The explicitly named constraints
+     * @return The deduplicated unique constraints, in the order of the first constraint of each column set
+     */
+    private static Collection<SqlIndexMapping> deduplicateUniqueConstraints(Collection<SqlIndexMapping> uniqueConstraints,
+                                                                            Set<SqlIndexMapping> namedConstraints) {
+        Map<Set<String>, SqlIndexMapping> byColumns = new LinkedHashMap<>();
+        for (SqlIndexMapping uniqueConstraint : uniqueConstraints) {
+            byColumns.merge(uniqueColumnSet(uniqueConstraint), uniqueConstraint, (existing, duplicate) ->
+                !namedConstraints.contains(existing) && namedConstraints.contains(duplicate) ? duplicate : existing);
+        }
+        return byColumns.values();
+    }
+
+    private static Set<String> uniqueColumnSet(SqlIndexMapping uniqueConstraint) {
+        return new HashSet<>(Arrays.asList(uniqueConstraint.columns()));
     }
 
     /**
@@ -1188,7 +1214,8 @@ public final class SqlSchemaUtils {
     private static void addJpaUniqueConstraints(PersistentEntity entity,
                                                 String tableName,
                                                 List<String> tableColumns,
-                                                Set<SqlIndexMapping> indexMappings) {
+                                                Set<SqlIndexMapping> indexMappings,
+                                                Set<SqlIndexMapping> namedIndexMappings) {
         for (String tableAnnotation : JPA_TABLE_ANNOTATIONS) {
             AnnotationValue<Annotation> table = entity.getAnnotationMetadata().getAnnotation(tableAnnotation);
             if (table == null) {
@@ -1202,10 +1229,13 @@ public final class SqlSchemaUtils {
                 List<String> columns = Arrays.stream(declaredColumns)
                     .map(declaredColumn -> resolveUniqueConstraintColumn(entity, tableColumns, declaredColumn))
                     .toList();
-                String name = uniqueConstraint.stringValue("name")
-                    .filter(StringUtils::isNotEmpty)
-                    .orElseGet(() -> uniqueConstraintName(tableName, columns));
-                indexMappings.add(new SqlIndexMapping(name, true, columns.toArray(new String[0])));
+                String declaredName = uniqueConstraint.stringValue("name").filter(StringUtils::isNotEmpty).orElse(null);
+                String name = declaredName != null ? declaredName : uniqueConstraintName(tableName, columns);
+                SqlIndexMapping indexMapping = new SqlIndexMapping(name, true, columns.toArray(new String[0]));
+                indexMappings.add(indexMapping);
+                if (declaredName != null) {
+                    namedIndexMappings.add(indexMapping);
+                }
             }
         }
     }
