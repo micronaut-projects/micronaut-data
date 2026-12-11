@@ -106,35 +106,46 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
         Objects.requireNonNull(callback, "Callback cannot be null");
         return Flux.deferContextual(contextView -> {
             ConnectionStatus<C> existing = findConnectionStatus(contextView).orElse(null);
+            boolean transaction = isTransactionScope(contextView);
+            Flux<T> scope;
             if (existing != null) {
-                return switch (definition.getPropagationBehavior()) {
+                scope = switch (definition.getPropagationBehavior()) {
                     case REQUIRED, MANDATORY ->
-                        existingConnectionFlux(definition, callback, existing);
+                        existingConnectionFlux(definition, callback, existing, transaction);
                     case REQUIRES_NEW -> openConnectionFlux(definition, callback);
                 };
+            } else {
+                scope = switch (definition.getPropagationBehavior()) {
+                    case REQUIRED, REQUIRES_NEW -> openConnectionFlux(definition, callback);
+                    case MANDATORY -> throw noConnectionFound();
+                };
             }
-            return switch (definition.getPropagationBehavior()) {
-                case REQUIRED, REQUIRES_NEW -> openConnectionFlux(definition, callback);
-                case MANDATORY -> throw noConnectionFound();
-            };
+            // The scopes started by the work or the completion of this scope don't begin the transaction
+            return scope.contextWrite(AbstractReactorConnectionOperations::withoutTransactionScope);
         });
     }
 
     /**
      * The synchronizations registered for a scope that reuses a connection run when the scope completes,
      * as for a scope that opened the connection; the connection is closed by the scope that opened it.
-     * The status of the scope is the one found in the context of its work and of its completion, and the scope
-     * is tracked by the scope it reuses the connection of from when it acquires the connection until its completion
-     * has finished.
+     * The status of the scope is the one found in the context of its work and of its completion. The scope
+     * acquires the connection following the ownership rule of {@link DefaultReactiveConnectionStatus}: its work
+     * starts once the owning transactions it has to wait for have finished. The wait is part of the work,
+     * so that a scope cancelled while it waits is completed.
      */
-    private <T> Flux<T> existingConnectionFlux(ConnectionDefinition definition, Function<ConnectionStatus<C>, Flux<T>> callback, ConnectionStatus<C> existing) {
-        return awaitCompletionsOfCancelledScopes(existing).thenMany(Flux.usingWhen(
-            Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing)),
-            connectionStatus -> applyCallbackFlux(callback, connectionStatus).contextWrite(ctx -> addClientSession(ctx, connectionStatus)),
-            connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onComplete(NO_CLOSE), false),
-            (connectionStatus, throwable) -> reusingScopeCompletion(connectionStatus, connectionStatus.onError(throwable, NO_CLOSE), false),
-            connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onCancel(NO_CLOSE), true)
-        ));
+    private <T> Flux<T> existingConnectionFlux(ConnectionDefinition definition,
+                                               Function<ConnectionStatus<C>, Flux<T>> callback,
+                                               ConnectionStatus<C> existing,
+                                               boolean transaction) {
+        return Flux.usingWhen(
+            Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing, transaction)),
+            connectionStatus -> connectionStatus.awaitOwnersAhead()
+                .thenMany(Flux.defer(() -> applyCallbackFlux(callback, connectionStatus)))
+                .contextWrite(ctx -> addClientSession(ctx, connectionStatus)),
+            connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onComplete(NO_CLOSE)),
+            (connectionStatus, throwable) -> reusingScopeCompletion(connectionStatus, connectionStatus.onError(throwable, NO_CLOSE)),
+            connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onCancel(NO_CLOSE))
+        );
     }
 
     private <T> Flux<T> openConnectionFlux(ConnectionDefinition definition, Function<ConnectionStatus<C>, Flux<T>> callback) {
@@ -154,67 +165,66 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
         Objects.requireNonNull(callback, "Callback cannot be null");
         return Mono.deferContextual(contextView -> {
             ConnectionStatus<C> existing = findConnectionStatus(contextView).orElse(null);
+            boolean transaction = isTransactionScope(contextView);
+            Mono<T> scope;
             if (existing != null) {
-                return switch (definition.getPropagationBehavior()) {
+                scope = switch (definition.getPropagationBehavior()) {
                     case REQUIRED, MANDATORY ->
-                        existingConnectionMono(definition, callback, existing);
+                        existingConnectionMono(definition, callback, existing, transaction);
                     case REQUIRES_NEW -> openConnectionMono(definition, callback);
                 };
+            } else {
+                scope = switch (definition.getPropagationBehavior()) {
+                    case REQUIRED, REQUIRES_NEW -> openConnectionMono(definition, callback);
+                    case MANDATORY -> throw noConnectionFound();
+                };
             }
-            return switch (definition.getPropagationBehavior()) {
-                case REQUIRED, REQUIRES_NEW -> openConnectionMono(definition, callback);
-                case MANDATORY -> throw noConnectionFound();
-            };
+            // The scopes started by the work or the completion of this scope don't begin the transaction
+            return scope.contextWrite(AbstractReactorConnectionOperations::withoutTransactionScope);
         });
     }
 
     /**
-     * The synchronizations registered for a scope that reuses a connection run when the scope completes,
-     * as for a scope that opened the connection; the connection is closed by the scope that opened it.
-     * The status of the scope is the one found in the context of its work and of its completion, and the scope
-     * is tracked by the scope it reuses the connection of from when it acquires the connection until its completion
-     * has finished.
+     * See {@link #existingConnectionFlux(ConnectionDefinition, Function, ConnectionStatus, boolean)}.
      */
-    private <T> Mono<T> existingConnectionMono(ConnectionDefinition definition, Function<ConnectionStatus<C>, Mono<T>> callback, ConnectionStatus<C> existing) {
-        return awaitCompletionsOfCancelledScopes(existing).then(Mono.usingWhen(
-            Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing)),
-            connectionStatus -> applyCallbackMono(callback, connectionStatus).contextWrite(ctx -> addClientSession(ctx, connectionStatus)),
-            connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onComplete(NO_CLOSE), false),
-            (connectionStatus, throwable) -> reusingScopeCompletion(connectionStatus, connectionStatus.onError(throwable, NO_CLOSE), false),
-            connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onCancel(NO_CLOSE), true)
-        ));
+    private <T> Mono<T> existingConnectionMono(ConnectionDefinition definition,
+                                               Function<ConnectionStatus<C>, Mono<T>> callback,
+                                               ConnectionStatus<C> existing,
+                                               boolean transaction) {
+        return Mono.usingWhen(
+            Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing, transaction)),
+            connectionStatus -> connectionStatus.awaitOwnersAhead()
+                .then(Mono.defer(() -> applyCallbackMono(callback, connectionStatus)))
+                .contextWrite(ctx -> addClientSession(ctx, connectionStatus)),
+            connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onComplete(NO_CLOSE)),
+            (connectionStatus, throwable) -> reusingScopeCompletion(connectionStatus, connectionStatus.onError(throwable, NO_CLOSE)),
+            connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onCancel(NO_CLOSE))
+        );
     }
 
-    private DefaultReactiveConnectionStatus<C> reusedConnectionStatus(ConnectionDefinition definition, ConnectionStatus<C> existing) {
+    private DefaultReactiveConnectionStatus<C> reusedConnectionStatus(ConnectionDefinition definition, ConnectionStatus<C> existing, boolean transaction) {
         if (existing instanceof DefaultReactiveConnectionStatus<C> existingStatus) {
-            return existingStatus.reuse(definition, this);
+            return existingStatus.reuse(definition, this, transaction);
         }
         return new DefaultReactiveConnectionStatus<>(existing.getConnection(), definition, this, false, null);
     }
 
-    /**
-     * A scope that reuses a connection starts once the completions of the cancelled scopes that reused
-     * the connection before it have finished: they can still be using it.
-     */
-    private static <C> Mono<Void> awaitCompletionsOfCancelledScopes(ConnectionStatus<C> existing) {
-        if (existing instanceof DefaultReactiveConnectionStatus<C> existingStatus) {
-            return existingStatus.awaitCompletionsOfCancelledScopes();
-        }
-        return Mono.empty();
+    private static boolean isTransactionScope(ContextView contextView) {
+        return Boolean.TRUE.equals(contextView.getOrDefault(DefaultReactiveConnectionStatus.TRANSACTION_SCOPE, Boolean.FALSE));
+    }
+
+    private static Context withoutTransactionScope(Context context) {
+        return context.delete(DefaultReactiveConnectionStatus.TRANSACTION_SCOPE);
     }
 
     /**
      * The completion of a scope that reuses a connection ends the scope for the scope it reuses the connection of.
-     * It runs with the status of the scope in its context: a synchronization that uses the connection again
-     * reuses it from this scope, not from the scope that is waiting for this one.
+     * It runs with the status of the scope in its context: a scope started by a synchronization descends from
+     * this scope, and this scope ends once it has finished.
      */
     private Publisher<Void> reusingScopeCompletion(DefaultReactiveConnectionStatus<C> connectionStatus,
-                                                   Publisher<Void> completion,
-                                                   boolean cancelled) {
-        Mono<Void> scopeCompletion = cancelled
-            ? connectionStatus.cancelReusingScope(completion)
-            : connectionStatus.completeReusingScope(completion);
-        return scopeCompletion.contextWrite(ctx -> addClientSession(ctx, connectionStatus));
+                                                   Publisher<Void> completion) {
+        return connectionStatus.completeReusingScope(completion).contextWrite(ctx -> addClientSession(ctx, connectionStatus));
     }
 
     private <T> Mono<T> openConnectionMono(ConnectionDefinition definition, Function<ConnectionStatus<C>, Mono<T>> callback) {

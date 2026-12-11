@@ -21,6 +21,8 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.micronaut.data.connection.ConnectionStatus;
 import io.micronaut.data.connection.reactive.DefaultReactiveConnectionStatus;
+import io.micronaut.data.connection.reactive.ReactiveConnectionStatus;
+import io.micronaut.data.connection.reactive.ReactiveConnectionSynchronization;
 import io.micronaut.data.connection.reactive.ReactorConnectionOperations;
 import io.micronaut.transaction.exceptions.UnexpectedRollbackException;
 import io.micronaut.transaction.support.AbstractReactorTransactionOperations;
@@ -35,7 +37,6 @@ import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -141,19 +142,99 @@ class ReactiveTransactionCancellationTest {
     }
 
     @Test
-    void transactionsOfConcurrentScopesReusingAConnectionRunOneAfterTheOther() {
-        List<String> result = connectionManager.withConnectionFlux(connection ->
-            Flux.merge(
-                txManager.withTransactionFlux(a -> Flux.just("a").doOnNext(opLogger::add)),
-                txManager.withTransactionFlux(b -> Flux.just("b").doOnNext(opLogger::add))
+    void transactionsOfConcurrentScopesReusingAConnectionRunOneAfterTheOther() throws Exception {
+        Sinks.Empty<Void> firstHeld = Sinks.empty();
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            Flux.<String>merge(
+                txManager.<String>withTransactionFlux(a -> firstHeld.asMono().thenReturn("a").flux()),
+                txManager.withTransactionFlux(b -> Flux.just("b"))
             )
-        ).collectList().block(Duration.ofSeconds(5));
+        ).collectList().toFuture();
 
-        assertEquals(List.of("a", "b"), result);
+        // The second transaction is subscribed, but the first owns the connection
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1), opLogger.getLogs());
+
+        firstHeld.tryEmitEmpty();
+
+        assertEquals(List.of("a", "b"), result.get(5, TimeUnit.SECONDS));
         assertEquals(List.of(
-            "OPEN " + C1, "BEGIN TX " + C1, "a", "COMMIT TX " + C1,
-            "BEGIN TX " + C1, "b", "COMMIT TX " + C1,
+            "OPEN " + C1, "BEGIN TX " + C1, "COMMIT TX " + C1,
+            "BEGIN TX " + C1, "COMMIT TX " + C1,
             "CLOSE " + C1), opLogger.getLogs());
+    }
+
+    @Test
+    void writeOfASiblingScopeWaitsForTheLateRollbackOfACancelledTransaction() throws Exception {
+        // The cancellation is scheduled on an executor that the test runs when it wants
+        Queue<Runnable> heldTasks = new ConcurrentLinkedQueue<>();
+        Scheduler held = Schedulers.fromExecutor(heldTasks::add);
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            txManager.withTransactionFlux(first -> {
+                    first.setRollbackOnly();
+                    return Flux.just("first", "second");
+                })
+                .cancelOn(held)
+                .take(1)
+                .concatWith(connectionManager.withConnectionMono(insert -> {
+                    opLogger.add("INSERT " + insert.getConnection());
+                    return Mono.just("inserted");
+                }))
+        ).collectList().toFuture();
+
+        // The transaction still owns the connection: the insert would be rolled back with it
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1), opLogger.getLogs());
+        assertFalse(result.isDone());
+
+        runAll(heldTasks);
+
+        assertEquals(List.of("first", "inserted"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, "ROLLBACK TX " + C1, "INSERT " + C1, "CLOSE " + C1), opLogger.getLogs());
+    }
+
+    @Test
+    void transactionStartedByTheCompletionOfTheOwningTransactionDoesNotWaitForAQueuedOne() throws Exception {
+        Sinks.Empty<Void> firstHeld = Sinks.empty();
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            Flux.<String>merge(
+                txManager.<String>withTransactionFlux(a -> {
+                    // Runs when the connection scope of the transaction completes, after its commit
+                    ((ReactiveConnectionStatus<String>) a.getConnectionStatus()).registerReactiveSynchronization(new ReactiveConnectionSynchronization() {
+                        @Override
+                        public Publisher<Void> onComplete() {
+                            return txManager.withTransactionMono(c -> {
+                                opLogger.add("C WORK " + c.getConnection());
+                                return Mono.just("c");
+                            }).then();
+                        }
+                    });
+                    return firstHeld.asMono().thenReturn("a").flux();
+                }),
+                txManager.withTransactionFlux(b -> {
+                    opLogger.add("B WORK " + b.getConnection());
+                    return Flux.just("b");
+                })
+            )
+        ).collectList().toFuture();
+
+        // B is queued behind A
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1), opLogger.getLogs());
+
+        firstHeld.tryEmitEmpty();
+
+        // C runs in the subtree of A: it doesn't wait for B, which waits for A
+        assertEquals(List.of("a", "b"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of(
+            "OPEN " + C1, "BEGIN TX " + C1, "COMMIT TX " + C1,
+            "BEGIN TX " + C1, "C WORK " + C1, "COMMIT TX " + C1,
+            "BEGIN TX " + C1, "B WORK " + C1, "COMMIT TX " + C1,
+            "CLOSE " + C1), opLogger.getLogs());
+    }
+
+    private static void runAll(Queue<Runnable> tasks) {
+        Runnable task;
+        while ((task = tasks.poll()) != null) {
+            task.run();
+        }
     }
 
     @Test

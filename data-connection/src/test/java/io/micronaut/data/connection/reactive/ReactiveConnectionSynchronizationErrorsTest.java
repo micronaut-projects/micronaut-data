@@ -34,6 +34,7 @@ import reactor.core.publisher.Signal;
 import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
+import reactor.util.context.Context;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -264,7 +265,7 @@ class ReactiveConnectionSynchronizationErrorsTest {
     }
 
     @Test
-    void scopeReusingTheConnectionStartsOnceTheCompletionOfACancelledScopeFinishes() throws Exception {
+    void scopeReusingTheConnectionStartsOnceTheCompletionOfACancelledTransactionScopeFinishes() throws Exception {
         Sinks.Empty<Void> commit = Sinks.empty();
         CompletableFuture<List<String>> result = operations.withConnectionFlux(outer ->
             operations.withConnectionFlux(inner -> {
@@ -276,7 +277,8 @@ class ReactiveConnectionSynchronizationErrorsTest {
                     }
                 });
                 return Flux.just("first", "second");
-            }).take(1).concatWith(operations.withConnectionMono(next -> {
+            }).contextWrite(ReactiveConnectionSynchronizationErrorsTest::beginsTransaction)
+                .take(1).concatWith(operations.withConnectionMono(next -> {
                 events.add("next scope");
                 return Mono.just("next");
             }))
@@ -288,6 +290,34 @@ class ReactiveConnectionSynchronizationErrorsTest {
 
         assertEquals(List.of("first", "next"), result.get(5, TimeUnit.SECONDS));
         assertEquals(List.of("OPEN " + C1, COMMIT_STARTED, COMMIT_FINISHED, "next scope", "CLOSE " + C1), events);
+    }
+
+    @Test
+    void scopesReusingTheConnectionWithoutATransactionRunConcurrently() throws Exception {
+        Sinks.Empty<Void> firstHeld = Sinks.empty();
+        CompletableFuture<List<String>> result = operations.withConnectionFlux(outer ->
+            Flux.merge(
+                operations.withConnectionMono(first -> {
+                    events.add("first started");
+                    return firstHeld.asMono().thenReturn("first");
+                }),
+                operations.withConnectionMono(second -> {
+                    events.add("second started");
+                    return Mono.just("second");
+                })
+            )
+        ).collectList().toFuture();
+
+        // No transaction owns the connection: the second scope doesn't wait for the first
+        assertEquals(List.of("OPEN " + C1, "first started", "second started"), events);
+
+        firstHeld.tryEmitEmpty();
+
+        assertEquals(List.of("second", "first"), result.get(5, TimeUnit.SECONDS));
+    }
+
+    private static Context beginsTransaction(Context context) {
+        return context.put(DefaultReactiveConnectionStatus.TRANSACTION_SCOPE, Boolean.TRUE);
     }
 
     @Test

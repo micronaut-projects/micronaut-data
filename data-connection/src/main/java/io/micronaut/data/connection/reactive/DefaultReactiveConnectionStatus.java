@@ -42,12 +42,40 @@ import java.util.function.Supplier;
 /**
  * The default reactive connection status.
  *
+ * <p>A scope that reuses the connection of an enclosing scope gets its own status, created with
+ * {@link #reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)}. The scopes reusing a connection
+ * form a tree, following the Reactor context: a scope started by the work, a synchronization or the completion
+ * of another scope descends from it. The scopes share the connection by one ownership rule:</p>
+ * <ul>
+ *     <li>A transaction that begins on a reused connection owns the connection for its subtree, from when its scope
+ *     acquires the connection until its completion, commit or rollback and the completion of its descendants
+ *     included, has finished, even when its cancellation arrives late.</li>
+ *     <li>A scope that acquires the connection outside the subtree of an owning transaction, with or without a
+ *     transaction, waits until the owning transactions that acquired the connection before it have finished,
+ *     in order. Only the owners within the subtree of the nearest owning transaction the scope descends from count,
+ *     so a scope never waits for a transaction it runs in or for a scope that is waiting for that transaction.</li>
+ *     <li>Scopes without a transaction don't wait for one another: they run concurrently when no transaction
+ *     owns the connection. A transaction doesn't wait for scopes without a transaction that are already running.</li>
+ * </ul>
+ * <p>The status that opened the connection, and every scope, ends once the scopes that reuse its connection have
+ * finished.</p>
+ *
  * @param <C> The connection type
  * @author Denis Stepanov
  * @since 4.2.0
  */
 @Internal
 public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnectionStatus<C> {
+
+    /**
+     * The key of the Reactor context entry that tells the connection operations that the scope acquiring
+     * a connection begins a transaction. The entry only applies to the acquisition: it is removed from the context
+     * of the work and of the completion of the scope.
+     *
+     * @since 5.3.0
+     */
+    @Internal
+    public static final String TRANSACTION_SCOPE = "io.micronaut.data.connection.reactive.TRANSACTION_SCOPE";
 
     private static final Logger LOG = LoggerFactory.getLogger(DefaultReactiveConnectionStatus.class);
     private static final Mono<Void> EMPTY = Mono.empty();
@@ -66,15 +94,16 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
 
     // The scopes that reuse the connection, from when they acquire it until their completion has finished
     private final Queue<Mono<Void>> reusingScopes = new ConcurrentLinkedQueue<>();
-    // The scopes that reuse the connection and were cancelled, until their completion has finished
-    private final Queue<Mono<Void>> cancelledScopes = new ConcurrentLinkedQueue<>();
-    // For the status that opened the connection: the scopes reusing it that run a transaction, in the order
-    // they started it, until their completion has finished. Guarded by itself.
-    private final List<DefaultReactiveConnectionStatus<C>> transactionalScopes = new ArrayList<>(1);
+    // For the status that opened the connection: the transactions that own the connection for their subtree,
+    // in the order they acquired it, until their completion has finished. Guarded by itself.
+    private final List<DefaultReactiveConnectionStatus<C>> owners = new ArrayList<>(1);
 
-    // For a scope that reuses the connection: the status it reuses the connection of, and the end of the scope
+    // For a scope that reuses the connection: the status it reuses the connection of, whether it owns the connection
+    // for its subtree, what it waits for before its work starts, and the end of the scope
     @Nullable
     private DefaultReactiveConnectionStatus<C> reusedFrom;
+    private boolean owner;
+    private Mono<Void> ownersAhead = EMPTY;
     private final Sinks.Empty<Void> scopeFinished = Sinks.empty();
     private final Mono<Void> scopeDone = scopeFinished.asMono();
 
@@ -245,107 +274,84 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     /**
      * Creates the status of a scope that reuses the connection of this status. The scope is tracked from now
      * until its completion has finished, whether it completes, fails or is cancelled, and whenever its cancellation
-     * arrives: this status waits for it before it releases or closes the connection.
+     * arrives: this status waits for it before it releases or closes the connection. The scope takes its place among
+     * the owners of the connection, see the class documentation: {@link #awaitOwnersAhead()} completes when its work
+     * can start.
      *
      * @param definition           The definition of the scope
      * @param connectionOperations The connection operations
+     * @param transaction          Whether the scope begins a transaction, which owns the connection for its subtree
      * @return The status of the scope
      * @since 5.3.0
      */
     @Internal
-    public DefaultReactiveConnectionStatus<C> reuse(ConnectionDefinition definition, ReactorConnectionOperations<C> connectionOperations) {
+    public DefaultReactiveConnectionStatus<C> reuse(ConnectionDefinition definition,
+                                                    ReactorConnectionOperations<C> connectionOperations,
+                                                    boolean transaction) {
         DefaultReactiveConnectionStatus<C> scope = new DefaultReactiveConnectionStatus<>(connection, definition, connectionOperations, false, executor);
         scope.reusedFrom = this;
+        scope.owner = transaction;
         reusingScopes.add(scope.scopeDone);
+        List<DefaultReactiveConnectionStatus<C>> rootOwners = root().owners;
+        List<Mono<Void>> ahead = new ArrayList<>(1);
+        synchronized (rootOwners) {
+            DefaultReactiveConnectionStatus<C> enclosingOwner = scope.nearestOwnerAncestor();
+            for (DefaultReactiveConnectionStatus<C> existingOwner : rootOwners) {
+                if (scope.mustWaitFor(existingOwner, enclosingOwner)) {
+                    ahead.add(existingOwner.scopeDone);
+                }
+            }
+            if (transaction) {
+                rootOwners.add(scope);
+            }
+        }
+        scope.ownersAhead = ahead.isEmpty() ? EMPTY : Mono.when(ahead);
         return scope;
     }
 
     /**
-     * Runs the completion of a scope created with {@link #reuse(ConnectionDefinition, ReactorConnectionOperations)}
-     * after its work completed or failed, and ends the scope once it has finished.
-     *
-     * @param completion The completion of the scope
-     * @return The completion
+     * @return A publisher that completes once the work of a scope created with
+     * {@link #reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)} can start: the owning transactions
+     * it has to wait for have finished
      * @since 5.3.0
      */
     @Internal
-    public Mono<Void> completeReusingScope(Publisher<Void> completion) {
-        // The completion can start scopes that reuse the connection from this scope, for example a synchronization
-        // that runs a statement and cancels it: this scope ends once they have finished too
-        Mono<Void> awaitScopesOfTheCompletion = awaitAll(reusingScopes);
-        return Mono.defer(() -> Mono.from(completion))
-            .onErrorResume(failure -> awaitScopesOfTheCompletion.then(Mono.error(failure)))
-            .then(awaitScopesOfTheCompletion)
-            .doFinally(signal -> endReusingScope());
+    public Mono<Void> awaitOwnersAhead() {
+        return ownersAhead;
     }
 
     /**
-     * Runs the completion of a scope created with {@link #reuse(ConnectionDefinition, ReactorConnectionOperations)}
-     * after it was cancelled. A cancelled scope isn't waited for by its subscriber, so its completion, for example
-     * the commit or the rollback of its transaction, can still be using the connection: a scope that reuses
-     * the connection afterwards waits for it before it starts.
-     *
-     * @param completion The completion of the scope
-     * @return The completion
-     * @since 5.3.0
+     * A scope waits for an owner that acquired the connection before it, unless the owner is the scope itself or
+     * a scope it runs in, or the owner is outside the subtree of the nearest owner the scope runs in: such an owner
+     * waits for that enclosing owner, which can't finish before this scope.
      */
-    @Internal
-    public Mono<Void> cancelReusingScope(Publisher<Void> completion) {
-        return Mono.defer(() -> {
-            if (reusedFrom != null) {
-                reusedFrom.cancelledScopes.add(scopeDone);
-            }
-            return completeReusingScope(completion);
-        });
+    private boolean mustWaitFor(DefaultReactiveConnectionStatus<C> existingOwner, @Nullable DefaultReactiveConnectionStatus<C> enclosingOwner) {
+        if (isWithin(existingOwner)) {
+            return false;
+        }
+        return enclosingOwner == null || existingOwner.isWithin(enclosingOwner);
     }
 
-    private void endReusingScope() {
-        if (reusedFrom != null) {
-            reusedFrom.cancelledScopes.remove(scopeDone);
-            reusedFrom.reusingScopes.remove(scopeDone);
-            List<DefaultReactiveConnectionStatus<C>> transactional = root().transactionalScopes;
-            synchronized (transactional) {
-                transactional.remove(this);
+    @Nullable
+    private DefaultReactiveConnectionStatus<C> nearestOwnerAncestor() {
+        for (DefaultReactiveConnectionStatus<C> current = reusedFrom; current != null; current = current.reusedFrom) {
+            if (current.owner) {
+                return current;
             }
         }
-        scopeFinished.tryEmitEmpty();
+        return null;
     }
 
     /**
-     * Waits before a transaction starts on the connection of a scope that reuses it. A connection carries
-     * one transaction at a time, but a scope isn't told that its subscriber no longer wants its results until
-     * the cancellation reaches it, which can be scheduled: a scope that reused the connection before can still
-     * have its transaction open, and commit or roll it back later, when the next scope has started its own.
-     * The transaction of this scope therefore starts once every scope that started a transaction on the same
-     * connection before it has finished its completion, its commit or rollback included.
-     * <p>
-     * Only transactions wait for one another: scopes that reuse the connection without a transaction, for example
-     * repository operations combined with {@code zip} inside an enclosing connection scope, still run concurrently.
-     * Two transactions on the same connection, which couldn't be correct concurrently, run one after the other.
-     *
-     * @return A publisher that completes when the transaction of this scope can start
-     * @since 5.3.0
+     * @return Whether this status is the scope or descends from it
      */
-    @Internal
-    public Mono<Void> awaitEarlierTransactions() {
-        if (reusedFrom == null) {
-            // The connection was opened for this scope
-            return EMPTY;
-        }
-        return Mono.defer(() -> {
-            List<DefaultReactiveConnectionStatus<C>> transactional = root().transactionalScopes;
-            List<Mono<Void>> earlier = new ArrayList<>();
-            synchronized (transactional) {
-                for (DefaultReactiveConnectionStatus<C> scope : transactional) {
-                    // A scope this scope runs in can't finish before this one
-                    if (!isWithin(scope)) {
-                        earlier.add(scope.scopeDone);
-                    }
-                }
-                transactional.add(this);
+    private boolean isWithin(DefaultReactiveConnectionStatus<C> scope) {
+        for (DefaultReactiveConnectionStatus<C> current = this; current != null; current = current.reusedFrom) {
+            if (current == scope) {
+                return true;
             }
-            return earlier.isEmpty() ? EMPTY : Mono.when(earlier);
-        });
+        }
+        return false;
     }
 
     private DefaultReactiveConnectionStatus<C> root() {
@@ -356,29 +362,39 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         return root;
     }
 
-    private boolean isWithin(DefaultReactiveConnectionStatus<C> scope) {
-        for (DefaultReactiveConnectionStatus<C> current = reusedFrom; current != null; current = current.reusedFrom) {
-            if (current == scope) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     /**
-     * @return A publisher that completes once the completions of the cancelled scopes that reused the connection
-     * of this status have finished
+     * Runs the completion of a scope created with {@link #reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)}
+     * after its work completed, failed or was cancelled, and ends the scope once it has finished, together with the
+     * scopes that the completion started on the connection, for example a synchronization that runs a statement.
+     *
+     * @param completion The completion of the scope
+     * @return The completion
      * @since 5.3.0
      */
     @Internal
-    public Mono<Void> awaitCompletionsOfCancelledScopes() {
-        return awaitAll(cancelledScopes);
+    public Mono<Void> completeReusingScope(Publisher<Void> completion) {
+        Mono<Void> awaitScopesOfTheCompletion = awaitAll(reusingScopes);
+        return Mono.defer(() -> Mono.from(completion))
+            .onErrorResume(failure -> awaitScopesOfTheCompletion.then(Mono.error(failure)))
+            .then(awaitScopesOfTheCompletion)
+            .doFinally(signal -> endReusingScope());
+    }
+
+    private void endReusingScope() {
+        if (reusedFrom != null) {
+            reusedFrom.reusingScopes.remove(scopeDone);
+            List<DefaultReactiveConnectionStatus<C>> rootOwners = root().owners;
+            synchronized (rootOwners) {
+                rootOwners.remove(this);
+            }
+        }
+        scopeFinished.tryEmitEmpty();
     }
 
     private static Mono<Void> awaitAll(Queue<Mono<Void>> scopes) {
         return Mono.defer(() -> {
             List<Mono<Void>> pending = List.copyOf(scopes);
-            // A scope can start or be cancelled while waiting for the others
+            // A scope can start while waiting for the others
             return pending.isEmpty() ? EMPTY : Mono.when(pending).then(awaitAll(scopes));
         });
     }

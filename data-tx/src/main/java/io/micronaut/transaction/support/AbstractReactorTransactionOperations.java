@@ -180,24 +180,21 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
         }
     }
 
+    /**
+     * The connection scope of a new transaction is marked as beginning a transaction: when it reuses the connection
+     * of an enclosing scope, the transaction owns the connection for its subtree, see
+     * {@link DefaultReactiveConnectionStatus}.
+     */
     private <T> Flux<T> openNewConnectionAndTx(TransactionDefinition definition, TransactionalCallback<C, T> handler) {
-        return connectionOperations.withConnectionFlux(definition.getConnectionDefinition(), connectionStatus ->
-            awaitEarlierTransactions(connectionStatus).thenMany(Flux.defer(() -> {
+        return connectionOperations.withConnectionFlux(definition.getConnectionDefinition(), connectionStatus -> {
                 DefaultReactiveTransactionStatus<C> txStatus = new DefaultReactiveTransactionStatus<>(connectionStatus, true, definition, this);
                 return executeTransactionFlux(txStatus, handler);
-            }))
-        );
+            }
+        ).contextWrite(AbstractReactorTransactionOperations::beginsTransaction);
     }
 
-    /**
-     * A connection that an enclosing scope opened carries one transaction at a time: the transaction starts once
-     * the transactions that scopes reusing the connection started before have been committed or rolled back.
-     */
-    private static <C> Mono<Void> awaitEarlierTransactions(ConnectionStatus<C> connectionStatus) {
-        if (connectionStatus instanceof DefaultReactiveConnectionStatus<C> status) {
-            return status.awaitEarlierTransactions();
-        }
-        return Mono.empty();
+    private static Context beginsTransaction(Context context) {
+        return context.put(DefaultReactiveConnectionStatus.TRANSACTION_SCOPE, Boolean.TRUE);
     }
 
     @Override
@@ -232,11 +229,11 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
 
     private <T> Mono<T> openNewConnectionAndTxMono(TransactionDefinition definition, Function<ReactiveTransactionStatus<C>, Mono<T>> handler) {
         return connectionOperations.withConnectionMono(definition.getConnectionDefinition(), connectionStatus ->
-            awaitEarlierTransactions(connectionStatus).then(Mono.defer(() -> executeTransactionMono(
+            executeTransactionMono(
                 new DefaultReactiveTransactionStatus<>(connectionStatus, true, definition, this),
                 handler
-            )))
-        );
+            )
+        ).contextWrite(AbstractReactorTransactionOperations::beginsTransaction);
     }
 
     /**
