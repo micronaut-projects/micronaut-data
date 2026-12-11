@@ -15,8 +15,11 @@
  */
 package io.micronaut.data.processor.python
 
+import io.micronaut.data.intercept.annotation.DataMethod
 import io.micronaut.python.annotation.processing.test.AbstractPythonTypeElementSpec
 
+import static io.micronaut.data.processor.visitors.TestUtils.getOperationType
+import static io.micronaut.data.processor.visitors.TestUtils.getParameterPropertyPaths
 import static io.micronaut.data.processor.visitors.TestUtils.getQuery
 
 class PythonDerivedQuerySpec extends AbstractPythonTypeElementSpec {
@@ -246,6 +249,39 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         then:
         method != null
         getQuery(method) == 'SELECT item_.`id`,item_.`embedding`,item_.`embedding_near` FROM `item` item_ WHERE (item_.`embedding_near` = ?)'
+    }
+
+    void "Python _all forms keep their meaning for count and upsert"() {
+        when:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    code: str
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def count_all_by_code(self, code: str) -> int: ...
+    @abstractmethod
+    def upsert_all(self, items: list[Item]) -> list[Item]: ...
+""")
+        def count = definition.executableMethods.find { it.methodName == "count_all_by_code" }
+        def upsert = definition.executableMethods.find { it.methodName == "upsert_all" }
+
+        then:
+        getQuery(count) == 'SELECT COUNT(*) FROM `item` item_ WHERE (item_.`code` = ?)'
+        getParameterPropertyPaths(count) == ["code"] as String[]
+        getOperationType(upsert) == DataMethod.OperationType.UPSERT
+        getQuery(upsert).startsWith('MERGE INTO `item` target ')
     }
 
     void "Python literal property does not trigger text search score inference"() {

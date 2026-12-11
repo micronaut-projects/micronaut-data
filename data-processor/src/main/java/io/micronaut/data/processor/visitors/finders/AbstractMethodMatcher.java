@@ -67,11 +67,7 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
                 if (parser.tryMatch(prefix.group(1)).isEmpty()) {
                     return null;
                 }
-                if (!supportsPredicate(prefix.group(1))) {
-                    // A matcher without a By predicate, such as save, treats the rest of the name as descriptive.
-                    return match(matchContext, parser.tryMatch(methodName));
-                }
-                return match(matchContext, pythonQueryMatches(methodName, matchContext));
+                return match(matchContext, pythonQueryMatches(methodName, matchContext, supportsPredicate(prefix.group(1))));
             }
         }
         List<MethodNameParser.Match> matches = parser.tryMatch(methodName, unmatched -> {
@@ -85,10 +81,11 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
         return match(matchContext, matches);
     }
 
-    private List<MethodNameParser.Match> pythonQueryMatches(String methodName, MethodMatchContext matchContext) {
+    private List<MethodNameParser.Match> pythonQueryMatches(String methodName, MethodMatchContext matchContext, boolean supportsPredicate) {
         Matcher matcher = PYTHON_QUERY_NAME.matcher(methodName);
         if (!matcher.matches()) {
-            if (!methodName.contains("_by_")) {
+            // A matcher without a By predicate, such as save, treats the rest of the name as descriptive.
+            if (!supportsPredicate || !methodName.contains("_by_")) {
                 return parser.tryMatch(methodName);
             }
             throw unsupportedPythonQuery(methodName);
@@ -104,6 +101,9 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
         String predicate = matcher.group(3);
         if (predicate == null) {
             return parser.tryMatch(prefix);
+        }
+        if (!supportsPredicate) {
+            return parser.tryMatch(methodName);
         }
         String restriction = "Equals";
         // A literal property or association path takes precedence over the InList operator.
@@ -130,7 +130,12 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
     }
 
     private boolean supportsPredicate(String stem) {
-        return parser.tryMatch(stem + BY + "property").stream().anyMatch(m -> m.id() == QueryMatchId.PREDICATE);
+        try {
+            return parser.tryMatch(stem + BY + "property").stream().anyMatch(m -> m.id() == QueryMatchId.PREDICATE);
+        } catch (MatchFailedException _) {
+            // A matcher that fails on the rest of the name, such as upsert, has no By predicate.
+            return false;
+        }
     }
 
     /**
@@ -139,7 +144,7 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
     private boolean isWholeStem(String stem) {
         StringBuilder consumed = new StringBuilder();
         for (MethodNameParser.Match match : parser.tryMatch(stem)) {
-            if (match.id() != QueryMatchId.PREFIX && match.id() != QueryMatchId.ALL_OR_ONE) {
+            if (match.id() != QueryMatchId.PREFIX && match.id() != QueryMatchId.ALL_OR_ONE && match.id() != QueryMatchId.ALL) {
                 return false;
             }
             consumed.append(match.part());
