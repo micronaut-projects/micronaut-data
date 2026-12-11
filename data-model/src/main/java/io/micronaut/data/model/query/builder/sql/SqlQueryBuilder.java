@@ -555,7 +555,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         assert CollectionUtils.isNotEmpty(tables);
 
         for (SqlTableMapping table : tables) {
-            SqlTableMapping createdTable = options.uniqueConstraints() ? SqlSchemaUtils.withUniqueConstraintIndexes(table) : table;
+            SqlTableMapping createdTable = createdTable(table, options);
             addTableCreateStatements(createStatements, createdTable, schema, escape);
             addOptionalStatements(createStatements, createdTable, escape, options);
         }
@@ -664,7 +664,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         for (SqlTableMapping table : orderedTables) {
             Boolean shouldEscapeDialect = shouldEscapeDialect(dialect);
             boolean escape = Objects.requireNonNullElseGet(shouldEscapeDialect, table::escape);
-            SqlTableMapping createdTable = options.uniqueConstraints() ? SqlSchemaUtils.withUniqueConstraintIndexes(table) : table;
+            SqlTableMapping createdTable = createdTable(table, options);
             addTableCreateStatements(createStatements, createdTable, createdTable.schema(), escape);
             addOptionalStatements(createStatements, createdTable, escape, options);
         }
@@ -676,6 +676,19 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             createStatements.add(0, "CREATE EXTENSION IF NOT EXISTS vector;");
         }
         return createStatements.toArray(new String[0]);
+    }
+
+    /**
+     * @return The table as it is created: with the unique constraints, a declared index on their columns is created unique
+     * and all the unique indexes of a sharded table must contain the sharding key
+     */
+    private static SqlTableMapping createdTable(SqlTableMapping table, SqlSchemaCreateOptions options) {
+        if (!options.uniqueConstraints()) {
+            return table;
+        }
+        SqlTableMapping createdTable = SqlSchemaUtils.withUniqueConstraintIndexes(table);
+        SqlSchemaUtils.checkShardedUniqueIndexes(createdTable);
+        return createdTable;
     }
 
     /**

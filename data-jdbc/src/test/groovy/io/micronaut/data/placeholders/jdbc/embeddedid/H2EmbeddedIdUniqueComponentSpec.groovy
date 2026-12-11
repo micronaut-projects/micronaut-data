@@ -130,11 +130,11 @@ class H2EmbeddedIdUniqueComponentSpec extends Specification {
         def dataSource = DelegatingDataSource.unwrapDataSource(context.getBean(DataSource))
         def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.H2 }
         def entity = context.getBean(RuntimeEntityRegistry).getEntity(PlainIndexedEmailItem)
-        def mapping = SqlSchemaUtils.withUniqueConstraintIndexes(SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first())
+        def mapping = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first()
 
         expect:"The declared index is the only index on email, created unique"
         uniqueIndexColumns(dataSource, 'plain_indexed_email_item').findAll { it.value == ['email'] }.keySet() == ['idx_plain_indexed_email'] as Set
-        mapping.uniqueConstraints().isEmpty()
+        SqlSchemaUtils.withUniqueConstraintIndexes(mapping).uniqueConstraints().isEmpty()
 
         when:"A duplicate email is inserted"
         dataSource.connection.withCloseable { connection ->
@@ -155,9 +155,42 @@ class H2EmbeddedIdUniqueComponentSpec extends Specification {
         metadata.setIndexes([new SqlIndexMetadata('idx_plain_indexed_email', false, ['email'])])
         def result = new SchemaValidationResult()
         validator.validateTable(mapping, metadata, SqlDialectOptions.defaults(Dialect.H2), result)
+        validator.validateUniqueConstraints(mapping, metadata, result)
 
-        then:"The validation expects the declared index to be unique"
-        result.warnings.any { it.contains('Unique index [idx_plain_indexed_email] on columns [email] not found') }
+        then:"The declared index is found, the unique constraint on email is not"
+        !result.hasErrors()
+        result.warnings.size() == 1
+        result.warnings.first() ==~ /Unique constraint \[\w+\] on columns \[email\] not found in table \[plain_indexed_email_item\]/
+    }
+
+    void 'a declared index and a unique constraint on the same columns are validated apart'() {
+        given:"A plain index on (a, b), the declared one, and a unique index on (b, a), enforcing the unique constraint"
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.H2 }
+        def entity = context.getBean(RuntimeEntityRegistry).getEntity(PlainIndexedPairItem)
+        def mapping = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first()
+        def metadata = new SqlTableMetadata(null, null, 'plain_indexed_pair_item')
+        metadata.addColumn(new SqlColumnMetadata('id', Types.BIGINT, 'BIGINT', 64, 0, false))
+        metadata.addColumn(new SqlColumnMetadata('a', Types.VARCHAR, 'CHARACTER VARYING', 255, 0, false))
+        metadata.addColumn(new SqlColumnMetadata('b', Types.VARCHAR, 'CHARACTER VARYING', 255, 0, false))
+        metadata.setPrimaryKeyColumns(['id'])
+        metadata.setIndexes([
+                new SqlIndexMetadata('idx_plain_indexed_pair', false, ['a', 'b']),
+                new SqlIndexMetadata('uk_other_order', true, ['b', 'a'])
+        ])
+        def result = new SchemaValidationResult()
+
+        when:
+        validator.validateTable(mapping, metadata, SqlDialectOptions.defaults(Dialect.H2), result)
+        validator.validateUniqueConstraints(mapping, metadata, result)
+
+        then:"Each declaration is satisfied by its own index"
+        !result.hasErrors()
+        result.warnings.isEmpty()
+
+        and:"The creation merges them into the declared index, created unique"
+        def created = SqlSchemaUtils.withUniqueConstraintIndexes(mapping)
+        created.uniqueConstraints().isEmpty()
+        created.indexes().collect { [it.name(), it.unique()] } == [['idx_plain_indexed_pair', true]]
     }
 
     void 'a missing unique index of the unique component is reported'() {
@@ -249,4 +282,14 @@ class PlainIndexedEmailItem {
     Long id
     @Column(unique = true)
     String email
+}
+
+@Entity
+@Table(name = "plain_indexed_pair_item", indexes = @jakarta.persistence.Index(name = "idx_plain_indexed_pair", columnList = "a, b"),
+        uniqueConstraints = @UniqueConstraint(columnNames = ["a", "b"]))
+class PlainIndexedPairItem {
+    @Id
+    Long id
+    String a
+    String b
 }

@@ -617,9 +617,13 @@ public class SchemaGenerator {
             List<SqlTableMapping> sqlTableMappings = SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, dialect);
             for (SqlTableMapping mapping : sqlTableMappings) {
                 // The unique constraints are only created and validated with schema-generate-unique-constraints,
-                // their names are not resolved without it, like the schema creation skips them. With it a declared
-                // index on the columns of a unique constraint is created unique, like the schema creation does
-                SqlTableMapping declaredMapping = uniqueConstraints ? SqlSchemaUtils.withUniqueConstraintIndexes(mapping) : withoutUniqueConstraints(mapping);
+                // their names are not resolved without it, like the schema creation skips them. The creation merges
+                // a unique constraint into a declared index on the same columns, the validation checks the declared
+                // index and the unique constraint apart, a schema can satisfy each with a different index
+                if (uniqueConstraints) {
+                    SqlSchemaUtils.checkShardedUniqueIndexes(SqlSchemaUtils.withUniqueConstraintIndexes(mapping));
+                }
+                SqlTableMapping declaredMapping = uniqueConstraints ? mapping : withoutUniqueConstraints(mapping);
                 SqlTableMapping sqlTableMapping = resolvePlaceholders(declaredMapping);
                 declaredSqlTableMappings.put(sqlTableMapping, declaredMapping);
                 List<String> key = List.of(schemaKey(metadataReader, sqlTableMapping.schema(), sqlTableMapping.escape()),

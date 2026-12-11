@@ -18,6 +18,7 @@ package io.micronaut.data.processor.sql
 import io.micronaut.data.exceptions.MappingException
 import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder
+import io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions
 import io.micronaut.data.processor.visitors.AbstractDataSpec
 
 class ShardedTableSpec extends AbstractDataSpec {
@@ -168,6 +169,97 @@ record Customer(@Id String id, String email) {}
         then:
         def e = thrown(MappingException)
         e.message == 'The unique index on [email] of sharded entity [test.Customer] must contain the sharding key columns [id]'
+    }
+
+    void "test a unique constraint of a sharded table must contain the sharding key when it is created: #description"() {
+        given:
+        def entity = buildEntity('test.Customer', """
+import io.micronaut.data.annotation.Index;
+import io.micronaut.data.annotation.Indexes;
+import io.micronaut.data.annotation.Sharded;
+import jakarta.persistence.Column;
+
+@Sharded(tablespaceSet = "TS_CUSTOMERS")
+@MappedEntity(escape = false)
+${indexes}
+class Customer {
+    @Id
+    private String id;
+    @Column(unique = true)
+    private String email;
+
+    public String getId() {
+        return id;
+    }
+
+    public void setId(String id) {
+        this.id = id;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+}
+""")
+        def builder = new SqlQueryBuilder(Dialect.ORACLE)
+
+        when:"The unique constraints are not created"
+        def sql = builder.buildCreateTableStatements(entity)
+
+        then:"The declared index stays non unique and local"
+        sql.findAll { it.contains('INDEX') } == declaredIndexes
+
+        when:"The unique constraints are created, the unique index on email can't be local"
+        builder.buildCreateTableStatements(entity, [], SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true))
+
+        then:"Like a declared unique index without the sharding key"
+        def e = thrown(MappingException)
+        e.message == 'The unique index on [email] of sharded table [customer] must contain the sharding key columns [id]'
+
+        where:
+        description                      | indexes                                  | declaredIndexes
+        "promoted declared index"        | '@Indexes(@Index(columns = "email"))'    | ['CREATE INDEX idx_customer_email ON customer (email) LOCAL']
+        "unique constraint index"        | ''                                       | []
+    }
+
+    void "test a unique constraint of a sharded table containing the sharding key is a local unique index"() {
+        given:
+        def entity = buildJpaEntity('test.Customer', """
+@io.micronaut.data.annotation.Sharded(tablespaceSet = "TS_CUSTOMERS")
+@Entity
+@Table(name = "customer", uniqueConstraints = @UniqueConstraint(name = "uk_customer_id_email", columnNames = {"id", "email"}))
+class Customer {
+    @jakarta.persistence.Id
+    private String id;
+    private String email;
+
+    public String getId() {
+        return id;
+    }
+
+    public void setId(String id) {
+        this.id = id;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+}
+""")
+
+        when:
+        def sql = new SqlQueryBuilder(Dialect.ORACLE).buildCreateTableStatements(entity, [], SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true))
+
+        then:
+        sql.find { it.contains('UNIQUE INDEX') } == 'CREATE UNIQUE INDEX "UK_CUSTOMER_ID_EMAIL" ON "CUSTOMER" ("ID", "EMAIL") LOCAL'
     }
 
     void "test a duplicated table can have an identity column"() {

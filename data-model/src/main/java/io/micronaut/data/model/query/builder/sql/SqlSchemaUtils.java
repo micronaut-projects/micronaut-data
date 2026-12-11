@@ -1051,6 +1051,33 @@ public final class SqlSchemaUtils {
             table.sequences(), indexes, table.auxiliaryStatements(), uniqueConstraints, table.distribution());
     }
 
+    /**
+     * Checks that every unique index of a sharded table, the declared ones and the unique constraints, contains the
+     * sharding key columns, like the declared unique indexes are checked by the mapping of a sharded entity: a unique
+     * index without them can't be local to a shard (Oracle rejects it). The unique constraints are checked only when
+     * they are created, after a declared index on their columns has been made unique by
+     * {@link #withUniqueConstraintIndexes(SqlTableMapping)}.
+     *
+     * @param table The table mapping with the indexes that are created
+     * @throws MappingException if a unique index doesn't contain the sharding key columns
+     * @since 5.3.0
+     */
+    @Internal
+    public static void checkShardedUniqueIndexes(SqlTableMapping table) {
+        SqlTableDistribution distribution = table.distribution();
+        if (distribution == null || distribution.type() != SqlTableDistribution.Type.SHARDED) {
+            return;
+        }
+        List<String> keyColumns = distribution.keyColumns();
+        Stream.concat(table.indexes().stream(), table.uniqueConstraints().stream())
+            .filter(index -> index.unique() && !containsColumns(index.columns(), keyColumns))
+            .findFirst()
+            .ifPresent(index -> {
+                throw new MappingException("The unique index on " + Arrays.toString(index.columns()) + " of sharded table [" + table.name()
+                    + "] must contain the sharding key columns " + keyColumns);
+            });
+    }
+
     private static int indexOfNonUniquePlainIndex(List<SqlIndexMapping> indexes, String[] columns) {
         for (int i = 0; i < indexes.size(); i++) {
             SqlIndexMapping index = indexes.get(i);
