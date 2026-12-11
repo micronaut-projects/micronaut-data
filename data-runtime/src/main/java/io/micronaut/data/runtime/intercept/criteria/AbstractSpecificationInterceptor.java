@@ -340,39 +340,98 @@ public abstract class AbstractSpecificationInterceptor<T, R> extends AbstractQue
         }
 
         Root<?> root = criteriaQuery.getRoots().iterator().next();
+        // Disjunct i: the keys before i equal the cursor and key i comes after it. Keys with an explicit null ordering
+        // are compared with the nulls at the requested end, and case-insensitive keys with both sides in lower case, as
+        // the ORDER BY sorts them
         List<Predicate> orPredicates = new ArrayList<>(orders.size());
         for (int i = 0; i < orders.size(); ++i) {
-            List<Predicate> andPredicates = new ArrayList<>(orders.size());
-            for (int j = 0; j <= i; ++j) {
-                String propertyName = orders.get(j).getProperty();
-                Predicate predicate;
-                Object value = cursor.get(i);
-                if (orders.get(i).isAscending()) {
-                    if (i == j) {
-                        predicate = criteriaBuilder.greaterThan(root.<Comparable>get(propertyName), (Comparable) value);
-                    } else {
-                        predicate = criteriaBuilder.equal(root.get(propertyName), value);
-                    }
+            Sort.Order order = orders.get(i);
+            Object value = cursor.get(i);
+            boolean explicitNulls = order.getNullOrdering() != Sort.Order.NullOrdering.NONE;
+            if (explicitNulls && value == null && order.getNullOrdering() == Sort.Order.NullOrdering.LAST) {
+                // Nothing comes after a null that is ordered last, so the remaining rows differ in a later key
+                continue;
+            }
+            List<Predicate> andPredicates = new ArrayList<>(i + 1);
+            for (int j = 0; j < i; ++j) {
+                Sort.Order previous = orders.get(j);
+                Object previousValue = cursor.get(j);
+                Path<Object> path = cursorPath(root, previous.getProperty());
+                if (previous.getNullOrdering() != Sort.Order.NullOrdering.NONE && previousValue == null) {
+                    andPredicates.add(criteriaBuilder.isNull(path));
                 } else {
-                    if (i == j) {
-                        predicate = criteriaBuilder.lessThan(root.<Comparable>get(propertyName), (Comparable) value);
-                    } else {
-                        predicate = criteriaBuilder.equal(root.get(propertyName), value);
-                    }
+                    andPredicates.add(cursorKeyEquals(criteriaBuilder, previous, path, previousValue));
                 }
-                andPredicates.add(predicate);
+            }
+            Path<Comparable> path = (Path) cursorPath(root, order.getProperty());
+            if (explicitNulls && value == null) {
+                // A null that is ordered first: every non-null value comes after it
+                andPredicates.add(criteriaBuilder.isNotNull(path));
+            } else {
+                Predicate comparison = cursorKeyAfter(criteriaBuilder, order, path, value);
+                if (order.getNullOrdering() == Sort.Order.NullOrdering.LAST) {
+                    comparison = criteriaBuilder.or(comparison, criteriaBuilder.isNull(path));
+                }
+                andPredicates.add(comparison);
             }
             orPredicates.add(
                 criteriaBuilder.and(andPredicates.toArray(new Predicate[0]))
             );
         }
-        Predicate predicate = criteriaBuilder.or(orPredicates.toArray(new Predicate[0]));
+        Predicate predicate = orPredicates.isEmpty()
+            ? criteriaBuilder.disjunction()
+            : criteriaBuilder.or(orPredicates.toArray(new Predicate[0]));
         Predicate restriction = criteriaQuery.getRestriction();
         if (restriction == null) {
             criteriaQuery.where(predicate);
         } else {
             criteriaQuery.where(criteriaBuilder.and(restriction, predicate));
         }
+    }
+
+    /**
+     * Whether a cursor key is compared in lower case: the order ignores case, so the {@code ORDER BY} sorts by
+     * {@code LOWER} of the property.
+     */
+    private static boolean foldsCase(Sort.Order order, @Nullable Object value) {
+        return order.isIgnoreCase() && value instanceof String;
+    }
+
+    private static Predicate cursorKeyEquals(CriteriaBuilder criteriaBuilder, Sort.Order order, Path<Object> path, @Nullable Object value) {
+        if (foldsCase(order, value)) {
+            return criteriaBuilder.equal(lower(criteriaBuilder, path), criteriaBuilder.lower(criteriaBuilder.literal((String) value)));
+        }
+        return criteriaBuilder.equal(path, value);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Predicate cursorKeyAfter(CriteriaBuilder criteriaBuilder, Sort.Order order, Path<Comparable> path, @Nullable Object value) {
+        if (foldsCase(order, value)) {
+            Expression<String> key = lower(criteriaBuilder, path);
+            Expression<String> folded = criteriaBuilder.lower(criteriaBuilder.literal((String) value));
+            return order.isAscending() ? criteriaBuilder.greaterThan(key, folded) : criteriaBuilder.lessThan(key, folded);
+        }
+        return order.isAscending()
+            ? criteriaBuilder.greaterThan(path, (Comparable) value)
+            : criteriaBuilder.lessThan(path, (Comparable) value);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Expression<String> lower(CriteriaBuilder criteriaBuilder, Path<?> path) {
+        return criteriaBuilder.lower((Expression<String>) path);
+    }
+
+    private static Path<Object> cursorPath(Root<?> root, String propertyPath) {
+        // A sort property can be a path through embedded properties, such as "address.city"
+        int start = 0;
+        int dot = propertyPath.indexOf('.');
+        Path<Object> path = root.get(dot == -1 ? propertyPath : propertyPath.substring(0, dot));
+        while (dot != -1) {
+            start = dot + 1;
+            dot = propertyPath.indexOf('.', start);
+            path = path.get(dot == -1 ? propertyPath.substring(start) : propertyPath.substring(start, dot));
+        }
+        return path;
     }
 
     protected final CriteriaQuery<Tuple> buildIdsQuery(RepositoryMethodKey methodKey,
