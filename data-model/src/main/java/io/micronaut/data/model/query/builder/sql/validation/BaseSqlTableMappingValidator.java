@@ -618,11 +618,11 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
      * A numeric column with a smaller precision or a different scale than declared, like {@code NUMERIC(10, 2)},
      * is a warning, like for the inferred types.
      */
-    private static void validateDefinedArguments(SqlColumnMapping columnMapping,
-                                                 String definition,
-                                                 SqlColumnMetadata columnMetadata,
-                                                 String tableName,
-                                                 SchemaValidationResult result) {
+    private void validateDefinedArguments(SqlColumnMapping columnMapping,
+                                          String definition,
+                                          SqlColumnMetadata columnMetadata,
+                                          String tableName,
+                                          SchemaValidationResult result) {
         if (columnMetadata.columnSize() <= 0) {
             return;
         }
@@ -700,18 +700,31 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     /**
      * Reports a numeric column with a smaller precision or a different scale than mapped.
      */
-    private static void validatePrecision(SqlColumnMetadata columnMetadata,
-                                          int expectedSize,
-                                          int expectedScale,
-                                          String tableName,
-                                          SchemaValidationResult result) {
+    private void validatePrecision(SqlColumnMetadata columnMetadata,
+                                   int expectedSize,
+                                   int expectedScale,
+                                   String tableName,
+                                   SchemaValidationResult result) {
         if (columnMetadata.type() != Types.NUMERIC && columnMetadata.type() != Types.DECIMAL) {
             return;
         }
-        if (columnMetadata.columnSize() < expectedSize || columnMetadata.decimalDigits() != expectedScale) {
+        int actualScale = numericScale(columnMetadata);
+        if (columnMetadata.columnSize() < expectedSize || actualScale != expectedScale) {
             result.addWarning(String.format("Column [%s] in table [%s] has precision and scale [%d,%d] which is different from the mapped [%d,%d]",
-                columnMetadata.name(), tableName, columnMetadata.columnSize(), columnMetadata.decimalDigits(), expectedSize, expectedScale));
+                columnMetadata.name(), tableName, columnMetadata.columnSize(), actualScale, expectedSize, expectedScale));
         }
+    }
+
+    /**
+     * Returns the scale of a numeric column, as reported by the driver in {@link SqlColumnMetadata#decimalDigits()}.
+     * A dialect whose driver encodes the scale (like a negative scale) decodes it.
+     *
+     * @param columnMetadata The numeric column metadata
+     * @return The scale, negative for a column rounded to the left of the decimal point
+     * @since 5.3.0
+     */
+    protected int numericScale(SqlColumnMetadata columnMetadata) {
+        return columnMetadata.decimalDigits();
     }
 
     private void validateNullability(SqlColumnMapping columnMapping,

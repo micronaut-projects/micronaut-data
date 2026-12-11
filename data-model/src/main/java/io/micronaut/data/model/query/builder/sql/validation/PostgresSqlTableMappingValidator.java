@@ -38,6 +38,10 @@ import jakarta.inject.Singleton;
 @Internal
 @Singleton
 final class PostgresSqlTableMappingValidator extends BaseSqlTableMappingValidator {
+    // The range of the numeric scale and of its 11 bits field in the type modifier
+    private static final int MAX_NUMERIC_SCALE = 1000;
+    private static final int NUMERIC_SCALE_FIELD_RANGE = 2048;
+
     @Override
     public Dialect getSupportedDialect() {
         return Dialect.POSTGRES;
@@ -98,6 +102,17 @@ final class PostgresSqlTableMappingValidator extends BaseSqlTableMappingValidato
             CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, position)
             LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = ct.oid AND a.attnum = k.attnum AND k.attnum > 0
             WHERE n.nspname = ? AND i.indisvalid AND k.position <= i.indnkeyatts""";
+    }
+
+    /**
+     * pgJDBC reports the scale of a numeric column as the scale field of the type modifier, 11 bits stored unsigned
+     * ({@code (typmod - 4) & 0xFFFF}), so the negative scale of PostgreSQL 15, like -3 in {@code NUMERIC(2, -3)}, is
+     * reported as 2045. The scale is between -1000 and 1000, a larger value is decoded as a negative scale.
+     */
+    @Override
+    protected int numericScale(SqlColumnMetadata columnMetadata) {
+        int scale = columnMetadata.decimalDigits();
+        return scale > MAX_NUMERIC_SCALE ? scale - NUMERIC_SCALE_FIELD_RANGE : scale;
     }
 
     @Override
