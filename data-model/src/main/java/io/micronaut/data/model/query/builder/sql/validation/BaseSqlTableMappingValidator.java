@@ -106,6 +106,8 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     private static final String VARCHAR_TYPE = "VARCHAR";
     private static final String NVARCHAR_TYPE = "NVARCHAR";
     private static final String NUMERIC_TYPE = "NUMERIC";
+    private static final Set<String> CHARACTER_DEFINITION_TYPES = Set.of(VARCHAR_TYPE, NVARCHAR_TYPE, "CHAR", "NCHAR");
+    private static final int UUID_STRING_LENGTH = 36;
 
     /**
      * Synonyms of the type names used by the supported databases.
@@ -398,6 +400,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         if (StringUtils.isNotEmpty(definition)) {
             validateDefinedColumnType(definition, columnMetadata, tableMetadata.getColumnTypeDefinition(columnMetadata.name()),
                 dialectOptions, tableName, result);
+            validateDefinedLength(columnMapping, definition, columnMetadata, tableName, result);
             // Nullability is part of the definition, which is the responsibility of the user
             return;
         }
@@ -533,6 +536,33 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
             default -> {
                 // Other type arguments (fractional seconds, float binary precision) are not checked
             }
+        }
+    }
+
+    /**
+     * Reports a character column shorter than the length declared by the explicit column definition, like
+     * {@code VARCHAR(255)}, and a UUID stored as a string in a column shorter than a UUID string (36 characters),
+     * whatever the definition declares.
+     */
+    private static void validateDefinedLength(SqlColumnMapping columnMapping,
+                                              String definition,
+                                              SqlColumnMetadata columnMetadata,
+                                              String tableName,
+                                              SchemaValidationResult result) {
+        if (columnMetadata.columnSize() <= 0) {
+            return;
+        }
+        int expectedSize = 0;
+        Matcher matcher = TYPE_ARGUMENTS.matcher(definition);
+        String definedType = normalizeTypeName(definition);
+        if (CHARACTER_DEFINITION_TYPES.contains(definedType) && matcher.find()) {
+            expectedSize = Integer.parseInt(matcher.group(1));
+        }
+        if (columnMapping.getDataType() == DataType.UUID) {
+            expectedSize = Math.max(expectedSize, UUID_STRING_LENGTH);
+        }
+        if (expectedSize > 0) {
+            validateLength(columnMapping, columnMetadata, expectedSize, tableName, result);
         }
     }
 

@@ -261,6 +261,28 @@ class H2SchemaValidationSpec extends Specification {
                 ['Column [uuid_field] in table [uuid_item] has length [20] which is less than the mapped length [36]']
     }
 
+    void 'a column with an explicit definition is not shorter than its declared length: #uuidDefinition, #nameDefinition'() {
+        given:
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.MYSQL }
+        def mapping = new SqlTableMapping(null, 'uuid_item', false, SqlTableMapping.TableType.MAIN, [], [
+                new SqlColumnMapping('uuid_field', DataType.UUID, SqlDbType.UUID, false, null, false, false, GeneratedValue.Type.AUTO, uuidDefinition),
+                new SqlColumnMapping('name', DataType.STRING, SqlDbType.VARCHAR, false, 255, false, false, GeneratedValue.Type.AUTO, nameDefinition)
+        ])
+
+        expect:"A UUID stored as a string needs 36 characters whatever the definition declares, a shorter string column is a warning"
+        with(validateUuidItem(validator, mapping, uuidLength, nameLength)) {
+            errors == expectedErrors
+            warnings == expectedWarnings
+        }
+
+        where:
+        uuidDefinition | nameDefinition  | uuidLength | nameLength | expectedErrors                                                                                     | expectedWarnings
+        'VARCHAR(36)'  | 'VARCHAR(50)'   | 20         | 30         | ['Column [uuid_field] in table [uuid_item] has length [20] which is less than the mapped length [36]'] | ['Column [name] in table [uuid_item] has length [30] which is less than the mapped length [50]']
+        'VARCHAR(20)'  | 'VARCHAR(50)'   | 20         | 50         | ['Column [uuid_field] in table [uuid_item] has length [20] which is less than the mapped length [36]'] | []
+        'VARCHAR(36)'  | 'VARCHAR(50)'   | 36         | 255        | []                                                                                                   | []
+        'VARCHAR(40)'  | 'VARCHAR'       | 38         | 10         | ['Column [uuid_field] in table [uuid_item] has length [38] which is less than the mapped length [40]'] | []
+    }
+
     void 'MySQL ENUM column length is not compared to the mapped length'() {
         given:"A native ENUM column reported with the length of its longest value"
         def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.MYSQL }
