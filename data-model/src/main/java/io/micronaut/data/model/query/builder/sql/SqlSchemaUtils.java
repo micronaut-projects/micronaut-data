@@ -1052,6 +1052,42 @@ public final class SqlSchemaUtils {
     }
 
     /**
+     * Returns the table mapping as it is validated with the unique constraints enabled: the declared indexes and the
+     * unique constraints are validated apart, so a schema can satisfy each with its own index, but a unique constraint
+     * merged into a declared index by {@link #withUniqueConstraintIndexes(SqlTableMapping)} takes the name of that
+     * index, since the creation discards its own name (which isn't resolved, it can be a placeholder without a value).
+     * The other unique constraints whose names the creation discards (duplicated, on the primary key or on a declared
+     * unique index) are not part of the mapping.
+     *
+     * @param table The table mapping
+     * @return The table mapping to validate
+     * @since 5.3.0
+     */
+    @Internal
+    public static SqlTableMapping withMergedUniqueConstraintNames(SqlTableMapping table) {
+        if (table.uniqueConstraints().isEmpty() || table.indexes().isEmpty()) {
+            return table;
+        }
+        List<SqlIndexMapping> uniqueConstraints = new ArrayList<>();
+        boolean renamed = false;
+        for (SqlIndexMapping uniqueConstraint : table.uniqueConstraints()) {
+            int indexPosition = indexOfNonUniquePlainIndex(table.indexes(), uniqueConstraint.columns());
+            if (indexPosition < 0) {
+                uniqueConstraints.add(uniqueConstraint);
+            } else {
+                String indexName = resolveIndexName(table.name(), table.indexes().get(indexPosition));
+                uniqueConstraints.add(new SqlIndexMapping(indexName, true, uniqueConstraint.columns()));
+                renamed = true;
+            }
+        }
+        if (!renamed) {
+            return table;
+        }
+        return new SqlTableMapping(table.schema(), table.name(), table.escape(), table.type(), table.primaryKeyColumns(), table.columns(),
+            table.sequences(), table.indexes(), table.auxiliaryStatements(), uniqueConstraints, table.distribution());
+    }
+
+    /**
      * Checks that every unique index of a sharded table, the declared ones and the unique constraints, contains the
      * sharding key columns, like the declared unique indexes are checked by the mapping of a sharded entity: a unique
      * index without them can't be local to a shard (Oracle rejects it). The unique constraints are checked only when
