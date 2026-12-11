@@ -75,6 +75,8 @@ The schema, table, column and sequence names are matched the same way as the gen
 
 The schema metadata is read in bulk and validated in memory: a single call per schema reads the tables and columns, and a single catalog query per schema reads the primary keys, and another one the indexes, only when some are validated (H2, PostgreSQL, MySQL, MariaDB, SQL Server and Oracle). For the other databases they are read with a call per table, since the JDBC drivers require the table name.
 
+The tables of an entity without an explicit schema are looked up only in the current schema of the connection (`Connection.getSchema()`), or in the schema set by `schema-generate-name`, not in every schema of the PostgreSQL `search_path` (or of another database's name resolution). With a `search_path` of `app, public`, a table that only exists in `public` is found by the queries but reported as missing by the validation, since the current schema is `app`. Declare the schema of such an entity explicitly with `@MappedEntity(schema = "public")` (`@JoinTable(schema = ...)` for a join table), the validation then reads that schema, and the generated SQL refers to the table with it.
+
 Please note this option is currently regarded as experimental.
 
 [[schemaContributors]]
