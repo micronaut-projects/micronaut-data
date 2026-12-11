@@ -67,6 +67,10 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
                 if (parser.tryMatch(prefix.group(1)).isEmpty()) {
                     return null;
                 }
+                if (!supportsPredicate(prefix.group(1))) {
+                    // A matcher without a By predicate, such as save, treats the rest of the name as descriptive.
+                    return match(matchContext, parser.tryMatch(methodName));
+                }
                 return match(matchContext, pythonQueryMatches(methodName, matchContext));
             }
         }
@@ -90,6 +94,13 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
             throw unsupportedPythonQuery(methodName);
         }
         String prefix = matcher.group(1) + (matcher.group(2) == null ? "" : ALL[0]);
+        if (!isWholeStem(prefix)) {
+            // A stem such as `updateone` only starts with a supported prefix.
+            if (!methodName.contains("_by_")) {
+                return parser.tryMatch(methodName);
+            }
+            throw unsupportedPythonQuery(methodName);
+        }
         String predicate = matcher.group(3);
         if (predicate == null) {
             return parser.tryMatch(prefix);
@@ -116,6 +127,24 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
         matches.replaceAll(m -> m.id() == QueryMatchId.PREDICATE ? new MethodNameParser.Match(QueryMatchId.PREDICATE, property) : m);
         matches.add(new MethodNameParser.Match(QueryMatchId.LITERAL_PROPERTY_RESTRICTION, restriction));
         return matches;
+    }
+
+    private boolean supportsPredicate(String stem) {
+        return parser.tryMatch(stem + BY + "property").stream().anyMatch(m -> m.id() == QueryMatchId.PREDICATE);
+    }
+
+    /**
+     * Whether the stem is a supported prefix, optionally followed by {@code All}, with nothing left over.
+     */
+    private boolean isWholeStem(String stem) {
+        StringBuilder consumed = new StringBuilder();
+        for (MethodNameParser.Match match : parser.tryMatch(stem)) {
+            if (match.id() != QueryMatchId.PREFIX && match.id() != QueryMatchId.ALL_OR_ONE) {
+                return false;
+            }
+            consumed.append(match.part());
+        }
+        return consumed.toString().equals(stem);
     }
 
     private static MatchFailedException unsupportedPythonQuery(String methodName) {
