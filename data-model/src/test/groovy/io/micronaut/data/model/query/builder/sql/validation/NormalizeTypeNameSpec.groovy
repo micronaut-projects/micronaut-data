@@ -50,5 +50,16 @@ class NormalizeTypeNameSpec extends Specification {
         'pg_catalog.int4[]'                       | 'INTEGER[]'
         '[dbo].[nvarchar](20)'                    | 'NVARCHAR'
         '[int][]'                                 | 'INTEGER[]'
+        // Schema qualifiers, plain with any letters or quoted with escaped delimiters, with spaces around the dot
+        'données.geometry'                        | 'GEOMETRY'
+        '"a""b".geometry'                         | 'GEOMETRY'
+        '`a``b`.geometry'                         | 'GEOMETRY'
+        '[a]]b].[geometry]'                       | 'GEOMETRY'
+        'pg_catalog . varchar(50)'                | 'VARCHAR'
+        '"pg_catalog" . "varchar"(50)'            | 'VARCHAR'
+        // A qualifier the pattern doesn't parse is removed up to the last dot of the leading type name
+        'a-b.geometry'                            | 'GEOMETRY'
+        "VARCHAR(10) DEFAULT 'a.b'"               | 'VARCHAR'
+        'NUMERIC(10.2)'                           | 'NUMERIC'
     }
 }

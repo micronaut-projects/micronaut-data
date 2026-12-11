@@ -110,7 +110,8 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     // varchar, pg_catalog.bpchar, "pg_catalog"."varchar" or CHARACTER VARYING, followed by its first argument, like (255)
     // or (255 CHAR), at most 9 digits to fit an int. The type name is normalized to decide whether the argument is a
     // length, the parentheses of a later clause like a default are not read
-    private static final String TYPE_NAME_PART = "(?:\"[^\"]+\"|`[^`]+`|\\[[^\\]]+]|[A-Za-z_][\\w$]*)";
+    // A quoted identifier, with its escaped delimiters ("a""b", `a``b`, [a]]b]), or a plain one, with any letters
+    private static final String TYPE_NAME_PART = "(?:\"(?:[^\"]|\"\")+\"|`(?:[^`]|``)+`|\\[(?:[^\\]]|]])+]|[\\p{L}_][\\p{L}\\p{N}_$]*)";
     // The schema qualifiers of a type name, like pg_catalog. or "pg_catalog" . in "pg_catalog" . "varchar"
     private static final String TYPE_QUALIFIERS = "(?:" + TYPE_NAME_PART + "\\s*\\.\\s*)*";
     private static final Pattern LEADING_TYPE_QUALIFIERS = Pattern.compile("^\\s*" + TYPE_QUALIFIERS);
@@ -313,7 +314,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         }
         // The schema qualifiers are removed, like pg_catalog. in pg_catalog.varchar, quoted or not
         // The identifier brackets of SQL Server are removed, the array suffixes ([] or [3]) are kept
-        String unqualified = LEADING_TYPE_QUALIFIERS.matcher(typeName).replaceFirst("");
+        String unqualified = stripQualifiers(typeName);
         String type = removeParenthesized(IDENTIFIER_BRACKETS.matcher(unqualified.toUpperCase(Locale.ENGLISH)
             .replace("\"", "")
             .replace("`", "")).replaceAll("$1"));
@@ -340,6 +341,57 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         String name = normalized.toString();
         // The array size is not enforced, all the arrays of a type are the same
         return TYPE_ALIASES.getOrDefault(name, name) + ARRAY_DIMENSION.repeat(arrayDimensions);
+    }
+
+    /**
+     * Removes the schema qualifiers of the type name, like {@code pg_catalog.} or {@code "données" . }. Should a qualifier
+     * not be parsed, the type name is taken after the last dot of the leading type name outside the quotes, so a
+     * qualifier is never compared as a part of the type name.
+     */
+    private static String stripQualifiers(String typeName) {
+        String unqualified = LEADING_TYPE_QUALIFIERS.matcher(typeName).replaceFirst("");
+        int lastDot = lastQualifierDot(unqualified);
+        return lastDot < 0 ? unqualified : unqualified.substring(lastDot + 1);
+    }
+
+    /**
+     * @return The index of the last dot of the leading type name (before its arguments, a literal or a following word)
+     * outside the quoted identifiers, or -1
+     */
+    private static int lastQualifierDot(String type) {
+        int lastDot = -1;
+        char closingQuote = 0;
+        for (int i = 0; i < type.length(); i++) {
+            char c = type.charAt(i);
+            if (closingQuote != 0) {
+                // An escaped delimiter closes and reopens the identifier
+                closingQuote = c == closingQuote ? 0 : closingQuote;
+            } else if (c == '"' || c == '`') {
+                closingQuote = c;
+            } else if (c == '[') {
+                closingQuote = ']';
+            } else if (c == '.') {
+                lastDot = i;
+            } else if (c == '(' || c == '\'' || Character.isWhitespace(c) && !nextToDot(type, i)) {
+                break;
+            }
+        }
+        return lastDot;
+    }
+
+    /**
+     * @return Whether the whitespace at the index is around a dot, like in {@code pg_catalog . varchar}
+     */
+    private static boolean nextToDot(String type, int index) {
+        int before = index - 1;
+        while (before >= 0 && Character.isWhitespace(type.charAt(before))) {
+            before--;
+        }
+        int after = index + 1;
+        while (after < type.length() && Character.isWhitespace(type.charAt(after))) {
+            after++;
+        }
+        return before >= 0 && type.charAt(before) == '.' || after < type.length() && type.charAt(after) == '.';
     }
 
     private static int countArrayDimensions(String arraySuffix) {

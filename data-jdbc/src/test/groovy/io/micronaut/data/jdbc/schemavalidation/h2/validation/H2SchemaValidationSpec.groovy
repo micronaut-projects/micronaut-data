@@ -320,6 +320,27 @@ class H2SchemaValidationSpec extends Specification {
         'VARCHAR COLLATE "C"'                | 'varchar'  | []
     }
 
+    void 'a schema qualified geometry definition matches a geometry column: #definition'() {
+        given:
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.POSTGRES }
+        def mapping = new SqlTableMapping(null, 'shape_item', false, SqlTableMapping.TableType.MAIN, [], [
+                new SqlColumnMapping('shape', DataType.OBJECT, SqlDbType.OTHER, false, null, false, false, GeneratedValue.Type.AUTO, definition)
+        ])
+        def metadata = new SqlTableMetadata(null, null, 'shape_item')
+        metadata.addColumn(new SqlColumnMetadata('shape', Types.OTHER, 'geometry', 2147483647, 0, true))
+        def result = new SchemaValidationResult()
+
+        when:
+        validator.validateTable(mapping, metadata, SqlDialectOptions.defaults(Dialect.POSTGRES), result)
+
+        then:"The qualifier is not a part of the strictly compared type"
+        result.errors.isEmpty()
+        result.warnings.isEmpty()
+
+        where:
+        definition << ['données.geometry', '"a""b".geometry', 'public . geometry(Point, 4326)', 'a-b.geometry']
+    }
+
     void 'MySQL ENUM column length is not compared to the mapped length'() {
         given:"A native ENUM column reported with the length of its longest value"
         def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.MYSQL }
