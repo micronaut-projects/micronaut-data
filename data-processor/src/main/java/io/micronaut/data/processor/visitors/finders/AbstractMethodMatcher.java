@@ -105,17 +105,21 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
         if (!supportsPredicate) {
             return parser.tryMatch(methodName);
         }
+        return literalPredicateMatches(methodName, matchContext, prefix, predicate);
+    }
+
+    private List<MethodNameParser.Match> literalPredicateMatches(String methodName, MethodMatchContext matchContext, String prefix, String predicate) {
+        String property = predicate;
         String restriction = "Equals";
         // A literal property or association path takes precedence over the InList operator.
         if (!isPropertyPath(matchContext, predicate)) {
             if (!predicate.endsWith("_in_list")) {
                 throw unsupportedPythonQuery(methodName);
             }
-            String property = predicate.substring(0, predicate.length() - "_in_list".length());
+            property = predicate.substring(0, predicate.length() - "_in_list".length());
             if (!isPropertyPath(matchContext, property)) {
                 throw unsupportedPythonQuery(methodName);
             }
-            predicate = property;
             restriction = "InList";
         }
         // Parse the structure without exposing a native property name to camelCase keyword parsing.
@@ -123,8 +127,8 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
         if (matches.stream().noneMatch(m -> m.id() == QueryMatchId.PREDICATE)) {
             throw unsupportedPythonQuery(methodName);
         }
-        String property = predicate;
-        matches.replaceAll(m -> m.id() == QueryMatchId.PREDICATE ? new MethodNameParser.Match(QueryMatchId.PREDICATE, property) : m);
+        String path = property;
+        matches.replaceAll(m -> m.id() == QueryMatchId.PREDICATE ? new MethodNameParser.Match(QueryMatchId.PREDICATE, path) : m);
         matches.add(new MethodNameParser.Match(QueryMatchId.LITERAL_PROPERTY_RESTRICTION, restriction));
         return matches;
     }
