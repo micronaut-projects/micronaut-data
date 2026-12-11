@@ -499,7 +499,7 @@ public class SchemaGenerator {
         // The table mappings with their names as declared, before the placeholders are resolved, by the resolved table mappings
         Map<SqlTableMapping, SqlTableMapping> declaredSqlTableMappings = new IdentityHashMap<>();
         Map<String, Map<String, SqlTableMapping>> sqlTableMappingsBySchema = getSqlTableMappingsBySchema(entities, dialect, metadataReader,
-            declaredSqlTableMappings);
+            declaredSqlTableMappings, configuration.isSchemaGenerateUniqueConstraints());
 
         for (Map.Entry<String, Map<String, SqlTableMapping>> schemaEntry : sqlTableMappingsBySchema.entrySet()) {
             Map<String, SqlTableMapping> sqlTableMappings = schemaEntry.getValue();
@@ -603,7 +603,8 @@ public class SchemaGenerator {
     private Map<String, Map<String, SqlTableMapping>> getSqlTableMappingsBySchema(PersistentEntity[] entities,
                                                                                   Dialect dialect,
                                                                                   JdbcSchemaMetadataReader metadataReader,
-                                                                                  Map<SqlTableMapping, SqlTableMapping> declaredSqlTableMappings) {
+                                                                                  Map<SqlTableMapping, SqlTableMapping> declaredSqlTableMappings,
+                                                                                  boolean uniqueConstraints) {
         // Get all tables for all entities and remove (de-duplicate) if there is SqlTableMapping created from the entity
         // that represents join and ad-hoc SqlTableMapping for the same entity based on relation mappings (to be removed/skipped)
         // The schema and the table name are kept apart, a quoted name can contain the separator (schema "a.b" and table "c",
@@ -615,8 +616,11 @@ public class SchemaGenerator {
             }
             List<SqlTableMapping> sqlTableMappings = SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, dialect);
             for (SqlTableMapping mapping : sqlTableMappings) {
-                SqlTableMapping sqlTableMapping = resolvePlaceholders(mapping);
-                declaredSqlTableMappings.put(sqlTableMapping, mapping);
+                // The unique constraints are only created and validated with schema-generate-unique-constraints,
+                // their names are not resolved without it, like the schema creation skips them
+                SqlTableMapping declaredMapping = uniqueConstraints ? mapping : withoutUniqueConstraints(mapping);
+                SqlTableMapping sqlTableMapping = resolvePlaceholders(declaredMapping);
+                declaredSqlTableMappings.put(sqlTableMapping, declaredMapping);
                 List<String> key = List.of(schemaKey(metadataReader, sqlTableMapping.schema(), sqlTableMapping.escape()),
                     metadataReader.identifierMatcher().mappedTableKey(sqlTableMapping.name(), sqlTableMapping.escape()));
                 SqlTableMapping existingSqlTableMapping = sqlTableMappingByTableName.get(key);
@@ -645,6 +649,14 @@ public class SchemaGenerator {
      */
     private SqlTableMapping resolvePlaceholders(SqlTableMapping sqlTableMapping) {
         return sqlTableMapping.withNames(name -> resolveSql(propertyPlaceholderResolver, name));
+    }
+
+    private static SqlTableMapping withoutUniqueConstraints(SqlTableMapping mapping) {
+        if (mapping.uniqueConstraints().isEmpty()) {
+            return mapping;
+        }
+        return new SqlTableMapping(mapping.schema(), mapping.name(), mapping.escape(), mapping.type(), mapping.primaryKeyColumns(),
+            mapping.columns(), mapping.sequences(), mapping.indexes(), mapping.auxiliaryStatements(), List.of(), mapping.distribution());
     }
 
     /**
