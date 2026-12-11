@@ -167,8 +167,7 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
     protected <R> Flux<R> executeTransactionFlux(DefaultReactiveTransactionStatus<Connection> txStatus, TransactionalCallback<Connection, R> handler) {
         Connection connection = txStatus.getConnectionStatus().getConnection();
         return Flux.deferContextual(contextView -> {
-            // Not tracked if another transaction is open on the connection
-            transactionClaims.putIfAbsent(connection, new TransactionClaim(txStatus));
+            track(connection, txStatus);
             Flux<R> transaction = super.executeTransactionFlux(txStatus, handler);
             return txStatus.getConnectionStatus().isNew()
                 ? transaction
@@ -180,13 +179,39 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
     protected <R> Mono<R> executeTransactionMono(DefaultReactiveTransactionStatus<Connection> txStatus, Function<ReactiveTransactionStatus<Connection>, Mono<R>> handler) {
         Connection connection = txStatus.getConnectionStatus().getConnection();
         return Mono.deferContextual(contextView -> {
-            // Not tracked if another transaction is open on the connection
-            transactionClaims.putIfAbsent(connection, new TransactionClaim(txStatus));
+            track(connection, txStatus);
             Mono<R> transaction = super.executeTransactionMono(txStatus, handler);
             return txStatus.getConnectionStatus().isNew()
                 ? transaction
                 : transaction.doOnCancel(() -> completeCancelled(txStatus, connectionOwner(txStatus, contextView)));
         });
+    }
+
+    /**
+     * Tracks a transaction, unless another transaction is open on the connection. A claim of a completed transaction
+     * that is still registered doesn't shadow the new one.
+     *
+     * @param connection The connection
+     * @param txStatus   The transaction status
+     */
+    private void track(Connection connection, DefaultReactiveTransactionStatus<Connection> txStatus) {
+        transactionClaims.compute(connection, (key, existing) ->
+            existing == null || existing.txStatus.isCompleted() ? new TransactionClaim(txStatus) : existing);
+    }
+
+    /**
+     * Releases the claim of a completed transaction, before its completion is signalled: the next transaction on the
+     * connection may begin as soon as it is.
+     *
+     * @param connectionStatus The connection status of the transaction
+     */
+    private void releaseClaim(ConnectionStatus<Connection> connectionStatus) {
+        TransactionClaim claim = claimOf(connectionStatus);
+        if (claim != null && transactionClaims.remove(connectionStatus.getConnection(), claim)) {
+            // Completed before the claim is released: a later cancellation doesn't complete it again
+            markCompleted(claim.txStatus);
+            claim.completed.tryEmitEmpty();
+        }
     }
 
     private @Nullable TransactionClaim claimOf(ConnectionStatus<Connection> connectionStatus) {
@@ -330,14 +355,9 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
         Mono<Void> afterCompletion = Mono.defer(() -> {
             TransactionBoundConnectionStatus transactionBoundStatus = listenerConnectionStatuses.remove(connectionStatus);
             return transactionBoundStatus == null ? Mono.empty() : transactionBoundStatus.complete();
-        }).doFinally(signal -> {
-            TransactionClaim claim = claimOf(connectionStatus);
-            if (claim != null && transactionClaims.remove(connection, claim)) {
-                // Completed before the claim is released: a later cancellation doesn't complete it again
-                markCompleted(claim.txStatus);
-                claim.completed.tryEmitEmpty();
-            }
-        });
+        })
+            .doOnTerminate(() -> releaseClaim(connectionStatus))
+            .doOnCancel(() -> releaseClaim(connectionStatus));
         return completion
             .onErrorResume(failure -> {
                 if (commit && isOraclePriorityRollback(connection, failure)) {

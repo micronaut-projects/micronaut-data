@@ -80,6 +80,7 @@ class TransactionListenerLifecycleSpec extends Specification {
         events.clear()
         events.completeDelay = null
         events.rollbackDelay = null
+        events.commitDelay = null
         // Independent of the previous feature
         transactionOperations.listenerConnectionStatuses.clear()
     }
@@ -179,6 +180,31 @@ class TransactionListenerLifecycleSpec extends Specification {
             events.order == ["begin", "commit", "onComplete", "next", "close"]
     }
 
+    void "the next transaction on the connection of an outer scope, cancelled during its rollback, isn't committed"() {
+        given: "a commit that completes asynchronously, and a rollback that takes a while"
+            events.commitDelay = Duration.ofMillis(100)
+            events.rollbackDelay = Duration.ofMillis(300)
+            def rollingBack = new CountDownLatch(1)
+            events.rollingBack = rollingBack
+            def closed = new CountDownLatch(1)
+            events.closed = closed
+            Flux<Object> transactions = connectionOperations.withConnectionFlux(ConnectionDefinition.DEFAULT, outer ->
+                    Flux.from(transactionOperations.withTransaction(new DefaultTransactionDefinition()) { status -> Mono.just("first") })
+                            .concatWith(transactionOperations.withTransaction(new DefaultTransactionDefinition()) { status ->
+                                Mono.error(new IllegalStateException("failed"))
+                            }))
+
+        when: "the second transaction, begun right after the commit of the first, is cancelled while it is rolled back"
+            def subscription = transactions.subscribe(value -> {}, error -> {})
+            assert rollingBack.await(10, TimeUnit.SECONDS)
+            subscription.dispose()
+
+        then: "only the first transaction is committed"
+            closed.await(10, TimeUnit.SECONDS)
+            events.order == ["begin", "commit", "onComplete", "begin", "rollback", "rolled back", "onComplete", "close"]
+            transactionOperations.transactionClaims.isEmpty()
+    }
+
     void "a transaction cancelled during its rollback isn't committed"() {
         given: "a rollback that takes a while"
             events.rollbackDelay = Duration.ofMillis(300)
@@ -255,6 +281,7 @@ class LifecycleEvents {
     final List<String> order = new CopyOnWriteArrayList<>()
     volatile Duration completeDelay
     volatile Duration rollbackDelay
+    volatile Duration commitDelay
     volatile CountDownLatch rollingBack
     volatile CountDownLatch closed
 
@@ -295,7 +322,9 @@ class LifecycleConnectionRecorder implements BeanCreatedEventListener<Connection
                 case "beginTransaction":
                     return Mono.from(invoke() as Publisher<Void>).doOnSubscribe { events.order << "begin" }
                 case "commitTransaction":
-                    return Mono.from(invoke() as Publisher<Void>).doOnSubscribe { events.order << "commit" }
+                    Duration commitDelay = events.commitDelay
+                    Mono<Void> commit = Mono.from(invoke() as Publisher<Void>).doOnSubscribe { events.order << "commit" }
+                    return commitDelay == null ? commit : Mono.delay(commitDelay).then(commit)
                 case "rollbackTransaction":
                     Duration delay = events.rollbackDelay
                     Mono<Void> rollback = Mono.defer {

@@ -34,6 +34,7 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -160,12 +161,16 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
      */
     @Internal
     public void addCompletingScope(Publisher<Void> completion) {
+        AtomicReference<Mono<Void>> self = new AtomicReference<>();
         Mono<Void> completed = Mono.from(completion)
             .onErrorResume(e -> Mono.empty())
             .contextWrite(context -> context.put(COMPLETING_SCOPE, Boolean.TRUE))
+            // Removed before the waiters are signalled, so that they don't wait for it again
+            .doOnTerminate(() -> completingScopes.remove(self.get()))
             .cache();
+        self.set(completed);
         completingScopes.add(completed);
-        completed.subscribe(null, null, () -> completingScopes.remove(completed));
+        completed.subscribe();
     }
 
     /**
@@ -179,6 +184,10 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
             // A completion may register another one
             return pending.isEmpty() ? EMPTY : Mono.when(pending).then(awaitCompletingScopes());
         });
+    }
+
+    int completingScopeCount() {
+        return completingScopes.size();
     }
 
     public boolean isConnectionOf(ReactorConnectionOperations<C> connectionOperations) {
@@ -246,16 +255,18 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         return chain;
     }
 
+    // The synchronizations are invoked once the completing scopes have finished
+
     public Publisher<Void> onComplete(Supplier<Publisher<Void>> closeConnection) {
-        return awaitCompletingScopes().then(finallyBlock(onComplete(), null, throwable -> finallyComplete(throwable, closeConnection)));
+        return awaitCompletingScopes().then(Mono.defer(() -> finallyBlock(onComplete(), null, throwable -> finallyComplete(throwable, closeConnection))));
     }
 
     public Publisher<Void> onError(Throwable outterThrowable, Supplier<Publisher<Void>> closeConnection) {
-        return awaitCompletingScopes().then(finallyBlock(onError(outterThrowable), outterThrowable, throwable -> finallyComplete(throwable, closeConnection)));
+        return awaitCompletingScopes().then(Mono.defer(() -> finallyBlock(onError(outterThrowable), outterThrowable, throwable -> finallyComplete(throwable, closeConnection))));
     }
 
     public Publisher<Void> onCancel(Supplier<Publisher<Void>> closeConnection) {
-        return awaitCompletingScopes().then(finallyBlock(onCancel(), null, throwable -> finallyComplete(throwable, closeConnection)));
+        return awaitCompletingScopes().then(Mono.defer(() -> finallyBlock(onCancel(), null, throwable -> finallyComplete(throwable, closeConnection))));
     }
 
     private Mono<Void> finallyComplete(@Nullable Throwable outterThrowable, Supplier<Publisher<Void>> closeConnection) {

@@ -20,14 +20,26 @@ import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionSynchronization;
 import io.micronaut.data.connection.support.DefaultConnectionStatus;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 
 class DefaultReactiveConnectionStatusTest {
@@ -80,8 +92,79 @@ class DefaultReactiveConnectionStatusTest {
         Mono.from(status.onCancel(() -> Mono.fromRunnable(() -> events.add("closed")))).block();
 
         assertIterableEquals(List.of("completed", "closed"), events);
-        // Finished completions are no longer awaited
-        status.awaitCompletingScopes().block(Duration.ofMillis(50));
+        assertEquals(0, status.completingScopeCount());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"complete", "error", "cancel"})
+    void theSynchronizationsAreInvokedAfterTheCompletingScopes(String end) {
+        var state = new AtomicReference<>("changed");
+        var observed = new CopyOnWriteArrayList<String>();
+        var status = newReactiveStatus();
+        status.registerReactiveSynchronization(new ReactiveConnectionSynchronization() {
+            @Override
+            public Publisher<Void> onComplete() {
+                // Observed when the callback is invoked, not when its publisher is subscribed
+                observed.add(state.get());
+                return Mono.empty();
+            }
+
+            @Override
+            public Publisher<Void> onError(Throwable throwable) {
+                observed.add(state.get());
+                return Mono.empty();
+            }
+
+            @Override
+            public Publisher<Void> onCancel() {
+                observed.add(state.get());
+                return Mono.empty();
+            }
+        });
+        status.addCompletingScope(Mono.delay(Duration.ofMillis(100)).then(Mono.fromRunnable(() -> state.set("restored"))));
+
+        Publisher<Void> completion = switch (end) {
+            case "complete" -> status.onComplete(Mono::empty);
+            case "error" -> status.onError(new IllegalStateException("failed"), Mono::empty);
+            default -> status.onCancel(Mono::empty);
+        };
+        Mono.from(completion).onErrorResume(e -> Mono.empty()).block(Duration.ofSeconds(5));
+
+        assertIterableEquals(List.of("restored"), observed);
+    }
+
+    @Test
+    void completionsRegisteredWhileTheConnectionIsClosedAreNotWaitedForAgain() throws InterruptedException {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            for (int i = 0; i < 200; i++) {
+                var status = newReactiveStatus();
+                var start = new CountDownLatch(1);
+                Future<?> registrations = executor.submit(() -> {
+                    start.await();
+                    for (int j = 0; j < 20; j++) {
+                        status.addCompletingScope(Mono.<Void>empty().subscribeOn(Schedulers.parallel()));
+                    }
+                    return null;
+                });
+                Future<?> close = executor.submit(() -> {
+                    start.await();
+                    for (int j = 0; j < 20; j++) {
+                        Mono.from(status.onComplete(Mono::empty)).block(Duration.ofSeconds(5));
+                    }
+                    return null;
+                });
+                start.countDown();
+                registrations.get(10, TimeUnit.SECONDS);
+                close.get(10, TimeUnit.SECONDS);
+                status.awaitCompletingScopes().block(Duration.ofSeconds(5));
+                assertEquals(0, status.completingScopeCount());
+            }
+        } catch (ExecutionException | TimeoutException e) {
+            throw new AssertionError(e);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private static DefaultReactiveConnectionStatus<String> newReactiveStatus() {
