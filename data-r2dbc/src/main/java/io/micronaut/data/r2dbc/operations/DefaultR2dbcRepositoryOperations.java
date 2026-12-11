@@ -452,8 +452,8 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
     }
 
     /**
-     * Switches the connection back to its schema, restores its state, and closes it (returns it to the pool), also when
-     * the switch back fails.
+     * Restores the state of the connection, which ends a transaction left open, switches the connection back to its
+     * schema outside a transaction, and closes it (returns it to the pool), also when the switch back fails.
      *
      * @param statefulConnection The connection
      * @return The publisher
@@ -464,13 +464,14 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         }
         Connection connection = statefulConnection.connection();
         Mono<Void> close = Mono.defer(() -> Mono.from(connection.close()));
-        return Mono.defer(() -> {
+        return statefulConnection.state().restore(connection, LOG)
+            .then(Mono.defer(() -> {
                 String schemaSetting = statefulConnection.schemaSetting().get();
                 return schemaSetting == null
                     ? Mono.<Void>empty()
-                    : Mono.from(schemaHandler.restoreSchemaSetting(connection, configuration.getDialect(), schemaSetting));
-            })
-            .then(statefulConnection.state().restore(connection, LOG))
+                    : R2dbcConnectionState.outsideTransaction(connection,
+                        () -> schemaHandler.restoreSchemaSetting(connection, configuration.getDialect(), schemaSetting));
+            }))
             .onErrorResume(e -> close.then(Mono.error(e)))
             .then(close);
     }

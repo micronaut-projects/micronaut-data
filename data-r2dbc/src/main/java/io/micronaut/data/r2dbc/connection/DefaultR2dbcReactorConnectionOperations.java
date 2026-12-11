@@ -190,8 +190,10 @@ public final class DefaultR2dbcReactorConnectionOperations extends AbstractReact
                         public Publisher<Void> onClose() {
                             return Mono.defer(() -> {
                                 schemaRestoringConnections.remove(owner);
+                                // Outside a transaction, which would undo it when it ends
                                 return previousSchemaSetting
-                                    .map(setting -> Mono.from(schemaHandler.restoreSchemaSetting(connection, dialect, setting)))
+                                    .map(setting -> R2dbcConnectionState.outsideTransaction(connection,
+                                        () -> schemaHandler.restoreSchemaSetting(connection, dialect, setting)))
                                     .orElse(Mono.empty());
                             });
                         }
