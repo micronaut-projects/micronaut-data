@@ -116,6 +116,49 @@ class UniqueConstraintColumnsSpec extends Specification {
         PrimaryKeyConstraintItem  | ['carrier', 'tracking_no'] | [['label']]
     }
 
+    void 'a unique constraint on a byte array id is kept for MySQL, which creates the table without a primary key'() {
+        given:
+        def entity = new RuntimePersistentEntity(BinaryIdUniqueItem)
+
+        when:
+        def mysql = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.MYSQL).first()
+        def mysqlStatements = new SqlQueryBuilder(Dialect.MYSQL).buildCreateTableStatements([], [entity] as PersistentEntity[], Dialect.MYSQL,
+                SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true)) as List<String>
+        def oracle = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.ORACLE).first()
+        def oracleStatements = new SqlQueryBuilder(Dialect.ORACLE).buildCreateTableStatements([], [entity] as PersistentEntity[], Dialect.ORACLE,
+                SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true)) as List<String>
+
+        then:"MySQL has no primary key, the unique index is the only one keeping the ids unique"
+        mysqlStatements.every { !it.contains('PRIMARY KEY') }
+        mysql.uniqueConstraints()*.columns()*.toList() == [['id']]
+        mysqlStatements.count { it.startsWith('CREATE UNIQUE INDEX') && it.contains('(`id`)') } == 1
+
+        and:"Oracle declares the primary key, a second index on it is rejected"
+        oracleStatements.any { it.contains('PRIMARY KEY') }
+        oracle.uniqueConstraints().isEmpty()
+        oracleStatements.every { !it.contains('UNIQUE INDEX') }
+    }
+
+    void 'a unique constraint on the primary key columns is skipped only when the table declares the primary key for #dialect'() {
+        given:
+        def builder = new SqlQueryBuilder(dialect)
+        def options = SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true)
+
+        expect:"The mapping, validated as declared, keeps the constraint exactly when the created table has no primary key"
+        [BinaryIdUniqueItem, SingleUniqueComponentItem, PrimaryKeyConstraintItem, GeneratedIdUniqueItem].every { type ->
+            def entity = new RuntimePersistentEntity(type)
+            def mapping = SqlSchemaUtils.getSqlTableMappings(entity, dialect).first()
+            def statements = builder.buildCreateTableStatements([], [entity] as PersistentEntity[], dialect, options) as List<String>
+            def primaryKey = mapping.primaryKeyColumns()*.name.toSet()
+            boolean declaresPrimaryKey = statements.any { it.contains('PRIMARY KEY') }
+            boolean keepsPrimaryKeyConstraint = mapping.uniqueConstraints().any { it.columns().toList().toSet() == primaryKey }
+            declaresPrimaryKey != keepsPrimaryKeyConstraint
+        }
+
+        where:
+        dialect << Dialect.values()
+    }
+
     void 'unique constraint column is resolved by the exact name when columns differ only by the case'() {
         when:
         def mapping = SqlSchemaUtils.getSqlTableMappings(new RuntimePersistentEntity(CaseUniqueItem), Dialect.POSTGRES).first()
@@ -374,5 +417,23 @@ class PrimaryKeyConstraintId {
 class PrimaryKeyConstraintItem {
     @EmbeddedId
     PrimaryKeyConstraintId id
+    String label
+}
+
+@Entity
+@Table(name = "binary_id_unique_item", uniqueConstraints = @UniqueConstraint(columnNames = "id"))
+class BinaryIdUniqueItem {
+    @Id
+    @Column(columnDefinition = "VARBINARY(16)")
+    byte[] id
+    String label
+}
+
+@Entity
+@Table(name = "generated_id_unique_item", uniqueConstraints = @UniqueConstraint(columnNames = "id"))
+class GeneratedIdUniqueItem {
+    @Id
+    @jakarta.persistence.GeneratedValue
+    Long id
     String label
 }
