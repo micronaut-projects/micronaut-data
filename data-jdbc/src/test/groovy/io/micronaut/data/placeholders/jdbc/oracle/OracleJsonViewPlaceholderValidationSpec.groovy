@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.micronaut.data.jdbc.oraclexe.jsonviewplaceholder
+package io.micronaut.data.placeholders.jdbc.oracle
 
 import io.micronaut.context.ApplicationContext
 import io.micronaut.data.annotation.Id

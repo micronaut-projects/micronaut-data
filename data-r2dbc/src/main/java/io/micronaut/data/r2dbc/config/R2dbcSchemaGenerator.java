@@ -140,18 +140,15 @@ public class R2dbcSchemaGenerator {
                 String configuredVersion = configuration.getDialectOptions().getVersion();
                 SchemaContributions configuredContributions = contributions(placeholderResolver, configuration, configuredVersion, entities);
                 if (!configuredContributions.isEmpty()) {
-                    Mono.from(configuration.getConnectionFactory().create()).flatMap(connection -> {
+                    // The connection is closed when the generation completes, fails (like a placeholder without a value
+                    // in the generated statements) or is cancelled
+                    Mono.usingWhen(configuration.getConnectionFactory().create(), connection -> Mono.defer(() -> {
                         Dialect dialect = configuration.getDialect();
                         String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, configuration.getName()));
-                        SchemaContributions contributions;
-                        try {
-                            // The contributors see the version that was detected, as the tables do
-                            contributions = Objects.equals(dialectVersion, configuredVersion)
-                                ? configuredContributions
-                                : contributions(placeholderResolver, configuration, dialectVersion, entities);
-                        } catch (RuntimeException e) {
-                            return Mono.from(connection.close()).then(Mono.error(e));
-                        }
+                        // The contributors see the version that was detected, as the tables do
+                        SchemaContributions contributions = Objects.equals(dialectVersion, configuredVersion)
+                            ? configuredContributions
+                            : contributions(placeholderResolver, configuration, dialectVersion, entities);
                         PersistentEntity[] tableEntities = contributions.tableEntities();
                         SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
                         if (configuration.getSchemaGenerateNames() != null && !configuration.getSchemaGenerateNames().isEmpty()) {
@@ -161,16 +158,15 @@ public class R2dbcSchemaGenerator {
                                     .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaName)))
                                     .then(generate(connection, configuration, tableEntities, builder, contributions, placeholderResolver));
                             }
-                            return restoringOracleSchema(connection, dialect, result).then(Mono.from(connection.close()));
+                            return restoringOracleSchema(connection, dialect, result);
                         }
                         Mono<Void> result = Mono.empty();
                         if (configuration.getSchemaGenerateName() != null) {
                             result = Mono.from(schemaHandler.createSchema(connection, dialect, configuration.getSchemaGenerateName()))
                                 .then(Mono.from(schemaHandler.useSchema(connection, dialect, configuration.getSchemaGenerateName())));
                         }
-                        return restoringOracleSchema(connection, dialect, result.then(generate(connection, configuration, tableEntities, builder, contributions, placeholderResolver)))
-                            .then(Mono.from(connection.close()));
-                    }).block();
+                        return restoringOracleSchema(connection, dialect, result.then(generate(connection, configuration, tableEntities, builder, contributions, placeholderResolver)));
+                    }), Connection::close, (connection, error) -> connection.close(), Connection::close).block();
                 }
             }
         }

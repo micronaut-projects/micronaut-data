@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.micronaut.data.r2dbc.postgres.sequenceplaceholder
+package io.micronaut.data.placeholders.r2dbc.postgres
 
 import io.micronaut.context.ApplicationContext
 import io.micronaut.data.annotation.GeneratedValue
