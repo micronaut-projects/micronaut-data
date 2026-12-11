@@ -16,6 +16,7 @@
 package io.micronaut.data.processor.visitors.finders;
 
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.data.processor.visitors.MatchFailedException;
 import io.micronaut.data.processor.visitors.MethodMatchContext;
 import io.micronaut.inject.visitor.VisitorContext;
 import org.jspecify.annotations.Nullable;
@@ -60,8 +61,14 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
             Matcher prefix = PYTHON_QUERY_PREFIX.matcher(methodName);
             if (prefix.find()) {
                 // Only validate names belonging to this matcher; explicit operation annotations may use arbitrary names.
-                if (parser.tryMatch(prefix.group(1)).isEmpty()) {
+                String stem = prefix.group(1);
+                if (parser.tryMatch(stem).isEmpty()) {
                     return null;
+                }
+                if (!exactPrefix(stem) && !supportsPredicate(stem)) {
+                    // A matcher without a By predicate, such as save in `savebook_by_author`, treats the rest of the
+                    // name as descriptive.
+                    return match(matchContext, parser.tryMatch(methodName));
                 }
                 return match(matchContext, PythonMethodNameParser.parse(parser, methodName, matchContext));
             }
@@ -75,6 +82,19 @@ public abstract class AbstractMethodMatcher implements MethodMatcher {
             return null;
         }
         return match(matchContext, matches);
+    }
+
+    private boolean exactPrefix(String stem) {
+        return parser.tryMatch(stem).stream().anyMatch(m -> m.id() == QueryMatchId.PREFIX && m.part().equals(stem));
+    }
+
+    private boolean supportsPredicate(String stem) {
+        try {
+            return parser.tryMatch(stem + "ByProperty").stream().anyMatch(m -> m.id() == QueryMatchId.PREDICATE);
+        } catch (MatchFailedException _) {
+            // A matcher that fails on the rest of the name, such as upsert, has no By predicate.
+            return false;
+        }
     }
 
     /**
