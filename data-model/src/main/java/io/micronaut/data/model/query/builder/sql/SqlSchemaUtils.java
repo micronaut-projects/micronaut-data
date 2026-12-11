@@ -1024,8 +1024,8 @@ public final class SqlSchemaUtils {
     /**
      * Adds the unique columns of a composite identity: the {@code @Column(unique = true)} components of an
      * {@code @EmbeddedId} or of an {@code @IdClass} identity, which aren't part of the persistent properties.
-     * A unique column of a single column identity is the primary key and doesn't need a constraint, a constraint
-     * on all the primary key columns is skipped by the caller.
+     * A unique scalar identity column is collected too, the caller skips a constraint on all the primary key columns
+     * when the table declares the primary key (MySQL creates a table with a byte array identity without one).
      */
     private static void addUniqueIdentityColumns(String tableName, PersistentEntity entity, Set<SqlIndexMapping> uniqueConstraints) {
         List<PersistentProperty> identities = entity.getIdentityProperties();
@@ -1035,7 +1035,7 @@ public final class SqlSchemaUtils {
                 if (association.getKind() == Relation.Kind.EMBEDDED) {
                     addUniqueColumns(tableName, association.getAssociatedEntity(), namingStrategy, List.of(association), uniqueConstraints);
                 }
-            } else if (identities.size() > 1 && SqlQueryBuilderUtils.isUniqueColumn(identity.getAnnotationMetadata())) {
+            } else if (SqlQueryBuilderUtils.isUniqueColumn(identity.getAnnotationMetadata())) {
                 String columnName = namingStrategy.mappedName(Collections.emptyList(), identity);
                 uniqueConstraints.add(new SqlIndexMapping(uniqueConstraintName(tableName, List.of(columnName)), true, new String[]{columnName}));
             }

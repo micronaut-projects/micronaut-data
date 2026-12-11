@@ -116,9 +116,9 @@ class UniqueConstraintColumnsSpec extends Specification {
         PrimaryKeyConstraintItem  | ['carrier', 'tracking_no'] | [['label']]
     }
 
-    void 'a unique constraint on a byte array id is kept for MySQL, which creates the table without a primary key'() {
+    void 'a unique constraint on a byte array id is kept for MySQL, which creates the table without a primary key: #type.simpleName'() {
         given:
-        def entity = new RuntimePersistentEntity(BinaryIdUniqueItem)
+        def entity = new RuntimePersistentEntity(type)
 
         when:
         def mysql = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.MYSQL).first()
@@ -137,6 +137,9 @@ class UniqueConstraintColumnsSpec extends Specification {
         oracleStatements.any { it.contains('PRIMARY KEY') }
         oracle.uniqueConstraints().isEmpty()
         oracleStatements.every { !it.contains('UNIQUE INDEX') }
+
+        where:"The uniqueness is declared by the table or only by the column of the id"
+        type << [BinaryIdUniqueItem, BinaryIdColumnUniqueItem]
     }
 
     void 'a unique constraint on the primary key columns is skipped only when the table declares the primary key for #dialect'() {
@@ -145,7 +148,8 @@ class UniqueConstraintColumnsSpec extends Specification {
         def options = SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true)
 
         expect:"The mapping, validated as declared, keeps the constraint exactly when the created table has no primary key"
-        [BinaryIdUniqueItem, SingleUniqueComponentItem, PrimaryKeyConstraintItem, GeneratedIdUniqueItem].every { type ->
+        [BinaryIdUniqueItem, BinaryIdColumnUniqueItem, AssignedIdColumnUniqueItem, SingleUniqueComponentItem,
+         PrimaryKeyConstraintItem, GeneratedIdUniqueItem].every { type ->
             def entity = new RuntimePersistentEntity(type)
             def mapping = SqlSchemaUtils.getSqlTableMappings(entity, dialect).first()
             def statements = builder.buildCreateTableStatements([], [entity] as PersistentEntity[], dialect, options) as List<String>
@@ -434,6 +438,24 @@ class BinaryIdUniqueItem {
 class GeneratedIdUniqueItem {
     @Id
     @jakarta.persistence.GeneratedValue
+    Long id
+    String label
+}
+
+@Entity
+@Table(name = "binary_id_column_unique_item")
+class BinaryIdColumnUniqueItem {
+    @Id
+    @Column(columnDefinition = "VARBINARY(16)", unique = true)
+    byte[] id
+    String label
+}
+
+@Entity
+@Table(name = "assigned_id_column_unique_item")
+class AssignedIdColumnUniqueItem {
+    @Id
+    @Column(unique = true)
     Long id
     String label
 }
