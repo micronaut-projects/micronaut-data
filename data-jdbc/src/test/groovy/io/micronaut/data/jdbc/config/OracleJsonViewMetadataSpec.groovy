@@ -20,6 +20,8 @@ import io.micronaut.data.jdbc.oraclexe.jsonview.AirplaneView
 import io.micronaut.data.jdbc.oraclexe.jsonview.ApartmentView
 import io.micronaut.data.jdbc.oraclexe.jsonview.BuildingDeleteOnlyApartmentsView
 import io.micronaut.data.jdbc.oraclexe.jsonview.WarehouseView
+import io.micronaut.data.jdbc.oraclexe.jsonview.LockerView
+import io.micronaut.data.jdbc.oraclexe.jsonview.SupplyView
 import io.micronaut.data.jdbc.oraclexe.jsonview.BuildingView
 import io.micronaut.data.jdbc.oraclexe.jsonview.ClubView
 import io.micronaut.data.jdbc.oraclexe.jsonview.CarView
@@ -72,7 +74,7 @@ class OracleJsonViewMetadataSpec extends Specification {
 
         where:
         viewType << [StudentView, TeacherView, CarView, BuildingView, CrocodileView, PersonView, AirplaneView, ApartmentView,
-                     ShelfView, ClubView, ProductView, ParcelView, TenantView, BuildingDeleteOnlyApartmentsView, WarehouseView]
+                     ShelfView, ClubView, ProductView, ParcelView, TenantView, BuildingDeleteOnlyApartmentsView, WarehouseView, LockerView, SupplyView]
     }
 
     void 'the sub view tree of the view entity mirrors the created view'() {

@@ -73,6 +73,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -495,7 +496,10 @@ public class SchemaGenerator {
         JdbcSchemaMetadataReader metadataReader = new JdbcSchemaMetadataReader(connection, dialect,
             JdbcSchemaMetadataReader.MetadataQueries.of(sqlTableMappingValidator));
         // Tables grouped by the schema as stored in the database (empty for the connection default schema)
-        Map<String, Map<String, SqlTableMapping>> sqlTableMappingsBySchema = getSqlTableMappingsBySchema(entities, dialect, metadataReader);
+        // The table mappings with their names as declared, before the placeholders are resolved, by the resolved table mappings
+        Map<SqlTableMapping, SqlTableMapping> declaredSqlTableMappings = new IdentityHashMap<>();
+        Map<String, Map<String, SqlTableMapping>> sqlTableMappingsBySchema = getSqlTableMappingsBySchema(entities, dialect, metadataReader,
+            declaredSqlTableMappings);
 
         for (Map.Entry<String, Map<String, SqlTableMapping>> schemaEntry : sqlTableMappingsBySchema.entrySet()) {
             Map<String, SqlTableMapping> sqlTableMappings = schemaEntry.getValue();
@@ -532,7 +536,9 @@ public class SchemaGenerator {
                     continue;
                 }
                 if (sequenceReferenceQuery != null) {
-                    sqlTableMappingValidator.validateSequenceReferences(sqlTableMapping,
+                    // The references are rendered from the declared names like in the generated SQL, then resolved
+                    sqlTableMappingValidator.validateSequenceReferences(declaredSqlTableMappings.getOrDefault(sqlTableMapping, sqlTableMapping),
+                        name -> resolveSql(propertyPlaceholderResolver, name),
                         reference -> sequenceReferenceExists(metadataReader, sequenceReferenceQuery, reference, result), dialectOptions, result);
                 } else if (sequenceNames != null) {
                     sqlTableMappingValidator.validateSequences(sqlTableMapping, sequenceNames, metadataReader.identifierMatcher(),
@@ -596,7 +602,8 @@ public class SchemaGenerator {
 
     private Map<String, Map<String, SqlTableMapping>> getSqlTableMappingsBySchema(PersistentEntity[] entities,
                                                                                   Dialect dialect,
-                                                                                  JdbcSchemaMetadataReader metadataReader) {
+                                                                                  JdbcSchemaMetadataReader metadataReader,
+                                                                                  Map<SqlTableMapping, SqlTableMapping> declaredSqlTableMappings) {
         // Get all tables for all entities and remove (de-duplicate) if there is SqlTableMapping created from the entity
         // that represents join and ad-hoc SqlTableMapping for the same entity based on relation mappings (to be removed/skipped)
         // The schema and the table name are kept apart, a quoted name can contain the separator (schema "a.b" and table "c",
@@ -609,6 +616,7 @@ public class SchemaGenerator {
             List<SqlTableMapping> sqlTableMappings = SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, dialect);
             for (SqlTableMapping mapping : sqlTableMappings) {
                 SqlTableMapping sqlTableMapping = resolvePlaceholders(mapping);
+                declaredSqlTableMappings.put(sqlTableMapping, mapping);
                 List<String> key = List.of(schemaKey(metadataReader, sqlTableMapping.schema(), sqlTableMapping.escape()),
                     metadataReader.identifierMatcher().mappedTableKey(sqlTableMapping.name(), sqlTableMapping.escape()));
                 SqlTableMapping existingSqlTableMapping = sqlTableMappingByTableName.get(key);

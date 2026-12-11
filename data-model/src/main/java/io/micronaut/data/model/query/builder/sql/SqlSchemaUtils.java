@@ -43,6 +43,7 @@ import io.micronaut.data.annotation.VectorShape;
 import io.micronaut.data.annotation.sql.SqlMembers;
 import io.micronaut.data.exceptions.MappingException;
 import io.micronaut.data.model.Association;
+import io.micronaut.data.model.Embedded;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.JsonDataType;
 import io.micronaut.data.model.geo.Geometry;
@@ -129,6 +130,7 @@ public final class SqlSchemaUtils {
     private static final int MAX_SHORT_CONSTRAINT_NAME_LENGTH = 30;
     private static final int SHORT_CONSTRAINT_NAME_HASH_LENGTH = 8;
     // A PostgreSQL identifier that can be written unquoted, PostgreSQL folds it to lower case
+    private static final String PLACEHOLDER_PREFIX = "${";
     private static final Pattern POSTGRES_UNQUOTED_IDENTIFIER = Pattern.compile("[\\p{L}_][\\p{L}\\p{N}_$]*");
     private static final List<String> JPA_TABLE_ANNOTATIONS = List.of("jakarta.persistence.Table", "javax.persistence.Table");
     /**
@@ -1299,9 +1301,13 @@ public final class SqlSchemaUtils {
     }
 
     /**
-     * Resolves the JSON keys and the columns of the fields of an embedded id in a JSON view: the persistent properties of
-     * the embedded id, each stored in the primary key column of the entity table named after the same property, like the
-     * primary key columns are named when the table is created.
+     * Resolves the JSON keys and the columns of the fields of an embedded id in a JSON view.
+     * <p>
+     * The primary key columns of the entity table are those of all its identity properties (an embedded id or several
+     * {@code @Id} properties), each keyed by its property path, like {@code user.id} for the id of the association
+     * {@code user} of an embedded id, and named like the primary key columns are named when the table is created.
+     * Each persistent property of the view embedded id is matched by its property path. Its JSON key is its name, or its
+     * whole path when it is stored in more columns (an embedded or an association with a composite id).
      *
      * @param entity The entity of the view table
      * @param identity The embedded id property of the view
@@ -1309,27 +1315,41 @@ public final class SqlSchemaUtils {
      * @since 5.3.0
      */
     public static Map<String, String> jsonViewEmbeddedIdColumns(PersistentEntity entity, PersistentProperty identity) {
-        if (!(identity instanceof Association embeddedId)) {
-            return Map.of();
-        }
-        // The primary key columns of the entity table by the property names of its embedded id
         Map<String, String> primaryKeyColumns = new LinkedHashMap<>();
-        PersistentProperty entityIdentity = entity.hasIdentity() ? entity.getIdentity() : null;
-        if (entityIdentity != null) {
-            NamingStrategy namingStrategy = entity.getNamingStrategy();
+        NamingStrategy namingStrategy = entity.getNamingStrategy();
+        for (PersistentProperty entityIdentity : entity.getIdentityProperties()) {
             PersistentEntityUtils.traversePersistentProperties(Collections.emptyList(), entityIdentity, (associations, property) ->
-                primaryKeyColumns.put(property.getName(), namingStrategy.mappedName(associations, property)));
+                primaryKeyColumns.put(identityPath(entityIdentity, associations, property), namingStrategy.mappedName(associations, property)));
         }
+        // The property paths of the view embedded id grouped by its persistent properties
+        Map<String, List<String>> pathsByProperty = new LinkedHashMap<>();
+        PersistentEntityUtils.traversePersistentProperties(Collections.emptyList(), identity, (associations, property) -> {
+            String path = identityPath(identity, associations, property);
+            pathsByProperty.computeIfAbsent(path.split("\\.", 2)[0], name -> new ArrayList<>()).add(path);
+        });
         Map<String, String> columns = new LinkedHashMap<>();
-        for (PersistentProperty idProperty : embeddedId.getAssociatedEntity().getPersistentProperties()) {
-            String column = primaryKeyColumns.get(idProperty.getName());
-            if (column == null) {
-                throw new IllegalStateException("Embedded id field [" + idProperty.getName() + "] of JSON view " + identity.getOwner().getName()
-                    + " is not a primary key property of entity " + entity.getName());
+        pathsByProperty.forEach((name, paths) -> {
+            for (String path : paths) {
+                String column = primaryKeyColumns.get(path);
+                if (column == null) {
+                    throw new IllegalStateException("Embedded id field [" + path + "] of JSON view " + identity.getOwner().getName()
+                        + " is not a primary key property of entity " + entity.getName());
+                }
+                columns.put(paths.size() == 1 ? name : path, column);
             }
-            columns.put(idProperty.getName(), column);
-        }
+        });
         return columns;
+    }
+
+    /**
+     * @return The path of an identity column property, relative to the embedded id (its own name is not part of the path)
+     */
+    private static String identityPath(PersistentProperty identity, List<Association> associations, PersistentProperty property) {
+        Stream<String> names = Stream.concat(associations.stream().map(PersistentProperty::getName), Stream.of(property.getName()));
+        if (identity instanceof Embedded) {
+            names = names.skip(1);
+        }
+        return names.collect(Collectors.joining("."));
     }
 
     /**
@@ -1414,7 +1434,8 @@ public final class SqlSchemaUtils {
     }
 
     /**
-     * The PostgreSQL reference to a sequence, used both to create the sequence and in the {@code nextval('...')} of the inserts.
+     * The PostgreSQL reference to a sequence, used to create the sequence, in the {@code nextval('...')} of the inserts and
+     * to validate the sequence.
      * <ul>
      *     <li>A derived sequence name is a single identifier: kept unquoted when it is a valid unquoted identifier, so that
      *     PostgreSQL folds it to lower case as the inserts always did, otherwise quoted, like the default sequence
@@ -1423,6 +1444,15 @@ public final class SqlSchemaUtils {
      *     own schema, an unqualified one is qualified with the schema of the table.</li>
      * </ul>
      * The schema of the table is quoted like the schema of the table.
+     * <p>
+     * The reference is rendered from the declared names, like the table name is, and the property placeholders are resolved
+     * in the rendered SQL: the generated SQL of the repositories is rendered at compile time, when only the declared names
+     * are known. The quoting and the qualification are therefore decided on the declared names: a property placeholder
+     * stands for a part of a single name, so a derived name with a placeholder, like {@code ${table}_seq}, is quoted
+     * (as is the table name {@code "${table}"} of an escaped table) and a ref {@code ${sequence}} is qualified with the schema
+     * of the table, whatever the dots in the property key. A ref naming the schema of its sequence writes the separator,
+     * like {@code ${sequence.schema}.${sequence.name}}.
+     * The schema validation renders the references the same way before resolving them.
      *
      * @param schema The unquoted schema of the table or null
      * @param sequenceName The sequence name, see {@link #sequenceName(SqlTableMapping, SqlSequenceMapping)}
@@ -1453,20 +1483,46 @@ public final class SqlSchemaUtils {
     }
 
     /**
-     * Parses the SQL name written by the user: it is qualified when it has a separator outside of the quoted identifiers.
+     * Parses the SQL name written by the user: it is qualified when it has a separator outside of the quoted identifiers
+     * and of the property placeholders, a placeholder stands for a part of a single name.
      */
     private static boolean isQualifiedPostgresName(String name) {
         boolean quoted = false;
-        for (int i = 0; i < name.length(); i++) {
+        int i = 0;
+        while (i < name.length()) {
             char c = name.charAt(i);
+            if (!quoted && name.startsWith(PLACEHOLDER_PREFIX, i)) {
+                i = placeholderEnd(name, i);
+                continue;
+            }
             if (c == '"') {
                 // A doubled quote inside a quoted identifier toggles twice
                 quoted = !quoted;
             } else if (c == '.' && !quoted) {
                 return true;
             }
+            i++;
         }
         return false;
+    }
+
+    /**
+     * @return The index after the property placeholder starting at the index, its braces can be nested (a default value)
+     */
+    private static int placeholderEnd(String name, int start) {
+        int depth = 0;
+        for (int i = start + 1; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+            }
+            if (depth == 0) {
+                return i + 1;
+            }
+        }
+        return name.length();
     }
 
     /**

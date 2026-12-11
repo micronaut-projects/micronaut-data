@@ -17,7 +17,13 @@ package io.micronaut.data.jdbc.config
 
 import io.micronaut.data.annotation.JsonView
 import io.micronaut.data.jdbc.oraclexe.jsonview.ApartmentView
+import io.micronaut.data.jdbc.oraclexe.jsonview.Locker
+import io.micronaut.data.jdbc.oraclexe.jsonview.LockerView
+import io.micronaut.data.jdbc.oraclexe.jsonview.Supply
+import io.micronaut.data.jdbc.oraclexe.jsonview.SupplyView
 import io.micronaut.data.jdbc.oraclexe.jsonview.Warehouse
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder
 import io.micronaut.data.jdbc.oraclexe.jsonview.WarehouseId
 import io.micronaut.data.jdbc.oraclexe.jsonview.WarehouseView
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils
@@ -167,6 +173,45 @@ class SqlJsonViewValidatorSpec extends Specification {
             errors.isEmpty()
             warnings.isEmpty()
         }
+    }
+
+    void 'the embedded id of a view over an entity with two @Id properties is mapped to both primary key columns'() {
+        given:"The entity declares the two @Id properties rowNo and slotNo, the view exposes them through one embedded id"
+        def entity = new RuntimePersistentEntity(Locker)
+        def viewEntity = new RuntimePersistentEntity(LockerView)
+
+        when:
+        def mapping = SqlSchemaUtils.getSqlJsonViewMapping(viewEntity)
+        def ddl = new SqlQueryBuilder(Dialect.ORACLE).buildCreateTableStatements(viewEntity).find { it.contains('DUALITY VIEW') }
+
+        then:"Both backing columns are part of the view"
+        !entity.hasIdentity()
+        entity.identityProperties*.name == ['rowNo', 'slotNo']
+        mapping.root().fields().collect { [it.key(), it.column()?.toUpperCase()] } == [['rowNo', 'ROW_NO'], ['slotNo', 'SLOT_NO'], ['label', 'LABEL']]
+        ddl.contains("'_id': {'rowNo': lk.\"ROW_NO\", 'slotNo': lk.\"SLOT_NO\"}")
+
+        and:"The view as created is valid"
+        with(validate(mapping, new SqlJsonViewMetadata('LOCKER_VIEW', 'VALID', [dbTable(0, null, 'TBL_LOCKER', null, ALL)],
+                [field(0, 'rowNo', 'ROW_NO'), field(0, 'slotNo', 'SLOT_NO'), field(0, 'label', 'LABEL')], []))) {
+            errors.isEmpty()
+            warnings.isEmpty()
+        }
+    }
+
+    void 'the embedded id of two associations whose target ids have the same name keeps the association paths'() {
+        given:"The composite id (supplier, product) stored in the foreign key columns of supplier.id and product.id"
+        def viewEntity = new RuntimePersistentEntity(SupplyView)
+
+        when:
+        def columns = SqlSchemaUtils.jsonViewEmbeddedIdColumns(new RuntimePersistentEntity(Supply), viewEntity.identity)
+                .collectEntries { k, v -> [k, v.toUpperCase()] }
+        def mapping = SqlSchemaUtils.getSqlJsonViewMapping(viewEntity)
+        def ddl = new SqlQueryBuilder(Dialect.ORACLE).buildCreateTableStatements(viewEntity).find { it.contains('DUALITY VIEW') }
+
+        then:"Each association is keyed by its own column"
+        columns == [supplier: 'SUPPLIER_ID', product: 'PRODUCT_ID']
+        mapping.root().fields().collect { [it.key(), it.column()?.toUpperCase()] } == [['supplier', 'SUPPLIER_ID'], ['product', 'PRODUCT_ID'], ['quantity', 'QUANTITY']]
+        ddl.contains("'_id': {'supplier': sp.\"SUPPLIER_ID\", 'product': sp.\"PRODUCT_ID\"}")
     }
 
     void 'a JSON key stored in more columns of a table and a generated field are matched'() {

@@ -32,6 +32,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -122,32 +123,44 @@ public interface SqlTableMappingValidator {
      * Validates that the sequences used to generate identity values of the table exist in the database, resolving
      * the sequence references the same way as the database does when executing the inserts. Used when
      * {@link #getSequenceReferenceQuery()} is supported.
+     * <p>
+     * The generated SQL (the {@code CREATE SEQUENCE} statements and the inserts) renders the sequence references from the
+     * declared names, which can contain property placeholders, and the placeholders are only resolved in the rendered SQL.
+     * The references are validated the same way: rendered from the declared table mapping, see
+     * {@link #getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)}, and then resolved, so that the quoting
+     * and the qualification of a sequence are decided once, on the declared names, for the schema creation, the inserts
+     * and the validation.
      *
-     * @param tableMapping      The SQL table mapping from {@link PersistentEntity} to validate
-     * @param sequenceExists    Tests whether the sequence reference, see {@link #getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)},
-     *                          resolves to an existing sequence
-     * @param dialectOptions    The dialect options
-     * @param result            The validation result collecting the problems found
+     * @param declaredTableMapping The SQL table mapping from {@link PersistentEntity} to validate, with its names as declared,
+     *                             before the property placeholders are resolved
+     * @param placeholderResolver  Resolves the property placeholders the same way as in the generated SQL
+     * @param sequenceExists       Tests whether the resolved sequence reference resolves to an existing sequence
+     * @param dialectOptions       The dialect options
+     * @param result               The validation result collecting the problems found
      * @since 5.3.0
      */
-    default void validateSequenceReferences(SqlTableMapping tableMapping,
+    default void validateSequenceReferences(SqlTableMapping declaredTableMapping,
+                                            UnaryOperator<String> placeholderResolver,
                                             Predicate<String> sequenceExists,
                                             SqlDialectOptions dialectOptions,
                                             SchemaValidationResult result) {
         Dialect dialect = dialectOptions.dialect();
-        for (SqlSequenceMapping sequence : tableMapping.sequences()) {
+        for (SqlSequenceMapping sequence : declaredTableMapping.sequences()) {
             if (!SqlSchemaUtils.requiresSequence(sequence, dialect)) {
                 continue;
             }
-            String sequenceName = SqlSchemaUtils.resolveSequenceName(tableMapping, sequence, dialect);
-            if (!sequenceExists.test(getSequenceReference(tableMapping, sequence, dialect))) {
-                addSequenceNotFoundError(tableMapping, sequence, sequenceName, result);
+            String reference = placeholderResolver.apply(getSequenceReference(declaredTableMapping, sequence, dialect));
+            if (!sequenceExists.test(reference)) {
+                result.addError(String.format("Expected sequence [%s] for column [%s] in table [%s] not found",
+                    placeholderResolver.apply(SqlSchemaUtils.resolveSequenceName(declaredTableMapping, sequence, dialect)),
+                    placeholderResolver.apply(sequence.columnName()), placeholderResolver.apply(declaredTableMapping.name())));
             }
         }
     }
 
     /**
-     * Returns the reference to the sequence as written in the SQL of the inserts.
+     * Returns the reference to the sequence as written in the SQL of the inserts, rendered from the names of the table
+     * mapping as they are.
      *
      * @param tableMapping The SQL table mapping owning the sequence
      * @param sequence The sequence mapping
@@ -165,7 +178,7 @@ public interface SqlTableMappingValidator {
      * Returns the query testing whether a sequence reference, see {@link #getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)},
      * resolves to an existing sequence the same way as the database resolves it in the inserts. The query has a single
      * parameter, the sequence reference, and selects a row when the sequence exists.
-     * When supported, the sequences are validated with {@link #validateSequenceReferences(SqlTableMapping, Predicate, SqlDialectOptions, SchemaValidationResult)}
+     * When supported, the sequences are validated with {@link #validateSequenceReferences(SqlTableMapping, UnaryOperator, Predicate, SqlDialectOptions, SchemaValidationResult)}
      * instead of {@link #getSequenceNamesQuery()}.
      *
      * @return The query or null if not supported

@@ -1679,6 +1679,9 @@ class SequenceItem {
         'Order_Items' | 'shop' || '"shop".Order_Items_seq'
         'order.items' | ''     || '"order.items_seq"'
         'order.items' | 'shop' || '"shop"."order.items_seq"'
+        // Decided on the declared name, a placeholder is a part of the single name
+        '${t}'        | ''     || '"${t}_seq"'
+        '${t}'        | 'shop' || '"shop"."${t}_seq"'
     }
 
     @Unroll
@@ -1716,5 +1719,10 @@ class SequenceRefItem {
         'item_seq'            | 'app'  || '"app".item_seq'
         '"item.seq"'          | 'app'  || '"app"."item.seq"'
         'item_seq'            | ''     || 'item_seq'
+        // Decided on the declared ref, a placeholder is a part of a single name whatever the dots in its key
+        '${id.sequence}'               | 'app' || '"app".${id.sequence}'
+        '${id.sequence:item_seq}'      | 'app' || '"app".${id.sequence:item_seq}'
+        '${seq.schema}.${seq.name}'    | 'app' || '${seq.schema}.${seq.name}'
+        '"${seq.schema}".${seq.name}'  | 'app' || '"${seq.schema}".${seq.name}'
     }
 }
