@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import io.micronaut.core.order.OrderUtil;
 import io.micronaut.core.order.Ordered;
 import io.micronaut.data.connection.ConnectionDefinition;
+import io.micronaut.data.connection.exceptions.ConnectionException;
 import io.micronaut.data.connection.ConnectionSynchronization;
 import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
@@ -31,12 +32,9 @@ import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Queue;
-import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
@@ -48,21 +46,21 @@ import java.util.function.Supplier;
  * <p>A scope that reuses the connection of an enclosing scope gets its own status, created with
  * {@link #reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)}. The scopes reusing a connection
  * form a tree, following the Reactor context: a scope started by the work, a synchronization or the completion
- * of another scope descends from it. The scopes share the connection by one ownership rule:</p>
+ * of another scope descends from it. A scope never waits for the work of another scope: overlapping uses of the
+ * connection that would mix statements across transactions are rejected instead, with a {@link ConnectionException}:</p>
  * <ul>
  *     <li>A transaction that begins on a reused connection owns the connection for its subtree, from when its scope
  *     acquires the connection until its completion, commit or rollback and the completion of its descendants
- *     included, has finished, even when its cancellation arrives late.</li>
- *     <li>A scope that acquires the connection outside the subtree of an owning transaction, with or without a
- *     transaction, waits until the owning transactions that acquired the connection before it have finished,
- *     in order.</li>
- *     <li>Scopes without a transaction don't wait for one another: they run concurrently when no transaction
- *     owns the connection. A transaction doesn't wait for scopes without a transaction that are already running:
- *     such a scope can depend on the transaction (for example both are combined with {@code zip}), or start
- *     a transaction of its own, so waiting for it could never end. Their statements can run in the transaction.</li>
- *     <li>A scope never waits for a scope it runs in (its ancestors), for a scope outside the subtree of the nearest
- *     owning transaction it runs in (such a scope waits for that transaction), or for a scope that waits, directly
- *     or not, for one of its ancestors: each of these would wait for the scope in return.</li>
+ *     included, has finished, even when its cancellation arrives late. A scope that doesn't run within the
+ *     transaction, with or without a transaction, fails while the work of the transaction is running.</li>
+ *     <li>A transaction fails when it begins while the work of a scope without a transaction that it doesn't run
+ *     within is running, so that the statements of that scope can't end up in the transaction.</li>
+ *     <li>Scopes without a transaction run concurrently with one another, as do the scopes within one
+ *     transaction.</li>
+ *     <li>A scope that would be rejected by a scope whose work has already ended waits for the completion of
+ *     that scope to finish instead, then acquires the connection following the same rules: a completion doesn't
+ *     depend on the scopes beside it, so the wait always ends. A sequence of transactions on a reused connection
+ *     doesn't fail when the cancellation of one of them arrives late.</li>
  * </ul>
  * <p>The status that opened the connection, and every scope, ends once the scopes that reuse its connection have
  * finished.</p>
@@ -101,17 +99,16 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
 
     // The scopes that reuse the connection, from when they acquire it until their completion has finished
     private final Queue<Mono<Void>> reusingScopes = new ConcurrentLinkedQueue<>();
-    // For the status that opened the connection: the transactions that own it for their subtree, in the order they
-    // acquired it, until their completion has finished. Guarded by itself, as are the scopes each of them waits for.
-    private final List<DefaultReactiveConnectionStatus<C>> owners = new ArrayList<>(1);
+    // For the status that opened the connection: the scopes that acquired it, until their completion has finished.
+    // Guarded by itself, as is whether the work of each of them is running.
+    private final List<DefaultReactiveConnectionStatus<C>> acquisitions = new ArrayList<>(2);
 
     // For a scope that reuses the connection: the status it reuses the connection of, whether it owns the connection
-    // for its subtree, what it waits for before its work starts, and the end of the scope
+    // for its subtree, whether its work is running, and the end of the scope
     @Nullable
     private DefaultReactiveConnectionStatus<C> reusedFrom;
     private boolean owner;
-    private Mono<Void> ownersAhead = EMPTY;
-    private List<DefaultReactiveConnectionStatus<C>> waitingFor = List.of();
+    private boolean working;
     private final Sinks.Empty<Void> scopeFinished = Sinks.empty();
     private final Mono<Void> scopeDone = scopeFinished.asMono();
 
@@ -282,9 +279,8 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     /**
      * Creates the status of a scope that reuses the connection of this status. The scope is tracked from now
      * until its completion has finished, whether it completes, fails or is cancelled, and whenever its cancellation
-     * arrives: this status waits for it before it releases or closes the connection. The scope takes its place among
-     * the owners of the connection, see the class documentation: {@link #awaitOwnersAhead()} completes when its work
-     * can start.
+     * arrives: this status waits for it before it releases or closes the connection. The work of the scope starts
+     * once {@link #acquire()} has completed.
      *
      * @param definition           The definition of the scope
      * @param connectionOperations The connection operations
@@ -300,88 +296,61 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         scope.reusedFrom = this;
         scope.owner = transaction;
         reusingScopes.add(scope.scopeDone);
-        List<DefaultReactiveConnectionStatus<C>> rootOwners = root().owners;
-        synchronized (rootOwners) {
-            DefaultReactiveConnectionStatus<C> enclosingOwner = scope.nearestOwnerAncestor();
-            List<DefaultReactiveConnectionStatus<C>> ahead = new ArrayList<>(1);
-            for (DefaultReactiveConnectionStatus<C> existingOwner : rootOwners) {
-                if (scope.mustWaitFor(existingOwner, enclosingOwner)) {
-                    ahead.add(existingOwner);
-                }
-            }
-            if (transaction) {
-                rootOwners.add(scope);
-            }
-            if (!ahead.isEmpty()) {
-                scope.waitingFor = ahead;
-                scope.ownersAhead = Mono.when(ahead.stream().map(acquired -> acquired.scopeDone).toList())
-                    .doFinally(signal -> scope.stopWaiting());
-            }
-        }
         return scope;
     }
 
     /**
-     * @return A publisher that completes once the work of a scope created with
-     * {@link #reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)} can start: the scopes
-     * it has to wait for have finished
+     * Acquires the connection for the work of a scope created with
+     * {@link #reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)}, following the rules of the class
+     * documentation: fails with a {@link ConnectionException} when the use of the connection by the scope overlaps
+     * with the work of a scope it would mix its statements with.
+     *
+     * @return A publisher that completes once the work of the scope can start
      * @since 5.3.0
      */
     @Internal
-    public Mono<Void> awaitOwnersAhead() {
-        return ownersAhead;
-    }
-
-    private void stopWaiting() {
-        List<DefaultReactiveConnectionStatus<C>> rootOwners = root().owners;
-        synchronized (rootOwners) {
-            waitingFor = List.of();
-        }
+    public Mono<Void> acquire() {
+        return Mono.defer(() -> {
+            List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
+            List<Mono<Void>> completing = new ArrayList<>(1);
+            synchronized (rootAcquisitions) {
+                for (DefaultReactiveConnectionStatus<C> acquired : rootAcquisitions) {
+                    if (overlapsWith(acquired)) {
+                        if (acquired.working) {
+                            return Mono.error(overlapFailure(acquired));
+                        }
+                        completing.add(acquired.scopeDone);
+                    }
+                }
+                if (completing.isEmpty()) {
+                    working = true;
+                    rootAcquisitions.add(this);
+                    return EMPTY;
+                }
+            }
+            // A completion doesn't depend on the scopes beside it
+            return Mono.when(completing).then(acquire());
+        });
     }
 
     /**
-     * Whether this new scope waits for a transaction that acquired the connection before it.
-     * See the class documentation.
+     * @return Whether this new scope would mix its statements with those of the scope that acquired the connection
      */
-    private boolean mustWaitFor(DefaultReactiveConnectionStatus<C> existingOwner, @Nullable DefaultReactiveConnectionStatus<C> enclosingOwner) {
-        if (isWithin(existingOwner)) {
-            // A transaction this scope runs in
-            return false;
-        }
-        if (enclosingOwner != null && !existingOwner.isWithin(enclosingOwner)) {
-            // Waits for the transaction this scope runs in
-            return false;
-        }
-        return !existingOwner.waitsForAncestorOf(this);
+    private boolean overlapsWith(DefaultReactiveConnectionStatus<C> acquired) {
+        return (owner || acquired.owner) && !isWithin(acquired);
     }
 
-    /**
-     * @return Whether this scope waits, directly or through the scopes it waits for, for a scope that
-     * the given scope runs in
-     */
-    private boolean waitsForAncestorOf(DefaultReactiveConnectionStatus<C> scope) {
-        List<DefaultReactiveConnectionStatus<C>> pending = new ArrayList<>(waitingFor);
-        Set<DefaultReactiveConnectionStatus<C>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-        while (!pending.isEmpty()) {
-            DefaultReactiveConnectionStatus<C> awaited = pending.remove(pending.size() - 1);
-            if (scope.isWithin(awaited)) {
-                return true;
-            }
-            if (visited.add(awaited)) {
-                pending.addAll(awaited.waitingFor);
-            }
+    private ConnectionException overlapFailure(DefaultReactiveConnectionStatus<C> acquired) {
+        String name = acquired.definition.getName();
+        String user = name == null ? "" : " [" + name + "]";
+        String message;
+        if (acquired.owner) {
+            message = "Cannot use a connection while a transaction" + user + " that the operation doesn't run in uses it";
+        } else {
+            message = "Cannot begin a transaction on a connection while an operation" + user + " that the transaction doesn't run in uses it";
         }
-        return false;
-    }
-
-    @Nullable
-    private DefaultReactiveConnectionStatus<C> nearestOwnerAncestor() {
-        for (DefaultReactiveConnectionStatus<C> current = reusedFrom; current != null; current = current.reusedFrom) {
-            if (current.owner) {
-                return current;
-            }
-        }
-        return null;
+        return new ConnectionException(message + ": use a separate connection, for example with the REQUIRES_NEW propagation, "
+            + "or don't overlap a transaction with other work on a connection opened by an enclosing scope");
     }
 
     /**
@@ -416,7 +385,10 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     @Internal
     public Mono<Void> completeReusingScope(Publisher<Void> completion) {
         Mono<Void> awaitScopesOfTheCompletion = awaitAll(reusingScopes);
-        return Mono.defer(() -> Mono.from(completion))
+        return Mono.defer(() -> {
+                stopWorking();
+                return Mono.from(completion);
+            })
             .onErrorResume(failure -> awaitScopesOfTheCompletion.then(Mono.error(failure)))
             .then(awaitScopesOfTheCompletion)
             .doFinally(signal -> endReusingScope());
@@ -425,13 +397,19 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     private void endReusingScope() {
         if (reusedFrom != null) {
             reusedFrom.reusingScopes.remove(scopeDone);
-            List<DefaultReactiveConnectionStatus<C>> rootOwners = root().owners;
-            synchronized (rootOwners) {
-                rootOwners.remove(this);
-                waitingFor = List.of();
+            List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
+            synchronized (rootAcquisitions) {
+                rootAcquisitions.remove(this);
             }
         }
         scopeFinished.tryEmitEmpty();
+    }
+
+    private void stopWorking() {
+        List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
+        synchronized (rootAcquisitions) {
+            working = false;
+        }
     }
 
     private static Mono<Void> awaitAll(Queue<Mono<Void>> scopes) {

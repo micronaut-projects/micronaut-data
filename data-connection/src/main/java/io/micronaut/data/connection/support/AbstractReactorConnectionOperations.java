@@ -129,9 +129,9 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
      * The synchronizations registered for a scope that reuses a connection run when the scope completes,
      * as for a scope that opened the connection; the connection is closed by the scope that opened it.
      * The status of the scope is the one found in the context of its work and of its completion. The scope
-     * acquires the connection following the ownership rule of {@link DefaultReactiveConnectionStatus}: its work
-     * starts once the owning transactions it has to wait for have finished. The wait is part of the work,
-     * so that a scope cancelled while it waits is completed.
+     * acquires the connection following the rules of {@link DefaultReactiveConnectionStatus}: its work fails when
+     * it overlaps with a scope it would mix its statements with. The acquisition is part of the work, so that
+     * a scope that fails or is cancelled while it acquires the connection is completed.
      */
     private <T> Flux<T> existingConnectionFlux(ConnectionDefinition definition,
                                                Function<ConnectionStatus<C>, Flux<T>> callback,
@@ -139,7 +139,7 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
                                                boolean transaction) {
         return Flux.usingWhen(
             Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing, transaction)),
-            connectionStatus -> connectionStatus.awaitOwnersAhead()
+            connectionStatus -> connectionStatus.acquire()
                 .thenMany(Flux.defer(() -> applyCallbackFlux(callback, connectionStatus)))
                 .contextWrite(ctx -> addClientSession(ctx, connectionStatus)),
             connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onComplete(NO_CLOSE)),
@@ -193,7 +193,7 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
                                                boolean transaction) {
         return Mono.usingWhen(
             Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing, transaction)),
-            connectionStatus -> connectionStatus.awaitOwnersAhead()
+            connectionStatus -> connectionStatus.acquire()
                 .then(Mono.defer(() -> applyCallbackMono(callback, connectionStatus)))
                 .contextWrite(ctx -> addClientSession(ctx, connectionStatus)),
             connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onComplete(NO_CLOSE)),
