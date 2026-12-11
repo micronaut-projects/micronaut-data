@@ -57,6 +57,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -82,6 +83,9 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
             return io.r2dbc.spi.TransactionDefinition.READ_ONLY.equals(option) ? option.cast(Boolean.TRUE) : null;
         }
     };
+    // For tests: invoked when the claim of a transaction is released, before its completion is signalled
+    @Nullable
+    volatile Consumer<DefaultReactiveTransactionStatus<Connection>> claimReleasedHook;
     private final String dataSourceName;
     private final List<ReactiveTransactionExecutionListener<Connection>> transactionExecutionListeners;
     private final boolean hasTransactionBoundListener;
@@ -207,9 +211,16 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
      */
     private void releaseClaim(ConnectionStatus<Connection> connectionStatus) {
         TransactionClaim claim = claimOf(connectionStatus);
-        if (claim != null && transactionClaims.remove(connectionStatus.getConnection(), claim)) {
-            // Completed before the claim is released: a later cancellation doesn't complete it again
-            markCompleted(claim.txStatus);
+        if (claim == null) {
+            return;
+        }
+        // Completed before the claim is released: a cancellation that finds no claim finds the transaction completed
+        markCompleted(claim.txStatus);
+        if (transactionClaims.remove(connectionStatus.getConnection(), claim)) {
+            Consumer<DefaultReactiveTransactionStatus<Connection>> hook = claimReleasedHook;
+            if (hook != null) {
+                hook.accept(claim.txStatus);
+            }
             claim.completed.tryEmitEmpty();
         }
     }

@@ -81,6 +81,7 @@ class TransactionListenerLifecycleSpec extends Specification {
         events.completeDelay = null
         events.rollbackDelay = null
         events.commitDelay = null
+        transactionOperations.claimReleasedHook = null
         // Independent of the previous feature
         transactionOperations.listenerConnectionStatuses.clear()
     }
@@ -202,6 +203,27 @@ class TransactionListenerLifecycleSpec extends Specification {
         then: "only the first transaction is committed"
             closed.await(10, TimeUnit.SECONDS)
             events.order == ["begin", "commit", "onComplete", "begin", "rollback", "rolled back", "onComplete", "close"]
+            transactionOperations.transactionClaims.isEmpty()
+    }
+
+    void "a transaction cancelled when its claim is released after the rollback isn't committed"() {
+        given: "a cancellation exactly when the claim of the rolled back transaction is released"
+            List<String> orderAtCancel = []
+            transactionOperations.claimReleasedHook = { status ->
+                transactionOperations.claimReleasedHook = null
+                orderAtCancel.addAll(events.order)
+                Mono.from(transactionOperations.doCancel(status)).block()
+            }
+
+        when:
+            Flux.from(transactionOperations.withTransaction(new DefaultTransactionDefinition()) { status ->
+                Mono.error(new IllegalStateException("failed"))
+            }).blockLast()
+
+        then: "the transaction is complete when the claim is released, and nothing is committed"
+            thrown(IllegalStateException)
+            orderAtCancel == ["begin", "rollback", "rolled back", "onComplete"]
+            events.order == ["begin", "rollback", "rolled back", "onComplete", "close"]
             transactionOperations.transactionClaims.isEmpty()
     }
 
