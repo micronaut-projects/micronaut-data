@@ -56,6 +56,7 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         "insert_item"  | 'INSERT INTO `item` (`code`,`first_name`,`id`) VALUES (?,?,?)'
         "persist_item" | 'INSERT INTO `item` (`code`,`first_name`,`id`) VALUES (?,?,?)'
         "save_one"     | 'INSERT INTO `item` (`code`,`first_name`,`id`) VALUES (?,?,?)'
+        "save_created_by_user" | 'INSERT INTO `item` (`code`,`first_name`,`id`) VALUES (?,?,?)'
         "updateItem"   | 'UPDATE `item` SET `code`=?,`first_name`=? WHERE (`id` = ?)'
         "update_item"  | 'UPDATE `item` SET `code`=?,`first_name`=? WHERE (`id` = ?)'
         "update_code"  | 'UPDATE `item` SET `code`=?,`first_name`=? WHERE (`id` = ?)'
@@ -131,6 +132,8 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         where:
         methodName                           | parameters                    | returnType
         "update2_by_code"                    | ", code: str, first_name: str" | "int"
+        "updateone_by_code"                  | ", code: str, first_name: str" | "int"
+        "findone_by_code"                    | ", code: str"                 | "Item | None"
         "updateé_by_code"                    | ", code: str, first_name: str" | "int"
         "updateOne_by_code"                  | ", code: str, first_name: str" | "int"
         "updateFirstName_by_code"            | ", code: str, first_name: str" | "int"
@@ -239,6 +242,68 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         then:
         method != null
         getQuery(method) == 'SELECT item_.`id`,item_.`embedding`,item_.`embedding_near` FROM `item` item_ WHERE (item_.`embedding_near` = ?)'
+    }
+
+    void "Python literal property does not trigger text search score inference"() {
+        when:
+        buildBeanDefinition("python", "ArticleRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.annotation.search import SearchField, Searchable
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.model.search import SearchResults
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("article")
+@Searchable
+@dataclass
+class Article:
+    id: Annotated[int, Id]
+    title: Annotated[str, SearchField]
+    titleSearch: str
+
+@JdbcRepository(dialect="POSTGRES")
+class ArticleRepository(GenericRepository[Article, int], ABC):
+    @abstractmethod
+    def find_by_titleSearch(self, value: str) -> SearchResults[Article]: ...
+""")
+
+        then:
+        def exception = thrown(RuntimeException)
+        exception.message.contains("Unable to resolve a vector or text search property for SearchResults query")
+    }
+
+    void "Python literal text search property is an equality for a list finder"() {
+        when:
+        def definition = buildBeanDefinition("python", "ArticleRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.annotation.search import SearchField, Searchable
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("article")
+@Searchable
+@dataclass
+class Article:
+    id: Annotated[int, Id]
+    title: Annotated[str, SearchField]
+    titleSearch: str
+
+@JdbcRepository(dialect="POSTGRES")
+class ArticleRepository(GenericRepository[Article, int], ABC):
+    @abstractmethod
+    def find_by_titleSearch(self, value: str) -> list[Article]: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "find_by_titleSearch" }
+
+        then:
+        method != null
+        getQuery(method).endsWith('WHERE (article_."title_search" = ?)')
     }
 
     void "Python camel projection preserves native underscored property for #methodName"() {
