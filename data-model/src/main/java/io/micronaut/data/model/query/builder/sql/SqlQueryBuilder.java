@@ -555,8 +555,9 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         assert CollectionUtils.isNotEmpty(tables);
 
         for (SqlTableMapping table : tables) {
-           addTableCreateStatements(createStatements, table, schema, escape);
-           addOptionalStatements(createStatements, table, escape, options);
+            SqlTableMapping createdTable = options.uniqueConstraints() ? SqlSchemaUtils.withUniqueConstraintIndexes(table) : table;
+            addTableCreateStatements(createStatements, createdTable, schema, escape);
+            addOptionalStatements(createStatements, createdTable, escape, options);
         }
         for (SqlTableMapping table : tables) {
             createSearchIndexStatement(entity, table, schema, escape, createStatements);
@@ -663,8 +664,9 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         for (SqlTableMapping table : orderedTables) {
             Boolean shouldEscapeDialect = shouldEscapeDialect(dialect);
             boolean escape = Objects.requireNonNullElseGet(shouldEscapeDialect, table::escape);
-            addTableCreateStatements(createStatements, table, table.schema(), escape);
-            addOptionalStatements(createStatements, table, escape, options);
+            SqlTableMapping createdTable = options.uniqueConstraints() ? SqlSchemaUtils.withUniqueConstraintIndexes(table) : table;
+            addTableCreateStatements(createStatements, createdTable, createdTable.schema(), escape);
+            addOptionalStatements(createStatements, createdTable, escape, options);
         }
         createStatements.addAll(searchIndexStatements);
 
@@ -679,6 +681,8 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     /**
      * Adds the statements of the optional schema objects of the table enabled by the options: the JPA unique constraints
      * ({@code @Column(unique = true)} and {@code @Table(uniqueConstraints = ...)}) as unique indexes, after the table indexes.
+     * The table is the one returned by {@link SqlSchemaUtils#withUniqueConstraintIndexes(SqlTableMapping)}, a unique
+     * constraint on the columns of a declared index has made that index unique.
      */
     private void addOptionalStatements(List<String> createStatements, SqlTableMapping table, boolean escape, SqlSchemaCreateOptions options) {
         if (!options.uniqueConstraints() || table.uniqueConstraints().isEmpty()) {

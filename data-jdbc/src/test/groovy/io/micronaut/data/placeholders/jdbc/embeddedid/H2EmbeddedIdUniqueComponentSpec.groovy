@@ -18,10 +18,12 @@ package io.micronaut.data.placeholders.jdbc.embeddedid
 import io.micronaut.context.ApplicationContext
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource
 import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.model.query.builder.sql.SqlDialectOptions
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils
 import io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult
 import io.micronaut.data.model.query.builder.sql.validation.SqlTableMappingValidator
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry
+import io.micronaut.data.model.schema.sql.metadata.SqlColumnMetadata
 import io.micronaut.data.model.schema.sql.metadata.SqlIndexMetadata
 import io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata
 import jakarta.persistence.Column
@@ -36,6 +38,8 @@ import spock.lang.Shared
 import spock.lang.Specification
 
 import javax.sql.DataSource
+import java.sql.SQLException
+import java.sql.Types
 
 /**
  * A {@code @Column(unique = true)} component of an {@code @EmbeddedId} is a unique constraint of its own column.
@@ -121,6 +125,41 @@ class H2EmbeddedIdUniqueComponentSpec extends Specification {
         SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first().uniqueConstraints().isEmpty()
     }
 
+    void 'a declared index on the column of a unique constraint is created unique, enforced and validated'() {
+        given:
+        def dataSource = DelegatingDataSource.unwrapDataSource(context.getBean(DataSource))
+        def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.H2 }
+        def entity = context.getBean(RuntimeEntityRegistry).getEntity(PlainIndexedEmailItem)
+        def mapping = SqlSchemaUtils.withUniqueConstraintIndexes(SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first())
+
+        expect:"The declared index is the only index on email, created unique"
+        uniqueIndexColumns(dataSource, 'plain_indexed_email_item').findAll { it.value == ['email'] }.keySet() == ['idx_plain_indexed_email'] as Set
+        mapping.uniqueConstraints().isEmpty()
+
+        when:"A duplicate email is inserted"
+        dataSource.connection.withCloseable { connection ->
+            connection.createStatement().withCloseable { statement ->
+                statement.executeUpdate("INSERT INTO plain_indexed_email_item (id, email) VALUES (1, 'a@b.c')")
+                statement.executeUpdate("INSERT INTO plain_indexed_email_item (id, email) VALUES (2, 'a@b.c')")
+            }
+        }
+
+        then:
+        thrown(SQLException)
+
+        when:"The table has a non unique index of the same name on email"
+        def metadata = new SqlTableMetadata(null, null, 'plain_indexed_email_item')
+        metadata.addColumn(new SqlColumnMetadata('id', Types.BIGINT, 'BIGINT', 64, 0, false))
+        metadata.addColumn(new SqlColumnMetadata('email', Types.VARCHAR, 'CHARACTER VARYING', 255, 0, false))
+        metadata.setPrimaryKeyColumns(['id'])
+        metadata.setIndexes([new SqlIndexMetadata('idx_plain_indexed_email', false, ['email'])])
+        def result = new SchemaValidationResult()
+        validator.validateTable(mapping, metadata, SqlDialectOptions.defaults(Dialect.H2), result)
+
+        then:"The validation expects the declared index to be unique"
+        result.warnings.any { it.contains('Unique index [idx_plain_indexed_email] on columns [email] not found') }
+    }
+
     void 'a missing unique index of the unique component is reported'() {
         given:"The table has only the primary key index"
         def validator = context.getBeansOfType(SqlTableMappingValidator).find { it.supportedDialect == Dialect.H2 }
@@ -197,6 +236,15 @@ class NamedEmailUniqueItem {
 @Entity
 @Table(name = "indexed_email_unique_item", indexes = @jakarta.persistence.Index(name = "idx_indexed_email", columnList = "email", unique = true))
 class IndexedEmailUniqueItem {
+    @Id
+    Long id
+    @Column(unique = true)
+    String email
+}
+
+@Entity
+@Table(name = "plain_indexed_email_item", indexes = @jakarta.persistence.Index(name = "idx_plain_indexed_email", columnList = "email"))
+class PlainIndexedEmailItem {
     @Id
     Long id
     @Column(unique = true)

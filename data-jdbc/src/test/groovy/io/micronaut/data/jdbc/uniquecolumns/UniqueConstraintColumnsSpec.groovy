@@ -189,39 +189,50 @@ class UniqueConstraintColumnsSpec extends Specification {
         def entity = new RuntimePersistentEntity(type)
 
         when:
-        def mapping = SqlSchemaUtils.getSqlTableMappings(entity, Dialect.ORACLE).first()
-        def statements = new SqlQueryBuilder(Dialect.ORACLE).buildCreateTableStatements([], [entity] as PersistentEntity[], Dialect.ORACLE,
-                SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true)) as List<String>
-        def indexes = statements.collect { it =~ /^CREATE (UNIQUE )?INDEX "(\w+)" ON "\w+" \((.*)\)$/ }.findAll { it.matches() }.collect {
-            [it.group(2), it.group(1) != null, it.group(3).replace('"', '').split(', ').toList()]
-        }
+        def mapping = SqlSchemaUtils.withUniqueConstraintIndexes(SqlSchemaUtils.getSqlTableMappings(entity, Dialect.ORACLE).first())
+        def indexes = createdIndexes(entity, Dialect.ORACLE, true)
         def primaryKey = mapping.primaryKeyColumns()*.name*.toUpperCase()
 
-        then:"The validated unique constraints are the created ones"
+        then:"The validated unique constraints and indexes are the created ones"
         mapping.uniqueConstraints()*.name()*.toUpperCase() == uniqueConstraints
-        indexes.collect { it[0] } == createdIndexes
+        mapping.indexes().collect { (it.unique() ? 'UNIQUE ' : '') + it.name().toUpperCase() } == declaredIndexes
+        indexes.collect { (it[1] ? 'UNIQUE ' : '') + it[0] } == created
 
         and:"No created index repeats the column list of the primary key or of another index (ORA-01408)"
         indexes.every { it[2] != primaryKey }
         indexes.collect { it[2] }.toSet().size() == indexes.size()
 
         where:
-        type                         | uniqueConstraints      | createdIndexes
-        AssignedIdColumnUniqueItem   | []                     | []
-        UniqueIndexColumnItem        | []                     | ['IDX_UNIQUE_EMAIL']
-        UniqueIndexConstraintItem    | []                     | ['IDX_UNIQUE_A_B']
-        PlainIndexColumnItem         | []                     | ['IDX_PLAIN_EMAIL']
-        PlainIndexOtherOrderItem     | ['UK_PLAIN_B_A']       | ['IDX_PLAIN_A_B', 'UK_PLAIN_B_A']
-        DuplicateUniqueItem          | ['UK_DUPLICATE_EMAIL', 'UK_DUPLICATE_A_B'] | ['UK_DUPLICATE_EMAIL', 'UK_DUPLICATE_A_B']
-        UncoveredUniqueItem          | ['UK_UNCOVERED_CODE']  | ['IDX_UNCOVERED_EMAIL', 'UK_UNCOVERED_CODE']
+        type                       | uniqueConstraints                          | declaredIndexes                | created
+        AssignedIdColumnUniqueItem | []                                         | []                             | []
+        UniqueIndexColumnItem      | []                                         | ['UNIQUE IDX_UNIQUE_EMAIL']    | ['UNIQUE IDX_UNIQUE_EMAIL']
+        UniqueIndexConstraintItem  | []                                         | ['UNIQUE IDX_UNIQUE_A_B']      | ['UNIQUE IDX_UNIQUE_A_B']
+        PlainIndexColumnItem       | []                                         | ['UNIQUE IDX_PLAIN_EMAIL']     | ['UNIQUE IDX_PLAIN_EMAIL']
+        PlainIndexOtherOrderItem   | ['UK_PLAIN_B_A']                           | ['IDX_PLAIN_A_B']              | ['IDX_PLAIN_A_B', 'UNIQUE UK_PLAIN_B_A']
+        DuplicateUniqueItem        | ['UK_DUPLICATE_EMAIL', 'UK_DUPLICATE_A_B'] | []                             | ['UNIQUE UK_DUPLICATE_EMAIL', 'UNIQUE UK_DUPLICATE_A_B']
+        UncoveredUniqueItem        | ['UK_UNCOVERED_CODE']                      | ['IDX_UNCOVERED_EMAIL']        | ['IDX_UNCOVERED_EMAIL', 'UNIQUE UK_UNCOVERED_CODE']
     }
 
-    void 'a unique constraint on the column list of a non unique index is created by the other databases'() {
-        when:
-        def mapping = SqlSchemaUtils.getSqlTableMappings(new RuntimePersistentEntity(PlainIndexColumnItem), Dialect.POSTGRES).first()
+    void 'a declared index on the columns of a unique constraint is created unique only with the unique constraints for #dialect'() {
+        given:
+        def entity = new RuntimePersistentEntity(PlainIndexColumnItem)
 
-        then:"Only Oracle rejects a second index on the same column list, elsewhere the uniqueness is enforced"
-        mapping.uniqueConstraints()*.columns()*.toList() == [['email']]
+        expect:"With the unique constraints the declared index enforces the uniqueness, a single index for every database"
+        createdIndexes(entity, dialect, true).collect { [it[0].toLowerCase(), it[1], it[2]*.toLowerCase()] } == [['idx_plain_email', true, ['email']]]
+
+        and:"Without them the declared index is created as declared"
+        createdIndexes(entity, dialect, false).collect { [it[0].toLowerCase(), it[1], it[2]*.toLowerCase()] } == [['idx_plain_email', false, ['email']]]
+
+        where:
+        dialect << [Dialect.ORACLE, Dialect.POSTGRES, Dialect.H2, Dialect.MYSQL, Dialect.SQL_SERVER]
+    }
+
+    private static List<List<Object>> createdIndexes(PersistentEntity entity, Dialect dialect, boolean uniqueConstraints) {
+        def statements = new SqlQueryBuilder(dialect).buildCreateTableStatements([], [entity] as PersistentEntity[], dialect,
+                SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(uniqueConstraints)) as List<String>
+        return statements.collect { it =~ /^CREATE (UNIQUE )?INDEX ["`\[]?(\w+)["`\]]? ON \S+ \((.*)\);?$/ }.findAll { it.matches() }.collect {
+            [it.group(2), it.group(1) != null, it.group(3).replaceAll(/["`\[\]]/, '').split(', ?').toList()]
+        }
     }
 
     void 'unique constraint column is resolved by the exact name when columns differ only by the case'() {

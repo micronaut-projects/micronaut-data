@@ -289,8 +289,7 @@ public final class SqlSchemaUtils {
         List<SqlIndexMapping> uniqueConstraints = getSqlUniqueConstraintMappings(entity,
             isPrimaryKeyDeclared(primaryKeyColumns, dialect) ? primaryKeyColumns.stream().map(SqlColumnMapping::getName).toList() : List.of(),
             Stream.concat(primaryKeyColumns.stream(), columns.stream()).map(SqlColumnMapping::getName).toList(),
-            indexes,
-            dialect);
+            indexes);
         // The unique constraints are only created when enabled, they are checked when the statements are built
         validateReservableColumns(entity, primaryKeyColumns, columns, indexes);
 
@@ -983,26 +982,22 @@ public final class SqlSchemaUtils {
      * index of the table covers its column set (in any order):
      * <ul>
      *     <li>the declared primary key (see {@link #isPrimaryKeyDeclared(List, Dialect)}),</li>
-     *     <li>a declared unique {@code @Index}, which already enforces the uniqueness,</li>
+     *     <li>a declared unique plain {@code @Index}, which already enforces the uniqueness,</li>
      *     <li>another unique constraint, see {@link #deduplicateUniqueConstraints(Collection, Set)}.</li>
      * </ul>
-     * A declared non unique {@code @Index} on exactly the same column list (in the same order) doesn't enforce the
-     * uniqueness: Oracle rejects a second index on it, so for Oracle the declared index is kept, the unique constraint
-     * is skipped and a warning suggests declaring the index unique. The other databases create both indexes.
-     * The schema validation uses the same mapping, it expects exactly the unique constraints that are created.
+     * A unique constraint on exactly the column list of a declared non unique {@code @Index} is kept, when the unique
+     * constraints are enabled the two are merged by {@link #withUniqueConstraintIndexes(SqlTableMapping)}.
      *
      * @param entity The entity
      * @param primaryKeyColumns The primary key columns declared by the table, empty when the table has no primary key
      * @param tableColumns The table columns
      * @param indexes The declared indexes of the table
-     * @param dialect The dialect
      * @return The unique constraints
      */
     private static List<SqlIndexMapping> getSqlUniqueConstraintMappings(PersistentEntity entity,
                                                                         List<String> primaryKeyColumns,
                                                                         List<String> tableColumns,
-                                                                        List<SqlIndexMapping> indexes,
-                                                                        Dialect dialect) {
+                                                                        List<SqlIndexMapping> indexes) {
         String tableName = entity.getPersistedName();
         Set<SqlIndexMapping> uniqueConstraints = new LinkedHashSet<>();
         addUniqueIdentityColumns(tableName, entity, uniqueConstraints);
@@ -1013,39 +1008,57 @@ public final class SqlSchemaUtils {
         if (!primaryKeyColumns.isEmpty()) {
             uniqueColumnSets.add(new HashSet<>(primaryKeyColumns));
         }
-        Set<List<String>> indexedColumnLists = new HashSet<>();
-        addIndexedColumns(indexes, uniqueColumnSets, indexedColumnLists);
-        List<SqlIndexMapping> result = new ArrayList<>();
-        for (SqlIndexMapping uniqueConstraint : deduplicateUniqueConstraints(uniqueConstraints, namedConstraints)) {
-            if (uniqueColumnSets.contains(uniqueColumnSet(uniqueConstraint))) {
-                continue;
+        for (SqlIndexMapping index : indexes) {
+            if (index.unique() && isPlainIndex(index)) {
+                uniqueColumnSets.add(uniqueColumnSet(index));
             }
-            if (dialect == Dialect.ORACLE && indexedColumnLists.contains(List.of(uniqueConstraint.columns()))) {
-                LOG.warn("Unique constraint [{}] on columns {} of table [{}] is not created, the columns are already indexed by a non unique index. "
-                        + "Declare the index unique to enforce the uniqueness", uniqueConstraint.name(), List.of(uniqueConstraint.columns()), tableName);
-                continue;
-            }
-            result.add(uniqueConstraint);
         }
-        return result;
+        return deduplicateUniqueConstraints(uniqueConstraints, namedConstraints).stream()
+            .filter(uniqueConstraint -> !uniqueColumnSets.contains(uniqueColumnSet(uniqueConstraint)))
+            .toList();
     }
 
     /**
-     * Adds the column sets of the declared plain unique indexes and the column lists of the declared plain non unique indexes.
+     * Returns the table mapping as it is created and validated with the unique constraints enabled: a unique constraint
+     * on exactly the column list (in the same order) of a declared non unique plain index makes that index unique,
+     * with its declared name, instead of creating a second index on the same columns, which some databases reject
+     * (Oracle ORA-01408). Without the unique constraints the declared index stays non unique.
+     *
+     * @param table The table mapping
+     * @return The table mapping with the merged indexes and the remaining unique constraints
+     * @since 5.3.0
      */
-    private static void addIndexedColumns(List<SqlIndexMapping> indexes,
-                                          Set<Set<String>> uniqueColumnSets,
-                                          Set<List<String>> indexedColumnLists) {
-        for (SqlIndexMapping index : indexes) {
-            if (!isPlainIndex(index)) {
-                continue;
-            }
-            if (index.unique()) {
-                uniqueColumnSets.add(uniqueColumnSet(index));
+    @Internal
+    public static SqlTableMapping withUniqueConstraintIndexes(SqlTableMapping table) {
+        if (table.uniqueConstraints().isEmpty() || table.indexes().isEmpty()) {
+            return table;
+        }
+        List<SqlIndexMapping> indexes = new ArrayList<>(table.indexes());
+        List<SqlIndexMapping> uniqueConstraints = new ArrayList<>();
+        for (SqlIndexMapping uniqueConstraint : table.uniqueConstraints()) {
+            int indexPosition = indexOfNonUniquePlainIndex(indexes, uniqueConstraint.columns());
+            if (indexPosition < 0) {
+                uniqueConstraints.add(uniqueConstraint);
             } else {
-                indexedColumnLists.add(List.of(index.columns()));
+                SqlIndexMapping index = indexes.get(indexPosition);
+                indexes.set(indexPosition, new SqlIndexMapping(index.name(), true, index.columns()));
             }
         }
+        if (uniqueConstraints.size() == table.uniqueConstraints().size()) {
+            return table;
+        }
+        return new SqlTableMapping(table.schema(), table.name(), table.escape(), table.type(), table.primaryKeyColumns(), table.columns(),
+            table.sequences(), indexes, table.auxiliaryStatements(), uniqueConstraints, table.distribution());
+    }
+
+    private static int indexOfNonUniquePlainIndex(List<SqlIndexMapping> indexes, String[] columns) {
+        for (int i = 0; i < indexes.size(); i++) {
+            SqlIndexMapping index = indexes.get(i);
+            if (!index.unique() && isPlainIndex(index) && Arrays.equals(index.columns(), columns)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**
