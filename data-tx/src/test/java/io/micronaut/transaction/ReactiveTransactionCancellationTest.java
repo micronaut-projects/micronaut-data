@@ -54,6 +54,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 class ReactiveTransactionCancellationTest {
 
     private static final String C1 = "CONNECTION_1";
+    private static final String PLAIN_STATEMENT = "PLAIN STATEMENT ";
+    private static final String TX_WORK = "TX WORK ";
 
     private final OpLogger opLogger = new OpLogger();
     private final ReactiveConnManager connectionManager = new ReactiveConnManager(opLogger);
@@ -228,6 +230,94 @@ class ReactiveTransactionCancellationTest {
             "BEGIN TX " + C1, "C WORK " + C1, "COMMIT TX " + C1,
             "BEGIN TX " + C1, "B WORK " + C1, "COMMIT TX " + C1,
             "CLOSE " + C1), opLogger.getLogs());
+    }
+
+    @Test
+    void transactionWaitsForARunningScopeWithoutATransaction() throws Exception {
+        Sinks.Empty<Void> plainHeld = Sinks.empty();
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            Mono.zip(
+                connectionManager.withConnectionMono(plain -> {
+                    opLogger.add(PLAIN_STATEMENT + plain.getConnection());
+                    return plainHeld.asMono().thenReturn("plain");
+                }),
+                txManager.withTransactionMono(tx -> {
+                    opLogger.add(TX_WORK + tx.getConnection());
+                    return Mono.just("tx");
+                }),
+                (plain, tx) -> List.of(plain, tx)
+            ).flatMapIterable(values -> values)
+        ).collectList().toFuture();
+
+        // The statement of the running scope must not run in the transaction: the transaction hasn't begun
+        assertEquals(List.of("OPEN " + C1, PLAIN_STATEMENT + C1), opLogger.getLogs());
+        assertFalse(result.isDone());
+
+        plainHeld.tryEmitEmpty();
+
+        // The scope without a transaction doesn't depend on the transaction: it completes, then the transaction begins
+        assertEquals(List.of("plain", "tx"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, PLAIN_STATEMENT + C1, "BEGIN TX " + C1, TX_WORK + C1, "COMMIT TX " + C1, "CLOSE " + C1),
+            opLogger.getLogs());
+    }
+
+    @Test
+    void transactionZippedWithAFluxWithoutATransactionDoesNotDeadlock() throws Exception {
+        List<String> result = connectionManager.withConnectionFlux(connection ->
+            Flux.zip(
+                connectionManager.withConnectionFlux(plain -> Flux.just("p1", "p2", "p3").doOnNext(opLogger::add)),
+                txManager.withTransactionFlux(tx -> Flux.just("t1", "t2", "t3").doOnNext(opLogger::add)),
+                (plain, tx) -> plain + tx
+            )
+        ).collectList().toFuture().get(5, TimeUnit.SECONDS);
+
+        assertEquals(List.of("p1t1", "p2t2", "p3t3"), result);
+        assertEquals(List.of("OPEN " + C1, "p1", "p2", "p3", "BEGIN TX " + C1, "t1", "t2", "t3", "COMMIT TX " + C1, "CLOSE " + C1),
+            opLogger.getLogs());
+    }
+
+    @Test
+    void transactionDoesNotWaitForTheScopeWithoutATransactionItRunsIn() throws Exception {
+        List<String> result = connectionManager.withConnectionFlux(connection ->
+            connectionManager.withConnectionFlux(enclosing ->
+                txManager.withTransactionFlux(tx -> {
+                    opLogger.add(TX_WORK + tx.getConnection());
+                    return Flux.just("tx");
+                })
+            )
+        ).collectList().toFuture().get(5, TimeUnit.SECONDS);
+
+        assertEquals(List.of("tx"), result);
+        assertEquals(List.of("OPEN " + C1, "BEGIN TX " + C1, TX_WORK + C1, "COMMIT TX " + C1, "CLOSE " + C1), opLogger.getLogs());
+    }
+
+    @Test
+    void scopeStartedByARunningScopeAfterAWaitingTransactionDoesNotWaitForIt() throws Exception {
+        Sinks.Empty<Void> plainHeld = Sinks.empty();
+        CompletableFuture<List<String>> result = connectionManager.withConnectionFlux(connection ->
+            Mono.zip(
+                connectionManager.withConnectionMono(plain ->
+                    // The nested scope acquires the connection after the transaction, which waits for this scope
+                    plainHeld.asMono().then(connectionManager.withConnectionMono(nested -> {
+                        opLogger.add("NESTED STATEMENT " + nested.getConnection());
+                        return Mono.just("plain");
+                    }))
+                ),
+                txManager.withTransactionMono(tx -> {
+                    opLogger.add(TX_WORK + tx.getConnection());
+                    return Mono.just("tx");
+                }),
+                (plain, tx) -> List.of(plain, tx)
+            ).flatMapIterable(values -> values)
+        ).collectList().toFuture();
+
+        assertEquals(List.of("OPEN " + C1), opLogger.getLogs());
+
+        plainHeld.tryEmitEmpty();
+
+        assertEquals(List.of("plain", "tx"), result.get(5, TimeUnit.SECONDS));
+        assertEquals(List.of("OPEN " + C1, "NESTED STATEMENT " + C1, "BEGIN TX " + C1, TX_WORK + C1, "COMMIT TX " + C1, "CLOSE " + C1),
+            opLogger.getLogs());
     }
 
     private static void runAll(Queue<Runnable> tasks) {
