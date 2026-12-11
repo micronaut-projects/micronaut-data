@@ -33,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -158,7 +159,9 @@ final class PythonMethodNameParser {
         }
         // A header must not swallow a structural clause and drop a filter.
         if (keyword == null) {
-            return LIMIT.matcher(remaining).find() && spansClause(text);
+            // An exact limit such as `top3` stays structural beside a native `top3` property; `find__top3` selects it.
+            Matcher limit = LIMIT.matcher(remaining);
+            return limit.find() && (limit.end() == text.length() || spansClause(text));
         }
         String token = keyword.getValue();
         boolean modifier = HEADER_MODIFIERS.contains(token) || AGGREGATES.contains(token)
@@ -390,8 +393,9 @@ final class PythonMethodNameParser {
                 continue;
             }
             String candidate = input.substring(0, end);
-            if (structuralHeader && clause == QueryMatchId.PROJECTION && !forceProperty && !explicitHeaderProjection
-                && !input.startsWith("__", end) && spansClause(candidate, false)) {
+            // A structural or update header must not absorb the By clause and drop the filter.
+            if ((structuralHeader || supportsPredicate) && clause == QueryMatchId.PROJECTION && !forceProperty
+                && !explicitHeaderProjection && !input.startsWith("__", end) && spansClause(candidate, false)) {
                 continue;
             }
             String path = path(entity, candidate);
@@ -411,7 +415,12 @@ final class PythonMethodNameParser {
     static String path(PersistentEntity entity, String input) {
         int explicit = input.indexOf("__");
         if (explicit >= 0) {
-            return associationPath(entity, input.substring(0, explicit), input.substring(explicit + 2));
+            String association = associationPath(entity, input.substring(0, explicit), input.substring(explicit + 2));
+            if (association != null) {
+                return association;
+            }
+            // A native property such as `tracking__code` when there is no `tracking` association
+            return entity.getPropertyByName(input) != null ? input : null;
         }
         if (entity.getPropertyByName(input) != null) {
             return input;
@@ -447,8 +456,23 @@ final class PythonMethodNameParser {
         String candidate;
         do {
             candidate = "PythonProperty" + index++;
-        } while (path(entity, candidate) != null || aggregateCollision(entity, candidate) || hasAlias(properties, candidate));
+        } while (path(entity, candidate) != null || aggregateCollision(entity, candidate) || hasAlias(properties, candidate)
+            || prefixCollision(entity, candidate));
         return candidate;
+    }
+
+    /**
+     * Whether a property name starts with the alias, so that the alias followed by a restriction suffix, such as
+     * {@code PythonProperty0Like}, would name that property.
+     */
+    private static boolean prefixCollision(PersistentEntity entity, String alias) {
+        String decapitalized = NameUtils.decapitalize(alias);
+        List<PersistentProperty> candidates = new ArrayList<>(entity.getPersistentProperties());
+        if (entity.hasIdentity()) {
+            candidates.add(entity.getIdentity());
+        }
+        return candidates.stream().map(PersistentProperty::getName)
+            .anyMatch(name -> name.startsWith(alias) || name.startsWith(Objects.requireNonNull(decapitalized)));
     }
 
     private static boolean hasAlias(List<MethodNameParser.Match> properties, String alias) {

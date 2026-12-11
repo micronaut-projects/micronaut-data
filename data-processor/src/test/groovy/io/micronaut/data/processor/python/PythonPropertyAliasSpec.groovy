@@ -109,4 +109,173 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         "updateItemByCode" | "update_item_by_code"
         "modifyItemByCode" | "modify_item_by_code"
     }
+
+    void "Python update header keeps the by filter beside a native #field property"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    code: str
+    status: str
+    ${field}: str
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def ${prefix}_status_by_code(self, code: str, status: str) -> int: ...
+    @abstractmethod
+    def ${prefix}__${field}_by_id(self, id: int, ${field}: str) -> int: ...
+""")
+        def filtered = definition.executableMethods.find { it.methodName == "${prefix}_status_by_code" }
+        def literal = definition.executableMethods.find { it.methodName == "${prefix}__${field}_by_id" }
+
+        expect:
+        getQuery(filtered) == 'UPDATE `item` SET `status`=? WHERE (`code` = ?)'
+        getParameterPropertyPaths(filtered) == ["status", "code"] as String[]
+        getParameterBindingIndexes(filtered) == ["1", "0"] as String[]
+        getQuery(literal) == "UPDATE `item` SET `${field}`=? WHERE (`id` = ?)"
+
+        where:
+        prefix   | field
+        "update" | "status_by_code"
+        "modify" | "status_by_code"
+    }
+
+    void "Python generated alias stays distinct from a native property after a restriction suffix"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    code: str
+    pythonProperty0Like: str
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def find_by_code_like(self, code: str) -> list[Item]: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "find_by_code_like" }
+
+        expect:
+        getQuery(method).endsWith('WHERE (item_.`code` LIKE ?)')
+        getParameterPropertyPaths(method) == ["code"] as String[]
+    }
+
+    void "Python explicit traversal falls back to a native double underscore property"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    tracking__code: str
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def find_by_tracking__code(self, code: str) -> list[Item]: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "find_by_tracking__code" }
+
+        expect:
+        getQuery(method).endsWith('WHERE (item_.`tracking_code` = ?)')
+        getParameterPropertyPaths(method) == ["tracking__code"] as String[]
+    }
+
+    void "Python explicit traversal prefers the association over a native double underscore property"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity, Relation
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("tracking")
+@dataclass
+class Tracking:
+    id: Annotated[int, Id]
+    code: str
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    tracking: Annotated[Tracking, Relation(Relation.Kind.MANY_TO_ONE)]
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def find_by_tracking__code(self, code: str) -> list[Item]: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "find_by_tracking__code" }
+
+        expect:
+        getParameterPropertyPaths(method) == ["tracking.code"] as String[]
+    }
+
+    void "Python exact numeric limit stays structural beside a native #field property"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    code: str
+    ${field}: int
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def find_${field}_by_code(self, code: str) -> list[Item]: ...
+    @abstractmethod
+    def find__${field}_by_code(self, code: str) -> list[int]: ...
+""")
+        def limited = definition.executableMethods.find { it.methodName == "find_${field}_by_code" }
+        def literal = definition.executableMethods.find { it.methodName == "find__${field}_by_code" }
+
+        expect:
+        getQuery(limited).endsWith("WHERE (item_.`code` = ?) LIMIT ${limit}")
+        getParameterPropertyPaths(limited) == ["code"] as String[]
+        getQuery(literal) == "SELECT item_.`${field}` FROM `item` item_ WHERE (item_.`code` = ?)"
+
+        where:
+        field    | limit
+        "top3"   | 3
+        "first3" | 3
+        "first"  | 1
+    }
 }
