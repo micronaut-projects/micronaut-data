@@ -20,3 +20,5 @@ Finally, by default Micronaut Data will generate aliases to use for selecting co
 WARNING: Some databases like Oracle limit the length of alias names in SQL queries so another reason you may want to set custom aliases is to avoid exceeding the alias name length restriction in Oracle.
 
 If you need to do anything more complex than the join options Micronaut Data has to offer then you may need a native query.
+
+TIP: For PostgreSQL and Oracle, when fetching multiple independent to-many associations you can annotate repository methods with ann:data.annotation.QueryResult[] (`type = QueryResult.Type.JSON`) to aggregate each collection in nested SQL/JSON without Cartesian join row multiplication. See <<dbcJsonQueryResults, Nested JSON Query Results>>.

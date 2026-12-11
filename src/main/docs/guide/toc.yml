@@ -98,6 +98,7 @@ dbc:
   dbcDataTypes: Data Types
   dbcAttributeConverter: Using Attribute Converter
   dbcJoinQueries: Join Queries
+  dbcJsonQueryResults: Nested JSON Query Results
   dbcNativeQueries: Explicit Queries
   dbcExplicitQueriesPagination: Explicit Queries and Pagination
   dbcProcedures: Procedures
