@@ -158,6 +158,27 @@ class TransactionListenerLifecycleSpec extends Specification {
             events.order == ["begin", "commit", "onComplete", "begin", "commit", "onComplete", "close"]
     }
 
+    void "the next use of the connection of an outer scope runs after the completion of a cancelled transaction"() {
+        given: "a synchronization of the transaction that takes a while"
+            events.completeDelay = Duration.ofMillis(300)
+
+        when: "the outer scope uses the connection right after the cancel"
+            def values = connectionOperations.withConnectionFlux(ConnectionDefinition.DEFAULT, outer ->
+                    Flux.from(transactionOperations.withTransaction(new DefaultTransactionDefinition()) { status ->
+                        Flux.just("first", "second")
+                    }).take(1).concatWith(connectionOperations.withConnectionMono(ConnectionDefinition.DEFAULT, status ->
+                        Mono.fromCallable {
+                            events.order << "next"
+                            return "next"
+                        }
+                    ))
+            ).collectList().block()
+
+        then:
+            values == ["first", "next"]
+            events.order == ["begin", "commit", "onComplete", "next", "close"]
+    }
+
     void "a transaction cancelled during its rollback isn't committed"() {
         given: "a rollback that takes a while"
             events.rollbackDelay = Duration.ofMillis(300)

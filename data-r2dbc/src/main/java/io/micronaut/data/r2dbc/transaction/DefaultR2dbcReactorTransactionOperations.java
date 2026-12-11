@@ -23,6 +23,7 @@ import io.micronaut.core.propagation.PropagatedContext;
 import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionStatus;
 import io.micronaut.data.connection.ConnectionSynchronization;
+import io.micronaut.data.connection.reactive.DefaultReactiveConnectionStatus;
 import io.micronaut.data.connection.reactive.ReactiveConnectionStatus;
 import io.micronaut.data.connection.reactive.ReactiveConnectionSynchronization;
 import io.micronaut.data.r2dbc.connection.DefaultR2dbcReactorConnectionOperations;
@@ -157,44 +158,34 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
     }
 
     /**
-     * A transaction waits for the completion of the previous transaction on its connection, such as a cancelled
-     * transaction on the connection of an outer scope, which completes after its subscriber is gone.
-     * <p>
      * A transaction on the connection of an outer scope isn't completed by the connection when it is cancelled:
      * it is completed when its publisher is cancelled, as a transaction on its own connection is, so that the
-     * synchronizations bound to it run and it is no longer tracked. The connection is closed (returned to the pool)
-     * only once that completion is done.
+     * synchronizations bound to it run and it is no longer tracked. The next scopes of the outer scope that use the
+     * connection start, and the connection is closed (returned to the pool), only once that completion is done.
      */
     @Override
     protected <R> Flux<R> executeTransactionFlux(DefaultReactiveTransactionStatus<Connection> txStatus, TransactionalCallback<Connection, R> handler) {
         Connection connection = txStatus.getConnectionStatus().getConnection();
-        return awaitPreviousTransaction(connection).thenMany(Flux.deferContextual(contextView -> {
+        return Flux.deferContextual(contextView -> {
             // Not tracked if another transaction is open on the connection
             transactionClaims.putIfAbsent(connection, new TransactionClaim(txStatus));
             Flux<R> transaction = super.executeTransactionFlux(txStatus, handler);
             return txStatus.getConnectionStatus().isNew()
                 ? transaction
                 : transaction.doOnCancel(() -> completeCancelled(txStatus, connectionOwner(txStatus, contextView)));
-        }));
+        });
     }
 
     @Override
     protected <R> Mono<R> executeTransactionMono(DefaultReactiveTransactionStatus<Connection> txStatus, Function<ReactiveTransactionStatus<Connection>, Mono<R>> handler) {
         Connection connection = txStatus.getConnectionStatus().getConnection();
-        return awaitPreviousTransaction(connection).then(Mono.deferContextual(contextView -> {
+        return Mono.deferContextual(contextView -> {
             // Not tracked if another transaction is open on the connection
             transactionClaims.putIfAbsent(connection, new TransactionClaim(txStatus));
             Mono<R> transaction = super.executeTransactionMono(txStatus, handler);
             return txStatus.getConnectionStatus().isNew()
                 ? transaction
                 : transaction.doOnCancel(() -> completeCancelled(txStatus, connectionOwner(txStatus, contextView)));
-        }));
-    }
-
-    private Mono<Void> awaitPreviousTransaction(Connection connection) {
-        return Mono.defer(() -> {
-            TransactionClaim previous = transactionClaims.get(connection);
-            return previous == null || previous.state.get() == ClaimState.OPEN ? Mono.empty() : previous.completion();
         });
     }
 
@@ -203,9 +194,9 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
         return claim != null && claim.txStatus.getConnectionStatus() == connectionStatus ? claim : null;
     }
 
-    private @Nullable ReactiveConnectionStatus<Connection> connectionOwner(DefaultReactiveTransactionStatus<Connection> txStatus, ContextView contextView) {
+    private @Nullable DefaultReactiveConnectionStatus<Connection> connectionOwner(DefaultReactiveTransactionStatus<Connection> txStatus, ContextView contextView) {
         ConnectionStatus<Connection> owner = connectionOperations.findConnectionStatus(contextView).orElse(null);
-        if (owner instanceof ReactiveConnectionStatus<Connection> reactiveOwner
+        if (owner instanceof DefaultReactiveConnectionStatus<Connection> reactiveOwner
             && owner.isNew() && owner.getConnection() == txStatus.getConnectionStatus().getConnection()) {
             return reactiveOwner;
         }
@@ -214,12 +205,12 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
 
     /**
      * Completes a cancelled transaction on the connection of an outer scope. The scope that owns the connection
-     * closes it only after the completion.
+     * reuses it in the next scopes, and closes it, only after the completion.
      *
      * @param txStatus The transaction status
      * @param owner    The connection status of the scope that owns the connection
      */
-    private void completeCancelled(DefaultReactiveTransactionStatus<Connection> txStatus, @Nullable ReactiveConnectionStatus<Connection> owner) {
+    private void completeCancelled(DefaultReactiveTransactionStatus<Connection> txStatus, @Nullable DefaultReactiveConnectionStatus<Connection> owner) {
         // There is no subscriber left to signal a failure to
         Mono<Void> completion = Mono.from(doCancel(txStatus))
             .onErrorResume(failure -> {
@@ -228,17 +219,12 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
                         txStatus.getConnectionStatus().getConnection(), dataSourceName, failure);
                 }
                 return Mono.empty();
-            })
-            .cache();
-        if (owner != null) {
-            owner.registerReactiveSynchronization(new ReactiveConnectionSynchronization() {
-                @Override
-                public Publisher<Void> onClose() {
-                    return completion;
-                }
             });
+        if (owner == null) {
+            completion.subscribe();
+        } else {
+            owner.addCompletingScope(completion);
         }
-        completion.subscribe();
     }
 
     /**
@@ -282,7 +268,10 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
             }
             if (claim.state.compareAndSet(ClaimState.OPEN, ClaimState.CLAIMED)
                 || rollback && claim.state.compareAndSet(ClaimState.PRIORITY_ROLLBACK, ClaimState.CLAIMED)) {
-                Mono<Void> result = operation.contextWrite(contextView).cache();
+                // The scopes the synchronizations start on the connection don't wait for this completion
+                Mono<Void> result = operation
+                    .contextWrite(context -> context.putAll(contextView).put(DefaultReactiveConnectionStatus.COMPLETING_SCOPE, Boolean.TRUE))
+                    .cache();
                 result.subscribe(null, failure -> {
                     // Signalled to the subscriber of the result
                 });

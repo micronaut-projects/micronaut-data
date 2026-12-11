@@ -28,7 +28,9 @@ import io.r2dbc.spi.Connection
 import io.r2dbc.spi.ConnectionFactories
 import io.r2dbc.spi.ConnectionFactory
 import io.r2dbc.spi.ConnectionFactoryOptions
+import io.r2dbc.spi.Statement
 import jakarta.inject.Singleton
+import org.reactivestreams.Publisher
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import spock.lang.AutoCleanup
@@ -39,6 +41,7 @@ import java.lang.reflect.InvocationHandler
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -48,7 +51,10 @@ class OracleTransactionPriorityRestoreSpec extends Specification implements Orac
 
     @AutoCleanup
     @Shared
-    ApplicationContext context = ApplicationContext.run(properties)
+    ApplicationContext context = ApplicationContext.run(properties + ['oracle-priority-restore-spec': true])
+
+    @Shared
+    PriorityStatementRecorder recorder = context.getBean(PriorityStatementRecorder)
 
     @Shared
     ReactiveTransactionOperations<Connection> transactionOperations = context.getBean(ReactiveTransactionOperations)
@@ -69,6 +75,7 @@ class OracleTransactionPriorityRestoreSpec extends Specification implements Orac
     }
 
     void cleanup() {
+        recorder.resetDelay = null
         withConnection { connection -> setPriority(connection, "HIGH") }
     }
 
@@ -120,6 +127,24 @@ class OracleTransactionPriorityRestoreSpec extends Specification implements Orac
             priorities == ["LOW", "MEDIUM"]
             transactionOperations.@listenerConnectionStatuses.isEmpty()
             withConnection { connection -> currentPriority(connection) } == "MEDIUM"
+    }
+
+    void "the next use of the connection of an outer scope runs after the priority of a cancelled transaction is restored"() {
+        given: "a restore of the priority that takes a while"
+            withConnection { connection -> setPriority(connection, "MEDIUM") }
+            recorder.resetDelay = Duration.ofMillis(500)
+
+        when: "the transaction is cancelled after its first value, and the outer scope reads the priority right away"
+            def priorities = connectionOperations.withConnectionFlux(ConnectionDefinition.DEFAULT, outer ->
+                    Flux.from(transactionOperations.withTransaction(priority(OracleTransactional.Priority.LOW)) { status ->
+                        currentPriority(status.connection).concatWith(Mono.never())
+                    }).take(1).concatWith(Flux.defer(() -> connectionOperations.withConnectionMono(ConnectionDefinition.DEFAULT, status ->
+                        currentPriority(status.connection)
+                    )))
+            ).collectList().block()
+
+        then:
+            priorities == ["LOW", "MEDIUM"]
     }
 
     void "the priority is restored when the transaction is rolled back"() {
@@ -215,6 +240,8 @@ class OracleTransactionPriorityRestoreSpec extends Specification implements Orac
 class PriorityStatementRecorder implements BeanCreatedEventListener<ConnectionFactory> {
 
     final List<String> statements = new CopyOnWriteArrayList<>()
+    // Delays the statements that set the priority of the session, when set
+    volatile Duration resetDelay
 
     @Override
     ConnectionFactory onCreated(BeanCreatedEvent<ConnectionFactory> event) {
@@ -229,9 +256,20 @@ class PriorityStatementRecorder implements BeanCreatedEventListener<ConnectionFa
     private Connection recordStatements(Connection connection) {
         return proxy(Connection, connection) { Method method, Object[] args, Object result ->
             if (method.name == "createStatement") {
-                statements.add(args[0] as String)
+                String sql = args[0] as String
+                statements.add(sql)
+                Duration delay = resetDelay
+                if (delay != null && sql.startsWith('ALTER SESSION SET "txn_priority"')) {
+                    return delayed(result as Statement, delay)
+                }
             }
             return result
+        }
+    }
+
+    private static Statement delayed(Statement statement, Duration delay) {
+        return proxy(Statement, statement) { Method method, Object[] args, Object result ->
+            return method.name == "execute" ? Flux.from(result as Publisher).delaySubscription(delay) : result
         }
     }
 

@@ -23,8 +23,10 @@ import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 
@@ -66,6 +68,20 @@ class DefaultReactiveConnectionStatusTest {
 
         assertIterableEquals(List.of("10", "5", "1"), syncEvents);
         assertIterableEquals(syncEvents, reactiveEvents);
+    }
+
+    @Test
+    void theConnectionIsClosedAfterTheCompletingScopes() {
+        var events = new CopyOnWriteArrayList<String>();
+        var status = newReactiveStatus();
+        status.addCompletingScope(Mono.delay(Duration.ofMillis(200)).then(Mono.fromRunnable(() -> events.add("completed"))));
+        status.addCompletingScope(Mono.delay(Duration.ofMillis(100)).then(Mono.error(new IllegalStateException("ignored"))));
+
+        Mono.from(status.onCancel(() -> Mono.fromRunnable(() -> events.add("closed")))).block();
+
+        assertIterableEquals(List.of("completed", "closed"), events);
+        // Finished completions are no longer awaited
+        status.awaitCompletingScopes().block(Duration.ofMillis(50));
     }
 
     private static DefaultReactiveConnectionStatus<String> newReactiveStatus() {
