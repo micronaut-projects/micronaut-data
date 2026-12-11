@@ -33,7 +33,10 @@ import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
 
+import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.BiFunction
 
@@ -49,6 +52,36 @@ class R2dbcSchemaGeneratorConnectionSpec extends Specification {
     List<String> statements = new CopyOnWriteArrayList<>()
     AtomicInteger closes = new AtomicInteger()
     List<String> restored = new CopyOnWriteArrayList<>()
+    List<String> events = new CopyOnWriteArrayList<>()
+    CountDownLatch closed = new CountDownLatch(1)
+
+    void "a cancelled generation switches the connection back before it closes it"() {
+        given: "a generation that doesn't end, and a restore that takes a while"
+            def generating = new CountDownLatch(1)
+            def handler = handler(Mono.just("PUBLIC"),
+                    Mono.delay(Duration.ofMillis(300)).then(Mono.fromRunnable { events << "restored" }),
+                    Mono.<Void>never().doOnSubscribe { generating.countDown() })
+            def generator = generator(handler, Dialect.H2, "gen")
+            def thread = new Thread({
+                try {
+                    generator.createSchema(context)
+                } catch (Exception ignored) {
+                    // the interrupt of the blocking generation
+                }
+            })
+
+        when: "the blocking generation is interrupted, which cancels it"
+            thread.start()
+            assert generating.await(10, TimeUnit.SECONDS)
+            thread.interrupt()
+            thread.join(10_000)
+
+        then: "the connection is closed once, after the restore completed"
+            closed.await(10, TimeUnit.SECONDS)
+            restored == ["PUBLIC"]
+            events == ["restored", "closed"]
+            closes.get() == 1
+    }
 
     void "the connection is closed when the schema setting can't be read"() {
         given:
@@ -180,7 +213,13 @@ class R2dbcSchemaGeneratorConnectionSpec extends Specification {
         return Stub(Connection) {
             getMetadata() >> metadata
             createStatement(_ as String) >> { String sql -> statement(sql) }
-            close() >> { Mono.fromRunnable { closes.incrementAndGet() } }
+            close() >> {
+                Mono.fromRunnable {
+                    events << "closed"
+                    closes.incrementAndGet()
+                    closed.countDown()
+                }
+            }
         }
     }
 

@@ -56,6 +56,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /**
@@ -141,13 +142,15 @@ public class R2dbcSchemaGenerator {
                 String configuredVersion = configuration.getDialectOptions().getVersion();
                 SchemaContributions configuredContributions = contributions(placeholderResolver, configuration, configuredVersion, entities);
                 if (!configuredContributions.isEmpty()) {
-                    // Every exit closes the connection, after the schema setting is restored: it may go back to a pool
+                    // Every exit, cancellation included, closes the connection after the schema setting is restored:
+                    // it may go back to a pool. The restore and the close run in one cleanup, in that order
+                    AtomicReference<Mono<Void>> restore = new AtomicReference<>(Mono.empty());
                     Mono.usingWhen(
                         configuration.getConnectionFactory().create(),
-                        connection -> Mono.defer(() -> generate(placeholderResolver, configuration, configuredVersion, configuredContributions, entities, connection)),
-                        Connection::close,
-                        (connection, error) -> connection.close(),
-                        Connection::close
+                        connection -> Mono.defer(() -> generate(placeholderResolver, configuration, configuredVersion, configuredContributions, entities, connection, restore)),
+                        connection -> restoreAndClose(connection, restore),
+                        (connection, error) -> restoreAndClose(connection, restore),
+                        connection -> restoreAndClose(connection, restore)
                     ).block();
                 }
             }
@@ -159,7 +162,8 @@ public class R2dbcSchemaGenerator {
                                 @Nullable String configuredVersion,
                                 SchemaContributions configuredContributions,
                                 PersistentEntity[] entities,
-                                Connection connection) {
+                                Connection connection,
+                                AtomicReference<Mono<Void>> restore) {
         Dialect dialect = configuration.getDialect();
         String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, configuration.getName()));
         // The contributors see the version that was detected, as the tables do
@@ -170,7 +174,7 @@ public class R2dbcSchemaGenerator {
         SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
         List<String> schemaNames = configuration.getSchemaGenerateNames();
         if (schemaNames != null && !schemaNames.isEmpty()) {
-            return restoringSchemaSetting(connection, dialect, Mono.defer(() -> {
+            return restoringSchemaSetting(connection, dialect, restore, Mono.defer(() -> {
                 Mono<Void> result = Mono.empty();
                 for (String schemaName : schemaNames) {
                     result = result.then(Mono.from(schemaHandler.createSchema(connection, dialect, schemaName)))
@@ -182,13 +186,13 @@ public class R2dbcSchemaGenerator {
         }
         String schemaGenerateName = configuration.getSchemaGenerateName();
         if (schemaGenerateName != null) {
-            return restoringSchemaSetting(connection, dialect, Mono.defer(() ->
+            return restoringSchemaSetting(connection, dialect, restore, Mono.defer(() ->
                 Mono.from(schemaHandler.createSchema(connection, dialect, schemaGenerateName))
                     .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaGenerateName)))
                     .then(generate(connection, configuration, tableEntities, builder, contributions))
             ));
         }
-        return restoringSchemaSetting(connection, dialect, generate(connection, configuration, tableEntities, builder, contributions), false);
+        return restoringSchemaSetting(connection, dialect, restore, generate(connection, configuration, tableEntities, builder, contributions), false);
     }
 
     private SchemaContributions contributions(PropertyPlaceholderResolver placeholderResolver,
@@ -393,30 +397,34 @@ public class R2dbcSchemaGenerator {
     }
 
     /**
-     * Runs a generation that switches the connection to the generated schemas, and switches the connection back to
-     * the schema it used before, also when the generation fails: the connection may go back to a pool.
+     * Runs a generation that switches the connection to the generated schemas, after it holds the restore of the schema
+     * the connection used before, for the cleanup of the connection.
      *
      * @param connection The connection
      * @param dialect    The dialect
+     * @param restore    The holder of the restore that the cleanup of the connection runs before it closes it
      * @param generation The generation
      * @return The publisher
      */
-    private Mono<Void> restoringSchemaSetting(Connection connection, Dialect dialect, Mono<Void> generation) {
-        return restoringSchemaSetting(connection, dialect, generation, true);
+    private Mono<Void> restoringSchemaSetting(Connection connection, Dialect dialect, AtomicReference<Mono<Void>> restore, Mono<Void> generation) {
+        return restoringSchemaSetting(connection, dialect, restore, generation, true);
     }
 
     /**
-     * Runs a generation, and switches the connection back to the schema it used before, also when the generation fails:
-     * the connection may go back to a pool. The schema handler restores the schema setting it read; if it doesn't read it,
-     * the generator switches an Oracle session back to its schema itself, as it did before the schema handlers restored it.
+     * Runs a generation, after it holds the restore of the schema the connection used before, for the cleanup of the
+     * connection, which runs it on every exit before it closes the connection: the connection may go back to a pool.
+     * The schema handler restores the schema setting it read; if it doesn't read it, the generator switches an Oracle
+     * session back to its schema itself, as it did before the schema handlers restored it.
      *
      * @param connection     The connection
      * @param dialect        The dialect
+     * @param restoreHolder  The holder of the restore that the cleanup of the connection runs before it closes it
      * @param generation     The generation
      * @param switchesSchema Whether the generation switches the connection to the generated schemas
      * @return The publisher
      */
-    private Mono<Void> restoringSchemaSetting(Connection connection, Dialect dialect, Mono<Void> generation, boolean switchesSchema) {
+    private Mono<Void> restoringSchemaSetting(Connection connection, Dialect dialect, AtomicReference<Mono<Void>> restoreHolder,
+                                              Mono<Void> generation, boolean switchesSchema) {
         Mono<Mono<Void>> handlerRestore = switchesSchema
             ? Mono.defer(() -> Mono.from(schemaHandler.readSchemaSetting(connection, dialect)))
                 .map(setting -> Mono.defer(() -> Mono.from(schemaHandler.restoreSchemaSetting(connection, dialect, setting))))
@@ -424,13 +432,21 @@ public class R2dbcSchemaGenerator {
         Mono<Mono<Void>> restore = handlerRestore
             .switchIfEmpty(dialect == Dialect.ORACLE ? oracleSchemaRestore(connection) : Mono.empty())
             .defaultIfEmpty(Mono.empty());
-        return Mono.usingWhen(
-            restore,
-            r -> generation,
-            r -> r,
-            (r, error) -> r,
-            r -> r
-        );
+        return restore.doOnNext(restoreHolder::set).then(generation);
+    }
+
+    /**
+     * Restores the schema setting of a connection, then closes it, also when the restore fails.
+     *
+     * @param connection The connection
+     * @param restore    The holder of the restore
+     * @return The publisher
+     */
+    private static Mono<Void> restoreAndClose(Connection connection, AtomicReference<Mono<Void>> restore) {
+        Mono<Void> close = Mono.defer(() -> Mono.from(connection.close()));
+        return Mono.defer(() -> restore.getAndSet(Mono.empty()))
+            .onErrorResume(error -> close.then(Mono.error(error)))
+            .then(close);
     }
 
     private static Mono<Mono<Void>> oracleSchemaRestore(Connection connection) {
