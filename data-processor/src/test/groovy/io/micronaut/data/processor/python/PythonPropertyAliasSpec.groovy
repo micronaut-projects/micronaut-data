@@ -148,6 +148,8 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         prefix   | field
         "update" | "status_by_code"
         "modify" | "status_by_code"
+        "update" | "status_by"
+        "modify" | "status_by"
     }
 
     void "Python generated alias stays distinct from a native property after a restriction suffix"() {
@@ -166,6 +168,40 @@ class Item:
     id: Annotated[int, Id]
     code: str
     pythonProperty0Like: str
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def find_by_code_like(self, code: str) -> list[Item]: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "find_by_code_like" }
+
+        expect:
+        getQuery(method).endsWith('WHERE (item_.`code` LIKE ?)')
+        getParameterPropertyPaths(method) == ["code"] as String[]
+    }
+
+    void "Python generated alias stays distinct from an embedded property path after a restriction suffix"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Embeddable, Id, MappedEntity, Relation
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@Embeddable
+@dataclass
+class Details:
+    property0Like: str
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    code: str
+    python: Annotated[Details, Relation(Relation.Kind.EMBEDDED)]
 
 @JdbcRepository(dialect="H2")
 class ItemRepository(GenericRepository[Item, int], ABC):
@@ -228,6 +264,7 @@ class Tracking:
 class Item:
     id: Annotated[int, Id]
     tracking: Annotated[Tracking, Relation(Relation.Kind.MANY_TO_ONE)]
+    tracking__code: str
 
 @JdbcRepository(dialect="H2")
 class ItemRepository(GenericRepository[Item, int], ABC):
@@ -274,8 +311,10 @@ class ItemRepository(GenericRepository[Item, int], ABC):
 
         where:
         field    | limit
-        "top3"   | 3
-        "first3" | 3
-        "first"  | 1
+        "top3"    | 3
+        "first3"  | 3
+        "top_3"   | 3
+        "first_3" | 3
+        "first"   | 1
     }
 }
