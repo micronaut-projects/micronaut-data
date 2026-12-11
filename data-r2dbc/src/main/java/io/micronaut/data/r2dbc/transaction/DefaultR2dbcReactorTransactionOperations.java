@@ -84,8 +84,7 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
         }
     };
     // For tests: invoked when the claim of a transaction is released, before its completion is signalled
-    @Nullable
-    volatile Consumer<DefaultReactiveTransactionStatus<Connection>> claimReleasedHook;
+    final AtomicReference<Consumer<DefaultReactiveTransactionStatus<Connection>>> claimReleasedHook = new AtomicReference<>();
     private final String dataSourceName;
     private final List<ReactiveTransactionExecutionListener<Connection>> transactionExecutionListeners;
     private final boolean hasTransactionBoundListener;
@@ -217,7 +216,7 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
         // Completed before the claim is released: a cancellation that finds no claim finds the transaction completed
         markCompleted(claim.txStatus);
         if (transactionClaims.remove(connectionStatus.getConnection(), claim)) {
-            Consumer<DefaultReactiveTransactionStatus<Connection>> hook = claimReleasedHook;
+            Consumer<DefaultReactiveTransactionStatus<Connection>> hook = claimReleasedHook.get();
             if (hook != null) {
                 hook.accept(claim.txStatus);
             }

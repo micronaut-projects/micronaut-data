@@ -81,7 +81,7 @@ class TransactionListenerLifecycleSpec extends Specification {
         events.completeDelay = null
         events.rollbackDelay = null
         events.commitDelay = null
-        transactionOperations.claimReleasedHook = null
+        transactionOperations.claimReleasedHook.set(null)
         // Independent of the previous feature
         transactionOperations.listenerConnectionStatuses.clear()
     }
@@ -209,11 +209,11 @@ class TransactionListenerLifecycleSpec extends Specification {
     void "a transaction cancelled when its claim is released after the rollback isn't committed"() {
         given: "a cancellation exactly when the claim of the rolled back transaction is released"
             List<String> orderAtCancel = []
-            transactionOperations.claimReleasedHook = { status ->
-                transactionOperations.claimReleasedHook = null
+            transactionOperations.claimReleasedHook.set({ status ->
+                transactionOperations.claimReleasedHook.set(null)
                 orderAtCancel.addAll(events.order)
                 Mono.from(transactionOperations.doCancel(status)).block()
-            }
+            } as java.util.function.Consumer)
 
         when:
             Flux.from(transactionOperations.withTransaction(new DefaultTransactionDefinition()) { status ->
