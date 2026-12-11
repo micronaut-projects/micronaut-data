@@ -486,12 +486,8 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
             }
         }
         try (PreparedStatement ps = prepareStatement(connection::prepareStatement, preparedQuery, !applyPageable, false)) {
-            if (findAllFetchSize != null && findAllFetchSize > 0) {
-                try {
-                    ps.setFetchSize(findAllFetchSize);
-                } catch (SQLException ignored) {
-                    // driver may not support fetchSize; ignore, as for streams
-                }
+            if (findAllFetchSize != null) {
+                applyFetchSize(ps, findAllFetchSize);
             }
             preparedQuery.bindParameters(new JdbcParameterBinder(connection, ps, preparedQuery));
             return findAll(preparedQuery, ps);
@@ -582,13 +578,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
             preparing = prepareStatement(connection::prepareStatement, preparedQuery, false, false);
             // Apply fetch size hint if present
             int fetchSize = preparedQuery.getAnnotationMetadata().intValue(Fetch.class).orElse(this.defaultFetchSize);
-            if (fetchSize > 0) {
-                try {
-                    preparing.setFetchSize(fetchSize);
-                } catch (SQLException ignored) {
-                    // driver may not support fetchSize; ignore
-                }
-            }
+            applyFetchSize(preparing, fetchSize);
             preparedQuery.bindParameters(new JdbcParameterBinder(connection, preparing, preparedQuery));
         } catch (Exception e) {
             // No stream is returned, so the caller can't close the statement
@@ -664,6 +654,19 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         SQLException closeFailure = closeResources(connection, ps, rs, finished, closeConnection);
         if (closeFailure != null) {
             throw new DataAccessException("Error closing JDBC result stream: " + closeFailure.getMessage(), closeFailure);
+        }
+    }
+
+    /**
+     * Applies a positive fetch size hint, ignoring a driver that doesn't support it.
+     */
+    private static void applyFetchSize(PreparedStatement ps, int fetchSize) {
+        if (fetchSize > 0) {
+            try {
+                ps.setFetchSize(fetchSize);
+            } catch (SQLException _) {
+                // The fetch size is only a hint
+            }
         }
     }
 

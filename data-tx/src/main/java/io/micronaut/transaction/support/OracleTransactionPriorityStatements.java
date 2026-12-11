@@ -70,7 +70,7 @@ public final class OracleTransactionPriorityStatements {
         }
         try {
             return OracleTransactional.Priority.valueOf(value.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return null;
         }
     }
