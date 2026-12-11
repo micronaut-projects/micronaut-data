@@ -50,7 +50,7 @@ final class SqlServerTableMappingValidator extends BaseSqlTableMappingValidator 
     @Override
     public String getIndexesQuery() {
         // A heap has an unnamed index entry, the included columns are not the index key.
-        // A filtered index is not unique for all the rows
+        // A filtered index is not unique for all the rows, a disabled index (ALTER INDEX ... DISABLE) is not used
         return """
             SELECT t.name, i.name, CASE WHEN i.is_unique = 1 AND i.has_filter = 0 THEN 1 ELSE 0 END, c.name, ic.key_ordinal
             FROM sys.indexes i
@@ -58,6 +58,6 @@ final class SqlServerTableMappingValidator extends BaseSqlTableMappingValidator 
             JOIN sys.schemas s ON s.schema_id = t.schema_id
             JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
             JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
-            WHERE s.name = ? AND i.name IS NOT NULL AND ic.is_included_column = 0""";
+            WHERE s.name = ? AND i.name IS NOT NULL AND i.is_disabled = 0 AND ic.is_included_column = 0""";
     }
 }

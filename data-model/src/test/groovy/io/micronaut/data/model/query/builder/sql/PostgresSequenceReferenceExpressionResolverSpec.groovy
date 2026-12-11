@@ -62,4 +62,28 @@ class PostgresSequenceReferenceExpressionResolverSpec extends Specification {
         expect:
         !new PostgresSequenceReferenceExpressionResolver().resolve(null, null, 'random.int', String).isPresent()
     }
+
+    @Unroll
+    void 'an expression with the prefix that is not an encoded reference (#suffix) is not resolved'() {
+        expect:"No failure, the expression is left to the configuration"
+        !new PostgresSequenceReferenceExpressionResolver().resolve(null, null, 'micronaut.data.postgres-sequence-reference.' + suffix, String).isPresent()
+
+        where:
+        suffix << [
+                'custom.name',                                                             // not Base64
+                Base64.urlEncoder.withoutPadding().encodeToString('only-one'.bytes),       // one argument
+                Base64.urlEncoder.withoutPadding().encodeToString("zz\u0000s\u0000n".bytes) // unknown flags
+        ]
+    }
+
+    void 'a configured property with the prefix of the references resolves to its value'() {
+        given:
+        def context = ApplicationContext.run(['micronaut.data.postgres-sequence-reference.custom.name': 'configured'])
+
+        expect:
+        context.environment.placeholderResolver.resolveRequiredPlaceholders('${micronaut.data.postgres-sequence-reference.custom.name}') == 'configured'
+
+        cleanup:
+        context.close()
+    }
 }

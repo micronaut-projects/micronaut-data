@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * Renders a PostgreSQL sequence reference whose names contain property placeholders when the placeholders are resolved.
@@ -48,6 +49,7 @@ public final class PostgresSequenceReferenceExpressionResolver implements Proper
     private static final char ESCAPE = 'e';
     private static final char EXPLICIT_REF = 'x';
     private static final char LITERAL = 'l';
+    private static final Pattern FLAGS = Pattern.compile("e?x?l?");
 
     /**
      * Builds the placeholder rendering the reference when it is resolved.
@@ -82,9 +84,9 @@ public final class PostgresSequenceReferenceExpressionResolver implements Proper
         if (!expression.startsWith(PREFIX)) {
             return Optional.empty();
         }
-        String[] arguments = new String(Base64.getUrlDecoder().decode(expression.substring(PREFIX.length())), StandardCharsets.UTF_8)
-            .split(SEPARATOR, 3);
-        if (arguments.length != 3) {
+        String[] arguments = decodeArguments(expression.substring(PREFIX.length()));
+        if (arguments.length != 3 || !FLAGS.matcher(arguments[0]).matches()) {
+            // Not a reference this resolver rendered, like a configured property with the same prefix
             return Optional.empty();
         }
         String flags = arguments[0];
@@ -99,5 +101,16 @@ public final class PostgresSequenceReferenceExpressionResolver implements Proper
             reference = reference.replace("'", "''");
         }
         return conversionService.convert(reference, requiredType);
+    }
+
+    /**
+     * @return The flags, the schema and the name, or no arguments when the text is not an encoding of them
+     */
+    private static String[] decodeArguments(String encoded) {
+        try {
+            return new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8).split(SEPARATOR, 3);
+        } catch (IllegalArgumentException e) {
+            return new String[0];
+        }
     }
 }

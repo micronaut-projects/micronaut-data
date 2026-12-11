@@ -80,10 +80,11 @@ class SqlServerSchemaValidationSpec extends Specification implements MSSQLTestPr
         validation.error == null
         validation.warnings.isEmpty()
 
-        when:"The column, the index, the unique index and the sequence of the schema app are missing, and the UUID is stored as a string"
+        when:"The column, the index and the sequence of the schema app are missing, the unique index is disabled, and the UUID is stored as a string"
         execute(dataSource, 'ALTER TABLE app.mixed_item DROP COLUMN name')
         execute(dataSource, 'DROP INDEX idx_sv_indexed_item_code ON app.sv_indexed_item')
-        dropUniqueIndexes(dataSource, 'sv_unique_item')
+        // A disabled index still exists, but it doesn't enforce the uniqueness
+        disableUniqueIndexes(dataSource, 'sv_unique_item')
         // The id column default refers to the sequence
         dropDefaultConstraints(dataSource, 'sv_sequence_item')
         execute(dataSource, 'DROP SEQUENCE app.sv_sequence_item_seq')
@@ -132,11 +133,11 @@ class SqlServerSchemaValidationSpec extends Specification implements MSSQLTestPr
         return [error: error, warnings: warnings]
     }
 
-    private static void dropUniqueIndexes(DataSource dataSource, String table) {
+    private static void disableUniqueIndexes(DataSource dataSource, String table) {
         def names = names(dataSource, table, '''SELECT i.name FROM sys.indexes i JOIN sys.tables t ON t.object_id = i.object_id
             JOIN sys.schemas s ON s.schema_id = t.schema_id
             WHERE s.name = 'app' AND t.name = ? AND i.is_unique = 1 AND i.is_primary_key = 0''')
-        names.each { execute(dataSource, "DROP INDEX [$it] ON app.$table") }
+        names.each { execute(dataSource, "ALTER INDEX [$it] ON app.$table DISABLE") }
     }
 
     private static void dropDefaultConstraints(DataSource dataSource, String table) {
