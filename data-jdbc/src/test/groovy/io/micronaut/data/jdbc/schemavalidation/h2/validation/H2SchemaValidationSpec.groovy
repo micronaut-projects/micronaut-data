@@ -389,6 +389,10 @@ class H2SchemaValidationSpec extends Specification {
         '"x(1,1)".numeric(10, 2)'     | 10        | 2     | []
         'pg_catalog . numeric(10,2)'  | 8         | 2     | ['Column [amount] in table [amount_item] has precision and scale [8,2] which is different from the mapped [10,2]']
         '"x(1,1)".numeric(10,2)'      | 10        | 3     | ['Column [amount] in table [amount_item] has precision and scale [10,3] which is different from the mapped [10,2]']
+        'NUMERIC(2,-3)'               | 2         | -3    | []
+        'NUMERIC(2, -3)'              | 1         | 0     | ['Column [amount] in table [amount_item] has precision and scale [1,0] which is different from the mapped [2,-3]']
+        'NUMERIC(2,-3)'               | 2         | 0     | ['Column [amount] in table [amount_item] has precision and scale [2,0] which is different from the mapped [2,-3]']
+        'NUMERIC(5,+2)'               | 5         | 2     | []
     }
 
     void 'MySQL ENUM column length is not compared to the mapped length'() {

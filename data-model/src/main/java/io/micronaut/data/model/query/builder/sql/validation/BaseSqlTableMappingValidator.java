@@ -118,7 +118,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     // Applied to the type text without its qualifiers, see stripQualifiers
     private static final Pattern LEADING_TYPE_ARGUMENT = Pattern.compile(
         "^\\s*(" + TYPE_NAME_PART + "(?:\\s+" + TYPE_NAME_PART + ")*)"
-            + "\\s*\\(\\s*(\\d{1,9})\\s*(?:CHAR|BYTE)?\\s*(?:,\\s*(\\d{1,9})\\s*)?\\)",
+            + "\\s*\\(\\s*(\\d{1,9})\\s*(?:CHAR|BYTE)?\\s*(?:,\\s*([+-]?\\d{1,9})\\s*)?\\)",
         Pattern.CASE_INSENSITIVE);
     private static final Set<String> CHARACTER_TYPES = Set.of(VARCHAR_TYPE, NVARCHAR_TYPE, "CHAR", "NCHAR", "VARCHAR_IGNORECASE");
     private static final int UUID_STRING_LENGTH = 36;
@@ -162,7 +162,8 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         Map.entry("CHARACTER LARGE OBJECT", "CLOB")
     );
 
-    private static final Pattern TYPE_ARGUMENTS = Pattern.compile("\\(\\s*(\\d+)\\s*(?:,\\s*(\\d+)\\s*)?\\)");
+    // The first type arguments, a length or a precision and a scale, which can be negative (NUMERIC(2, -3) rounds to thousands)
+    private static final Pattern TYPE_ARGUMENTS = Pattern.compile("\\(\\s*(\\d{1,9})\\s*(?:,\\s*([+-]?\\d{1,9})\\s*)?\\)");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     // SQL Server brackets quoting an identifier, like [nvarchar], not an array suffix like [] or [3]
     private static final Pattern IDENTIFIER_BRACKETS = Pattern.compile("\\[([^\\[\\]\\s\\d][^\\[\\]]*)]");
