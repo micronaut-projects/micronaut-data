@@ -1306,8 +1306,10 @@ public final class SqlSchemaUtils {
      * The primary key columns of the entity table are those of all its identity properties (an embedded id or several
      * {@code @Id} properties), each keyed by its property path, like {@code user.id} for the id of the association
      * {@code user} of an embedded id, and named like the primary key columns are named when the table is created.
-     * Each persistent property of the view embedded id is matched by its property path. Its JSON key is its name, or its
-     * whole path when it is stored in more columns (an embedded or an association with a composite id).
+     * Each persistent property of the view embedded id is matched by its property path. A scalar view field, like
+     * {@code Long supplier}, matches the single column of the association of the entity with the same name, like
+     * {@code supplier.id}. Its JSON key is its name, or its whole path when it is stored in more columns (an embedded or
+     * an association with a composite id).
      *
      * @param entity The entity of the view table
      * @param identity The embedded id property of the view
@@ -1330,7 +1332,7 @@ public final class SqlSchemaUtils {
         Map<String, String> columns = new LinkedHashMap<>();
         pathsByProperty.forEach((name, paths) -> {
             for (String path : paths) {
-                String column = primaryKeyColumns.get(path);
+                String column = primaryKeyColumn(primaryKeyColumns, path);
                 if (column == null) {
                     throw new IllegalStateException("Embedded id field [" + path + "] of JSON view " + identity.getOwner().getName()
                         + " is not a primary key property of entity " + entity.getName());
@@ -1339,6 +1341,22 @@ public final class SqlSchemaUtils {
             }
         });
         return columns;
+    }
+
+    /**
+     * @return The primary key column of the property path, or the single column of the association at that path
+     */
+    private static @Nullable String primaryKeyColumn(Map<String, String> primaryKeyColumns, String path) {
+        String column = primaryKeyColumns.get(path);
+        if (column != null) {
+            return column;
+        }
+        String associationPrefix = path + '.';
+        List<String> associationColumns = primaryKeyColumns.entrySet().stream()
+            .filter(entry -> entry.getKey().startsWith(associationPrefix))
+            .map(Map.Entry::getValue)
+            .toList();
+        return associationColumns.size() == 1 ? associationColumns.getFirst() : null;
     }
 
     /**
@@ -1445,14 +1463,12 @@ public final class SqlSchemaUtils {
      * </ul>
      * The schema of the table is quoted like the schema of the table.
      * <p>
-     * The reference is rendered from the declared names, like the table name is, and the property placeholders are resolved
-     * in the rendered SQL: the generated SQL of the repositories is rendered at compile time, when only the declared names
-     * are known. The quoting and the qualification are therefore decided on the declared names: a property placeholder
-     * stands for a part of a single name, so a derived name with a placeholder, like {@code ${table}_seq}, is quoted
-     * (as is the table name {@code "${table}"} of an escaped table) and a ref {@code ${sequence}} is qualified with the schema
-     * of the table, whatever the dots in the property key. A ref naming the schema of its sequence writes the separator,
-     * like {@code ${sequence.schema}.${sequence.name}}.
-     * The schema validation renders the references the same way before resolving them.
+     * The quoting and the qualification are decided on the resolved names. When the schema or the sequence name contains
+     * property placeholders, which are only resolved where the SQL is executed (the generated SQL of the repositories is
+     * rendered at compile time), the reference is a placeholder rendering it from the resolved names, see
+     * {@link PostgresSequenceReferenceExpressionResolver}: a table {@code ${table}} set to {@code Orders} has the sequence
+     * {@code Orders_seq}, and a ref {@code ${sequence}} set to {@code item_seq} or to {@code shared.item_seq} is rendered
+     * like the literal ref, in the schema creation, the inserts and the schema validation alike.
      *
      * @param schema The unquoted schema of the table or null
      * @param sequenceName The sequence name, see {@link #sequenceName(SqlTableMapping, SqlSequenceMapping)}
@@ -1461,6 +1477,32 @@ public final class SqlSchemaUtils {
      * @since 5.3.0
      */
     public static String postgresSequenceReference(@Nullable String schema, SqlSequenceName sequenceName, boolean escape) {
+        if (hasPlaceholder(schema) || hasPlaceholder(sequenceName.name())) {
+            return PostgresSequenceReferenceExpressionResolver.placeholder(schema, sequenceName, escape, false);
+        }
+        return renderPostgresSequenceReference(schema, sequenceName, escape);
+    }
+
+    /**
+     * The PostgreSQL reference to a sequence in a string literal, like {@code nextval('...')}, with its quotes doubled,
+     * see {@link #postgresSequenceReference(String, SqlSequenceName, boolean)}.
+     *
+     * @param schema The unquoted schema of the table or null
+     * @param sequenceName The sequence name
+     * @param escape Whether the schema is quoted
+     * @return The sequence reference for a string literal
+     */
+    static String postgresSequenceReferenceLiteral(@Nullable String schema, SqlSequenceName sequenceName, boolean escape) {
+        if (hasPlaceholder(schema) || hasPlaceholder(sequenceName.name())) {
+            return PostgresSequenceReferenceExpressionResolver.placeholder(schema, sequenceName, escape, true);
+        }
+        return renderPostgresSequenceReference(schema, sequenceName, escape).replace("'", "''");
+    }
+
+    /**
+     * Renders the PostgreSQL reference to a sequence from resolved names.
+     */
+    static String renderPostgresSequenceReference(@Nullable String schema, SqlSequenceName sequenceName, boolean escape) {
         String name = sequenceName.name();
         if (sequenceName.explicitRef() && isQualifiedPostgresName(name)) {
             return name;
@@ -1470,6 +1512,10 @@ public final class SqlSchemaUtils {
             return identifier;
         }
         return (escape ? '"' + schema + '"' : schema) + '.' + identifier;
+    }
+
+    private static boolean hasPlaceholder(@Nullable String name) {
+        return name != null && name.contains(PLACEHOLDER_PREFIX);
     }
 
     /**
@@ -1483,46 +1529,20 @@ public final class SqlSchemaUtils {
     }
 
     /**
-     * Parses the SQL name written by the user: it is qualified when it has a separator outside of the quoted identifiers
-     * and of the property placeholders, a placeholder stands for a part of a single name.
+     * Parses the SQL name written by the user: it is qualified when it has a separator outside of the quoted identifiers.
      */
     private static boolean isQualifiedPostgresName(String name) {
         boolean quoted = false;
-        int i = 0;
-        while (i < name.length()) {
+        for (int i = 0; i < name.length(); i++) {
             char c = name.charAt(i);
-            if (!quoted && name.startsWith(PLACEHOLDER_PREFIX, i)) {
-                i = placeholderEnd(name, i);
-                continue;
-            }
             if (c == '"') {
                 // A doubled quote inside a quoted identifier toggles twice
                 quoted = !quoted;
             } else if (c == '.' && !quoted) {
                 return true;
             }
-            i++;
         }
         return false;
-    }
-
-    /**
-     * @return The index after the property placeholder starting at the index, its braces can be nested (a default value)
-     */
-    private static int placeholderEnd(String name, int start) {
-        int depth = 0;
-        for (int i = start + 1; i < name.length(); i++) {
-            char c = name.charAt(i);
-            if (c == '{') {
-                depth++;
-            } else if (c == '}') {
-                depth--;
-            }
-            if (depth == 0) {
-                return i + 1;
-            }
-        }
-        return name.length();
     }
 
     /**

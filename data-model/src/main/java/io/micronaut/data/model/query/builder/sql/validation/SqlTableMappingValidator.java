@@ -128,7 +128,7 @@ public interface SqlTableMappingValidator {
      * declared names, which can contain property placeholders, and the placeholders are only resolved in the rendered SQL.
      * The references are validated the same way: rendered from the declared table mapping, see
      * {@link #getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)}, and then resolved, so that the quoting
-     * and the qualification of a sequence are decided once, on the declared names, for the schema creation, the inserts
+     * and the qualification of a sequence are decided by the same rule, on the resolved names, for the schema creation, the inserts
      * and the validation.
      *
      * @param declaredTableMapping The SQL table mapping from {@link PersistentEntity} to validate, with its names as declared,

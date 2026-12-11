@@ -30,8 +30,8 @@ import spock.lang.Specification
 import javax.sql.DataSource
 
 /**
- * The sequences of names with property placeholders are quoted and qualified on the declared names, the same way
- * by the schema creation, the inserts and the schema validation.
+ * The sequences of names with property placeholders are quoted and qualified on the resolved names, the same way
+ * by the schema creation, the inserts and the schema validation, like the names without placeholders.
  */
 class PostgresSequencePlaceholderValidationSpec extends Specification implements PostgresTestPropertyProvider {
 
@@ -45,24 +45,21 @@ class PostgresSequencePlaceholderValidationSpec extends Specification implements
         return [getClass().package.name]
     }
 
-    Map<String, String> placeholderProperties() {
-        // The table name is mixed case, the property key of the sequence ref has a dot
-        return ['pg-sequence.table': 'Orders', 'id.sequence': 'item_seq']
-    }
-
-    void 'sequences named with property placeholders are created, validated and used'() {
-        given:
-        def context = ApplicationContext.run(properties + placeholderProperties())
+    void 'sequences named with property placeholders are created, validated and used with id.sequence #sequenceRef'() {
+        given:"The table name is mixed case, the property key of the sequence ref has a dot"
+        def placeholderProperties = ['pg-sequence.table': 'Orders', 'id.sequence': sequenceRef]
+        def context = ApplicationContext.run(properties + placeholderProperties)
         def dataSource = DelegatingDataSource.unwrapDataSource(context.getBean(DataSource))
         dropObjects(dataSource)
         execute(dataSource, 'CREATE SCHEMA app')
+        execute(dataSource, 'CREATE SCHEMA shared')
 
         expect:"The connection default schema is not the schema app of the table"
         queryString(dataSource, 'SELECT current_schema()') != 'app'
 
         when:"The schema is created and validated"
-        ApplicationContext.run(properties + placeholderProperties() + ['datasources.default.schema-generate': 'CREATE']).close()
-        def validateContext = ApplicationContext.run(properties + placeholderProperties() + ['datasources.default.schema-generate': 'VALIDATE'])
+        ApplicationContext.run(properties + placeholderProperties + ['datasources.default.schema-generate': 'CREATE']).close()
+        def validateContext = ApplicationContext.run(properties + placeholderProperties + ['datasources.default.schema-generate': 'VALIDATE'])
 
         then:
         noExceptionThrown()
@@ -71,32 +68,37 @@ class PostgresSequencePlaceholderValidationSpec extends Specification implements
         def order = validateContext.getBean(PlaceholderOrderRepository).save(new PlaceholderOrder(name: 'first'))
         def item = validateContext.getBean(PlaceholderRefItemRepository).save(new PlaceholderRefItem(name: 'first'))
 
-        then:"The quoted sequence \"Orders_seq\" and the sequence item_seq of the schema app of the table were used"
+        then:"The sequence Orders_seq, folded like the literal name, and the sequence of the resolved ref were used"
         order.id == 1L
         item.id == 1L
-        query(dataSource, 'SELECT last_value FROM "Orders_seq"') == 1L
-        query(dataSource, 'SELECT last_value FROM app.item_seq') == 1L
-        query(dataSource, "SELECT count(*) FROM pg_catalog.pg_class WHERE relname IN ('orders_seq', 'item_seq') AND relnamespace = 'public'::regnamespace") == 0L
+        query(dataSource, 'SELECT last_value FROM orders_seq') == 1L
+        query(dataSource, "SELECT last_value FROM ${usedSequence}") == 1L
+        query(dataSource, "SELECT count(*) FROM pg_catalog.pg_class WHERE relname = 'Orders_seq' OR (relname = 'item_seq' AND relnamespace = 'public'::regnamespace)") == 0L
 
-        when:"The sequences only exist with the folded name and in the connection default schema"
+        when:"The sequences only exist quoted and in another schema"
         validateContext.close()
-        execute(dataSource, 'DROP SEQUENCE "Orders_seq"')
-        execute(dataSource, 'CREATE SEQUENCE orders_seq')
-        execute(dataSource, 'DROP SEQUENCE app.item_seq')
-        execute(dataSource, 'CREATE SEQUENCE public.item_seq')
-        ApplicationContext.run(properties + placeholderProperties() + ['datasources.default.schema-generate': 'VALIDATE']).close()
+        execute(dataSource, 'DROP SEQUENCE orders_seq')
+        execute(dataSource, 'CREATE SEQUENCE "Orders_seq"')
+        execute(dataSource, "DROP SEQUENCE ${usedSequence}")
+        execute(dataSource, "CREATE SEQUENCE ${otherSequence}")
+        ApplicationContext.run(properties + placeholderProperties + ['datasources.default.schema-generate': 'VALIDATE']).close()
 
         then:
         def e = thrown(Exception)
         def message = rootMessage(e)
         message.startsWith('Schema validation failed with 2 errors')
         message.contains('Expected sequence [Orders_seq] for column [id] in table [Orders] not found')
-        message.contains('Expected sequence [item_seq] for column [id] in table [placeholder_ref_item] not found')
+        message.contains("Expected sequence [${sequenceRef}] for column [id] in table [placeholder_ref_item] not found")
 
         cleanup:
         validateContext?.close()
         dropObjects(dataSource)
         context?.close()
+
+        where:
+        sequenceRef       || usedSequence      | otherSequence
+        'item_seq'        || 'app.item_seq'    | 'public.item_seq'
+        'shared.item_seq' || 'shared.item_seq' | 'app.item_seq'
     }
 
     private static void dropObjects(DataSource dataSource) {
@@ -105,6 +107,7 @@ class PostgresSequencePlaceholderValidationSpec extends Specification implements
         execute(dataSource, 'DROP SEQUENCE IF EXISTS orders_seq')
         execute(dataSource, 'DROP SEQUENCE IF EXISTS public.item_seq')
         execute(dataSource, 'DROP SCHEMA IF EXISTS app CASCADE')
+        execute(dataSource, 'DROP SCHEMA IF EXISTS shared CASCADE')
     }
 
     private static void execute(DataSource dataSource, String sql) {

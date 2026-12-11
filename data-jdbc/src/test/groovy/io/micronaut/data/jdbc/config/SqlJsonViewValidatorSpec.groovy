@@ -20,6 +20,7 @@ import io.micronaut.data.jdbc.oraclexe.jsonview.ApartmentView
 import io.micronaut.data.jdbc.oraclexe.jsonview.Locker
 import io.micronaut.data.jdbc.oraclexe.jsonview.LockerView
 import io.micronaut.data.jdbc.oraclexe.jsonview.Supply
+import io.micronaut.data.jdbc.oraclexe.jsonview.SupplyScalarIdView
 import io.micronaut.data.jdbc.oraclexe.jsonview.SupplyView
 import io.micronaut.data.jdbc.oraclexe.jsonview.Warehouse
 import io.micronaut.data.model.query.builder.sql.Dialect
@@ -198,9 +199,9 @@ class SqlJsonViewValidatorSpec extends Specification {
         }
     }
 
-    void 'the embedded id of two associations whose target ids have the same name keeps the association paths'() {
+    void 'the embedded id #viewType.simpleName of two associations whose target ids have the same name keeps the association paths'() {
         given:"The composite id (supplier, product) stored in the foreign key columns of supplier.id and product.id"
-        def viewEntity = new RuntimePersistentEntity(SupplyView)
+        def viewEntity = new RuntimePersistentEntity(viewType)
 
         when:
         def columns = SqlSchemaUtils.jsonViewEmbeddedIdColumns(new RuntimePersistentEntity(Supply), viewEntity.identity)
@@ -212,6 +213,16 @@ class SqlJsonViewValidatorSpec extends Specification {
         columns == [supplier: 'SUPPLIER_ID', product: 'PRODUCT_ID']
         mapping.root().fields().collect { [it.key(), it.column()?.toUpperCase()] } == [['supplier', 'SUPPLIER_ID'], ['product', 'PRODUCT_ID'], ['quantity', 'QUANTITY']]
         ddl.contains("'_id': {'supplier': sp.\"SUPPLIER_ID\", 'product': sp.\"PRODUCT_ID\"}")
+
+        and:"The view as created is valid"
+        with(validate(mapping, new SqlJsonViewMetadata(mapping.name().toUpperCase(), 'VALID', [dbTable(0, null, 'TBL_SUPPLY', null, ALL)],
+                [field(0, 'supplier', 'SUPPLIER_ID'), field(0, 'product', 'PRODUCT_ID'), field(0, 'quantity', 'QUANTITY')], []))) {
+            errors.isEmpty()
+            warnings.isEmpty()
+        }
+
+        where:"The view embedded id has the associations of the entity id, or scalar fields for them"
+        viewType << [SupplyView, SupplyScalarIdView]
     }
 
     void 'a JSON key stored in more columns of a table and a generated field are matched'() {

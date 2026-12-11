@@ -15,6 +15,10 @@
  */
 package io.micronaut.data.processor.sql
 
+import io.micronaut.context.env.DefaultPropertyPlaceholderResolver
+import io.micronaut.context.env.PropertySource
+import io.micronaut.context.env.PropertySourcePropertyResolver
+import io.micronaut.core.convert.ConversionService
 import io.micronaut.data.model.PersistentEntity
 import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.model.query.builder.sql.SqlDialectOptions
@@ -1679,9 +1683,41 @@ class SequenceItem {
         'Order_Items' | 'shop' || '"shop".Order_Items_seq'
         'order.items' | ''     || '"order.items_seq"'
         'order.items' | 'shop' || '"shop"."order.items_seq"'
-        // Decided on the declared name, a placeholder is a part of the single name
-        '${t}'        | ''     || '"${t}_seq"'
-        '${t}'        | 'shop' || '"shop"."${t}_seq"'
+    }
+
+    @Unroll
+    void "test PostgreSQL sequence of table #table with #properties is quoted like the resolved name"() {
+        given:
+        def entity = buildJpaEntity('test.SequencePlaceholderItem', """
+import io.micronaut.data.annotation.GeneratedValue;
+import io.micronaut.data.annotation.Id;
+import io.micronaut.data.annotation.MappedEntity;
+
+@MappedEntity(value = "${table}", schema = "${schema}")
+class SequencePlaceholderItem {
+    @Id
+    @GeneratedValue(GeneratedValue.Type.SEQUENCE)
+    private Long id;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+}
+""")
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.POSTGRES)
+
+        when:"The placeholders are resolved in the generated SQL"
+        def create = builder.buildCreateTableStatements(entity).collect { resolvePlaceholders(it, properties) }
+        def insert = resolvePlaceholders(new SourcePersistentEntityCriteriaBuilderImpl(null).createCriteriaInsert(entity).build(builder).query, properties)
+
+        then:"The sequence is the one of the resolved table name"
+        create.contains("CREATE SEQUENCE ${sequence} MINVALUE 1 START WITH 1".toString())
+        insert.contains("nextval('${sequence}')".toString())
+
+        where:
+        table  | schema || properties                     | sequence
+        '${t}' | ''     || [t: 'Orders']                  | 'Orders_seq'
+        '${t}' | ''     || [t: 'order-items']             | '"order-items_seq"'
+        '${t}' | '${s}' || [t: 'Orders', s: 'Shop']       | '"Shop".Orders_seq'
+        '${t}' | '${s}' || [t: 'order.items', s: 'shop']  | '"shop"."order.items_seq"'
     }
 
     @Unroll
@@ -1719,10 +1755,45 @@ class SequenceRefItem {
         'item_seq'            | 'app'  || '"app".item_seq'
         '"item.seq"'          | 'app'  || '"app"."item.seq"'
         'item_seq'            | ''     || 'item_seq'
-        // Decided on the declared ref, a placeholder is a part of a single name whatever the dots in its key
-        '${id.sequence}'               | 'app' || '"app".${id.sequence}'
-        '${id.sequence:item_seq}'      | 'app' || '"app".${id.sequence:item_seq}'
-        '${seq.schema}.${seq.name}'    | 'app' || '${seq.schema}.${seq.name}'
-        '"${seq.schema}".${seq.name}'  | 'app' || '"${seq.schema}".${seq.name}'
+    }
+
+    @Unroll
+    void "test PostgreSQL sequence ref #ref with #properties of a table in schema app is qualified like the resolved ref"() {
+        given:
+        def entity = buildJpaEntity('test.SequenceRefPlaceholderItem', """
+import io.micronaut.data.annotation.GeneratedValue;
+import io.micronaut.data.annotation.Id;
+import io.micronaut.data.annotation.MappedEntity;
+
+@MappedEntity(value = "sequence_ref_item", schema = "app")
+class SequenceRefPlaceholderItem {
+    @Id
+    @GeneratedValue(value = GeneratedValue.Type.SEQUENCE, ref = "${ref}")
+    private Long id;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+}
+""")
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.POSTGRES)
+
+        when:"The placeholders are resolved in the generated SQL"
+        def create = builder.buildCreateTableStatements(entity).collect { resolvePlaceholders(it, properties) }
+        def insert = resolvePlaceholders(new SourcePersistentEntityCriteriaBuilderImpl(null).createCriteriaInsert(entity).build(builder).query, properties)
+
+        then:"The same mapping names the sequence of the schema of the table or of its own schema, depending on the value"
+        create.contains("CREATE SEQUENCE ${sequence} MINVALUE 1 START WITH 1".toString())
+        insert.contains("nextval('${sequence}')".toString())
+
+        where:
+        ref                         | properties                                        || sequence
+        '${id.sequence}'            | ['id.sequence': 'item_seq']                       || '"app".item_seq'
+        '${id.sequence}'            | ['id.sequence': 'shared.item_seq']                || 'shared.item_seq'
+        '${id.sequence:item_seq}'   | [:]                                               || '"app".item_seq'
+        '${seq.schema}.${seq.name}' | ['seq.schema': 'shared', 'seq.name': 'item_seq']  || 'shared.item_seq'
+    }
+
+    private static String resolvePlaceholders(String sql, Map<String, Object> properties) {
+        def propertyResolver = new PropertySourcePropertyResolver(PropertySource.of(properties))
+        return new DefaultPropertyPlaceholderResolver(propertyResolver, ConversionService.SHARED).resolveRequiredPlaceholders(sql)
     }
 }

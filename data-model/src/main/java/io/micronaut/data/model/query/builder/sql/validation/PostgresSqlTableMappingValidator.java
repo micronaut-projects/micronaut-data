@@ -87,7 +87,8 @@ final class PostgresSqlTableMappingValidator extends BaseSqlTableMappingValidato
     @Override
     public String getIndexesQuery() {
         // An expression has no attribute (attnum 0), its column name is null. The key columns are followed
-        // by the INCLUDE columns, which are not the index key. A partial index (with a predicate) is not unique for all the rows
+        // by the INCLUDE columns, which are not the index key. A partial index (with a predicate) is not unique for all the rows.
+        // An invalid index (a failed concurrent build) is not used
         return """
             SELECT ct.relname, ci.relname, CASE WHEN i.indisunique AND i.indpred IS NULL THEN 1 ELSE 0 END, a.attname, k.position
             FROM pg_catalog.pg_index i
@@ -96,7 +97,7 @@ final class PostgresSqlTableMappingValidator extends BaseSqlTableMappingValidato
             JOIN pg_catalog.pg_namespace n ON n.oid = ct.relnamespace
             CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k(attnum, position)
             LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = ct.oid AND a.attnum = k.attnum AND k.attnum > 0
-            WHERE n.nspname = ? AND k.position <= i.indnkeyatts""";
+            WHERE n.nspname = ? AND i.indisvalid AND k.position <= i.indnkeyatts""";
     }
 
     @Override

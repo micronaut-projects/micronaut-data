@@ -2449,9 +2449,9 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         final String sequenceName = resolveSequenceName(identity, unescapedTableName);
         return switch (dialect) {
             case ORACLE -> (StringUtils.isEmpty(unescapedSchemaName) ? "" : quote(unescapedSchemaName, true) + DOT) + quote(sequenceName, true) + ".nextval";
-            case POSTGRES -> "nextval('" + SqlSchemaUtils.postgresSequenceReference(unescapedSchemaName,
+            case POSTGRES -> "nextval('" + SqlSchemaUtils.postgresSequenceReferenceLiteral(unescapedSchemaName,
                 SqlSequenceName.of(identity.getAnnotationMetadata().stringValue(GeneratedValue.class, "ref").orElse(null), unescapedTableName),
-                escape).replace("'", "''") + "')";
+                escape) + "')";
             case SQL_SERVER -> "NEXT VALUE FOR " + (StringUtils.isEmpty(unescapedSchemaName) ? "" : quote(unescapedSchemaName, true) + DOT) + quote(sequenceName, true);
             default -> throw new IllegalStateException("Cannot generate a sequence for dialect: " + dialect);
         };
