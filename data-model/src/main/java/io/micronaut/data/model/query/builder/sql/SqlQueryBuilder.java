@@ -1994,12 +1994,6 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         return "SYS_GUID()";
     }
 
-    private String makeTransformedColumnList(String columnList) {
-        return Arrays.stream(prepareNames(columnList).split(","))
-            .map(col -> "_" + col)
-            .collect(Collectors.joining());
-    }
-
     /**
      * The table part of a derived search index name. A quoted table keeps its case, as {@code "Book"} and
      * {@code "book"} are two tables of one schema whose indexes must not share a name.

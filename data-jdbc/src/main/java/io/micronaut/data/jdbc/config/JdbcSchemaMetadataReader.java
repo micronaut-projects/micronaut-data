@@ -444,7 +444,7 @@ final class JdbcSchemaMetadataReader {
     private static @Nullable String filterCondition(ResultSet resultSet) {
         try {
             return resultSet.getString("FILTER_CONDITION");
-        } catch (SQLException e) {
+        } catch (SQLException _) {
             return null;
         }
     }

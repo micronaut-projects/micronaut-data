@@ -532,18 +532,8 @@ public class SchemaGenerator {
                 if (configuration.isSchemaGenerateUniqueConstraints()) {
                     sqlTableMappingValidator.validateUniqueConstraints(sqlTableMapping, dbSqlTableMetadata, result);
                 }
-                if (!requiresSequence(sqlTableMapping, dialect)) {
-                    continue;
-                }
-                if (sequenceReferenceQuery != null) {
-                    // The references are rendered from the declared names like in the generated SQL, then resolved
-                    sqlTableMappingValidator.validateSequenceReferences(declaredSqlTableMappings.getOrDefault(sqlTableMapping, sqlTableMapping),
-                        name -> resolveSql(propertyPlaceholderResolver, name),
-                        reference -> sequenceReferenceExists(metadataReader, sequenceReferenceQuery, reference, result), dialectOptions, result);
-                } else if (sequenceNames != null) {
-                    sqlTableMappingValidator.validateSequences(sqlTableMapping, sequenceNames, metadataReader.identifierMatcher(),
-                        dialectOptions, result);
-                }
+                validateSequences(sqlTableMappingValidator, metadataReader, declaredSqlTableMappings.getOrDefault(sqlTableMapping, sqlTableMapping),
+                    sqlTableMapping, sequenceNames, dialectOptions, result);
             }
         }
         validateJsonViews(metadataReader, entities, dialect, result);
@@ -554,6 +544,35 @@ public class SchemaGenerator {
                 separator, String.join(separator, warnings));
         }
         result.throwIfErrors();
+    }
+
+    /**
+     * Validates the sequences of a table that requires some, by reference when the validator supports it, otherwise by name.
+     *
+     * @param declaredSqlTableMapping The table mapping with the names as declared, before the placeholders are resolved
+     * @param sqlTableMapping The table mapping with the resolved names
+     * @param sequenceNames The sequence names of the schema, read when the sequences are not validated by reference
+     */
+    private void validateSequences(SqlTableMappingValidator sqlTableMappingValidator,
+                                   JdbcSchemaMetadataReader metadataReader,
+                                   SqlTableMapping declaredSqlTableMapping,
+                                   SqlTableMapping sqlTableMapping,
+                                   @Nullable Set<String> sequenceNames,
+                                   SqlDialectOptions dialectOptions,
+                                   SchemaValidationResult result) {
+        if (!requiresSequence(sqlTableMapping, dialectOptions.dialect())) {
+            return;
+        }
+        String sequenceReferenceQuery = sqlTableMappingValidator.getSequenceReferenceQuery();
+        if (sequenceReferenceQuery != null) {
+            // The references are rendered from the declared names like in the generated SQL, then resolved
+            sqlTableMappingValidator.validateSequenceReferences(declaredSqlTableMapping,
+                name -> resolveSql(propertyPlaceholderResolver, name),
+                reference -> sequenceReferenceExists(metadataReader, sequenceReferenceQuery, reference, result), dialectOptions, result);
+        } else if (sequenceNames != null) {
+            sqlTableMappingValidator.validateSequences(sqlTableMapping, sequenceNames, metadataReader.identifierMatcher(),
+                dialectOptions, result);
+        }
     }
 
     /**
@@ -616,36 +635,53 @@ public class SchemaGenerator {
             }
             List<SqlTableMapping> sqlTableMappings = SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, dialect);
             for (SqlTableMapping mapping : sqlTableMappings) {
-                // The unique constraints are only created and validated with schema-generate-unique-constraints,
-                // their names are not resolved without it, like the schema creation skips them. The creation merges
-                // a unique constraint into a declared index on the same columns, the validation checks the declared
-                // index and the unique constraint apart, a schema can satisfy each with a different index. A merged
-                // unique constraint is validated with the name of the index, the creation discards its own name
-                if (uniqueConstraints) {
-                    SqlSchemaUtils.checkShardedUniqueIndexes(SqlSchemaUtils.withUniqueConstraintIndexes(mapping));
-                }
-                SqlTableMapping declaredMapping = uniqueConstraints ? SqlSchemaUtils.withMergedUniqueConstraintNames(mapping) : withoutUniqueConstraints(mapping);
+                SqlTableMapping declaredMapping = declaredMapping(mapping, uniqueConstraints);
                 SqlTableMapping sqlTableMapping = resolvePlaceholders(declaredMapping);
                 declaredSqlTableMappings.put(sqlTableMapping, declaredMapping);
-                List<String> key = List.of(schemaKey(metadataReader, sqlTableMapping.schema(), sqlTableMapping.escape()),
-                    metadataReader.identifierMatcher().mappedTableKey(sqlTableMapping.name(), sqlTableMapping.escape()));
-                SqlTableMapping existingSqlTableMapping = sqlTableMappingByTableName.get(key);
-                if (existingSqlTableMapping != null) {
-                    if (existingSqlTableMapping.type() == SqlTableMapping.TableType.JOIN) {
-                        // Remove ad-hoc join table created from one of the entities relation mappings and not an actual entity
-                        sqlTableMappingByTableName.remove(key);
-                    } else if (sqlTableMapping.type() == SqlTableMapping.TableType.JOIN) {
-                        // Skip this table mapping ad-hoc join table created from one of the entities relation mappings and not an actual entity
-                        continue;
-                    }
-                }
-                sqlTableMappingByTableName.put(key, sqlTableMapping);
+                addTableMapping(sqlTableMappingByTableName, sqlTableMapping, metadataReader);
             }
         }
         return sqlTableMappingByTableName.values().stream()
             .collect(Collectors.groupingBy(sqlTableMapping -> schemaKey(metadataReader, sqlTableMapping.schema(), sqlTableMapping.escape()), LinkedHashMap::new,
                 Collectors.toMap(sqlTableMapping -> metadataReader.identifierMatcher().mappedTableKey(sqlTableMapping.name(), sqlTableMapping.escape()), sqlTableMapping -> sqlTableMapping,
                     (first, second) -> first, LinkedHashMap::new)));
+    }
+
+    /**
+     * The unique constraints are only created and validated with schema-generate-unique-constraints, their names are
+     * not resolved without it, like the schema creation skips them. The creation merges a unique constraint into a
+     * declared index on the same columns, the validation checks the declared index and the unique constraint apart,
+     * a schema can satisfy each with a different index. A merged unique constraint is validated with the name of the
+     * index, the creation discards its own name.
+     *
+     * @return The table mapping to validate, with the names as declared
+     */
+    private static SqlTableMapping declaredMapping(SqlTableMapping mapping, boolean uniqueConstraints) {
+        if (!uniqueConstraints) {
+            return withoutUniqueConstraints(mapping);
+        }
+        SqlSchemaUtils.checkShardedUniqueIndexes(SqlSchemaUtils.withUniqueConstraintIndexes(mapping));
+        return SqlSchemaUtils.withMergedUniqueConstraintNames(mapping);
+    }
+
+    /**
+     * Adds the table mapping by its schema and table name. An ad-hoc join table created from the relation mappings of
+     * an entity, not an actual entity, gives way to the table mapping of an entity with the same name.
+     */
+    private static void addTableMapping(Map<List<String>, SqlTableMapping> sqlTableMappingByTableName,
+                                        SqlTableMapping sqlTableMapping,
+                                        JdbcSchemaMetadataReader metadataReader) {
+        List<String> key = List.of(schemaKey(metadataReader, sqlTableMapping.schema(), sqlTableMapping.escape()),
+            metadataReader.identifierMatcher().mappedTableKey(sqlTableMapping.name(), sqlTableMapping.escape()));
+        SqlTableMapping existingSqlTableMapping = sqlTableMappingByTableName.get(key);
+        if (existingSqlTableMapping != null && existingSqlTableMapping.type() == SqlTableMapping.TableType.JOIN) {
+            // Remove ad-hoc join table created from one of the entities relation mappings and not an actual entity
+            sqlTableMappingByTableName.remove(key);
+        } else if (existingSqlTableMapping != null && sqlTableMapping.type() == SqlTableMapping.TableType.JOIN) {
+            // Skip this table mapping ad-hoc join table created from one of the entities relation mappings and not an actual entity
+            return;
+        }
+        sqlTableMappingByTableName.put(key, sqlTableMapping);
     }
 
     /**

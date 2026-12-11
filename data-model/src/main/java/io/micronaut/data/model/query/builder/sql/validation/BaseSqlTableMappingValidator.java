@@ -38,7 +38,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -106,21 +105,9 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
     private static final String VARCHAR_TYPE = "VARCHAR";
     private static final String NVARCHAR_TYPE = "NVARCHAR";
     private static final String NUMERIC_TYPE = "NUMERIC";
-    // A type name at the start of a column definition, optionally qualified by a schema, quoted or not, like
-    // varchar, pg_catalog.bpchar, "pg_catalog"."varchar" or CHARACTER VARYING, followed by its first argument, like (255)
-    // or (255 CHAR), at most 9 digits to fit an int. The type name is normalized to decide whether the argument is a
-    // length, the parentheses of a later clause like a default are not read
-    // A quoted identifier, with its escaped delimiters ("a""b", `a``b`, [a]]b]), or a plain one, with any letters
-    private static final String TYPE_NAME_PART = "(?:\"(?:[^\"]|\"\")+\"|`(?:[^`]|``)+`|\\[(?:[^\\]]|]])+]|[\\p{L}_][\\p{L}\\p{N}_$]*)";
-    // The schema qualifiers of a type name, like pg_catalog. or "pg_catalog" . in "pg_catalog" . "varchar"
-    private static final String TYPE_QUALIFIERS = "(?:" + TYPE_NAME_PART + "\\s*\\.\\s*)*";
-    private static final Pattern LEADING_TYPE_QUALIFIERS = Pattern.compile("^\\s*" + TYPE_QUALIFIERS);
-    // Applied to the type text without its qualifiers, see stripQualifiers
-    private static final Pattern LEADING_TYPE_ARGUMENT = Pattern.compile(
-        "^\\s*(" + TYPE_NAME_PART + "(?:\\s+" + TYPE_NAME_PART + ")*)"
-            + "\\s*\\(\\s*(\\d{1,9})\\s*(?:CHAR|BYTE)?\\s*(?:,\\s*([+-]?\\d{1,9})\\s*)?\\)",
-        Pattern.CASE_INSENSITIVE);
-    private static final Set<String> CHARACTER_TYPES = Set.of(VARCHAR_TYPE, NVARCHAR_TYPE, "CHAR", "NCHAR", "VARCHAR_IGNORECASE");
+    private static final String NCHAR_TYPE = "NCHAR";
+    private static final String CHAR_TYPE = "CHAR";
+    private static final Set<String> CHARACTER_TYPES = Set.of(VARCHAR_TYPE, NVARCHAR_TYPE, CHAR_TYPE, NCHAR_TYPE, "VARCHAR_IGNORECASE");
     private static final int UUID_STRING_LENGTH = 36;
 
     /**
@@ -147,10 +134,10 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         Map.entry("NATIONAL CHAR VARYING", NVARCHAR_TYPE),
         Map.entry("NCHAR VARYING", NVARCHAR_TYPE),
         Map.entry("CHAR VARYING", VARCHAR_TYPE),
-        Map.entry("NATIONAL CHARACTER", "NCHAR"),
-        Map.entry("NATIONAL CHAR", "NCHAR"),
-        Map.entry("CHARACTER", "CHAR"),
-        Map.entry("BPCHAR", "CHAR"),
+        Map.entry("NATIONAL CHARACTER", NCHAR_TYPE),
+        Map.entry("NATIONAL CHAR", NCHAR_TYPE),
+        Map.entry("CHARACTER", CHAR_TYPE),
+        Map.entry("BPCHAR", CHAR_TYPE),
         Map.entry("DECIMAL", NUMERIC_TYPE),
         Map.entry("DEC", NUMERIC_TYPE),
         Map.entry("NUMBER", NUMERIC_TYPE),
@@ -162,13 +149,9 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         Map.entry("CHARACTER LARGE OBJECT", "CLOB")
     );
 
-    // The first type arguments, a length or a precision and a scale, which can be negative (NUMERIC(2, -3) rounds to thousands)
-    private static final Pattern TYPE_ARGUMENTS = Pattern.compile("\\(\\s*(\\d{1,9})\\s*(?:,\\s*([+-]?\\d{1,9})\\s*)?\\)");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     // SQL Server brackets quoting an identifier, like [nvarchar], not an array suffix like [] or [3]
     private static final Pattern IDENTIFIER_BRACKETS = Pattern.compile("\\[([^\\[\\]\\s\\d][^\\[\\]]*)]");
-    // The array suffix of a type, like integer[] or integer[3][3]
-    private static final Pattern ARRAY_SUFFIX = Pattern.compile("(\\[\\d*])+$");
 
     @Override
     public final void validateTable(SqlTableMapping tableMapping,
@@ -247,7 +230,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         if (!expectedType.isEmpty() && expectedType.equals(normalizeTypeName(columnMetadata.typeName()))) {
             return true;
         }
-        if (columnMapping.getDataType() == DataType.UUID && expectedType.contains("CHAR") && isCharacterType(columnMetadata.type())
+        if (columnMapping.getDataType() == DataType.UUID && expectedType.contains(CHAR_TYPE) && isCharacterType(columnMetadata.type())
             && !isEnumColumn(columnMetadata)) {
             // A UUID stored as a string (VARCHAR(36)) can use any character column, like CHAR(36), the length is validated separately.
             // A MySQL ENUM column only accepts its listed values.
@@ -326,19 +309,13 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
             if (!normalized.isEmpty() && TYPE_MODIFIER_KEYWORDS.contains(token)) {
                 break;
             }
-            // An array suffix can follow the type arguments, like varchar(10)[]
-            Matcher arraySuffix = ARRAY_SUFFIX.matcher(token);
-            if (arraySuffix.find()) {
-                arrayDimensions += countArrayDimensions(arraySuffix.group());
-                token = token.substring(0, arraySuffix.start());
+            // An array suffix can follow the type arguments, like varchar(10)[] or integer[3][3]
+            int arraySuffixStart = SqlTypeText.arraySuffixStart(token);
+            arrayDimensions += countArrayDimensions(token.substring(arraySuffixStart));
+            String word = token.substring(0, arraySuffixStart);
+            if (!word.isEmpty()) {
+                normalized.append(normalized.isEmpty() ? "" : " ").append(word);
             }
-            if (token.isEmpty()) {
-                continue;
-            }
-            if (!normalized.isEmpty()) {
-                normalized.append(' ');
-            }
-            normalized.append(token);
         }
         String name = normalized.toString();
         // The array size is not enforced, all the arrays of a type are the same
@@ -352,7 +329,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
      * (length, precision and scale, vector dimension) is done on the returned text, of the mapped and of the actual type.
      */
     private static String stripQualifiers(String typeName) {
-        String unqualified = LEADING_TYPE_QUALIFIERS.matcher(typeName).replaceFirst("");
+        String unqualified = SqlTypeText.stripLeadingQualifiers(typeName);
         int lastDot = lastQualifierDot(unqualified);
         return lastDot < 0 ? unqualified : unqualified.substring(lastDot + 1);
     }
@@ -375,7 +352,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
                 closingQuote = ']';
             } else if (c == '.') {
                 lastDot = i;
-            } else if (c == '(' || c == '\'' || Character.isWhitespace(c) && !nextToDot(type, i)) {
+            } else if (c == '(' || c == '\'' || (Character.isWhitespace(c) && !nextToDot(type, i))) {
                 break;
             }
         }
@@ -394,7 +371,7 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         while (after < type.length() && Character.isWhitespace(type.charAt(after))) {
             after++;
         }
-        return before >= 0 && type.charAt(before) == '.' || after < type.length() && type.charAt(after) == '.';
+        return (before >= 0 && type.charAt(before) == '.') || (after < type.length() && type.charAt(after) == '.');
     }
 
     private static int countArrayDimensions(String arraySuffix) {
@@ -594,15 +571,15 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
         }
         String sqlType = columnMapping.getSqlType(dialectOptions);
         String expectedType = normalizeTypeName(sqlType);
-        Matcher matcher = TYPE_ARGUMENTS.matcher(stripQualifiers(sqlType));
-        if (!matcher.find()) {
+        SqlTypeText.TypeArguments arguments = SqlTypeText.firstTypeArguments(stripQualifiers(sqlType));
+        if (arguments == null) {
             return;
         }
-        int expectedSize = Integer.parseInt(matcher.group(1));
+        int expectedSize = arguments.size();
         switch (expectedType) {
-            case VARCHAR_TYPE, NVARCHAR_TYPE, "CHAR" -> validateLength(columnMapping, columnMetadata, expectedSize, tableName, result);
+            case VARCHAR_TYPE, NVARCHAR_TYPE, CHAR_TYPE -> validateLength(columnMapping, columnMetadata, expectedSize, tableName, result);
             case NUMERIC_TYPE -> {
-                int expectedScale = matcher.group(2) == null ? 0 : Integer.parseInt(matcher.group(2));
+                int expectedScale = scale(arguments);
                 validatePrecision(columnMetadata, expectedSize, expectedScale, tableName, result);
             }
             default -> {
@@ -647,19 +624,23 @@ abstract class BaseSqlTableMappingValidator implements SqlTableMappingValidator 
      * argument list that follows the type name, or null if it declares none (or an argument that isn't a valid int)
      */
     private static @Nullable DeclaredTypeArguments declaredTypeArguments(String definition) {
-        Matcher matcher = LEADING_TYPE_ARGUMENT.matcher(stripQualifiers(definition));
-        if (!matcher.find()) {
+        SqlTypeText.TypeArguments arguments = SqlTypeText.leadingTypeArguments(stripQualifiers(definition));
+        if (arguments == null) {
             return null;
         }
-        String typeName = matcher.group(1);
+        String typeName = arguments.typeName();
         // A modifier, like VARCHAR DEFAULT (1), ends the type name: the argument doesn't belong to the type
         boolean modifier = WHITESPACE.splitAsStream(typeName.trim())
             .anyMatch(token -> TYPE_MODIFIER_KEYWORDS.contains(token.toUpperCase(Locale.ENGLISH)));
         if (modifier) {
             return null;
         }
-        int scale = matcher.group(3) == null ? 0 : Integer.parseInt(matcher.group(3));
-        return new DeclaredTypeArguments(normalizeTypeName(typeName), Integer.parseInt(matcher.group(2)), scale);
+        return new DeclaredTypeArguments(normalizeTypeName(typeName), arguments.size(), scale(arguments));
+    }
+
+    private static int scale(SqlTypeText.TypeArguments arguments) {
+        String scale = arguments.scale();
+        return scale == null ? 0 : Integer.parseInt(scale);
     }
 
     /**

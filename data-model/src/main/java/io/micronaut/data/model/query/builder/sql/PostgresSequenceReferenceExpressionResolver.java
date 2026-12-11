@@ -19,6 +19,7 @@ import io.micronaut.context.env.DefaultPropertyPlaceholderResolver;
 import io.micronaut.context.env.Environment;
 import io.micronaut.context.env.PropertyExpressionResolver;
 import io.micronaut.context.env.PropertyPlaceholderResolver;
+import io.micronaut.context.exceptions.ConfigurationException;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.convert.ConversionService;
 import io.micronaut.core.value.PropertyResolver;
@@ -89,10 +90,28 @@ public final class PostgresSequenceReferenceExpressionResolver implements Proper
             // Not a reference this resolver rendered, like a configured property with the same prefix
             return Optional.empty();
         }
+        if (propertyResolver instanceof Environment environment) {
+            return resolve(environment.getPlaceholderResolver(), conversionService, arguments, requiredType);
+        }
+        try (DefaultPropertyPlaceholderResolver placeholderResolver = new DefaultPropertyPlaceholderResolver(propertyResolver, conversionService)) {
+            return resolve(placeholderResolver, conversionService, arguments, requiredType);
+        } catch (Exception e) {
+            // Only closing the resolver declares a checked exception
+            if (e instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw new ConfigurationException("Unable to close the placeholder resolver: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Renders the reference with the schema and the name, after resolving their placeholders.
+     */
+    private static <T> Optional<T> resolve(PropertyPlaceholderResolver placeholderResolver,
+                                           ConversionService conversionService,
+                                           String[] arguments,
+                                           Class<T> requiredType) {
         String flags = arguments[0];
-        PropertyPlaceholderResolver placeholderResolver = propertyResolver instanceof Environment environment
-            ? environment.getPlaceholderResolver()
-            : new DefaultPropertyPlaceholderResolver(propertyResolver, conversionService);
         String schema = placeholderResolver.resolveRequiredPlaceholders(arguments[1]);
         String name = placeholderResolver.resolveRequiredPlaceholders(arguments[2]);
         String reference = SqlSchemaUtils.renderPostgresSequenceReference(schema.isEmpty() ? null : schema,
@@ -109,7 +128,7 @@ public final class PostgresSequenceReferenceExpressionResolver implements Proper
     private static String[] decodeArguments(String encoded) {
         try {
             return new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8).split(SEPARATOR, 3);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             return new String[0];
         }
     }
