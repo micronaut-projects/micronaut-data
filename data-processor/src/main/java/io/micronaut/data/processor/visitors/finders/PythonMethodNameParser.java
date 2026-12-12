@@ -418,12 +418,37 @@ final class PythonMethodNameParser {
 
     /**
      * Whether the rest of a header after a candidate is a clause, such as {@code by_code}, or another projection,
-     * such as {@code and_age}, rather than a filter property such as {@code for_update_flag}.
+     * such as {@code and_age}, rather than a filter property such as {@code for_update_flag}. Only query headers
+     * project several properties, so an entity operation such as {@code update_status_by_and_code} keeps
+     * {@code and_code} out of its header. A clause whose own remainder starts with a property, such as
+     * {@code by_code} beside a native {@code by} field, still continues the header.
      */
     private boolean continuesHeader(String input) {
         Map.Entry<String, String> keyword = keyword(input);
-        return keyword != null && (CLAUSES.contains(keyword.getValue()) || keyword.getValue().equals("And"))
-            && !startsWithProperty(input);
+        if (keyword == null) {
+            return false;
+        }
+        String token = keyword.getValue();
+        boolean projection = token.equals("And") && !allowDescription;
+        if (!CLAUSES.contains(token) && !projection) {
+            return false;
+        }
+        return !startsWithProperty(input) || completesClause(token, input.substring(keyword.getKey().length()));
+    }
+
+    /**
+     * Whether the text after a clause keyword completes it: nothing after {@code for_update}, a property after any
+     * other clause or projection separator.
+     */
+    private boolean completesClause(String token, String rest) {
+        if (token.equals(FOR_UPDATE)) {
+            return rest.isEmpty();
+        }
+        int start = 0;
+        while (start < rest.length() && rest.charAt(start) == '_') {
+            start++;
+        }
+        return start > 0 && start <= 2 && startsWithProperty(rest.substring(start));
     }
 
     private boolean startsWithProperty(String input) {
