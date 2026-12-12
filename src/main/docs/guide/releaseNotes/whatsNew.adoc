@@ -6,6 +6,7 @@
 - Experimental <<searchDocumentStores, Elasticsearch and OpenSearch>> repositories
 - A `null` entity argument to a repository method is <<breaks, rejected with `IllegalArgumentException`>>, like a `null` ID
 - The unused `DataAccessResourceFailureException` and `TransactionManagerConfiguration` are deprecated for removal
+- Reactive transactions on a connection opened by an enclosing connection scope no longer mix statements across transactions: work that overlaps with a transaction it doesn't run in, which previously ran inside it or interleaved with it, fails with `ConnectionException`, see <<reactiveTransactions, Reactive Transactions>>
 
 === Micronaut Data 5.2
 - <<upserts, Upsert>> repository methods for JDBC and R2DBC

@@ -21,6 +21,7 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.core.async.propagation.ReactorPropagation;
 import io.micronaut.data.connection.ConnectionStatus;
+import io.micronaut.data.connection.reactive.DefaultReactiveConnectionStatus;
 import io.micronaut.data.connection.reactive.ReactiveConnectionStatus;
 import io.micronaut.data.connection.reactive.ReactiveConnectionSynchronization;
 import io.micronaut.data.connection.reactive.ReactorConnectionOperations;
@@ -29,6 +30,7 @@ import io.micronaut.transaction.exceptions.NoTransactionException;
 import io.micronaut.transaction.exceptions.OracleTransactionPriorityException;
 import io.micronaut.transaction.exceptions.TransactionSystemException;
 import io.micronaut.transaction.exceptions.TransactionUsageException;
+import io.micronaut.transaction.exceptions.UnexpectedRollbackException;
 import io.micronaut.transaction.reactive.ReactiveTransactionOperations;
 import io.micronaut.transaction.reactive.ReactiveTransactionStatus;
 import io.micronaut.transaction.reactive.ReactorReactiveTransactionOperations;
@@ -42,6 +44,7 @@ import reactor.util.context.ContextView;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 
 /**
@@ -57,6 +60,7 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
     private static final Logger LOG = LoggerFactory.getLogger(AbstractReactorTransactionOperations.class);
 
     private final ReactorConnectionOperations<C> connectionOperations;
+    private final AtomicBoolean nestedPropagationWarned = new AtomicBoolean();
 
     protected AbstractReactorTransactionOperations(@Parameter ReactorConnectionOperations<C> connectionOperations) {
         this.connectionOperations = connectionOperations;
@@ -152,10 +156,12 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
             if (propagationBehavior == TransactionDefinition.Propagation.REQUIRES_NEW) {
                 return openNewConnectionAndTx(definition, handler);
             }
+            warnIfNestedPropagation(propagationBehavior);
             return executeCallbackFlux(
                 existingTransaction(transactionStatus, definition),
                 handler
-            );
+            ).onErrorMap(throwable -> normalizeJoinedScopeFailure(transactionStatus, throwable))
+                .doOnError(throwable -> joinedScopeFailed(transactionStatus, definition, throwable));
         }
         if (propagationBehavior == TransactionDefinition.Propagation.MANDATORY) {
             return Flux.error(expectedTransaction());
@@ -163,12 +169,32 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
         return openNewConnectionAndTx(definition, handler);
     }
 
+    /**
+     * A nested scope joins the existing transaction: reactive transactions don't create a savepoint for it.
+     */
+    private void warnIfNestedPropagation(TransactionDefinition.Propagation propagationBehavior) {
+        if (propagationBehavior == TransactionDefinition.Propagation.NESTED && nestedPropagationWarned.compareAndSet(false, true)) {
+            LOG.warn("Reactive transactions don't support nested transactions: the work of a transaction with the NESTED propagation "
+                + "joins the existing transaction without a savepoint, so its changes aren't rolled back when only the nested work fails. "
+                + "This warning is logged once.");
+        }
+    }
+
+    /**
+     * The connection scope of a new transaction is marked as beginning a transaction: when it reuses the connection
+     * of an enclosing scope, the transaction owns the connection for its subtree, see
+     * {@link DefaultReactiveConnectionStatus}.
+     */
     private <T> Flux<T> openNewConnectionAndTx(TransactionDefinition definition, TransactionalCallback<C, T> handler) {
         return connectionOperations.withConnectionFlux(definition.getConnectionDefinition(), connectionStatus -> {
                 DefaultReactiveTransactionStatus<C> txStatus = new DefaultReactiveTransactionStatus<>(connectionStatus, true, definition, this);
                 return executeTransactionFlux(txStatus, handler);
             }
-        );
+        ).contextWrite(AbstractReactorTransactionOperations::beginsTransaction);
+    }
+
+    private static Context beginsTransaction(Context context) {
+        return context.put(DefaultReactiveConnectionStatus.TRANSACTION_SCOPE, Boolean.TRUE);
     }
 
     @Override
@@ -187,10 +213,12 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
                 if (propagationBehavior == TransactionDefinition.Propagation.REQUIRES_NEW) {
                     return openNewConnectionAndTxMono(definition, handler);
                 }
+                warnIfNestedPropagation(propagationBehavior);
                 return executeCallbackMono(
                     existingTransaction(transactionStatus, definition),
                     handler
-                );
+                ).onErrorMap(throwable -> normalizeJoinedScopeFailure(transactionStatus, throwable))
+                    .doOnError(throwable -> joinedScopeFailed(transactionStatus, definition, throwable));
             }
             if (propagationBehavior == TransactionDefinition.Propagation.MANDATORY) {
                 return Mono.error(expectedTransaction());
@@ -205,7 +233,7 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
                 new DefaultReactiveTransactionStatus<>(connectionStatus, true, definition, this),
                 handler
             )
-        );
+        ).contextWrite(AbstractReactorTransactionOperations::beginsTransaction);
     }
 
     /**
@@ -310,25 +338,115 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
         }
     }
 
+    /**
+     * Same as the synchronous transaction manager: a failure that triggers a rollback in a scope that joined
+     * a transaction marks the transaction as rollback-only, even if the failure is recovered by the caller.
+     *
+     * @param existing   The transaction that was joined
+     * @param definition The definition of the scope that joined it
+     * @param throwable  The failure of the scope
+     */
+    private void joinedScopeFailed(ReactiveTransactionStatus<C> existing, TransactionDefinition definition, Throwable throwable) {
+        if (throwable instanceof OracleTransactionPriorityException) {
+            // Oracle has rolled back the whole transaction: it must be rolled back whatever the propagation
+            // and the rollback rules of the scope, even if the caller recovers the failure
+            markFailedByJoinedScope(existing);
+            return;
+        }
+        if (definition.getPropagationBehavior() == TransactionDefinition.Propagation.NESTED) {
+            // The failure of a nested scope doesn't affect the transaction it runs in
+            return;
+        }
+        if (rollbackOn(definition, throwable)) {
+            markFailedByJoinedScope(existing);
+        }
+    }
+
+    /**
+     * The failure of a scope that joined a transaction reaches the caller before the transaction that owns
+     * the connection completes: an Oracle priority rollback is normalized there, so that the propagation
+     * and the rollback rules of the scope don't apply to it.
+     *
+     * @param existing  The transaction that was joined
+     * @param throwable The failure of the scope
+     * @return The normalized failure
+     */
+    private Throwable normalizeJoinedScopeFailure(ReactiveTransactionStatus<C> existing, Throwable throwable) {
+        if (existing instanceof DefaultReactiveTransactionStatus<C> status) {
+            return normalizePriorityRollback(status, throwable);
+        }
+        return throwable;
+    }
+
+    /**
+     * Applies the rollback rules of a definition. A rule that fails can't decide to commit the work:
+     * the transaction is rolled back and the failure of the rule is added to the failure of the work.
+     * Same as the asynchronous adapter, any failure of the rule is handled, including a checked exception
+     * thrown without being declared, for example by a Kotlin implementation.
+     *
+     * @param definition The transaction definition
+     * @param throwable  The failure of the work
+     * @return Whether the work is rolled back
+     */
+    // Sonar java:S1181 -- whatever the rule throws, the transaction must not commit the failed work
+    @SuppressWarnings("java:S1181")
+    private static boolean rollbackOn(TransactionDefinition definition, Throwable throwable) {
+        try {
+            return definition.rollbackOn(throwable);
+        } catch (Throwable ruleFailure) {
+            if (ruleFailure != throwable) {
+                throwable.addSuppressed(ruleFailure);
+            }
+            return true;
+        }
+    }
+
+    /**
+     * Marks a transaction as rollback-only because a scope that joined it failed. Unlike a transaction marked with
+     * {@link ReactiveTransactionStatus#setRollbackOnly()}, it can't complete normally: when its work completes,
+     * it is rolled back and fails with {@link UnexpectedRollbackException}.
+     *
+     * @param existing The transaction status found in the context, which can be the status of a scope that joined the transaction
+     * @since 5.3.0
+     */
+    protected void markFailedByJoinedScope(@NonNull ReactiveTransactionStatus<C> existing) {
+        switch (existing) {
+            case JoinedReactiveTransactionStatus<C> joined -> markFailedByJoinedScope(joined.existing);
+            case DefaultReactiveTransactionStatus<C> status -> status.failedByJoinedScope = true;
+            default -> existing.setRollbackOnly();
+        }
+    }
+
+    /**
+     * Records that a scope that joined the transaction failed, for an implementation that
+     * overrides {@link #markFailedByJoinedScope(ReactiveTransactionStatus)}.
+     *
+     * @param status The status of the transaction
+     * @since 5.3.0
+     */
+    protected final void setFailedByJoinedScope(@NonNull DefaultReactiveTransactionStatus<C> status) {
+        status.failedByJoinedScope = true;
+    }
+
+    /**
+     * @param status The status of the transaction
+     * @return Whether a scope that joined the transaction failed
+     * @since 5.3.0
+     */
+    protected final boolean isFailedByJoinedScope(@NonNull DefaultReactiveTransactionStatus<C> status) {
+        return status.failedByJoinedScope;
+    }
+
+    /**
+     * @return The failure of a transaction that was rolled back because a scope that joined it failed
+     * @since 5.3.0
+     */
+    protected static UnexpectedRollbackException unexpectedRollback() {
+        return new UnexpectedRollbackException("Transaction rolled back because it has been marked as rollback-only");
+    }
+
     private ReactiveTransactionStatus<C> existingTransaction(ReactiveTransactionStatus<C> existing, TransactionDefinition transactionDefinition) {
-        return new DefaultReactiveTransactionStatus<>(existing.getConnectionStatus(), false, transactionDefinition, this) {
-
-            @Override
-            public void setRollbackOnly() {
-                existing.setRollbackOnly();
-            }
-
-            @Override
-            public boolean isRollbackOnly() {
-                return existing.isRollbackOnly();
-            }
-
-            @Override
-            public boolean isCompleted() {
-                return existing.isCompleted();
-            }
-
-        };
+        return new JoinedReactiveTransactionStatus<>(existing, transactionDefinition, this);
     }
 
     /**
@@ -360,6 +478,13 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
         try {
             if (status.isRollbackOnly()) {
                 op = Flux.from(rollbackTransaction(status.getConnectionStatus(), status.getTransactionDefinition()));
+                if (status.failedByJoinedScope) {
+                    // Same as the synchronous transaction manager: the scopes that completed normally expect a commit
+                    op = op.thenMany(Flux.defer(() -> {
+                        status.completed = true;
+                        return Flux.error(unexpectedRollback());
+                    }));
+                }
             } else {
                 op = Flux.from(commitTransaction(status.getConnectionStatus(), status.getTransactionDefinition()));
             }
@@ -403,7 +528,7 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
     @NonNull
     private Publisher<Void> doRollback(@NonNull DefaultReactiveTransactionStatus<C> status, @NonNull Throwable throwable) {
         TransactionDefinition definition = status.getTransactionDefinition();
-        if (!(throwable instanceof OracleTransactionPriorityException) && !definition.rollbackOn(throwable)) {
+        if (!(throwable instanceof OracleTransactionPriorityException) && !rollbackOn(definition, throwable)) {
             // Same as the synchronous transaction manager: the exception doesn't trigger a rollback, commit the work
             return commitOrRollbackOnly(status)
                 .onErrorResume(commitError -> {
@@ -513,6 +638,7 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
         private final TransactionDefinition transactionDefinition;
         private final ReactiveTransactionOperations<C> reactiveTransactionOperations;
         private boolean rollbackOnly;
+        private boolean failedByJoinedScope;
         private boolean completed;
 
         public DefaultReactiveTransactionStatus(ConnectionStatus<C> connectionStatus,
@@ -552,12 +678,44 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
 
         @Override
         public boolean isRollbackOnly() {
-            return rollbackOnly;
+            return rollbackOnly || failedByJoinedScope;
         }
 
         @Override
         public boolean isCompleted() {
             return completed;
+        }
+    }
+
+    /**
+     * The status of a scope that joined an existing transaction.
+     *
+     * @param <C> The connection type
+     */
+    private static final class JoinedReactiveTransactionStatus<C> extends DefaultReactiveTransactionStatus<C> {
+
+        private final ReactiveTransactionStatus<C> existing;
+
+        private JoinedReactiveTransactionStatus(ReactiveTransactionStatus<C> existing,
+                                                TransactionDefinition transactionDefinition,
+                                                ReactiveTransactionOperations<C> reactiveTransactionOperations) {
+            super(existing.getConnectionStatus(), false, transactionDefinition, reactiveTransactionOperations);
+            this.existing = existing;
+        }
+
+        @Override
+        public void setRollbackOnly() {
+            existing.setRollbackOnly();
+        }
+
+        @Override
+        public boolean isRollbackOnly() {
+            return existing.isRollbackOnly();
+        }
+
+        @Override
+        public boolean isCompleted() {
+            return existing.isCompleted();
         }
     }
 }

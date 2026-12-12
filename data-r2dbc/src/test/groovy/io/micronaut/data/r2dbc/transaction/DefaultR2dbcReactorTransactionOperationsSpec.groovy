@@ -2,9 +2,14 @@ package io.micronaut.data.r2dbc.transaction
 
 import io.micronaut.data.connection.reactive.ReactiveConnectionStatus
 import io.micronaut.data.connection.reactive.ReactiveConnectionSynchronization
+import io.micronaut.data.r2dbc.connection.DefaultR2dbcReactorConnectionOperations
+import io.micronaut.transaction.TransactionDefinition
 import io.micronaut.transaction.annotation.OracleTransactional
+import io.micronaut.transaction.exceptions.OracleTransactionPriorityException
+import io.micronaut.transaction.exceptions.UnexpectedRollbackException
 import io.micronaut.transaction.support.DefaultTransactionDefinition
 import io.r2dbc.spi.Connection
+import io.r2dbc.spi.ConnectionFactory
 import io.r2dbc.spi.ConnectionMetadata
 import io.r2dbc.spi.R2dbcException
 import io.r2dbc.spi.Result
@@ -166,6 +171,47 @@ class DefaultR2dbcReactorTransactionOperationsSpec extends Specification {
         then:
         !result
         0 * connection.getMetadata()
+    }
+
+    void "a recovered Oracle priority rollback of a joined #propagation scope rolls the transaction back"() {
+        given:
+        def metadata = Stub(ConnectionMetadata) {
+            getDatabaseProductName() >> "Oracle"
+        }
+        def connection = Mock(Connection) {
+            getMetadata() >> metadata
+            beginTransaction() >> Mono.empty()
+            close() >> Mono.empty()
+        }
+        def connectionFactory = Stub(ConnectionFactory) {
+            create() >> Mono.just(connection)
+        }
+        def connectionOperations = new DefaultR2dbcReactorConnectionOperations("default", connectionFactory, null, null, null)
+        def transactionOperations = new DefaultR2dbcReactorTransactionOperations("default", connectionOperations, [])
+        def joined = new DefaultTransactionDefinition(propagation)
+        joined.setDontRollbackOn([R2dbcException])
+        def driverFailure = new R2dbcException("ORA-63300: transaction automatically rolled back", "61000", 63300) {}
+        Throwable seenByCaller = null
+
+        when:
+        transactionOperations.withTransactionMono(new DefaultTransactionDefinition(), outer ->
+            transactionOperations.withTransactionMono(joined, inner -> Mono.error(driverFailure))
+                .onErrorResume(e -> {
+                    seenByCaller = e
+                    return Mono.just("recovered")
+                })
+        ).block()
+
+        then:
+        thrown(UnexpectedRollbackException)
+        // Normalized before the propagation and the rollback rules of the joined scope apply
+        seenByCaller instanceof OracleTransactionPriorityException
+        seenByCaller.cause.is(driverFailure)
+        1 * connection.rollbackTransaction() >> Mono.empty()
+        0 * connection.commitTransaction()
+
+        where:
+        propagation << [TransactionDefinition.Propagation.REQUIRED, TransactionDefinition.Propagation.NESTED]
     }
 
     private static List oracleListeners() {
