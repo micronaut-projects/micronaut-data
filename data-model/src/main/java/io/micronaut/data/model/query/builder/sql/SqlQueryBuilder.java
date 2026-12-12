@@ -28,7 +28,6 @@ import io.micronaut.data.annotation.DataAnnotationUtils;
 import io.micronaut.data.annotation.EmbeddedId;
 import io.micronaut.data.annotation.Relation.Kind;
 import io.micronaut.data.annotation.search.OracleTextIndex;
-import io.micronaut.data.model.runtime.RuntimePersistentProperty;
 import io.micronaut.data.model.runtime.convert.GeometryWktConverter;
 import jakarta.persistence.criteria.JoinType;
 import io.micronaut.data.model.runtime.convert.DefinitionProvider;
@@ -75,6 +74,7 @@ import io.micronaut.data.model.query.builder.QueryResult;
 import io.micronaut.data.model.runtime.convert.SqlIndexDefinitionProvider;
 import io.micronaut.data.model.schema.sql.SqlColumnMapping;
 import io.micronaut.data.model.schema.sql.SqlIndexMapping;
+import io.micronaut.data.model.schema.sql.SqlJsonViewMapping;
 import io.micronaut.data.model.schema.sql.SqlSequenceMapping;
 import io.micronaut.data.model.schema.sql.SqlTableDistribution;
 import io.micronaut.data.model.schema.sql.SqlTableMapping;
@@ -84,10 +84,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.annotation.Annotation;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -375,6 +375,25 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     }
 
     /**
+     * Builds a batch create tables statement with the given options. Designed for testing and not production usage. For production a
+     * SQL migration tool such as Flyway or Liquibase is recommended.
+     *
+     * @param columnDefinitionProviders the list of SqlColumnDefinitionProvider
+     * @param options the options of the created schema objects
+     * @param entities the entities
+     * @return The table
+     * @since 5.3.0
+     */
+    @Experimental
+    public String buildBatchCreateTableStatement(List<DefinitionProvider> columnDefinitionProviders,
+                                                 SqlSchemaCreateOptions options,
+                                                 PersistentEntity... entities) {
+        return Arrays.stream(entities)
+            .flatMap(entity -> Stream.of(buildCreateTableStatements(entity, columnDefinitionProviders, options)))
+            .collect(Collectors.joining(System.lineSeparator()));
+    }
+
+    /**
      * Builds a batch drop tables statement. Designed for testing and not production usage. For production a
      * SQL migration tool such as Flyway or Liquibase is recommended.
      *
@@ -500,6 +519,20 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
      */
     @Experimental
     public String[] buildCreateTableStatements(PersistentEntity entity, List<DefinitionProvider> definitionProviders) {
+        return buildCreateTableStatements(entity, definitionProviders, SqlSchemaCreateOptions.DEFAULT);
+    }
+
+    /**
+     * Builds a set of {@code CREATE TABLE} statements for the given entity with the given options.
+     *
+     * @param entity The entity
+     * @param definitionProviders The definition providers
+     * @param options The options of the created schema objects
+     * @return The {@code CREATE TABLE} statements
+     * @since 5.3.0
+     */
+    @Experimental
+    public String[] buildCreateTableStatements(PersistentEntity entity, List<DefinitionProvider> definitionProviders, SqlSchemaCreateOptions options) {
         List<String> createStatements = new ArrayList<>();
         if (entity.getAnnotationMetadata().hasAnnotation(JsonView.class)) {
             if (dialect != Dialect.ORACLE) {
@@ -522,7 +555,9 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         assert CollectionUtils.isNotEmpty(tables);
 
         for (SqlTableMapping table : tables) {
-           addTableCreateStatements(createStatements, table, schema, escape);
+            SqlTableMapping createdTable = createdTable(table, options);
+            addTableCreateStatements(createStatements, createdTable, schema, escape);
+            addOptionalStatements(createStatements, createdTable, escape, options);
         }
         for (SqlTableMapping table : tables) {
             createSearchIndexStatement(entity, table, schema, escape, createStatements);
@@ -577,6 +612,25 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     public final String[] buildCreateTableStatements(List<DefinitionProvider> definitionProviders,
                                                      PersistentEntity[] entities,
                                                      Dialect dialect) {
+        return buildCreateTableStatements(definitionProviders, entities, dialect, SqlSchemaCreateOptions.DEFAULT);
+    }
+
+    /**
+     * Builds the create table statements for a collection of entities with the given options. Designed for testing and not production usage.
+     * For production a SQL migration tool such as Flyway or Liquibase is recommended.
+     *
+     * @param definitionProviders The definition providers
+     * @param entities The collection of entities
+     * @param dialect The dialect
+     * @param options The options of the created schema objects
+     * @return The tables for the given entities
+     * @since 5.3.0
+     */
+    @Experimental
+    public final String[] buildCreateTableStatements(List<DefinitionProvider> definitionProviders,
+                                                     PersistentEntity[] entities,
+                                                     Dialect dialect,
+                                                     SqlSchemaCreateOptions options) {
         Map<String, SqlTableMapping> sqlTableMappingByTableName = CollectionUtils.newLinkedHashMap(entities.length);
         // Entity can generate indexes, sequences, join tables so need some longer map
         List<String> createStatements = new ArrayList<>(entities.length * 5);
@@ -610,7 +664,9 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         for (SqlTableMapping table : orderedTables) {
             Boolean shouldEscapeDialect = shouldEscapeDialect(dialect);
             boolean escape = Objects.requireNonNullElseGet(shouldEscapeDialect, table::escape);
-            addTableCreateStatements(createStatements, table, table.schema(), escape);
+            SqlTableMapping createdTable = createdTable(table, options);
+            addTableCreateStatements(createStatements, createdTable, createdTable.schema(), escape);
+            addOptionalStatements(createStatements, createdTable, escape, options);
         }
         createStatements.addAll(searchIndexStatements);
 
@@ -620,6 +676,43 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             createStatements.add(0, "CREATE EXTENSION IF NOT EXISTS vector;");
         }
         return createStatements.toArray(new String[0]);
+    }
+
+    /**
+     * @return The table as it is created: with the unique constraints, a declared index on their columns is created unique
+     * and all the unique indexes of a sharded table must contain the sharding key
+     */
+    private static SqlTableMapping createdTable(SqlTableMapping table, SqlSchemaCreateOptions options) {
+        if (!options.uniqueConstraints()) {
+            return table;
+        }
+        SqlTableMapping createdTable = SqlSchemaUtils.withUniqueConstraintIndexes(table);
+        SqlSchemaUtils.checkShardedUniqueIndexes(createdTable);
+        return createdTable;
+    }
+
+    /**
+     * Adds the statements of the optional schema objects of the table enabled by the options: the JPA unique constraints
+     * ({@code @Column(unique = true)} and {@code @Table(uniqueConstraints = ...)}) as unique indexes, after the table indexes.
+     * The table is the one returned by {@link SqlSchemaUtils#withUniqueConstraintIndexes(SqlTableMapping)}, a unique
+     * constraint on the columns of a declared index has made that index unique.
+     */
+    private void addOptionalStatements(List<String> createStatements, SqlTableMapping table, boolean escape, SqlSchemaCreateOptions options) {
+        if (!options.uniqueConstraints() || table.uniqueConstraints().isEmpty()) {
+            return;
+        }
+        String tableName = getObjectName(table.schema(), table.name(), escape, true);
+        Set<String> reservableColumns = table.columns().stream().filter(SqlColumnMapping::isReservable)
+            .map(SqlColumnMapping::getName).collect(Collectors.toSet());
+        for (SqlIndexMapping uniqueConstraint : table.uniqueConstraints()) {
+            for (String column : uniqueConstraint.columns()) {
+                if (reservableColumns.contains(column)) {
+                    throw new MappingException("@Reservable column [" + column + "] of table [" + table.name() + "] cannot be indexed");
+                }
+            }
+            String indexName = createIndexName(table, uniqueConstraint, escape);
+            addToCollectionIfNotContains(createStatements, createIndexStatement(table, uniqueConstraint, indexName, tableName, escape));
+        }
     }
 
     /**
@@ -976,19 +1069,15 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         if (isTopLevel) {
             sb.append("'_id': {");
         }
-        Field[] fields = ((RuntimePersistentProperty<?>) identity).getType().getDeclaredFields();
-        List<SqlColumnMapping> columnMappings = SqlSchemaUtils.getSqlTableMappings(entity, getDialect()).getFirst().primaryKeyColumns();
-        if (fields.length != columnMappings.size()) {
-            throw new IllegalStateException("Declared fields array length (" + fields.length + ") != table mapping primary key array length (" + columnMappings.size() + ").");
-        }
-        for (int i = 0; i < fields.length; i++) {
-            String propertyPersistedName = columnMappings.get(i).getName();
-            String propertyName = fields[i].getName();
+        // The same fields and columns as validated, see SqlSchemaUtils.getSqlJsonViewMapping
+        Iterator<Map.Entry<String, String>> idColumns = SqlSchemaUtils.jsonViewEmbeddedIdColumns(entity, identity).entrySet().iterator();
+        while (idColumns.hasNext()) {
+            Map.Entry<String, String> idColumn = idColumns.next();
             sb.append("'")
-                .append(propertyName)
+                .append(idColumn.getKey())
                 .append("': ")
-                .append(jsonViewColumn(alias, propertyPersistedName, entity));
-            if (i != fields.length - 1) {
+                .append(jsonViewColumn(alias, idColumn.getValue(), entity));
+            if (idColumns.hasNext()) {
                 sb.append(COMMA)
                     .append(SPACE);
             }
@@ -1108,9 +1197,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             resolveJoinTableAssociatedColumns(annotationMetadata, !isAssociationOwner, targetEntity, targetEntity.getNamingStrategy()));
         List<String> targetJoinTableColumns = quoteColumns(escapeJoinTable,
             SqlQueryBuilderUtils.resolveJoinTableJoinColumns(annotationMetadata, !isAssociationOwner, targetEntity, joinTableNamingStrategy));
-        String joinTableName = annotationMetadata
-            .stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, "name")
-            .orElseGet(() -> getMappedName(joinTableNamingStrategy, owningAssociation));
+        String joinTableName = jsonViewJoinTableName(entityAssociation);
         String joinTableSchema = annotationMetadata
             .stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, SqlMembers.SCHEMA)
             .filter(StringUtils::isNotEmpty)
@@ -1138,6 +1225,147 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             .append(WHERE_CLAUSE);
         buildJoinColumnMatchPart(sb, joinTableQualifier, entity.getAliasName(), ownerColumns, ownerJoinTableColumns);
         sb.append("]");
+    }
+
+    // The unquoted name of the join table read by a to-many association, see appendJoinTableArray
+    private String jsonViewJoinTableName(Association entityAssociation) {
+        Association owningAssociation = entityAssociation.getInverseSide().map(Association.class::cast).orElse(entityAssociation);
+        return owningAssociation.getAnnotationMetadata()
+            .stringValue(SqlQueryBuilderUtils.ANN_JOIN_TABLE, "name")
+            .orElseGet(() -> getMappedName(owningAssociation.getOwner().getNamingStrategy(), owningAssociation));
+    }
+
+    /**
+     * Builds the mapping of a JSON view: the tree of its tables, each with its JSON key, relationship, allowed operations
+     * and JSON fields, as {@link #buildCreateTableStatements(PersistentEntity)} creates the view.
+     *
+     * @param viewEntity The {@link JsonView} entity
+     * @return The mapping or null if the view entity has no entity
+     */
+    @Nullable SqlJsonViewMapping buildJsonViewMapping(PersistentEntity viewEntity) {
+        PersistentEntity entity = getJsonViewEntity(viewEntity).orElse(null);
+        if (entity == null) {
+            return null;
+        }
+        return new SqlJsonViewMapping(SqlQueryBuilderUtils.getSchemaName(viewEntity), viewEntity.getPersistedName(),
+            jsonViewMappingTable(viewEntity, entity, null, false, true));
+    }
+
+    // The table of a view or sub view, as createJsonViewQuery reads it
+    private SqlJsonViewMapping.Table jsonViewMappingTable(PersistentEntity viewEntity,
+                                                          PersistentEntity entity,
+                                                          @Nullable String key,
+                                                          boolean nested,
+                                                          boolean deleteAllowed) {
+        String table = entity.getPersistedName();
+        List<SqlJsonViewMapping.Field> fields = new ArrayList<>();
+        List<SqlJsonViewMapping.Table> children = new ArrayList<>();
+        addJsonViewMappingIdentities(viewEntity, entity, fields);
+        for (PersistentProperty property : viewEntity.getPersistentProperties()) {
+            // A flex column has no JSON key
+            if (property.getDataType() != DataType.OBJECT) {
+                addJsonViewMappingProperty(property, entity, List.of(), fields, children);
+            }
+        }
+        Class<? extends Annotation> viewAnnotation = viewEntity.getAnnotationMetadata().hasAnnotation(JsonView.class) ? JsonView.class : JsonSubView.class;
+        for (String hiddenPropertyName : viewEntity.getAnnotationMetadata().stringValues(viewAnnotation, "hidden")) {
+            PersistentProperty hiddenProperty = entity.getPropertyByName(hiddenPropertyName);
+            if (hiddenProperty != null) {
+                fields.add(new SqlJsonViewMapping.Field(table, hiddenPropertyName, hiddenProperty.getPersistedName()));
+            }
+        }
+        return new SqlJsonViewMapping.Table(table, key, nested, jsonViewMappingOperations(viewEntity, deleteAllowed), fields, children);
+    }
+
+    // The id fields of a view or sub view, as appendJsonViewIdentities reads them
+    private void addJsonViewMappingIdentities(PersistentEntity viewEntity, PersistentEntity entity, List<SqlJsonViewMapping.Field> fields) {
+        String table = entity.getPersistedName();
+        for (PersistentProperty identity : viewEntity.getIdentityProperties()) {
+            String identityKey = jsonViewPropertyName(identity);
+            if (!identity.getAnnotationMetadata().hasAnnotation(MappedProperty.class)
+                && identity.getAnnotationMetadata().hasAnnotation(EmbeddedId.class)) {
+                SqlSchemaUtils.jsonViewEmbeddedIdColumns(entity, identity)
+                    .forEach((idKey, column) -> fields.add(new SqlJsonViewMapping.Field(table, idKey, column)));
+            } else {
+                String column = Objects.requireNonNullElse(jsonViewColumnName(identity, identityKey, entity, List.of()), "");
+                fields.add(new SqlJsonViewMapping.Field(table, identityKey, column));
+            }
+        }
+    }
+
+    // The operations of a view or sub view table, as appendJsonViewTableAnnotations writes them
+    private Set<JsonView.Operation> jsonViewMappingOperations(PersistentEntity viewEntity, boolean deleteAllowed) {
+        Set<JsonView.Operation> operations = EnumSet.noneOf(JsonView.Operation.class);
+        for (JsonView.Operation operation : getViewSupportedOperations(viewEntity)) {
+            if (operation != JsonView.Operation.DELETE || deleteAllowed) {
+                operations.add(operation);
+            }
+        }
+        return operations;
+    }
+
+    // A property of a view or sub view, as createJsonViewColumnQuery reads it
+    private void addJsonViewMappingProperty(PersistentProperty property,
+                                            PersistentEntity entity,
+                                            List<String> embeddedPath,
+                                            List<SqlJsonViewMapping.Field> fields,
+                                            List<SqlJsonViewMapping.Table> children) {
+        String table = entity.getPersistedName();
+        String key = jsonViewPropertyName(property);
+        if (property instanceof Association association) {
+            addJsonViewMappingAssociation(association, entity, key, embeddedPath, fields, children);
+        } else if (property.getAnnotationMetadata().hasAnnotation(JsonViewGenerated.class)) {
+            // A generated field is not stored in a column
+            fields.add(new SqlJsonViewMapping.Field(table, key, null));
+        } else if (property.getDataType() != DataType.OBJECT) {
+            String column = jsonViewColumnName(property, key, entity, embeddedPath);
+            if (column != null) {
+                fields.add(new SqlJsonViewMapping.Field(table, key, column));
+            }
+        }
+    }
+
+    // An association of a view or sub view, as processAssociation reads it
+    private void addJsonViewMappingAssociation(Association association,
+                                               PersistentEntity entity,
+                                               String key,
+                                               List<String> embeddedPath,
+                                               List<SqlJsonViewMapping.Field> fields,
+                                               List<SqlJsonViewMapping.Table> children) {
+        if (association.getKind() == Kind.EMBEDDED) {
+            // The embedded properties are stored in the same table, with the embedded path in their column names
+            List<String> propertiesPath = new ArrayList<>(embeddedPath);
+            propertiesPath.add(association.getName());
+            for (PersistentProperty embeddedProperty : association.getAssociatedEntity().getPersistentProperties()) {
+                addJsonViewMappingProperty(embeddedProperty, entity, propertiesPath, fields, children);
+            }
+            return;
+        }
+        PersistentEntity subView = association.getAssociatedEntity();
+        PersistentEntity subEntity = getJsonSubViewEntity(subView).orElse(null);
+        if (subEntity == null) {
+            return;
+        }
+        if (association.getKind().isSingleEnded()) {
+            String subViewKey = association.getAnnotationMetadata().hasAnnotation(JsonUnwrapped.class) ? null : key;
+            children.add(jsonViewMappingTable(subView, subEntity, subViewKey, false, true));
+            return;
+        }
+        Association entityAssociation = createAssociationPath(entity, association).getAssociation();
+        if (readsJoinTable(entityAssociation) && entityAssociation.getAssociatedEntity().getName().equals(subEntity.getName())) {
+            // The join table is the array, each of its rows holds the unnested associated row, which can't be deleted
+            children.add(new SqlJsonViewMapping.Table(jsonViewJoinTableName(entityAssociation), key, true,
+                EnumSet.of(JsonView.Operation.UPDATE, JsonView.Operation.INSERT, JsonView.Operation.DELETE), List.of(),
+                List.of(jsonViewMappingTable(subView, subEntity, null, false, false))));
+        } else {
+            children.add(jsonViewMappingTable(subView, subEntity, key, true, true));
+        }
+    }
+
+    private static String jsonViewPropertyName(PersistentProperty property) {
+        AnnotationMetadata annotationMetadata = property.getAnnotationMetadata();
+        return annotationMetadata.stringValue(SERDE_CONFIG_ANNOTATION, "property")
+            .orElse(annotationMetadata.stringValue(JSON_PROPERTY_ANNOTATION).orElse(property.getName()));
     }
 
     private List<String> quoteColumns(boolean escape, List<String> columns) {
@@ -1179,10 +1407,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             generatePkAfterColumns = idFieldCount > 1;
             if (!generatePkAfterColumns && idFieldCount > 0 && !identities.getFirst().isAutoGenerated()) {
                 // Need to define primary key if id not generated (otherwise defined in column definition)
-                // but can't do if id field is byte array (BLOB) and it expects length for MySQL
-                if (!(dialect == Dialect.MYSQL && identities.getFirst().getDataType() == DataType.BYTE_ARRAY)) {
-                    generatePkAfterColumns = true;
-                }
+                generatePkAfterColumns = SqlSchemaUtils.isPrimaryKeyDeclared(identities, dialect);
             }
 
             for (SqlColumnMapping tableIdentity : identities) {
@@ -1588,7 +1813,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             if (sequence.definition() != null) {
                 addToCollectionIfNotContains(createStatements, sequence.definition());
             } else {
-                GeneratedValue.Type idGeneratorType = sequence.generatedValueType().orElseGet(() -> defaultSelectAutoStrategy(sequence.dataType(), dialect));
+                GeneratedValue.Type idGeneratorType = SqlSchemaUtils.resolveGeneratedValueType(sequence, dialect);
                 boolean isSequence = idGeneratorType == SEQUENCE;
                 if (isSequence) {
                     addToCollectionIfNotContains(createStatements, createSequenceStmt(table, sequence, escape));
@@ -1615,10 +1840,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
 
     private String createIndexName(SqlTableMapping tableMapping, SqlIndexMapping indexMapping, boolean escape) {
         // Create index name without escaped table name and then escape if needed
-        String columnNames = String.join(", ", indexMapping.columns());
-        String indexName = StringUtils.isNotEmpty(indexMapping.name()) ? indexMapping.name() :
-            String.format("idx_%s%s", prepareNames(tableMapping.name()),
-                makeTransformedColumnList(columnNames));
+        String indexName = SqlSchemaUtils.resolveIndexName(tableMapping.name(), indexMapping);
         if (escape) {
             indexName = quote(indexName);
         }
@@ -1704,7 +1926,13 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     }
 
     private String createSequenceStmt(SqlTableMapping table, SqlSequenceMapping sequence, boolean escape) {
-        String sequenceName = getObjectName(table.schema(), resolveSequenceName(table, sequence), escape, true);
+        String sequenceName;
+        if (dialect == Dialect.POSTGRES) {
+            // Created with the same name as the inserts refer to it in nextval('...')
+            sequenceName = SqlSchemaUtils.postgresSequenceReference(table.schema(), SqlSchemaUtils.sequenceName(table, sequence), escape);
+        } else {
+            sequenceName = getObjectName(table.schema(), resolveSequenceName(table, sequence), escape, true);
+        }
         final boolean isSqlServer = dialect == Dialect.SQL_SERVER;
         String createSequenceStmt = "CREATE SEQUENCE " + ifNotExists() + sequenceName;
         if (isSqlServer) {
@@ -1764,12 +1992,6 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             return "RAW_TO_UUID(UUID())";
         }
         return "SYS_GUID()";
-    }
-
-    private String makeTransformedColumnList(String columnList) {
-        return Arrays.stream(prepareNames(columnList).split(","))
-            .map(col -> "_" + col)
-            .collect(Collectors.joining());
     }
 
     /**
@@ -1902,15 +2124,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     }
 
     private String resolveSequenceName(SqlTableMapping table, SqlSequenceMapping sequence) {
-        if (StringUtils.isNotEmpty(sequence.definedName())) {
-            return Objects.requireNonNull(sequence.definedName());
-        }
-        if (sequence.definition() != null && dialect == Dialect.SQL_SERVER) {
-            throw new MappingException(
-                "@GeneratedValue with a custom sequence definition requires 'ref' for SQL Server column: " + sequence.columnName()
-            );
-        }
-        return table.name() + SqlQueryBuilderUtils.SEQ_SUFFIX;
+        return SqlSchemaUtils.resolveSequenceName(table, sequence, dialect);
     }
 
     private List<String> resolveJoinTableAssociatedColumns(AnnotationMetadata annotationMetadata, boolean associationOwner, PersistentEntity entity, NamingStrategy namingStrategy) {
@@ -2126,7 +2340,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                     }
 
                     if (isSequence) {
-                        values.add(getSequenceStatement(unescapedSchema, unescapedTableName, property));
+                        values.add(getSequenceStatement(unescapedSchema, unescapedTableName, property, escape));
                     } else {
                         addWriteExpression(values, property);
 
@@ -2235,19 +2449,17 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         if (associations.isEmpty()) {
             return new String[]{property.getName()};
         }
-        List<String> path = new ArrayList<>(associations.size() + 1);
-        for (Association association : associations) {
-            path.add(association.getName());
-        }
-        path.add(property.getName());
-        return path.toArray(new String[0]);
+        return Stream.concat(associations.stream().map(Association::getName), Stream.of(property.getName()))
+            .toArray(String[]::new);
     }
 
-    final String getSequenceStatement(String unescapedSchemaName, String unescapedTableName, PersistentProperty property) {
-        final String sequenceName = resolveSequenceName(property, unescapedTableName);
+    final String getSequenceStatement(String unescapedSchemaName, String unescapedTableName, PersistentProperty identity, boolean escape) {
+        final String sequenceName = resolveSequenceName(identity, unescapedTableName);
         return switch (dialect) {
             case ORACLE -> (StringUtils.isEmpty(unescapedSchemaName) ? "" : quote(unescapedSchemaName, true) + DOT) + quote(sequenceName, true) + ".nextval";
-            case POSTGRES -> "nextval('" + (StringUtils.isEmpty(unescapedSchemaName) ? "" : unescapedSchemaName + DOT) + sequenceName + "')";
+            case POSTGRES -> "nextval('" + SqlSchemaUtils.postgresSequenceReferenceLiteral(unescapedSchemaName,
+                SqlSequenceName.of(identity.getAnnotationMetadata().stringValue(GeneratedValue.class, "ref").orElse(null), unescapedTableName),
+                escape) + "')";
             case SQL_SERVER -> "NEXT VALUE FOR " + (StringUtils.isEmpty(unescapedSchemaName) ? "" : quote(unescapedSchemaName, true) + DOT) + quote(sequenceName, true);
             default -> throw new IllegalStateException("Cannot generate a sequence for dialect: " + dialect);
         };
@@ -2888,13 +3100,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     }
 
     private GeneratedValue.Type defaultSelectAutoStrategy(DataType dataType, Dialect dialect) {
-        if (dataType == DataType.UUID) {
-            return UUID;
-        }
-        if (dialect == Dialect.ORACLE) {
-            return SEQUENCE;
-        }
-        return AUTO;
+        return SqlSchemaUtils.defaultAutoStrategy(dataType, dialect);
     }
 
     /**

@@ -15,11 +15,16 @@
  */
 package io.micronaut.data.processor.sql
 
+import io.micronaut.context.env.DefaultPropertyPlaceholderResolver
+import io.micronaut.context.env.PropertySource
+import io.micronaut.context.env.PropertySourcePropertyResolver
+import io.micronaut.core.convert.ConversionService
 import io.micronaut.data.model.PersistentEntity
 import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.model.query.builder.sql.SqlDialectOptions
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder
 import io.micronaut.data.model.query.builder.sql.SqlSchemaNames
+import io.micronaut.data.processor.model.criteria.impl.SourcePersistentEntityCriteriaBuilderImpl
 import io.micronaut.data.processor.visitors.AbstractDataSpec
 import io.micronaut.data.tck.entities.Restaurant
 import io.micronaut.data.tck.jdbc.entities.Employee
@@ -775,6 +780,120 @@ class MetadataKey {
         sql == 'CREATE TABLE `asset` (`container_id` UUID NOT NULL,`asset_id` INT NOT NULL,`title` VARCHAR(255) NOT NULL, PRIMARY KEY(`container_id`,`asset_id`));'
     }
 
+    void "a unique component of an embedded id is a unique constraint"() {
+        given:
+        def entity = buildJpaEntity('test.Shipment', '''
+@Entity
+@Table(name = "shipment")
+class Shipment {
+    @EmbeddedId
+    private ShipmentKey key;
+
+    private String label;
+
+    ShipmentKey getKey() {
+        return key;
+    }
+
+    void setKey(ShipmentKey key) {
+        this.key = key;
+    }
+
+    String getLabel() {
+        return label;
+    }
+
+    void setLabel(String label) {
+        this.label = label;
+    }
+}
+
+@Embeddable
+class ShipmentKey {
+    private Long carrier;
+
+    @Column(name = "tracking_no", unique = true)
+    private String trackingNo;
+
+    Long getCarrier() {
+        return carrier;
+    }
+
+    void setCarrier(Long carrier) {
+        this.carrier = carrier;
+    }
+
+    String getTrackingNo() {
+        return trackingNo;
+    }
+
+    void setTrackingNo(String trackingNo) {
+        this.trackingNo = trackingNo;
+    }
+}
+''')
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.H2)
+        def mapping = io.micronaut.data.model.query.builder.sql.SqlSchemaUtils.getSqlTableMappings(entity, Dialect.H2).first()
+        def sql = builder.buildBatchCreateTableStatement(List.of(), io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true), entity)
+
+        expect:"Only the component declared unique gets a unique constraint"
+        mapping.uniqueConstraints()*.columns() == [['tracking_no'] as String[]]
+        sql.count('CREATE UNIQUE INDEX') == 1
+        sql.contains('(`tracking_no`)')
+    }
+
+    void "a unique component of a single column embedded id is not a second index of the primary key"() {
+        given:
+        def entity = buildJpaEntity('test.Parcel', '''
+@Entity
+@Table(name = "parcel")
+class Parcel {
+    @EmbeddedId
+    private ParcelKey key;
+
+    private String label;
+
+    ParcelKey getKey() {
+        return key;
+    }
+
+    void setKey(ParcelKey key) {
+        this.key = key;
+    }
+
+    String getLabel() {
+        return label;
+    }
+
+    void setLabel(String label) {
+        this.label = label;
+    }
+}
+
+@Embeddable
+class ParcelKey {
+    @Column(name = "tracking_no", unique = true)
+    private String trackingNo;
+
+    String getTrackingNo() {
+        return trackingNo;
+    }
+
+    void setTrackingNo(String trackingNo) {
+        this.trackingNo = trackingNo;
+    }
+}
+''')
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.ORACLE)
+        def mapping = io.micronaut.data.model.query.builder.sql.SqlSchemaUtils.getSqlTableMappings(entity, Dialect.ORACLE).first()
+        def sql = builder.buildBatchCreateTableStatement(List.of(), io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions.DEFAULT.withUniqueConstraints(true), entity)
+
+        expect:"The primary key already indexes the column"
+        mapping.primaryKeyColumns()*.name == ['tracking_no']
+        mapping.uniqueConstraints().isEmpty()
+        !sql.contains('UNIQUE INDEX')
+    }
+
     @Unroll
     void "test build create table for JSON type for dialect #dialect"() {
         given:
@@ -1370,7 +1489,7 @@ class Test {
         Dialect.H2       | 'CREATE TABLE `test` (`wakeup_time` TIME(6) NOT NULL);'
         Dialect.MYSQL    | 'CREATE TABLE `test` (`wakeup_time` TIME(6) NOT NULL);'
         Dialect.POSTGRES | 'CREATE TABLE "test" ("wakeup_time" TIME(6) NOT NULL);'
-        Dialect.ORACLE   | 'CREATE TABLE "TEST" ("WAKEUP_TIME" DATE  NOT NULL)'
+        Dialect.ORACLE   | 'CREATE TABLE "TEST" ("WAKEUP_TIME" DATE NOT NULL)'
     }
 
     void "test create table MappedProperty with Embedded"() {
@@ -1640,5 +1759,155 @@ class Test {
         Dialect.POSTGRES | 'CREATE TABLE "test" ("id" BIGINT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,"duration" VARCHAR(255) NOT NULL,"period" VARCHAR(255) NOT NULL);'
         Dialect.ORACLE   | 'CREATE TABLE "TEST" ("ID" NUMBER(19) NOT NULL PRIMARY KEY,"DURATION" INTERVAL DAY TO SECOND NOT NULL,"PERIOD" INTERVAL YEAR TO MONTH NOT NULL)' + System.lineSeparator() +
                            'CREATE SEQUENCE "TEST_SEQ" MINVALUE 1 START WITH 1 CACHE 100 NOCYCLE'
+    }
+
+    @Unroll
+    void "test PostgreSQL sequence of table #table is created and used as a valid identifier"() {
+        given:
+        def entity = buildJpaEntity('test.SequenceItem', """
+import io.micronaut.data.annotation.GeneratedValue;
+import io.micronaut.data.annotation.Id;
+import io.micronaut.data.annotation.MappedEntity;
+
+@MappedEntity(value = "${table}", schema = "${schema}")
+class SequenceItem {
+    @Id
+    @GeneratedValue(GeneratedValue.Type.SEQUENCE)
+    private Long id;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+}
+""")
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.POSTGRES)
+
+        when:
+        def create = builder.buildCreateTableStatements(entity).toList()
+        def insert = new SourcePersistentEntityCriteriaBuilderImpl(null).createCriteriaInsert(entity).build(builder).query
+
+        then:"The sequence is created with the name the inserts refer to"
+        create.contains("CREATE SEQUENCE ${sequence} MINVALUE 1 START WITH 1".toString())
+        insert.contains("nextval('${sequence}')".toString())
+
+        where:
+        table         | schema || sequence
+        'order-items' | ''     || '"order-items_seq"'
+        'order-items' | 'shop' || '"shop"."order-items_seq"'
+        'Order Items' | ''     || '"Order Items_seq"'
+        'order_items' | ''     || 'order_items_seq'
+        'Order_Items' | 'shop' || '"shop".Order_Items_seq'
+        'order.items' | ''     || '"order.items_seq"'
+        'order.items' | 'shop' || '"shop"."order.items_seq"'
+    }
+
+    @Unroll
+    void "test PostgreSQL sequence of table #table with #properties is quoted like the resolved name"() {
+        given:
+        def entity = buildJpaEntity('test.SequencePlaceholderItem', """
+import io.micronaut.data.annotation.GeneratedValue;
+import io.micronaut.data.annotation.Id;
+import io.micronaut.data.annotation.MappedEntity;
+
+@MappedEntity(value = "${table}", schema = "${schema}")
+class SequencePlaceholderItem {
+    @Id
+    @GeneratedValue(GeneratedValue.Type.SEQUENCE)
+    private Long id;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+}
+""")
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.POSTGRES)
+
+        when:"The placeholders are resolved in the generated SQL"
+        def create = builder.buildCreateTableStatements(entity).collect { resolvePlaceholders(it, properties) }
+        def insert = resolvePlaceholders(new SourcePersistentEntityCriteriaBuilderImpl(null).createCriteriaInsert(entity).build(builder).query, properties)
+
+        then:"The sequence is the one of the resolved table name"
+        create.contains("CREATE SEQUENCE ${sequence} MINVALUE 1 START WITH 1".toString())
+        insert.contains("nextval('${sequence}')".toString())
+
+        where:
+        table  | schema || properties                     | sequence
+        '${t}' | ''     || [t: 'Orders']                  | 'Orders_seq'
+        '${t}' | ''     || [t: 'order-items']             | '"order-items_seq"'
+        '${t}' | '${s}' || [t: 'Orders', s: 'Shop']       | '"Shop".Orders_seq'
+        '${t}' | '${s}' || [t: 'order.items', s: 'shop']  | '"shop"."order.items_seq"'
+    }
+
+    @Unroll
+    void "test PostgreSQL sequence ref #ref of a table in schema '#schema' is kept as written"() {
+        given:
+        def entity = buildJpaEntity('test.SequenceRefItem', """
+import io.micronaut.data.annotation.GeneratedValue;
+import io.micronaut.data.annotation.Id;
+import io.micronaut.data.annotation.MappedEntity;
+
+@MappedEntity(value = "sequence_ref_item", schema = "${schema}")
+class SequenceRefItem {
+    @Id
+    @GeneratedValue(value = GeneratedValue.Type.SEQUENCE, ref = "${ref.replace('"', '\\"')}")
+    private Long id;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+}
+""")
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.POSTGRES)
+
+        when:
+        def create = builder.buildCreateTableStatements(entity).toList()
+        def insert = new SourcePersistentEntityCriteriaBuilderImpl(null).createCriteriaInsert(entity).build(builder).query
+
+        then:"A qualified ref names its own schema, an unqualified ref is qualified with the schema of the table"
+        create.contains("CREATE SEQUENCE ${sequence} MINVALUE 1 START WITH 1".toString())
+        insert.contains("nextval('${sequence}')".toString())
+
+        where:
+        ref                   | schema || sequence
+        'shared.item_seq'     | 'app'  || 'shared.item_seq'
+        'shared.item_seq'     | ''     || 'shared.item_seq'
+        '"Shared"."item.seq"' | 'app'  || '"Shared"."item.seq"'
+        'item_seq'            | 'app'  || '"app".item_seq'
+        '"item.seq"'          | 'app'  || '"app"."item.seq"'
+        'item_seq'            | ''     || 'item_seq'
+    }
+
+    @Unroll
+    void "test PostgreSQL sequence ref #ref with #properties of a table in schema app is qualified like the resolved ref"() {
+        given:
+        def entity = buildJpaEntity('test.SequenceRefPlaceholderItem', """
+import io.micronaut.data.annotation.GeneratedValue;
+import io.micronaut.data.annotation.Id;
+import io.micronaut.data.annotation.MappedEntity;
+
+@MappedEntity(value = "sequence_ref_item", schema = "app")
+class SequenceRefPlaceholderItem {
+    @Id
+    @GeneratedValue(value = GeneratedValue.Type.SEQUENCE, ref = "${ref}")
+    private Long id;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+}
+""")
+        SqlQueryBuilder builder = new SqlQueryBuilder(Dialect.POSTGRES)
+
+        when:"The placeholders are resolved in the generated SQL"
+        def create = builder.buildCreateTableStatements(entity).collect { resolvePlaceholders(it, properties) }
+        def insert = resolvePlaceholders(new SourcePersistentEntityCriteriaBuilderImpl(null).createCriteriaInsert(entity).build(builder).query, properties)
+
+        then:"The same mapping names the sequence of the schema of the table or of its own schema, depending on the value"
+        create.contains("CREATE SEQUENCE ${sequence} MINVALUE 1 START WITH 1".toString())
+        insert.contains("nextval('${sequence}')".toString())
+
+        where:
+        ref                         | properties                                        || sequence
+        '${id.sequence}'            | ['id.sequence': 'item_seq']                       || '"app".item_seq'
+        '${id.sequence}'            | ['id.sequence': 'shared.item_seq']                || 'shared.item_seq'
+        '${id.sequence:item_seq}'   | [:]                                               || '"app".item_seq'
+        '${seq.schema}.${seq.name}' | ['seq.schema': 'shared', 'seq.name': 'item_seq']  || 'shared.item_seq'
+    }
+
+    private static String resolvePlaceholders(String sql, Map<String, Object> properties) {
+        def propertyResolver = new PropertySourcePropertyResolver(PropertySource.of(properties))
+        return new DefaultPropertyPlaceholderResolver(propertyResolver, ConversionService.SHARED).resolveRequiredPlaceholders(sql)
     }
 }
