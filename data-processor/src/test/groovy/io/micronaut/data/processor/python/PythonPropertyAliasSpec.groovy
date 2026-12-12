@@ -491,11 +491,15 @@ class Item:
 class ItemRepository(GenericRepository[Item, int], ABC):
     @abstractmethod
     def find_distinct_created_by_by_ids(self, ids: list[int]) -> list[str]: ...
+    @abstractmethod
+    def find_distinct_created_by_by_ids__and_code(self, ids: list[int], code: str) -> list[str]: ...
 """)
         def method = definition.executableMethods.find { it.methodName == "find_distinct_created_by_by_ids" }
+        def separated = definition.executableMethods.find { it.methodName == "find_distinct_created_by_by_ids__and_code" }
 
         expect:
         getQuery(method) == 'SELECT DISTINCT item_.`created_by` FROM `item` item_ WHERE (item_.`id` IN (?))'
+        getQuery(separated) == 'SELECT DISTINCT item_.`created_by` FROM `item` item_ WHERE (item_.`id` IN (?) AND item_.`code` = ?)'
     }
 
     void "Python update header keeps a filter property that starts with a standalone restriction after by"() {

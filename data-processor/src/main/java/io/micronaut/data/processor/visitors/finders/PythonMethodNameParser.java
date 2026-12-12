@@ -480,7 +480,10 @@ final class PythonMethodNameParser {
         if (rest.isEmpty()) {
             return true;
         }
-        Map.Entry<String, String> next = keyword(rest.substring(1));
+        if (rest.charAt(0) != '_') {
+            return false;
+        }
+        Map.Entry<String, String> next = keyword(rest.substring(rest.startsWith("__") ? 2 : 1));
         return next != null && (next.getValue().equals("And") || next.getValue().equals("Or")
             || CLAUSES.contains(next.getValue()));
     }
