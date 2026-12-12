@@ -518,8 +518,8 @@ final class PythonMethodNameParser {
     }
 
     /**
-     * Whether the whole text is a returning projection: properties joined by {@code and}, unlike
-     * {@code status_text} when only {@code status} is a property.
+     * Whether the whole text is a returning projection: properties joined by {@code and}, or a single property for
+     * an entity operation such as an update, unlike {@code status_text} when only {@code status} is a property.
      */
     private boolean projection(String input) {
         if (entity == null) {
@@ -529,7 +529,8 @@ final class PythonMethodNameParser {
             if (!propertyBoundary(input, end) || path(entity, input.substring(0, end)) == null) {
                 continue;
             }
-            if (end == input.length() || continuesProjection(input.substring(end))) {
+            // An entity operation such as an update returns a single property.
+            if (end == input.length() || (!allowDescription && continuesProjection(input.substring(end)))) {
                 return true;
             }
         }

@@ -549,6 +549,7 @@ class Ordering:
     sort_by: str
     returning_label: str
     returning_status_text: str
+    returning_status_and_id: str
 
 @MappedEntity("item")
 @dataclass
@@ -566,10 +567,13 @@ class ItemRepository(GenericRepository[Item, int], ABC):
     def update_status_by_by_ids__returning_label(self, value: str, status: str) -> int: ...
     @abstractmethod
     def update_status_by_by_ids__returning_status_text(self, value: str, status: str) -> int: ...
+    @abstractmethod
+    def update_status_by_by_ids__returning_status_and_id(self, value: str, status: str) -> int: ...
 """)
         def method = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__sort_by" }
         def returning = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__returning_label" }
         def partial = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__returning_status_text" }
+        def joined = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__returning_status_and_id" }
 
         expect:
         getQuery(method) == 'UPDATE `item` SET `status`=? WHERE (`sort_by` = ?)'
@@ -578,6 +582,8 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         getParameterPropertyPaths(returning) == ["status", "by_ids.returning_label"] as String[]
         getQuery(partial) == 'UPDATE `item` SET `status`=? WHERE (`returning_status_text` = ?)'
         getParameterPropertyPaths(partial) == ["status", "by_ids.returning_status_text"] as String[]
+        getQuery(joined) == 'UPDATE `item` SET `status`=? WHERE (`returning_status_and_id` = ?)'
+        getParameterPropertyPaths(joined) == ["status", "by_ids.returning_status_and_id"] as String[]
     }
 
     void "Python spaced numeric limit takes precedence over a shorter native #field property"() {
