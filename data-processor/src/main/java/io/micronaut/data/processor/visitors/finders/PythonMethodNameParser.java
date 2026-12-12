@@ -514,7 +514,54 @@ final class PythonMethodNameParser {
         if (token.equals(RETURNING)) {
             return projection(next);
         }
-        return startsWithProperty(next) || (connector && startsWithStandaloneRestriction(next));
+        if (connector) {
+            return predicate(next) || startsWithStandaloneRestriction(next);
+        }
+        return startsWithProperty(next);
+    }
+
+    /**
+     * Whether the whole text is a filter: a property with any operator suffixes, then the end of the name or a
+     * connector or clause that continues it, unlike {@code status_text} when only {@code status} is a property.
+     */
+    private boolean predicate(String input) {
+        if (entity == null) {
+            return false;
+        }
+        for (int end = input.length(); end > 0; end--) {
+            if (propertyBoundary(input, end) && path(entity, input.substring(0, end)) != null
+                && predicateTail(input.substring(end))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the text after a filter property is empty, or operator suffixes such as {@code not_like} followed by
+     * the end of the name or a connector or clause that continues the filter.
+     */
+    private boolean predicateTail(String tail) {
+        if (tail.isEmpty()) {
+            return true;
+        }
+        String next = afterSeparator(tail);
+        while (next != null) {
+            Map.Entry<String, String> keyword = keyword(next);
+            if (keyword == null || !propertySuffix(keyword.getValue())) {
+                return continuesPredicate(next);
+            }
+            String rest = next.substring(keyword.getKey().length());
+            if (rest.isEmpty()) {
+                return true;
+            }
+            next = afterSeparator(rest);
+        }
+        return false;
+    }
+
+    private static boolean propertySuffix(String token) {
+        return token.equals("Not") || token.equals(IGNORE_CASE) || Restrictions.PROPERTY_RESTRICTIONS_MAP.containsKey(token);
     }
 
     /**
