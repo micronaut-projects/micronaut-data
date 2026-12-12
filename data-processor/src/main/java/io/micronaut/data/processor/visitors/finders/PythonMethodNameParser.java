@@ -501,8 +501,11 @@ final class PythonMethodNameParser {
             return false;
         }
         String rest = input.substring(keyword.getKey().length());
-        if (token.equals(FOR_UPDATE) || !incomplete(token)) {
-            return rest.isEmpty() || (!token.equals(FOR_UPDATE) && afterSeparator(rest) != null);
+        if (rest.isEmpty()) {
+            return !incomplete(token);
+        }
+        if (token.equals(FOR_UPDATE)) {
+            return false;
         }
         String next = afterSeparator(rest);
         return next != null && (startsWithProperty(next) || (connector && startsWithStandaloneRestriction(next)));

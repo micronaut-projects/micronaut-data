@@ -547,6 +547,7 @@ from micronaut.data.repository import GenericRepository
 @dataclass
 class Ordering:
     sort_by: str
+    returning_label: str
 
 @MappedEntity("item")
 @dataclass
@@ -560,12 +561,17 @@ class Item:
 class ItemRepository(GenericRepository[Item, int], ABC):
     @abstractmethod
     def update_status_by_by_ids__sort_by(self, value: str, status: str) -> int: ...
+    @abstractmethod
+    def update_status_by_by_ids__returning_label(self, value: str, status: str) -> int: ...
 """)
         def method = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__sort_by" }
+        def returning = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__returning_label" }
 
         expect:
         getQuery(method) == 'UPDATE `item` SET `status`=? WHERE (`sort_by` = ?)'
         getParameterPropertyPaths(method) == ["status", "by_ids.sort_by"] as String[]
+        getQuery(returning) == 'UPDATE `item` SET `status`=? WHERE (`returning_label` = ?)'
+        getParameterPropertyPaths(returning) == ["status", "by_ids.returning_label"] as String[]
     }
 
     void "Python spaced numeric limit takes precedence over a shorter native #field property"() {
