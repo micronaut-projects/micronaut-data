@@ -508,7 +508,48 @@ final class PythonMethodNameParser {
             return false;
         }
         String next = afterSeparator(rest);
-        return next != null && (startsWithProperty(next) || (connector && startsWithStandaloneRestriction(next)));
+        if (next == null) {
+            return false;
+        }
+        if (token.equals(RETURNING)) {
+            return projection(next);
+        }
+        return startsWithProperty(next) || (connector && startsWithStandaloneRestriction(next));
+    }
+
+    /**
+     * Whether the whole text is a returning projection: properties joined by {@code and}, unlike
+     * {@code status_text} when only {@code status} is a property.
+     */
+    private boolean projection(String input) {
+        if (entity == null) {
+            return false;
+        }
+        for (int end = input.length(); end > 0; end--) {
+            if (!propertyBoundary(input, end) || path(entity, input.substring(0, end)) == null) {
+                continue;
+            }
+            if (end == input.length() || continuesProjection(input.substring(end))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the text after a projected property is {@code and} followed by the rest of a projection.
+     */
+    private boolean continuesProjection(String rest) {
+        String next = afterSeparator(rest);
+        if (next == null) {
+            return false;
+        }
+        Map.Entry<String, String> keyword = keyword(next);
+        if (keyword == null || !keyword.getValue().equals("And")) {
+            return false;
+        }
+        String property = afterSeparator(next.substring(keyword.getKey().length()));
+        return property != null && projection(property);
     }
 
     /**
