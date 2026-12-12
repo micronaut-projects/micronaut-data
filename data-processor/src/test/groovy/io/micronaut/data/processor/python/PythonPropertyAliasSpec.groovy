@@ -498,6 +498,37 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         getQuery(method) == 'SELECT DISTINCT item_.`created_by` FROM `item` item_ WHERE (item_.`id` IN (?))'
     }
 
+    void "Python update header keeps a filter property that starts with a standalone restriction after by"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    status: str
+    status_by: str
+    by_ids_flag: str
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def update_status_by_by_ids_flag(self, by_ids_flag: str, status: str) -> int: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "update_status_by_by_ids_flag" }
+
+        expect:
+        getQuery(method) == 'UPDATE `item` SET `status`=? WHERE (`by_ids_flag` = ?)'
+        getParameterPropertyPaths(method) == ["status", "by_ids_flag"] as String[]
+        getParameterBindingIndexes(method) == ["1", "0"] as String[]
+    }
+
     void "Python spaced numeric limit takes precedence over a shorter native #field property"() {
         given:
         def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """

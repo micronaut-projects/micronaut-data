@@ -468,11 +468,21 @@ final class PythonMethodNameParser {
     }
 
     /**
-     * Whether the text starts with a restriction that takes no property, such as {@code ids} in {@code by_ids}.
+     * Whether the text starts with a restriction that takes no property, such as {@code ids} in {@code by_ids}, that
+     * ends the name or is followed by a connector or clause, unlike the start of a property such as {@code ids_flag}.
      */
     private static boolean startsWithStandaloneRestriction(String input) {
         Map.Entry<String, String> keyword = keyword(input);
-        return keyword != null && Restrictions.RESTRICTIONS_MAP.containsKey(keyword.getValue());
+        if (keyword == null || !Restrictions.RESTRICTIONS_MAP.containsKey(keyword.getValue())) {
+            return false;
+        }
+        String rest = input.substring(keyword.getKey().length());
+        if (rest.isEmpty()) {
+            return true;
+        }
+        Map.Entry<String, String> next = keyword(rest.substring(1));
+        return next != null && (next.getValue().equals("And") || next.getValue().equals("Or")
+            || CLAUSES.contains(next.getValue()));
     }
 
     private boolean startsWithProperty(String input) {
