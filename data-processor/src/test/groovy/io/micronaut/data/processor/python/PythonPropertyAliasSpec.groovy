@@ -438,6 +438,66 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         getParameterPropertyPaths(method) == ["code"] as String[]
     }
 
+    void "Python update header keeps a for_update filter property after a native by property"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    status: str
+    status_by: str
+    for_update: str
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def update_status_by_for_update(self, for_update: str, status: str) -> int: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "update_status_by_for_update" }
+
+        expect:
+        getQuery(method) == 'UPDATE `item` SET `status`=? WHERE (`for_update` = ?)'
+        getParameterPropertyPaths(method) == ["status", "for_update"] as String[]
+        getParameterBindingIndexes(method) == ["1", "0"] as String[]
+    }
+
+    void "Python distinct header projects a native by property before a standalone ids filter beside a by field"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    code: str
+    created_by: str
+    by: str
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def find_distinct_created_by_by_ids(self, ids: list[int]) -> list[str]: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "find_distinct_created_by_by_ids" }
+
+        expect:
+        getQuery(method) == 'SELECT DISTINCT item_.`created_by` FROM `item` item_ WHERE (item_.`id` IN (?))'
+    }
+
     void "Python spaced numeric limit takes precedence over a shorter native #field property"() {
         given:
         def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """

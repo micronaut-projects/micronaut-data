@@ -429,16 +429,28 @@ final class PythonMethodNameParser {
             return false;
         }
         String token = keyword.getValue();
-        boolean projection = token.equals("And") && !allowDescription;
-        if (!CLAUSES.contains(token) && !projection) {
+        if (!continuation(token)) {
             return false;
         }
         return !startsWithProperty(input) || completesClause(token, input.substring(keyword.getKey().length()));
     }
 
     /**
+     * Whether the header of this operation can continue with the token: a query header continues with any clause or
+     * another projection, an entity operation header such as {@code update_status_by} only with the clauses its
+     * matcher supports, so {@code update_status_by_for_update} keeps {@code for_update} as its filter.
+     */
+    private boolean continuation(String token) {
+        if (!allowDescription) {
+            return CLAUSES.contains(token) || token.equals("And");
+        }
+        return token.equals(RETURNING) || (token.equals("By") && supportsPredicate);
+    }
+
+    /**
      * Whether the text after a clause keyword completes it: nothing after {@code for_update}, a property after any
-     * other clause or projection separator.
+     * other clause or projection separator, or a restriction without a property such as {@code ids} after
+     * {@code by}.
      */
     private boolean completesClause(String token, String rest) {
         if (token.equals(FOR_UPDATE)) {
@@ -448,7 +460,19 @@ final class PythonMethodNameParser {
         while (start < rest.length() && rest.charAt(start) == '_') {
             start++;
         }
-        return start > 0 && start <= 2 && startsWithProperty(rest.substring(start));
+        if (start == 0 || start > 2) {
+            return false;
+        }
+        String next = rest.substring(start);
+        return startsWithProperty(next) || (token.equals("By") && startsWithStandaloneRestriction(next));
+    }
+
+    /**
+     * Whether the text starts with a restriction that takes no property, such as {@code ids} in {@code by_ids}.
+     */
+    private static boolean startsWithStandaloneRestriction(String input) {
+        Map.Entry<String, String> keyword = keyword(input);
+        return keyword != null && Restrictions.RESTRICTIONS_MAP.containsKey(keyword.getValue());
     }
 
     private boolean startsWithProperty(String input) {
