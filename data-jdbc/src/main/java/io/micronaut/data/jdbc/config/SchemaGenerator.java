@@ -49,6 +49,7 @@ import io.micronaut.data.model.schema.sql.metadata.SqlColumnMetadata;
 import io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata;
 import io.micronaut.data.runtime.config.DataSettings;
 import io.micronaut.data.runtime.config.SchemaGenerate;
+import io.micronaut.data.runtime.multitenancy.internal.SchemaNameUtils;
 import io.micronaut.data.runtime.schema.SchemaContext;
 import io.micronaut.data.runtime.schema.SchemaContributions;
 import io.micronaut.inject.qualifiers.Qualifiers;
@@ -90,8 +91,6 @@ public class SchemaGenerator {
     private static final String MATCH_ALL = "%";
 
     private static final Logger LOG = LoggerFactory.getLogger(SchemaGenerator.class);
-    private static final String RESTORE_ORACLE_SCHEMA =
-        "BEGIN EXECUTE IMMEDIATE 'ALTER SESSION SET CURRENT_SCHEMA = ' || DBMS_ASSERT.ENQUOTE_NAME(?, FALSE); END;";
 
     private final List<DataJdbcConfiguration> configurations;
     private final JdbcSchemaHandler schemaHandler;
@@ -212,26 +211,45 @@ public class SchemaGenerator {
                     ? configuredContributions
                     : contributions(configuration, dialectVersion, allEntities);
                 PersistentEntity[] entities = contributions.tableEntities();
-                // An Oracle session keeps its current schema when the connection returns to the pool
-                String originalOracleSchema = configuration.getDialect() == Dialect.ORACLE ? connection.getSchema() : null;
-                try {
-                    if (configuration.getSchemaGenerateNames() != null && !configuration.getSchemaGenerateNames().isEmpty()) {
-                        for (String schemaName : configuration.getSchemaGenerateNames()) {
-                            createOrValidateSchema(beanLocator, connection, configuration, dialectVersion, schemaName, entities, contributions);
-                        }
-                    } else {
-                        createOrValidateSchema(beanLocator, connection, configuration, dialectVersion, configuration.getSchemaGenerateName(), entities, contributions);
-                    }
-                } finally {
-                    if (originalOracleSchema != null) {
-                        restoreOracleSchema(connection, originalOracleSchema);
-                    }
-                }
+                createOrValidateSchemas(beanLocator, connection, configuration, dialectVersion, entities, contributions);
             } catch (SQLException e) {
                 throw new DataAccessException("Unable to create database schema: " + e.getMessage(), e);
             }
         } catch (NoSuchBeanException e) {
             throw new ConfigurationException("No DataSource configured for setting [" + DataJdbcConfiguration.PREFIX + name + "]. Ensure the DataSource is configured correctly and try again.", e);
+        }
+    }
+
+    /**
+     * Generates or validates the schemas, and switches the connection back to the schema it used before: it is returned to the pool.
+     */
+    private void createOrValidateSchemas(BeanLocator beanLocator,
+                                         Connection connection,
+                                         DataJdbcConfiguration configuration,
+                                         @Nullable String dialectVersion,
+                                         PersistentEntity[] entities,
+                                         SchemaContributions contributions) throws SQLException {
+        Dialect dialect = configuration.getDialect();
+        List<String> schemaNames = configuration.getSchemaGenerateNames();
+        boolean switchesSchema = CollectionUtils.isNotEmpty(schemaNames) || configuration.getSchemaGenerateName() != null;
+        String previousSchemaSetting = switchesSchema ? schemaHandler.readSchemaSetting(connection, dialect) : null;
+        // A schema handler that doesn't read the schema setting: the generator switches an Oracle session back
+        // to its schema itself, as it did before the schema handlers restored it
+        String originalOracleSchema = previousSchemaSetting == null && dialect == Dialect.ORACLE ? connection.getSchema() : null;
+        try {
+            if (CollectionUtils.isNotEmpty(schemaNames)) {
+                for (String schemaName : schemaNames) {
+                    createOrValidateSchema(beanLocator, connection, configuration, dialectVersion, schemaName, entities, contributions);
+                }
+            } else {
+                createOrValidateSchema(beanLocator, connection, configuration, dialectVersion, configuration.getSchemaGenerateName(), entities, contributions);
+            }
+        } finally {
+            if (previousSchemaSetting != null) {
+                schemaHandler.restoreSchemaSetting(connection, dialect, previousSchemaSetting);
+            } else if (originalOracleSchema != null) {
+                restoreOracleSchema(connection, originalOracleSchema);
+            }
         }
     }
 
@@ -318,8 +336,7 @@ public class SchemaGenerator {
     }
 
     private static void restoreOracleSchema(Connection connection, String schema) throws SQLException {
-        // The exact name reported by the driver, bound and quoted by the database so that its case is kept
-        try (CallableStatement statement = connection.prepareCall(RESTORE_ORACLE_SCHEMA)) {
+        try (CallableStatement statement = connection.prepareCall(SchemaNameUtils.ORACLE_RESTORE_CURRENT_SCHEMA)) {
             statement.setString(1, schema);
             statement.execute();
         }

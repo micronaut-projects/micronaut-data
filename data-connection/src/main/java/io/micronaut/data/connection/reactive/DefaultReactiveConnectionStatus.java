@@ -31,7 +31,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -44,6 +47,15 @@ import java.util.function.Supplier;
  */
 @Internal
 public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnectionStatus<C> {
+
+    /**
+     * The key of the Reactor context of a completion registered with {@link #addCompletingScope(Publisher)}: the scopes
+     * it starts on the connection don't wait for it.
+     *
+     * @since 5.3.0
+     */
+    @Internal
+    public static final String COMPLETING_SCOPE = "io.micronaut.data.connection.reactive.COMPLETING_SCOPE";
 
     private static final Mono<Void> EMPTY = Mono.empty();
 
@@ -58,6 +70,9 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
 
     @Nullable
     private List<ReactiveConnectionSynchronization> connectionSynchronizations;
+    // The completions of the scopes on this connection that ended before their completion finished, such as a cancelled
+    // transaction: the next scope that reuses the connection, and the close of the connection, wait for them
+    private final Queue<Mono<Void>> completingScopes = new ConcurrentLinkedQueue<>();
 
     public DefaultReactiveConnectionStatus(C connection, ConnectionDefinition definition, ReactorConnectionOperations<C> connectionOperations, boolean isNew) {
         this(connection, definition, connectionOperations, isNew, null);
@@ -134,6 +149,47 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         return scheduler == null ? flux : flux.subscribeOn(scheduler, false);
     }
 
+    /**
+     * Registers the completion of a scope on this connection that ended before its completion finished, such as
+     * a transaction cancelled by its subscriber, whose commit still runs. The scopes that reuse the connection next
+     * start, and the connection is closed, once the completion has finished. A failure of the completion is ignored
+     * here: it is the scope's to report. A completion that is already running should have {@link #COMPLETING_SCOPE} in
+     * its context, so that the scopes it starts on the connection don't wait for it.
+     *
+     * @param completion The completion
+     * @since 5.3.0
+     */
+    @Internal
+    public void addCompletingScope(Publisher<Void> completion) {
+        AtomicReference<Mono<Void>> self = new AtomicReference<>();
+        Mono<Void> completed = Mono.from(completion)
+            .onErrorResume(e -> Mono.empty())
+            .contextWrite(context -> context.put(COMPLETING_SCOPE, Boolean.TRUE))
+            // Removed before the waiters are signalled, so that they don't wait for it again
+            .doOnTerminate(() -> completingScopes.remove(self.get()))
+            .cache();
+        self.set(completed);
+        completingScopes.add(completed);
+        completed.subscribe();
+    }
+
+    /**
+     * @return A publisher that completes once the completions registered with {@link #addCompletingScope(Publisher)} have finished
+     * @since 5.3.0
+     */
+    @Internal
+    public Mono<Void> awaitCompletingScopes() {
+        return Mono.defer(() -> {
+            List<Mono<Void>> pending = List.copyOf(completingScopes);
+            // A completion may register another one
+            return pending.isEmpty() ? EMPTY : Mono.when(pending).then(awaitCompletingScopes());
+        });
+    }
+
+    int completingScopeCount() {
+        return completingScopes.size();
+    }
+
     public boolean isConnectionOf(ReactorConnectionOperations<C> connectionOperations) {
         return this.connectionOperations == connectionOperations;
     }
@@ -199,16 +255,18 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         return chain;
     }
 
+    // The synchronizations are invoked once the completing scopes have finished
+
     public Publisher<Void> onComplete(Supplier<Publisher<Void>> closeConnection) {
-        return finallyBlock(onComplete(), null, throwable -> finallyComplete(throwable, closeConnection));
+        return awaitCompletingScopes().then(Mono.defer(() -> finallyBlock(onComplete(), null, throwable -> finallyComplete(throwable, closeConnection))));
     }
 
     public Publisher<Void> onError(Throwable outterThrowable, Supplier<Publisher<Void>> closeConnection) {
-        return finallyBlock(onError(outterThrowable), outterThrowable, throwable -> finallyComplete(throwable, closeConnection));
+        return awaitCompletingScopes().then(Mono.defer(() -> finallyBlock(onError(outterThrowable), outterThrowable, throwable -> finallyComplete(throwable, closeConnection))));
     }
 
     public Publisher<Void> onCancel(Supplier<Publisher<Void>> closeConnection) {
-        return finallyBlock(onCancel(), null, throwable -> finallyComplete(throwable, closeConnection));
+        return awaitCompletingScopes().then(Mono.defer(() -> finallyBlock(onCancel(), null, throwable -> finallyComplete(throwable, closeConnection))));
     }
 
     private Mono<Void> finallyComplete(@Nullable Throwable outterThrowable, Supplier<Publisher<Void>> closeConnection) {

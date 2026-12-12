@@ -133,4 +133,169 @@ class DefaultJdbcSchemaHandlerSpec extends Specification {
         cleanup:
         connection?.close()
     }
+
+    void "reads the schema setting with the query of each JDBC dialect"() {
+        given:
+        Connection connection = Mock()
+        Statement statement = Mock()
+        java.sql.ResultSet resultSet = Mock()
+        connection.createStatement() >> statement
+
+        when:
+        String setting = handler.readSchemaSetting(connection, dialect)
+
+        then:
+        1 * statement.executeQuery(expectedSql) >> resultSet
+        1 * resultSet.next() >> true
+        1 * resultSet.getString(1) >> 'saved'
+        setting == 'saved'
+
+        where:
+        dialect            | expectedSql
+        Dialect.H2         | 'SELECT SCHEMA()'
+        Dialect.POSTGRES   | "SELECT current_setting('search_path')"
+        Dialect.MYSQL      | 'SELECT DATABASE()'
+        Dialect.SQL_SERVER | 'SELECT DB_NAME()'
+        Dialect.ORACLE     | "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL"
+    }
+
+    void "reads no schema setting when the dialect has none"() {
+        given:
+        Connection connection = Mock()
+
+        expect:
+        handler.readSchemaSetting(connection, Dialect.ANSI) == null
+    }
+
+    void "a schema setting that is absent is read as none, so that it isn't restored, as before"() {
+        given: "for example no database selected on MySQL"
+        Connection connection = Mock()
+        Statement statement = Mock()
+        java.sql.ResultSet resultSet = Mock()
+        connection.createStatement() >> statement
+        statement.executeQuery(_) >> resultSet
+        resultSet.next() >> hasRow
+        resultSet.getString(1) >> null
+
+        expect:
+        handler.readSchemaSetting(connection, dialect) == null
+
+        where:
+        dialect            | hasRow
+        Dialect.MYSQL      | true
+        Dialect.MYSQL      | false
+        Dialect.H2         | true
+        Dialect.POSTGRES   | true
+        Dialect.SQL_SERVER | true
+        Dialect.ORACLE     | true
+    }
+
+    void "an empty PostgreSQL search path is a schema setting"() {
+        given:
+        Connection connection = Mock()
+        Statement statement = Mock()
+        java.sql.ResultSet resultSet = Mock()
+        connection.createStatement() >> statement
+        statement.executeQuery(_) >> resultSet
+        resultSet.next() >> true
+        resultSet.getString(1) >> ''
+
+        expect:
+        handler.readSchemaSetting(connection, Dialect.POSTGRES) == ''
+    }
+
+    void "a failed read of the schema setting is a data access exception"() {
+        given:
+        Connection connection = Mock()
+        connection.createStatement() >> { throw new java.sql.SQLException('closed') }
+
+        when:
+        handler.readSchemaSetting(connection, Dialect.H2)
+
+        then:
+        DataAccessException e = thrown()
+        e.message.contains('Failed to read the schema setting')
+    }
+
+    void "restores the schema setting with the statement of each JDBC dialect"() {
+        given:
+        Connection connection = Mock()
+        Statement statement = Mock()
+        connection.createStatement() >> statement
+
+        when:
+        handler.restoreSchemaSetting(connection, dialect, setting)
+
+        then:
+        1 * statement.execute(expectedSql)
+
+        where:
+        dialect            | setting     | expectedSql
+        Dialect.H2         | 'Tenant"A'  | 'SET SCHEMA "Tenant""A"'
+        Dialect.MYSQL      | 'tenant`a'  | 'USE `tenant``a`'
+        Dialect.SQL_SERVER | 'tenant]a'  | 'USE [tenant]]a]'
+        Dialect.ORACLE     | 'Tenant'    | 'ALTER SESSION SET CURRENT_SCHEMA="Tenant"'
+        Dialect.ANSI       | 'tenant_1'  | 'SET SCHEMA tenant_1;'
+    }
+
+    void "restores the whole PostgreSQL search path as a bound value"() {
+        given:
+        Connection connection = Mock()
+        java.sql.PreparedStatement statement = Mock()
+
+        when:
+        handler.restoreSchemaSetting(connection, Dialect.POSTGRES, '"$user", public')
+
+        then:
+        1 * connection.prepareStatement("SELECT set_config('search_path', ?, false)") >> statement
+        1 * statement.setString(1, '"$user", public')
+        1 * statement.execute()
+        1 * statement.close()
+    }
+
+    void "a failed or invalid restore of the schema setting is a data access exception"() {
+        given:
+        Connection connection = Mock()
+        Statement statement = Mock()
+        connection.createStatement() >> statement
+        statement.execute(_) >> { throw new java.sql.SQLException('closed') }
+
+        when:
+        handler.restoreSchemaSetting(connection, Dialect.H2, 'tenant')
+
+        then:
+        DataAccessException failed = thrown()
+        failed.message.contains('Failed to restore the schema setting')
+
+        when:
+        handler.restoreSchemaSetting(connection, Dialect.H2, '')
+
+        then:
+        DataAccessException invalid = thrown()
+        invalid.message.contains('Invalid schema name')
+    }
+
+    void "a handler that doesn't read the schema setting restores it with useSchema"() {
+        given:
+        List<String> used = []
+        JdbcSchemaHandler custom = new JdbcSchemaHandler() {
+            @Override
+            void createSchema(Connection connection, Dialect dialect, String name) {
+            }
+
+            @Override
+            void useSchema(Connection connection, Dialect dialect, String name) {
+                used << name
+            }
+        }
+
+        expect:
+        custom.readSchemaSetting(Mock(Connection), Dialect.H2) == null
+
+        when:
+        custom.restoreSchemaSetting(Mock(Connection), Dialect.H2, 'tenant')
+
+        then:
+        used == ['tenant']
+    }
 }

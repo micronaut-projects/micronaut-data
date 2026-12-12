@@ -106,7 +106,7 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
             if (existing != null) {
                 return switch (definition.getPropagationBehavior()) {
                     case REQUIRED, MANDATORY ->
-                        existingConnectionFlux(definition, callback, existing);
+                        existingConnectionFlux(definition, callback, existing, contextView);
                     case REQUIRES_NEW -> openConnectionFlux(definition, callback);
                 };
             }
@@ -117,8 +117,18 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
         });
     }
 
-    private <T> Flux<T> existingConnectionFlux(ConnectionDefinition definition, Function<ConnectionStatus<C>, Flux<T>> callback, ConnectionStatus<C> existing) {
-        return applyCallbackFlux(callback, new DefaultReactiveConnectionStatus<>(existing.getConnection(), definition, this, false, executorOf(existing)));
+    private <T> Flux<T> existingConnectionFlux(ConnectionDefinition definition, Function<ConnectionStatus<C>, Flux<T>> callback,
+                                               ConnectionStatus<C> existing, ContextView contextView) {
+        // After the completions of the scopes that ended before their completion finished, such as a cancelled transaction
+        return awaitCompletingScopes(existing, contextView).thenMany(Flux.defer(() ->
+            applyCallbackFlux(callback, new DefaultReactiveConnectionStatus<>(existing.getConnection(), definition, this, false, executorOf(existing)))));
+    }
+
+    private static Mono<Void> awaitCompletingScopes(ConnectionStatus<?> existing, ContextView contextView) {
+        // A scope started by such a completion doesn't wait for it
+        return existing instanceof DefaultReactiveConnectionStatus<?> status && !contextView.hasKey(DefaultReactiveConnectionStatus.COMPLETING_SCOPE)
+            ? status.awaitCompletingScopes()
+            : Mono.empty();
     }
 
     private <T> Flux<T> openConnectionFlux(ConnectionDefinition definition, Function<ConnectionStatus<C>, Flux<T>> callback) {
@@ -141,7 +151,7 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
             if (existing != null) {
                 return switch (definition.getPropagationBehavior()) {
                     case REQUIRED, MANDATORY ->
-                        existingConnectionMono(definition, callback, existing);
+                        existingConnectionMono(definition, callback, existing, contextView);
                     case REQUIRES_NEW -> openConnectionMono(definition, callback);
                 };
             }
@@ -152,8 +162,10 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
         });
     }
 
-    private <T> Mono<T> existingConnectionMono(ConnectionDefinition definition, Function<ConnectionStatus<C>, Mono<T>> callback, ConnectionStatus<C> existing) {
-        return applyCallbackMono(callback, new DefaultReactiveConnectionStatus<>(existing.getConnection(), definition, this, false, executorOf(existing)));
+    private <T> Mono<T> existingConnectionMono(ConnectionDefinition definition, Function<ConnectionStatus<C>, Mono<T>> callback,
+                                               ConnectionStatus<C> existing, ContextView contextView) {
+        return awaitCompletingScopes(existing, contextView).then(Mono.defer(() ->
+            applyCallbackMono(callback, new DefaultReactiveConnectionStatus<>(existing.getConnection(), definition, this, false, executorOf(existing)))));
     }
 
     private <T> Mono<T> openConnectionMono(ConnectionDefinition definition, Function<ConnectionStatus<C>, Mono<T>> callback) {

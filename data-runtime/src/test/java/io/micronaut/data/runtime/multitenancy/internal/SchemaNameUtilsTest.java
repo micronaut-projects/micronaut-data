@@ -18,6 +18,12 @@ package io.micronaut.data.runtime.multitenancy.internal;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.query.builder.sql.SqlSchemaNames;
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -25,6 +31,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SchemaNameUtilsTest {
+
+    @Test
+    void anAbsentSchemaSettingIsReportedOnce() {
+        List<String> warnings = new ArrayList<>();
+        Logger log = (Logger) Proxy.newProxyInstance(Logger.class.getClassLoader(), new Class<?>[]{Logger.class}, (proxy, method, args) -> {
+            if (method.getName().equals("warn")) {
+                warnings.add(args[0] + " " + args[1]);
+            }
+            return method.getReturnType() == boolean.class ? Boolean.TRUE : null;
+        });
+        AtomicBoolean warned = new AtomicBoolean();
+
+        assertTrue(SchemaNameUtils.warnAbsentSchemaSetting(Dialect.MYSQL, log, warned));
+        assertFalse(SchemaNameUtils.warnAbsentSchemaSetting(Dialect.MYSQL, log, warned));
+
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("name a default database in the URL of the data source"));
+        assertTrue(warnings.get(0).endsWith(" MYSQL"));
+    }
 
     @Test
     void simpleNamesArePreservedForEveryDialectButOracle() {
