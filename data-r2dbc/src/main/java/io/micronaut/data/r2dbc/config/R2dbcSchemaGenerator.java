@@ -29,6 +29,7 @@ import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
+import io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions;
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils;
 import io.micronaut.data.model.runtime.convert.DefinitionProvider;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
@@ -139,18 +140,15 @@ public class R2dbcSchemaGenerator {
                 String configuredVersion = configuration.getDialectOptions().getVersion();
                 SchemaContributions configuredContributions = contributions(placeholderResolver, configuration, configuredVersion, entities);
                 if (!configuredContributions.isEmpty()) {
-                    Mono.from(configuration.getConnectionFactory().create()).flatMap(connection -> {
+                    // The connection is closed when the generation completes, fails (like a placeholder without a value
+                    // in the generated statements) or is cancelled
+                    Mono.usingWhen(configuration.getConnectionFactory().create(), connection -> Mono.defer(() -> {
                         Dialect dialect = configuration.getDialect();
                         String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, configuration.getName()));
-                        SchemaContributions contributions;
-                        try {
-                            // The contributors see the version that was detected, as the tables do
-                            contributions = Objects.equals(dialectVersion, configuredVersion)
-                                ? configuredContributions
-                                : contributions(placeholderResolver, configuration, dialectVersion, entities);
-                        } catch (RuntimeException e) {
-                            return Mono.from(connection.close()).then(Mono.error(e));
-                        }
+                        // The contributors see the version that was detected, as the tables do
+                        SchemaContributions contributions = Objects.equals(dialectVersion, configuredVersion)
+                            ? configuredContributions
+                            : contributions(placeholderResolver, configuration, dialectVersion, entities);
                         PersistentEntity[] tableEntities = contributions.tableEntities();
                         SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
                         if (configuration.getSchemaGenerateNames() != null && !configuration.getSchemaGenerateNames().isEmpty()) {
@@ -158,18 +156,17 @@ public class R2dbcSchemaGenerator {
                             for (String schemaName : configuration.getSchemaGenerateNames()) {
                                 result = result.then(Mono.from(schemaHandler.createSchema(connection, dialect, schemaName)))
                                     .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaName)))
-                                    .then(generate(connection, configuration, tableEntities, builder, contributions));
+                                    .then(generate(connection, configuration, tableEntities, builder, contributions, placeholderResolver));
                             }
-                            return restoringOracleSchema(connection, dialect, result).then(Mono.from(connection.close()));
+                            return restoringOracleSchema(connection, dialect, result);
                         }
                         Mono<Void> result = Mono.empty();
                         if (configuration.getSchemaGenerateName() != null) {
                             result = Mono.from(schemaHandler.createSchema(connection, dialect, configuration.getSchemaGenerateName()))
                                 .then(Mono.from(schemaHandler.useSchema(connection, dialect, configuration.getSchemaGenerateName())));
                         }
-                        return restoringOracleSchema(connection, dialect, result.then(generate(connection, configuration, tableEntities, builder, contributions)))
-                            .then(Mono.from(connection.close()));
-                    }).block();
+                        return restoringOracleSchema(connection, dialect, result.then(generate(connection, configuration, tableEntities, builder, contributions, placeholderResolver)));
+                    }), Connection::close, (connection, error) -> connection.close(), Connection::close).block();
                 }
             }
         }
@@ -224,15 +221,16 @@ public class R2dbcSchemaGenerator {
                                 DataR2dbcConfiguration configuration,
                                 PersistentEntity[] entities,
                                 SqlQueryBuilder builder,
-                                SchemaContributions contributions) {
+                                SchemaContributions contributions,
+                                PropertyPlaceholderResolver placeholderResolver) {
         // Contributed objects over the tables, such as property graphs, are dropped before the tables, and objects the
         // tables use, such as domains, after them, so that both can be created again
         // The tables are dropped one by one even with batch generation, ignoring the failures: in a batch, a table that
         // doesn't exist yet would prevent the next tables from being dropped, and the creation would keep their old data
         Mono<Void> dropTables = entities.length > 0 && configuration.getSchemaGenerate() == SchemaGenerate.CREATE_DROP
-            ? dropTablesOneByOne(connection, entities, builder)
+            ? dropTablesOneByOne(connection, entities, builder, placeholderResolver)
             : Mono.empty();
-        Mono<Void> createTables = entities.length > 0 ? createTables(connection, configuration, entities, builder) : Mono.empty();
+        Mono<Void> createTables = entities.length > 0 ? createTables(connection, configuration, entities, builder, placeholderResolver) : Mono.empty();
         return executeDropStatements(connection, contributions.dropStatements())
             .then(dropTables)
             .thenMany(executeDropStatements(connection, contributions.beforeTablesDropStatements()))
@@ -278,10 +276,15 @@ public class R2dbcSchemaGenerator {
     private Mono<Void> createTables(Connection connection,
                                     DataR2dbcConfiguration configuration,
                                     PersistentEntity[] entities,
-                                    SqlQueryBuilder builder) {
-        List<String> createStatements = Arrays.asList(
-            builder.buildCreateTableStatements(definitionProviders, entities, builder.getDialect())
-        );
+                                    SqlQueryBuilder builder,
+                                    PropertyPlaceholderResolver placeholderResolver) {
+        SqlSchemaCreateOptions createOptions = SqlSchemaCreateOptions.DEFAULT
+            .withUniqueConstraints(configuration.isSchemaGenerateUniqueConstraints());
+        // The placeholders of the generated statements (names, sequence references) are resolved like JDBC schema generation,
+        // before choosing between the batch and the single statements
+        List<String> createStatements = resolvePlaceholders(placeholderResolver, Arrays.asList(
+            builder.buildCreateTableStatements(definitionProviders, entities, builder.getDialect(), createOptions)
+        ));
         Flux<Void> createTablesFlow = Flux.fromIterable(createStatements)
                 .concatMap(sql -> {
                     if (DataSettings.QUERY_LOG.isDebugEnabled()) {
@@ -309,9 +312,11 @@ public class R2dbcSchemaGenerator {
 
     private Mono<Void> dropTablesOneByOne(Connection connection,
                                           PersistentEntity[] entities,
-                                          SqlQueryBuilder builder) {
-        List<String> dropStatements = Arrays.stream(SqlSchemaUtils.orderForDrop(entities)).flatMap(entity -> Arrays.stream(builder.buildDropTableStatements(entity)))
-                .toList();
+                                          SqlQueryBuilder builder,
+                                          PropertyPlaceholderResolver placeholderResolver) {
+        List<String> dropStatements = resolvePlaceholders(placeholderResolver, Arrays.stream(SqlSchemaUtils.orderForDrop(entities))
+                .flatMap(entity -> Arrays.stream(builder.buildDropTableStatements(entity)))
+                .toList());
         return Flux.fromIterable(dropStatements)
                 .concatMap(sql -> {
                     if (DataSettings.QUERY_LOG.isDebugEnabled()) {

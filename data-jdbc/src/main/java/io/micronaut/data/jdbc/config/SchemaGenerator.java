@@ -31,21 +31,23 @@ import io.micronaut.data.annotation.JsonView;
 import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.annotation.search.Searchable;
 import io.micronaut.data.exceptions.DataAccessException;
-import io.micronaut.data.model.query.builder.sql.validation.SchemaValidationException;
 import io.micronaut.data.jdbc.operations.JdbcSchemaHandler;
 import io.micronaut.data.jdbc.notification.postgres.PostgresNotificationSchemaGenerator;
 import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.query.builder.sql.Dialect;
-import io.micronaut.data.model.query.builder.sql.IdentifierNamingStrategy;
 import io.micronaut.data.model.query.builder.sql.SqlDialectOptions;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
-import jakarta.inject.Inject;
+import io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions;
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils;
+import io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult;
+import io.micronaut.data.model.query.builder.sql.validation.SqlJsonViewValidator;
 import io.micronaut.data.model.query.builder.sql.validation.SqlTableMappingValidator;
-import io.micronaut.data.model.runtime.convert.DefinitionProvider;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
+import io.micronaut.data.model.runtime.convert.DefinitionProvider;
+import io.micronaut.data.model.schema.sql.SqlColumnMapping;
+import io.micronaut.data.model.schema.sql.SqlJsonViewMapping;
 import io.micronaut.data.model.schema.sql.SqlTableMapping;
-import io.micronaut.data.model.schema.sql.metadata.SqlColumnMetadata;
+import io.micronaut.data.model.schema.sql.metadata.SqlJsonViewMetadata;
 import io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata;
 import io.micronaut.data.runtime.config.DataSettings;
 import io.micronaut.data.runtime.config.SchemaGenerate;
@@ -55,6 +57,7 @@ import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource;
 
 import jakarta.annotation.PostConstruct;
+import jakarta.inject.Inject;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -65,20 +68,24 @@ import java.sql.CallableStatement;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.Comparator;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Schema generator used for testing purposes.
@@ -86,8 +93,6 @@ import java.util.Comparator;
 @Context
 @Internal
 public class SchemaGenerator {
-
-    private static final String MATCH_ALL = "%";
 
     private static final Logger LOG = LoggerFactory.getLogger(SchemaGenerator.class);
     private static final String RESTORE_ORACLE_SCHEMA =
@@ -251,7 +256,7 @@ public class SchemaGenerator {
             schemaHandler.useSchema(connection, dialect, schemaName);
         }
         if (schemaGenerate == SchemaGenerate.VALIDATE) {
-            validate(connection, configuration, dialectVersion, entities, dialectSqlTableMappingValidatorMap, definitionProviders);
+            validate(connection, configuration, dialectVersion, entities);
         } else {
             generate(connection, configuration, dialectVersion, propertyPlaceholderResolver, entities, contributions);
             generateNotifications(beanLocator, connection, configuration, entities);
@@ -391,7 +396,9 @@ public class SchemaGenerator {
         Dialect dialect = configuration.getDialect();
         SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
         if (isBatch(configuration)) {
-            String sql = resolveSql(propertyPlaceholderResolver, builder.buildBatchCreateTableStatement(definitionProviders, entities));
+            SqlSchemaCreateOptions createOptions = SqlSchemaCreateOptions.DEFAULT
+                .withUniqueConstraints(configuration.isSchemaGenerateUniqueConstraints());
+            String sql = resolveSql(propertyPlaceholderResolver, builder.buildBatchCreateTableStatement(definitionProviders, createOptions, entities));
             if (DataSettings.QUERY_LOG.isDebugEnabled()) {
                 DataSettings.QUERY_LOG.debug("Creating Tables: \n{}", sql);
             }
@@ -403,7 +410,7 @@ public class SchemaGenerator {
                 if (DataSettings.QUERY_LOG.isDebugEnabled()) {
                     DataSettings.QUERY_LOG.debug("Batch create unsuccessful, creating tables one by one: {}", e.getMessage());
                 }
-                List<SQLException> failures = executeCreateOneByOne(connection, builder, dialect, propertyPlaceholderResolver, entities);
+                List<SQLException> failures = executeCreateOneByOne(connection, builder, dialect, propertyPlaceholderResolver, entities, createOptions);
                 if (!failures.isEmpty()) {
                     failures.forEach(e::addSuppressed);
                     throw e;
@@ -411,7 +418,9 @@ public class SchemaGenerator {
             }
             return;
         }
-        executeCreateOneByOne(connection, builder, dialect, propertyPlaceholderResolver, entities);
+        SqlSchemaCreateOptions createOptions = SqlSchemaCreateOptions.DEFAULT
+            .withUniqueConstraints(configuration.isSchemaGenerateUniqueConstraints());
+        executeCreateOneByOne(connection, builder, dialect, propertyPlaceholderResolver, entities, createOptions);
     }
 
     /**
@@ -423,10 +432,11 @@ public class SchemaGenerator {
                                                      SqlQueryBuilder builder,
                                                      Dialect dialect,
                                                      PropertyPlaceholderResolver propertyPlaceholderResolver,
-                                                     PersistentEntity[] entities) {
+                                                     PersistentEntity[] entities,
+                                                     SqlSchemaCreateOptions createOptions) {
         Set<String> searchStatements = searchStatements(builder, propertyPlaceholderResolver, entities);
         List<SQLException> failures = new ArrayList<>();
-        String[] sql = builder.buildCreateTableStatements(definitionProviders, entities, dialect);
+        String[] sql = builder.buildCreateTableStatements(definitionProviders, entities, dialect, createOptions);
         for (String stmt : sql) {
             stmt = resolveSql(propertyPlaceholderResolver, stmt);
             if (DataSettings.QUERY_LOG.isDebugEnabled()) {
@@ -472,127 +482,275 @@ public class SchemaGenerator {
     }
 
     @SuppressWarnings("java:S3776")
-    private static void validate(Connection connection,
-                                 DataJdbcConfiguration configuration,
-                                 @Nullable String dialectVersion,
-                                 PersistentEntity[] entities,
-                                 Map<Dialect, SqlTableMappingValidator> dialectSqlTableMappingValidatorMap,
-                                 List<DefinitionProvider> definitionProviders) throws SQLException {
+    private void validate(Connection connection,
+                          DataJdbcConfiguration configuration,
+                          @Nullable String dialectVersion,
+                          PersistentEntity[] entities) throws SQLException {
         Dialect dialect = configuration.getDialect();
         SqlDialectOptions dialectOptions = SqlDialectOptions.of(dialect, dialectVersion);
         SqlTableMappingValidator sqlTableMappingValidator = dialectSqlTableMappingValidatorMap.get(dialect);
         if (sqlTableMappingValidator == null) {
             throw new IllegalStateException("There is no supported SqlTableMappingValidator for dialect " + dialect);
         }
+        SchemaValidationResult result = new SchemaValidationResult();
+        JdbcSchemaMetadataReader metadataReader = new JdbcSchemaMetadataReader(connection, dialect,
+            JdbcSchemaMetadataReader.MetadataQueries.of(sqlTableMappingValidator));
+        // Tables grouped by the schema as stored in the database (empty for the connection default schema)
+        // The table mappings with their names as declared, before the placeholders are resolved, by the resolved table mappings
+        Map<SqlTableMapping, SqlTableMapping> declaredSqlTableMappings = new IdentityHashMap<>();
+        Map<String, Map<String, SqlTableMapping>> sqlTableMappingsBySchema = getSqlTableMappingsBySchema(entities, dialect, metadataReader,
+            declaredSqlTableMappings, configuration.isSchemaGenerateUniqueConstraints());
+
+        for (Map.Entry<String, Map<String, SqlTableMapping>> schemaEntry : sqlTableMappingsBySchema.entrySet()) {
+            Map<String, SqlTableMapping> sqlTableMappings = schemaEntry.getValue();
+            // The indexes are only read when some are validated
+            boolean readIndexes = sqlTableMappings.values().stream().anyMatch(mapping -> !mapping.indexes().isEmpty()
+                || (configuration.isSchemaGenerateUniqueConstraints() && !mapping.uniqueConstraints().isEmpty()));
+            JdbcSchemaMetadataReader.SchemaTables schemaTables = metadataReader.readTables(
+                StringUtils.isNotEmpty(schemaEntry.getKey()) ? schemaEntry.getKey() : null, sqlTableMappings.keySet(), readIndexes);
+            String columnTypeDefinitionsQuery = sqlTableMappingValidator.getColumnTypeDefinitionsQuery();
+            if (columnTypeDefinitionsQuery != null && sqlTableMappings.values().stream().anyMatch(SchemaGenerator::hasDefinedColumns)) {
+                // Needed to verify the type arguments of columns with a definition, like the vector dimension
+                metadataReader.readColumnTypeDefinitions(columnTypeDefinitionsQuery, schemaTables);
+            }
+            // The sequences are resolved by reference when supported, otherwise the sequence names of the schema are read once
+            String sequenceReferenceQuery = sqlTableMappingValidator.getSequenceReferenceQuery();
+            Set<String> sequenceNames = sequenceReferenceQuery == null
+                && sqlTableMappings.values().stream().anyMatch(mapping -> requiresSequence(mapping, dialect))
+                ? readSequenceNames(metadataReader, sqlTableMappingValidator, schemaTables.schema(), result) : null;
+            for (Map.Entry<String, SqlTableMapping> sqlTableMappingEntry : sqlTableMappings.entrySet()) {
+                SqlTableMapping sqlTableMapping = sqlTableMappingEntry.getValue();
+                SqlTableMetadata dbSqlTableMetadata = schemaTables.tables().get(sqlTableMappingEntry.getKey());
+                if (dbSqlTableMetadata == null) {
+                    // The schema as mapped by the table, the tables of a group can map it differently (quoted Foo and unquoted foo)
+                    String schema = sqlTableMapping.schema();
+                    String tableName = StringUtils.isNotEmpty(schema) ? schema + "." + sqlTableMapping.name() : sqlTableMapping.name();
+                    result.addError("Expected table [" + tableName + "] not found");
+                    continue;
+                }
+                sqlTableMappingValidator.validateTable(sqlTableMapping, dbSqlTableMetadata, dialectOptions, result);
+                if (configuration.isSchemaGenerateUniqueConstraints()) {
+                    sqlTableMappingValidator.validateUniqueConstraints(sqlTableMapping, dbSqlTableMetadata, result);
+                }
+                validateSequences(sqlTableMappingValidator, metadataReader, declaredSqlTableMappings.getOrDefault(sqlTableMapping, sqlTableMapping),
+                    sqlTableMapping, sequenceNames, dialectOptions, result);
+            }
+        }
+        validateJsonViews(metadataReader, entities, dialect, result);
+        List<String> warnings = result.getWarnings();
+        if (!warnings.isEmpty() && LOG.isWarnEnabled()) {
+            String separator = System.lineSeparator() + " - ";
+            LOG.warn("Schema validation of datasource [{}] found {} warning(s):{}{}", configuration.getName(), warnings.size(),
+                separator, String.join(separator, warnings));
+        }
+        result.throwIfErrors();
+    }
+
+    /**
+     * Validates the sequences of a table that requires some, by reference when the validator supports it, otherwise by name.
+     *
+     * @param declaredSqlTableMapping The table mapping with the names as declared, before the placeholders are resolved
+     * @param sqlTableMapping The table mapping with the resolved names
+     * @param sequenceNames The sequence names of the schema, read when the sequences are not validated by reference
+     */
+    private void validateSequences(SqlTableMappingValidator sqlTableMappingValidator,
+                                   JdbcSchemaMetadataReader metadataReader,
+                                   SqlTableMapping declaredSqlTableMapping,
+                                   SqlTableMapping sqlTableMapping,
+                                   @Nullable Set<String> sequenceNames,
+                                   SqlDialectOptions dialectOptions,
+                                   SchemaValidationResult result) {
+        if (!requiresSequence(sqlTableMapping, dialectOptions.dialect())) {
+            return;
+        }
+        String sequenceReferenceQuery = sqlTableMappingValidator.getSequenceReferenceQuery();
+        if (sequenceReferenceQuery != null) {
+            // The references are rendered from the declared names like in the generated SQL, then resolved
+            sqlTableMappingValidator.validateSequenceReferences(declaredSqlTableMapping,
+                name -> resolveSql(propertyPlaceholderResolver, name),
+                reference -> sequenceReferenceExists(metadataReader, sequenceReferenceQuery, reference, result), dialectOptions, result);
+        } else if (sequenceNames != null) {
+            sqlTableMappingValidator.validateSequences(sqlTableMapping, sequenceNames, metadataReader.identifierMatcher(),
+                dialectOptions, result);
+        }
+    }
+
+    /**
+     * Validates the Oracle JSON relational duality views of the {@link JsonView} entities.
+     * JSON views are only supported (created) for Oracle, they are skipped for the other dialects.
+     */
+    private void validateJsonViews(JdbcSchemaMetadataReader metadataReader,
+                                   PersistentEntity[] entities,
+                                   Dialect dialect,
+                                   SchemaValidationResult result) {
+        if (dialect != Dialect.ORACLE) {
+            // JSON views are only created for Oracle
+            return;
+        }
+        List<SqlJsonViewMapping> jsonViewMappings = new ArrayList<>();
+        for (PersistentEntity entity : entities) {
+            if (entity.getAnnotationMetadata().hasAnnotation(JsonView.class)) {
+                SqlJsonViewMapping jsonViewMapping = SqlSchemaUtils.getSqlJsonViewMapping(entity);
+                if (jsonViewMapping != null) {
+                    // Resolved like the placeholders of the SQL creating the view
+                    jsonViewMappings.add(jsonViewMapping.withNames(name -> resolveSql(propertyPlaceholderResolver, name)));
+                }
+            }
+        }
+        if (jsonViewMappings.isEmpty()) {
+            return;
+        }
+        // The JSON view is created with an unescaped schema name
+        Map<String, List<SqlJsonViewMapping>> jsonViewMappingsBySchema = jsonViewMappings.stream()
+            .collect(Collectors.groupingBy(mapping -> schemaKey(metadataReader, mapping.schema(), false), LinkedHashMap::new, Collectors.toList()));
+        for (Map.Entry<String, List<SqlJsonViewMapping>> schemaEntry : jsonViewMappingsBySchema.entrySet()) {
+            List<SqlJsonViewMapping> schemaJsonViewMappings = schemaEntry.getValue();
+            String schema = schemaJsonViewMappings.getFirst().schema();
+            Map<String, SqlJsonViewMetadata> jsonViews;
+            try {
+                jsonViews = metadataReader.readJsonDualityViews(StringUtils.isNotEmpty(schemaEntry.getKey()) ? schemaEntry.getKey() : null);
+            } catch (SQLException e) {
+                result.addWarning("Unable to read the JSON views of schema [" + schema + "], the JSON views are not validated: " + e.getMessage());
+                continue;
+            }
+            for (SqlJsonViewMapping jsonViewMapping : schemaJsonViewMappings) {
+                SqlJsonViewValidator.validate(jsonViewMapping, jsonViews.get(jsonViewMapping.name().toLowerCase(Locale.ENGLISH)), result);
+            }
+        }
+    }
+
+    private Map<String, Map<String, SqlTableMapping>> getSqlTableMappingsBySchema(PersistentEntity[] entities,
+                                                                                  Dialect dialect,
+                                                                                  JdbcSchemaMetadataReader metadataReader,
+                                                                                  Map<SqlTableMapping, SqlTableMapping> declaredSqlTableMappings,
+                                                                                  boolean uniqueConstraints) {
         // Get all tables for all entities and remove (de-duplicate) if there is SqlTableMapping created from the entity
         // that represents join and ad-hoc SqlTableMapping for the same entity based on relation mappings (to be removed/skipped)
-        Map<String, SqlTableMapping> sqlTableMappingByTableName = CollectionUtils.newLinkedHashMap(entities.length);
+        // The schema and the table name are kept apart, a quoted name can contain the separator (schema "a.b" and table "c",
+        // or schema "a" and table "b.c")
+        Map<List<String>, SqlTableMapping> sqlTableMappingByTableName = CollectionUtils.newLinkedHashMap(entities.length);
         for (PersistentEntity entity : entities) {
             if (entity.getAnnotationMetadata().hasAnnotation(JsonView.class)) {
                 continue;
             }
             List<SqlTableMapping> sqlTableMappings = SqlSchemaUtils.getSqlTableMappings(definitionProviders, entity, dialect);
-            for (SqlTableMapping sqlTableMapping : sqlTableMappings) {
-                String tableName = sqlTableMapping.name();
-                String tableNameLowerCase = tableName.toLowerCase();
-                if (sqlTableMappingByTableName.containsKey(tableNameLowerCase)) {
-                    SqlTableMapping existingSqlTableMapping = sqlTableMappingByTableName.get(tableNameLowerCase);
-                    if (existingSqlTableMapping.type() == SqlTableMapping.TableType.JOIN) {
-                        // Remove ad-hoc join table created from one of the entities relation mappings and not an actual entity
-                        sqlTableMappingByTableName.remove(tableNameLowerCase);
-                    } else if (sqlTableMapping.type() == SqlTableMapping.TableType.JOIN) {
-                        // Skip this table mapping ad-hoc join table created from one of the entities relation mappings and not an actual entity
-                        continue;
-                    }
-                }
-                sqlTableMappingByTableName.put(tableNameLowerCase, sqlTableMapping);
+            for (SqlTableMapping mapping : sqlTableMappings) {
+                SqlTableMapping declaredMapping = declaredMapping(mapping, uniqueConstraints);
+                SqlTableMapping sqlTableMapping = resolvePlaceholders(declaredMapping);
+                declaredSqlTableMappings.put(sqlTableMapping, declaredMapping);
+                addTableMapping(sqlTableMappingByTableName, sqlTableMapping, metadataReader);
             }
         }
+        return sqlTableMappingByTableName.values().stream()
+            .collect(Collectors.groupingBy(sqlTableMapping -> schemaKey(metadataReader, sqlTableMapping.schema(), sqlTableMapping.escape()), LinkedHashMap::new,
+                Collectors.toMap(sqlTableMapping -> metadataReader.identifierMatcher().mappedTableKey(sqlTableMapping.name(), sqlTableMapping.escape()), sqlTableMapping -> sqlTableMapping,
+                    (first, second) -> first, LinkedHashMap::new)));
+    }
 
-        Map<String, SqlTableMetadata> dbSqlTableMetadataMap = getDbSqlTableMetadataList(connection, sqlTableMappingByTableName.keySet());
-        for (Map.Entry<String, SqlTableMapping> sqlTableMappingEntry : sqlTableMappingByTableName.entrySet()) {
-            String tableNameLowerCase = sqlTableMappingEntry.getKey();
-            SqlTableMapping sqlTableMapping = sqlTableMappingEntry.getValue();
-            SqlTableMetadata dbSqlTableMetadata = dbSqlTableMetadataMap.get(tableNameLowerCase);
-            if (dbSqlTableMetadata == null) {
-                throw new SchemaValidationException("Schema validation failed. Expected table [" + sqlTableMapping.name() + "] not found");
-            }
-            sqlTableMappingValidator.validateTable(sqlTableMapping, dbSqlTableMetadata, dialectOptions);
+    /**
+     * The unique constraints are only created and validated with schema-generate-unique-constraints, their names are
+     * not resolved without it, like the schema creation skips them. The creation merges a unique constraint into a
+     * declared index on the same columns, the validation checks the declared index and the unique constraint apart,
+     * a schema can satisfy each with a different index. A merged unique constraint is validated with the name of the
+     * index, the creation discards its own name.
+     *
+     * @return The table mapping to validate, with the names as declared
+     */
+    private static SqlTableMapping declaredMapping(SqlTableMapping mapping, boolean uniqueConstraints) {
+        if (!uniqueConstraints) {
+            return withoutUniqueConstraints(mapping);
+        }
+        SqlSchemaUtils.checkShardedUniqueIndexes(SqlSchemaUtils.withUniqueConstraintIndexes(mapping));
+        return SqlSchemaUtils.withMergedUniqueConstraintNames(mapping);
+    }
+
+    /**
+     * Adds the table mapping by its schema and table name. An ad-hoc join table created from the relation mappings of
+     * an entity, not an actual entity, gives way to the table mapping of an entity with the same name.
+     */
+    private static void addTableMapping(Map<List<String>, SqlTableMapping> sqlTableMappingByTableName,
+                                        SqlTableMapping sqlTableMapping,
+                                        JdbcSchemaMetadataReader metadataReader) {
+        List<String> key = List.of(schemaKey(metadataReader, sqlTableMapping.schema(), sqlTableMapping.escape()),
+            metadataReader.identifierMatcher().mappedTableKey(sqlTableMapping.name(), sqlTableMapping.escape()));
+        SqlTableMapping existingSqlTableMapping = sqlTableMappingByTableName.get(key);
+        if (existingSqlTableMapping != null && existingSqlTableMapping.type() == SqlTableMapping.TableType.JOIN) {
+            // Remove ad-hoc join table created from one of the entities relation mappings and not an actual entity
+            sqlTableMappingByTableName.remove(key);
+        } else if (existingSqlTableMapping != null && sqlTableMapping.type() == SqlTableMapping.TableType.JOIN) {
+            // Skip this table mapping ad-hoc join table created from one of the entities relation mappings and not an actual entity
+            return;
+        }
+        sqlTableMappingByTableName.put(key, sqlTableMapping);
+    }
+
+    /**
+     * Resolves the property placeholders of all the names (like {@code @MappedEntity("${prefix}entity")},
+     * {@code @MappedProperty("${column}")} or {@code @GeneratedValue(ref = "${sequence}")}), the same way as in the SQL
+     * executed by the schema generation and the queries.
+     */
+    private SqlTableMapping resolvePlaceholders(SqlTableMapping sqlTableMapping) {
+        return sqlTableMapping.withNames(name -> resolveSql(propertyPlaceholderResolver, name));
+    }
+
+    private static SqlTableMapping withoutUniqueConstraints(SqlTableMapping mapping) {
+        if (mapping.uniqueConstraints().isEmpty()) {
+            return mapping;
+        }
+        return new SqlTableMapping(mapping.schema(), mapping.name(), mapping.escape(), mapping.type(), mapping.primaryKeyColumns(),
+            mapping.columns(), mapping.sequences(), mapping.indexes(), mapping.auxiliaryStatements(), List.of(), mapping.distribution());
+    }
+
+    /**
+     * @return The lower case sequence names or null if the sequences cannot be read
+     */
+    private static @Nullable Set<String> readSequenceNames(JdbcSchemaMetadataReader metadataReader,
+                                                           SqlTableMappingValidator sqlTableMappingValidator,
+                                                           @Nullable String schema,
+                                                           SchemaValidationResult result) {
+        String query = sqlTableMappingValidator.getSequenceNamesQuery();
+        if (query == null) {
+            return null;
+        }
+        try {
+            return metadataReader.readSequenceNames(query, schema);
+        } catch (SQLException e) {
+            result.addWarning("Unable to read the sequences of schema [" + schema + "], the sequences are not validated: " + e.getMessage());
+            return null;
         }
     }
 
-    private static Map<String, SqlTableMetadata> getDbSqlTableMetadataList(Connection connection,
-                                                                           Set<String> wantedTableNames) throws SQLException {
-        Map<String, SqlTableMetadata> sqlTableMetadataList = CollectionUtils.newHashMap(50);
-        String catalog = connection.getCatalog();
-        String schema = connection.getSchema();
-        String[] tableTypes = { SqlSchemaUtils.TABLE_TYPE };
-        DatabaseMetaData metaData = connection.getMetaData();
-        IdentifierNamingStrategy namingStrategy = getIdentifierNamingStrategy(metaData);
-        catalog = namingStrategy.apply(catalog);
-        schema = namingStrategy.apply(schema);
-        // Some dialects won't support both catalog and schema
-        // Get tables
-        ResultSet tablesResultSet = metaData.getTables(catalog, schema, MATCH_ALL, tableTypes);
-        while (tablesResultSet.next()) {
-            String tableName = tablesResultSet.getString(SqlSchemaUtils.TABLE_NAME_COLUMN);
-            String tableNameLowerCase = tableName.toLowerCase();
-            if (!wantedTableNames.contains(tableNameLowerCase)) {
-                // Skip table that does not have entity mapped
-                continue;
-            }
-            String tableCatalog = tablesResultSet.getString(SqlSchemaUtils.TABLE_CATALOG_COLUMN);
-            String tableSchema = tablesResultSet.getString(SqlSchemaUtils.TABLE_SCHEMA_COLUMN);
-            SqlTableMetadata sqlTableMetadata = new SqlTableMetadata(tableCatalog, tableSchema, tableName);
-            sqlTableMetadataList.put(tableNameLowerCase, sqlTableMetadata);
-        }
-        // Get columns
-        populateSqlColumnMetadata(metaData, catalog, schema, sqlTableMetadataList);
-        return sqlTableMetadataList;
+    private static boolean requiresSequence(SqlTableMapping sqlTableMapping, Dialect dialect) {
+        return sqlTableMapping.sequences().stream().anyMatch(sequence -> SqlSchemaUtils.requiresSequence(sequence, dialect));
     }
 
-    private static void populateSqlColumnMetadata(DatabaseMetaData metaData, String catalog, String schema,
-                                           Map<String, SqlTableMetadata> sqlTableMetadataMap) throws SQLException {
-        ResultSet columnsResultSet = metaData.getColumns(catalog, schema, null, MATCH_ALL);
-        SqlTableMetadata sqlTableMetadata = null;
-        String currentTableName = StringUtils.EMPTY_STRING;
-        while (columnsResultSet.next()) {
-            String tableName = columnsResultSet.getString(SqlSchemaUtils.TABLE_NAME_COLUMN).toLowerCase();
-            if (!sqlTableMetadataMap.containsKey(tableName)) {
-                // No need to populate columns for the table which does not have mapped entity
-                continue;
-            }
-            if (!currentTableName.equals(tableName)) {
-                currentTableName = tableName;
-                sqlTableMetadata = sqlTableMetadataMap.get(currentTableName);
-            }
-            if (sqlTableMetadata != null) {
-                addExtractedColumnInformation(sqlTableMetadata, columnsResultSet);
-            }
+    /**
+     * @return Whether the sequence reference resolves to an existing sequence, true if the sequence cannot be read
+     */
+    private static boolean sequenceReferenceExists(JdbcSchemaMetadataReader metadataReader,
+                                                   String query,
+                                                   String reference,
+                                                   SchemaValidationResult result) {
+        try {
+            return metadataReader.sequenceReferenceExists(query, reference);
+        } catch (SQLException e) {
+            result.addWarning("Unable to read the sequence [" + reference + "], the sequence is not validated: " + e.getMessage());
+            return true;
         }
     }
 
-    private static void addExtractedColumnInformation(SqlTableMetadata sqlTableMetadata, ResultSet columnsResultSet) throws SQLException {
-        String columnName = columnsResultSet.getString(SqlSchemaUtils.COLUMN_NAME_COLUMN);
-        int columnType = columnsResultSet.getInt(SqlSchemaUtils.DATA_TYPE_COLUMN);
-        String typeName = columnsResultSet.getString(SqlSchemaUtils.TYPE_NAME_COLUMN);
-        int columnSize = columnsResultSet.getInt(SqlSchemaUtils.COLUMN_SIZE_COLUMN);
-        // the number of fractional digits. Null is returned for data types where DECIMAL_DIGITS is not applicable.
-        int decimalDigits = columnsResultSet.getInt(SqlSchemaUtils.DECIMAL_DIGITS_COLUMN);
-        int nullable = columnsResultSet.getInt(SqlSchemaUtils.NULLABLE_COLUMN);
-        sqlTableMetadata.addColumn(new SqlColumnMetadata(columnName, columnType, typeName,
-            columnSize, decimalDigits, nullable == 1));
+    private static boolean hasDefinedColumns(SqlTableMapping sqlTableMapping) {
+        List<SqlColumnMapping> primaryKeyColumns = sqlTableMapping.primaryKeyColumns() == null ? List.of() : sqlTableMapping.primaryKeyColumns();
+        return Stream.concat(primaryKeyColumns.stream(), sqlTableMapping.columns().stream())
+            .anyMatch(column -> StringUtils.isNotEmpty(column.getDefinition()));
     }
 
-    private static IdentifierNamingStrategy getIdentifierNamingStrategy(DatabaseMetaData metaData) throws SQLException {
-        if (metaData.storesUpperCaseIdentifiers()) {
-            return IdentifierNamingStrategy.UPPER;
-        }
-        if (metaData.storesLowerCaseIdentifiers()) {
-            return IdentifierNamingStrategy.LOWER;
-        }
-        // default MIXED
-        return IdentifierNamingStrategy.MIXED;
+    /**
+     * The schema as stored in the database, resolved the same way as the generated SQL refers to it.
+     */
+    private static String schemaKey(JdbcSchemaMetadataReader metadataReader, @Nullable String schema, boolean escape) {
+        String resolvedSchema = metadataReader.resolveSchema(schema, escape);
+        return resolvedSchema == null ? "" : resolvedSchema;
     }
 
     /**
