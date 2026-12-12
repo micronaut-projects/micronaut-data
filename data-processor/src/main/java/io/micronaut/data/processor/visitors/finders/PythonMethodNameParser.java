@@ -393,23 +393,27 @@ final class PythonMethodNameParser {
     @Nullable
     private PropertyToken property(PersistentEntity entity, String input) {
         for (int end = input.length(); end > 0; end--) {
-            if (!propertyBoundary(input, end)) {
+            if (!propertyBoundary(input, end) || absorbsClause(input, end)) {
                 continue;
             }
             String candidate = input.substring(0, end);
-            // A structural or update header must not absorb the By clause and drop the filter, including a
-            // trailing `_by` such as a native `status_by` when a filter, not another clause, follows.
-            if ((structuralHeader || supportsPredicate) && clause == QueryMatchId.PROJECTION && !forceProperty
-                && !explicitHeaderProjection && !input.startsWith("__", end)
-                && spansClause(candidate, end < input.length() && !startsWithClause(input.substring(end + 1)))) {
-                continue;
-            }
             String path = path(entity, candidate);
             if (path != null) {
                 return new PropertyToken(candidate, path);
             }
         }
         return null;
+    }
+
+    /**
+     * Whether the candidate ending at {@code end} would let a structural or update header absorb the By clause and
+     * drop the filter, including a trailing {@code _by} such as a native {@code status_by} when a filter, not another
+     * clause, follows.
+     */
+    private boolean absorbsClause(String input, int end) {
+        return (structuralHeader || supportsPredicate) && clause == QueryMatchId.PROJECTION && !forceProperty
+            && !explicitHeaderProjection && !input.startsWith("__", end)
+            && spansClause(input.substring(0, end), end < input.length() && !startsWithClause(input.substring(end + 1)));
     }
 
     private static boolean startsWithClause(String input) {
