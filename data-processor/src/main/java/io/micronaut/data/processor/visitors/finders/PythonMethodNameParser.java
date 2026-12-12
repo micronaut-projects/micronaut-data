@@ -158,10 +158,10 @@ final class PythonMethodNameParser {
             return false;
         }
         // A header must not swallow a structural clause and drop a filter.
-        // An exact limit such as `top3` or `top_3` stays structural beside a native property of that name;
-        // `find__top3` selects it.
+        // An exact limit such as `top3` or `top_3` stays structural beside a native property of that name or a
+        // shorter one such as `top`; `find__top3` selects it.
         Matcher limit = LIMIT.matcher(remaining);
-        if (limit.find() && (limit.end() == text.length() || spansClause(text))) {
+        if (limit.find() && (limit.end() >= text.length() || spansClause(text))) {
             return true;
         }
         if (keyword == null) {
@@ -408,17 +408,34 @@ final class PythonMethodNameParser {
     /**
      * Whether the candidate ending at {@code end} would let a structural or update header absorb the By clause and
      * drop the filter, including a trailing {@code _by} such as a native {@code status_by} when a filter, not another
-     * clause, follows.
+     * clause or projection, follows.
      */
     private boolean absorbsClause(String input, int end) {
         return (structuralHeader || supportsPredicate) && clause == QueryMatchId.PROJECTION && !forceProperty
             && !explicitHeaderProjection && !input.startsWith("__", end)
-            && spansClause(input.substring(0, end), end < input.length() && !startsWithClause(input.substring(end + 1)));
+            && spansClause(input.substring(0, end), end < input.length() && !continuesHeader(input.substring(end + 1)));
     }
 
-    private static boolean startsWithClause(String input) {
+    /**
+     * Whether the rest of a header after a candidate is a clause, such as {@code by_code}, or another projection,
+     * such as {@code and_age}, rather than a filter property such as {@code for_update_flag}.
+     */
+    private boolean continuesHeader(String input) {
         Map.Entry<String, String> keyword = keyword(input);
-        return keyword != null && CLAUSES.contains(keyword.getValue());
+        return keyword != null && (CLAUSES.contains(keyword.getValue()) || keyword.getValue().equals("And"))
+            && !startsWithProperty(input);
+    }
+
+    private boolean startsWithProperty(String input) {
+        if (entity == null) {
+            return false;
+        }
+        for (int end = input.length(); end > 0; end--) {
+            if (propertyBoundary(input, end) && path(entity, input.substring(0, end)) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean propertyBoundary(String input, int end) {

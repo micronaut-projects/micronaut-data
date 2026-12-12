@@ -317,4 +317,101 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         "first_3" | 3
         "first"   | 1
     }
+
+    void "Python update header keeps a filter property that starts with a clause keyword"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    status: str
+    status_by: str
+    for_update_flag: str
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def update_status_by_for_update_flag(self, for_update_flag: str, status: str) -> int: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "update_status_by_for_update_flag" }
+
+        expect:
+        getQuery(method) == 'UPDATE `item` SET `status`=? WHERE (`for_update_flag` = ?)'
+        getParameterPropertyPaths(method) == ["status", "for_update_flag"] as String[]
+        getParameterBindingIndexes(method) == ["1", "0"] as String[]
+    }
+
+    void "Python distinct header projects a native by property followed by another projection"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    code: str
+    created_by: str
+    age: int
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def find_distinct_created_by_and_age_by_code(self, code: str) -> list[Item]: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "find_distinct_created_by_and_age_by_code" }
+
+        expect:
+        getQuery(method) == 'SELECT DISTINCT item_.`created_by`,item_.`age` FROM `item` item_ WHERE (item_.`code` = ?)'
+        getParameterPropertyPaths(method) == ["code"] as String[]
+    }
+
+    void "Python spaced numeric limit takes precedence over a shorter native #field property"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    code: str
+    ${field}: int
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def find_${field}_3_by_code(self, code: str) -> list[Item]: ...
+    @abstractmethod
+    def find_${field}3_by_code(self, code: str) -> list[Item]: ...
+""")
+        def spaced = definition.executableMethods.find { it.methodName == "find_${field}_3_by_code" }
+        def joined = definition.executableMethods.find { it.methodName == "find_${field}3_by_code" }
+
+        expect:
+        getQuery(spaced).endsWith("WHERE (item_.`code` = ?) LIMIT 3")
+        getQuery(joined).endsWith("WHERE (item_.`code` = ?) LIMIT 3")
+        getParameterPropertyPaths(spaced) == ["code"] as String[]
+
+        where:
+        field << ["top", "first"]
+    }
 }
