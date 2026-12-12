@@ -20,3 +20,6 @@ snippet::example.BookRepositorySpec[project-base="doc-examples/jdbc-example", ta
 <4> Supply a `CursoredPageable` to the repository method and a `CursoredPage` will be returned.
 
 NOTE: The cursor of pagination is based on the supplied sorting. If the supplied api:data.model.Sort[] in pageable does not produce a unique sorting, Micronaut Data internally will additionally sort by the identity column and extend the cursor with the column value to make sure pagination works correctly.
+A case-insensitive sort order compares the cursor in lower case, as the `ORDER BY` sorts the rows, and keeps the identity column ordered by its raw value, so that identifiers that differ only in case keep a stable order between pages.
+
+WARNING: A sort property that can be `NULL` needs an explicit null ordering, `NULLS FIRST` or `NULLS LAST` (see `Sort.Order.NullOrdering`), to page correctly with a cursor. Without one the database places `NULL` values at its default end, but the cursor condition compares them with `>`, `<` and `=`, which never match `NULL`: a page that ends on a row with a `NULL` sort value can end the walk early and skip the remaining rows. Sort properties that are never `NULL`, such as the identity, need no null ordering.
