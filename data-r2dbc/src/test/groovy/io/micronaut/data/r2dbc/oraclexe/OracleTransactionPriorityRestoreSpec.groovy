@@ -21,6 +21,7 @@ import io.micronaut.context.event.BeanCreatedEvent
 import io.micronaut.context.event.BeanCreatedEventListener
 import io.micronaut.data.connection.ConnectionDefinition
 import io.micronaut.data.r2dbc.connection.DefaultR2dbcReactorConnectionOperations
+import io.micronaut.data.runtime.config.SchemaGenerate
 import io.micronaut.transaction.TransactionDefinition
 import io.micronaut.transaction.annotation.OracleTransactional
 import io.micronaut.transaction.reactive.ReactiveTransactionOperations
@@ -70,8 +71,8 @@ class OracleTransactionPriorityRestoreSpec extends Specification implements Orac
     }
 
     @Override
-    List<String> packages() {
-        return []
+    SchemaGenerate schemaGenerate() {
+        return SchemaGenerate.NONE
     }
 
     void cleanup() {
