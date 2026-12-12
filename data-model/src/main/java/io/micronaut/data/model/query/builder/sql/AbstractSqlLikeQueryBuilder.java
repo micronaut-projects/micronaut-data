@@ -31,6 +31,7 @@ import io.micronaut.data.annotation.IgnoreWhere;
 import io.micronaut.data.annotation.Join;
 import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.annotation.MappedProperty;
+import io.micronaut.data.annotation.Relation;
 import io.micronaut.data.annotation.Reservable;
 import io.micronaut.data.annotation.Srid;
 import io.micronaut.data.annotation.TypeRole;
@@ -347,14 +348,32 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                                           @Nullable String tableAliasPrefix) {
         QueryState queryState = new QueryState(queryBuilder, definition, true, true, tableAliasPrefix);
 
+        boolean nestedJson = isNestedJsonQueryResult(annotationMetadata, definition)
+            && NestedJsonQueryBuilder.isNestedJsonSupported(getDialect());
         Predicate predicate = definition.predicate();
         Selection<?> selection = definition.selection();
         Objects.requireNonNull(selection, "Select query selection must not be null");
 
         List<JoinPath> joinPaths = new ArrayList<>(definition.getJoinPaths());
         joinPaths.sort((o1, o2) -> Comparator.comparingInt(String::length).thenComparing(String::compareTo).compare(o1.getPath(), o2.getPath()));
+        List<JoinPath> outerJoinPaths = new ArrayList<>(joinPaths.size());
         for (JoinPath joinPath : joinPaths) {
             if (shouldApplyJoinPath(annotationMetadata, definition, joinPath)) {
+                outerJoinPaths.add(joinPath);
+            }
+        }
+        boolean distinctRootJson = nestedJson
+            && definition.isDistinct()
+            && !outerJoinPaths.isEmpty()
+            && queryState.getEntity().hasIdentity();
+        if (distinctRootJson) {
+            for (JoinPath outerJoinPath : outerJoinPaths) {
+                if (!isRowMultiplyingJoinPath(outerJoinPath) && isJoinPathReferencedInOrder(outerJoinPath, definition.order())) {
+                    queryState.applyJoin(outerJoinPath);
+                }
+            }
+        } else {
+            for (JoinPath joinPath : outerJoinPaths) {
                 queryState.applyJoin(joinPath);
             }
         }
@@ -366,12 +385,150 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
 
         queryState.generateJoinQuery();
 
-        if (predicate != null || annotationMetadata.hasStereotype(WhereSpecifications.class) || queryState.getEntity().getAnnotationMetadata().hasStereotype(WhereSpecifications.class)) {
-            buildWhereClause(annotationMetadata, predicate, queryState);
+        Predicate effectivePredicate = predicate;
+        if (distinctRootJson) {
+            effectivePredicate = createDistinctJsonExistsPredicate(annotationMetadata, definition, queryState, outerJoinPaths, predicate);
+        }
+        if (nestedJson) {
+            NestedJsonQueryBuilder jsonBuilder = new NestedJsonQueryBuilder(this);
+            String rootAlias = queryState.getRootAlias() != null ? queryState.getRootAlias() : getAliasName(queryState.getEntity());
+            RenderablePredicate innerFetchExists = jsonBuilder.buildInnerFetchExistsPredicate(
+                queryState.getEntity(),
+                rootAlias,
+                joinPaths,
+                annotationMetadata,
+                queryState
+            );
+            if (innerFetchExists != null) {
+                effectivePredicate = effectivePredicate == null
+                    ? innerFetchExists
+                    : new ConjunctionPredicate((Collection) List.of(effectivePredicate, innerFetchExists));
+            }
+        }
+
+        if (effectivePredicate != null || annotationMetadata.hasStereotype(WhereSpecifications.class) || queryState.getEntity().getAnnotationMetadata().hasStereotype(WhereSpecifications.class)) {
+            buildWhereClause(annotationMetadata, effectivePredicate, queryState);
         }
         appendLimitAndOrder(annotationMetadata, definition, appendLimit, appendOrder, queryState);
         appendForUpdate(QueryPosition.END_OF_QUERY, definition, queryState.getQuery());
         return queryState;
+    }
+
+    private static boolean isRowMultiplyingJoinPath(JoinPath joinPath) {
+        for (Association association : joinPath.getAssociationPath()) {
+            Relation.Kind kind = association.getKind();
+            if (kind == Relation.Kind.ONE_TO_MANY || kind == Relation.Kind.MANY_TO_MANY) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isJoinPathReferencedInOrder(JoinPath joinPath, List<Order> orders) {
+        if (orders.isEmpty()) {
+            return false;
+        }
+        String pathPrefix = joinPath.getPath() + ".";
+        for (Order order : orders) {
+            if (order.getExpression() instanceof io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> pp) {
+                String path = pp.getPropertyPath().getPath();
+                if (path.startsWith(pathPrefix)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private RenderablePredicate createDistinctJsonExistsPredicate(AnnotationMetadata annotationMetadata,
+                                                                  SelectQueryDefinition definition,
+                                                                  QueryState outerState,
+                                                                  List<JoinPath> outerJoinPaths,
+                                                                  @Nullable Predicate originalPredicate) {
+        return new RenderablePredicate() {
+            @Override
+            void render(StringBuilder query, PropertyParameterCreator propertyParameterCreator) {
+                PersistentEntity entity = outerState.getEntity();
+                QueryState subState = new QueryState(outerState.queryBuilder, definition, true, true, "distinct_");
+                for (JoinPath outerJoinPath : outerJoinPaths) {
+                    subState.applyJoin(outerJoinPath);
+                }
+                query.append("EXISTS (SELECT 1").append(FROM_CLAUSE)
+                    .append(getTableName(entity))
+                    .append(getTableAsKeyword())
+                    .append(subState.getRootAlias());
+                subState.generateJoinQuery();
+                query.append(WHERE_CLAUSE);
+                appendIdentityCorrelation(query, entity, Objects.requireNonNull(subState.getRootAlias()), Objects.requireNonNull(outerState.getRootAlias()));
+                if (originalPredicate != null) {
+                    query.append(LOGICAL_AND);
+                    if (originalPredicate instanceof IPredicate predicateVisitable) {
+                        boolean needsParens = !(originalPredicate instanceof ConjunctionPredicate);
+                        if (needsParens) {
+                            query.append(OPEN_BRACKET);
+                        }
+                        predicateVisitable.visitPredicate(createPredicateVisitor(annotationMetadata, subState));
+                        if (needsParens) {
+                            query.append(CLOSE_BRACKET);
+                        }
+                    } else {
+                        throw new IllegalStateException("Unsupported predicate type: " + originalPredicate.getClass().getName());
+                    }
+                }
+                query.append(CLOSE_BRACKET);
+            }
+        };
+    }
+
+    private void appendIdentityCorrelation(StringBuilder query,
+                                           PersistentEntity entity,
+                                           String leftAlias,
+                                           String rightAlias) {
+        boolean escape = shouldEscape(entity);
+        NamingStrategy namingStrategy = getNamingStrategy(entity);
+        List<PersistentProperty> identities = entity.getIdentityProperties();
+        if (identities.isEmpty() && entity.hasCompositeIdentity()) {
+            identities = Arrays.asList(entity.getCompositeIdentity());
+        }
+        boolean[] first = {true};
+        for (PersistentProperty identity : identities) {
+            PersistentEntityUtils.traversePersistentProperties(identity, (associations, property) -> {
+                if (!first[0]) {
+                    query.append(LOGICAL_AND);
+                }
+                first[0] = false;
+                String column = getMappedName(namingStrategy, associations, property);
+                String quoted = escapeColumnIfNeeded(column, escape);
+                query.append(leftAlias).append(DOT).append(quoted)
+                    .append(" = ")
+                    .append(rightAlias).append(DOT).append(quoted);
+            });
+        }
+    }
+
+    final void appendAdditionalWhereExpression(StringBuilder query,
+                                               @Nullable QueryState queryState,
+                                               @Nullable String alias,
+                                               AnnotationMetadata targetMetadata) {
+        String additionalWhere = resolveWhereForAnnotationMetadata(alias, targetMetadata);
+        if (StringUtils.isEmpty(additionalWhere)) {
+            return;
+        }
+        query.append(LOGICAL_AND).append(OPEN_BRACKET);
+        Matcher matcher = VARIABLE_PATTERN.matcher(additionalWhere);
+        int index = 0;
+        while (matcher.find()) {
+            query.append(additionalWhere, index, matcher.start(2));
+            index = matcher.end(2);
+            String name = matcher.group(3);
+            if (queryState != null) {
+                queryState.pushAdditionalParameter(name);
+            }
+        }
+        if (index < additionalWhere.length()) {
+            query.append(additionalWhere, index, additionalWhere.length());
+        }
+        query.append(CLOSE_BRACKET);
     }
 
     /**
@@ -627,14 +784,14 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         Collection<JoinPath> joinPaths = definition.getJoinPaths();
 
         NestedJsonQueryBuilder jsonBuilder = new NestedJsonQueryBuilder(this);
-        String jsonProjection = jsonBuilder.buildNestedJsonProjection(
+        jsonBuilder.appendNestedJsonProjection(
+            queryState.getQuery(),
             entity,
             rootAlias,
             joinPaths,
-            annotationMetadata
+            annotationMetadata,
+            queryState
         );
-
-        queryState.getQuery().append(jsonProjection);
     }
 
     /**
@@ -787,7 +944,9 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         }
         if (predicate != null) {
             queryState.getQuery().append(WHERE_CLAUSE);
-            if (predicate instanceof IPredicate predicateVisitable) {
+            if (predicate instanceof RenderablePredicate renderablePredicate) {
+                renderablePredicate.render(queryState.getQuery(), queryState);
+            } else if (predicate instanceof IPredicate predicateVisitable) {
                 predicateVisitable.visitPredicate(createPredicateVisitor(annotationMetadata, queryState));
             } else {
                 throw new IllegalStateException("Unsupported predicate type: " + predicate.getClass().getName());

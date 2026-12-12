@@ -1913,7 +1913,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
         return table.name() + SqlQueryBuilderUtils.SEQ_SUFFIX;
     }
 
-    private List<String> resolveJoinTableAssociatedColumns(AnnotationMetadata annotationMetadata, boolean associationOwner, PersistentEntity entity, NamingStrategy namingStrategy) {
+    final List<String> resolveJoinTableAssociatedColumns(AnnotationMetadata annotationMetadata, boolean associationOwner, PersistentEntity entity, NamingStrategy namingStrategy) {
         List<String> joinColumns = SqlQueryBuilderUtils.getJoinedColumns(annotationMetadata, associationOwner, REFERENCED_COLUMN_NAME);
         if (!joinColumns.isEmpty()) {
             return joinColumns;
