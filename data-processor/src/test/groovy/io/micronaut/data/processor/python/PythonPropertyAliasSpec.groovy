@@ -533,6 +533,41 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         getParameterBindingIndexes(method) == ["1", "0"] as String[]
     }
 
+    void "Python update header keeps an embedded filter path that ends in a clause keyword after a standalone restriction"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Embeddable, Id, MappedEntity, Relation
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@Embeddable
+@dataclass
+class Ordering:
+    sort_by: str
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    status: str
+    status_by: str
+    by_ids: Annotated[Ordering, Relation(Relation.Kind.EMBEDDED)]
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def update_status_by_by_ids__sort_by(self, value: str, status: str) -> int: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__sort_by" }
+
+        expect:
+        getQuery(method) == 'UPDATE `item` SET `status`=? WHERE (`sort_by` = ?)'
+        getParameterPropertyPaths(method) == ["status", "by_ids.sort_by"] as String[]
+    }
+
     void "Python spaced numeric limit takes precedence over a shorter native #field property"() {
         given:
         def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """

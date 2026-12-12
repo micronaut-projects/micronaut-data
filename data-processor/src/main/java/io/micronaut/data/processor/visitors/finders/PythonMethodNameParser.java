@@ -471,7 +471,7 @@ final class PythonMethodNameParser {
      * Whether the text starts with a restriction that takes no property, such as {@code ids} in {@code by_ids}, that
      * ends the name or is followed by a connector or clause, unlike the start of a property such as {@code ids_flag}.
      */
-    private static boolean startsWithStandaloneRestriction(String input) {
+    private boolean startsWithStandaloneRestriction(String input) {
         Map.Entry<String, String> keyword = keyword(input);
         if (keyword == null || !Restrictions.RESTRICTIONS_MAP.containsKey(keyword.getValue())) {
             return false;
@@ -480,12 +480,44 @@ final class PythonMethodNameParser {
         if (rest.isEmpty()) {
             return true;
         }
-        if (rest.charAt(0) != '_') {
+        String next = afterSeparator(rest);
+        return next != null && continuesPredicate(next);
+    }
+
+    /**
+     * Whether a filter can go on with the text: a connector or a clause this operation supports, followed by what
+     * that keyword needs, unlike an embedded path such as {@code by_ids__sort_by} in an update.
+     */
+    private boolean continuesPredicate(String input) {
+        Map.Entry<String, String> keyword = keyword(input);
+        if (keyword == null) {
             return false;
         }
-        Map.Entry<String, String> next = keyword(rest.substring(rest.startsWith("__") ? 2 : 1));
-        return next != null && (next.getValue().equals("And") || next.getValue().equals("Or")
-            || CLAUSES.contains(next.getValue()));
+        String token = keyword.getValue();
+        boolean connector = token.equals("And") || token.equals("Or");
+        boolean supported = connector || (allowDescription ? token.equals(RETURNING)
+            : (CLAUSES.contains(token) && !token.equals("By")));
+        if (!supported) {
+            return false;
+        }
+        String rest = input.substring(keyword.getKey().length());
+        if (token.equals(FOR_UPDATE) || !incomplete(token)) {
+            return rest.isEmpty() || (!token.equals(FOR_UPDATE) && afterSeparator(rest) != null);
+        }
+        String next = afterSeparator(rest);
+        return next != null && (startsWithProperty(next) || (connector && startsWithStandaloneRestriction(next)));
+    }
+
+    /**
+     * The text after a leading {@code _} or {@code __} separator, or null without one.
+     */
+    @Nullable
+    private static String afterSeparator(String input) {
+        if (input.isEmpty() || input.charAt(0) != '_') {
+            return null;
+        }
+        String next = input.substring(input.startsWith("__") ? 2 : 1);
+        return next.isEmpty() ? null : next;
     }
 
     private boolean startsWithProperty(String input) {
