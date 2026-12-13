@@ -653,16 +653,7 @@ final class PythonMethodNameParser {
     static String path(PersistentEntity entity, String input) {
         int explicit = input.indexOf("__");
         if (explicit >= 0) {
-            String association = associationPath(entity, input.substring(0, explicit), input.substring(explicit + 2));
-            if (association == null && input.startsWith("___", explicit)) {
-                // An association with a trailing underscore, such as `class_` in `class___name`
-                association = associationPath(entity, input.substring(0, explicit + 1), input.substring(explicit + 3));
-            }
-            if (association != null) {
-                return association;
-            }
-            // A native property such as `tracking__code` when there is no `tracking` association
-            return entity.getPropertyByName(input) != null ? input : null;
+            return explicitPath(entity, input, explicit);
         }
         if (entity.getPropertyByName(input) != null) {
             return input;
@@ -681,6 +672,24 @@ final class PythonMethodNameParser {
         } catch (IllegalArgumentException _) {
             return null;
         }
+    }
+
+    /**
+     * The path of a name with an explicit {@code __} traversal, such as {@code tracking__code}, starting at the first
+     * {@code __} at {@code explicit}.
+     */
+    @Nullable
+    private static String explicitPath(PersistentEntity entity, String input, int explicit) {
+        String association = associationPath(entity, input.substring(0, explicit), input.substring(explicit + 2));
+        if (association == null && input.startsWith("___", explicit)) {
+            // An association with a trailing underscore, such as `class_` in `class___name`
+            association = associationPath(entity, input.substring(0, explicit + 1), input.substring(explicit + 3));
+        }
+        if (association != null) {
+            return association;
+        }
+        // A native property such as `tracking__code` when there is no `tracking` association
+        return entity.getPropertyByName(input) != null ? input : null;
     }
 
     @Nullable
