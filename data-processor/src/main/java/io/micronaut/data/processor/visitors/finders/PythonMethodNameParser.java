@@ -393,14 +393,12 @@ final class PythonMethodNameParser {
     @Nullable
     private PropertyToken property(PersistentEntity entity, String input) {
         for (int end = input.length(); end > 0; end--) {
-            if (!propertyBoundary(input, end) || absorbsClause(input, end)) {
+            int resolved = propertyEnd(entity, input, end);
+            if (resolved < 0 || absorbsClause(input, resolved)) {
                 continue;
             }
-            String candidate = input.substring(0, end);
-            String path = path(entity, candidate);
-            if (path != null) {
-                return new PropertyToken(candidate, path);
-            }
+            String candidate = input.substring(0, resolved);
+            return new PropertyToken(candidate, Objects.requireNonNull(path(entity, candidate)));
         }
         return null;
     }
@@ -529,8 +527,8 @@ final class PythonMethodNameParser {
             return false;
         }
         for (int end = input.length(); end > 0; end--) {
-            if (propertyBoundary(input, end) && path(entity, input.substring(0, end)) != null
-                && predicateTail(input.substring(end))) {
+            int resolved = propertyEnd(entity, input, end);
+            if (resolved > 0 && predicateTail(input.substring(resolved))) {
                 return true;
             }
         }
@@ -575,11 +573,12 @@ final class PythonMethodNameParser {
             return false;
         }
         for (int end = input.length(); end > 0; end--) {
-            if (!propertyBoundary(input, end) || path(entity, input.substring(0, end)) == null) {
+            int resolved = propertyEnd(entity, input, end);
+            if (resolved < 0) {
                 continue;
             }
             // An entity operation such as an update returns a single property.
-            if (end == input.length() || (!allowDescription && continuesProjection(input.substring(end)))) {
+            if (resolved == input.length() || (!allowDescription && continuesProjection(input.substring(resolved)))) {
                 return true;
             }
         }
@@ -619,11 +618,30 @@ final class PythonMethodNameParser {
             return false;
         }
         for (int end = input.length(); end > 0; end--) {
-            if (propertyBoundary(input, end) && path(entity, input.substring(0, end)) != null) {
+            if (propertyEnd(entity, input, end) > 0) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * The end of the property that the text up to a boundary names, or -1 when it names none. Before a {@code __}
+     * the name up to the boundary comes first; when it does not resolve, a property with a trailing underscore such
+     * as {@code class_} takes the first underscore, so {@code class__in_list} still filters {@code class_}.
+     */
+    private static int propertyEnd(PersistentEntity entity, String input, int end) {
+        if (!propertyBoundary(input, end)) {
+            return -1;
+        }
+        if (path(entity, input.substring(0, end)) != null) {
+            return end;
+        }
+        int trailing = end + 1;
+        if (input.startsWith("__", end) && !input.startsWith("___", end) && path(entity, input.substring(0, trailing)) != null) {
+            return trailing;
+        }
+        return -1;
     }
 
     private static boolean propertyBoundary(String input, int end) {

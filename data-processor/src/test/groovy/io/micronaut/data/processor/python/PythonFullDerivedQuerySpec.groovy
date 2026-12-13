@@ -523,6 +523,7 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         where:
         methodName                       | parameters                   | returnType   | queryStart                         | queryEnding                                               | paths
         "find_by_class_"                 | ", value: str"               | "list[Item]" | "SELECT "                         | 'WHERE (item_.`literal_class` = ?)'                        | ["class_"]
+        "find_by_class__in_list"         | ", value: list[str]"         | "list[Item]" | "SELECT "                         | 'WHERE (item_.`literal_class` IN (?))'                     | ["class_"]
         "find_by_id"                     | ", value: str"               | "list[Item]" | "SELECT "                         | 'WHERE (item_.`id` = ?)'                                   | ["id"]
         "delete_by_id"                   | ", value: str"               | "int"        | 'DELETE  FROM `item` '             | 'WHERE (`id` = ?)'                                        | ["id"]
         "update_by_id"                   | ", value: str, code: str"    | "int"        | 'UPDATE `item` SET `code`=? '      | 'WHERE (`id` = ?)'                                        | ["code", "id"]
