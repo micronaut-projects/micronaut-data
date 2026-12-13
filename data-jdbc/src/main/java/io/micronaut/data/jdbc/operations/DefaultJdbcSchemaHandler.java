@@ -21,8 +21,11 @@ import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.runtime.config.DataSettings;
 import io.micronaut.data.runtime.multitenancy.internal.SchemaNameUtils;
 import jakarta.inject.Singleton;
+import org.jspecify.annotations.Nullable;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
@@ -36,6 +39,8 @@ import java.sql.Statement;
 @Internal
 final class DefaultJdbcSchemaHandler implements JdbcSchemaHandler {
 
+    private static final String INVALID_SCHEMA_NAME = "Invalid schema name: ";
+
     @Override
     public void createSchema(Connection connection, Dialect dialect, String name) {
         try {
@@ -48,7 +53,7 @@ final class DefaultJdbcSchemaHandler implements JdbcSchemaHandler {
         } catch (SQLException e) {
             throw new DataAccessException("Failed to create the schema: " + e.getMessage(), e);
         } catch (IllegalArgumentException e) {
-            throw new DataAccessException("Invalid schema name: " + e.getMessage(), e);
+            throw new DataAccessException(INVALID_SCHEMA_NAME + e.getMessage(), e);
         }
     }
 
@@ -77,7 +82,54 @@ final class DefaultJdbcSchemaHandler implements JdbcSchemaHandler {
         } catch (SQLException e) {
             throw new DataAccessException("Failed to change the schema: " + e.getMessage(), e);
         } catch (IllegalArgumentException e) {
-            throw new DataAccessException("Invalid schema name: " + e.getMessage(), e);
+            throw new DataAccessException(INVALID_SCHEMA_NAME + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public @Nullable String readSchemaSetting(Connection connection, Dialect dialect) {
+        String query = SchemaNameUtils.schemaSettingQuery(dialect);
+        if (query == null) {
+            return null;
+        }
+        if (DataSettings.QUERY_LOG.isTraceEnabled()) {
+            DataSettings.QUERY_LOG.trace("Executing Query: {}", query);
+        }
+        String setting;
+        try (Statement statement = connection.createStatement(); ResultSet resultSet = statement.executeQuery(query)) {
+            setting = resultSet.next() ? resultSet.getString(1) : null;
+        } catch (SQLException e) {
+            throw new DataAccessException("Failed to read the schema setting: " + e.getMessage(), e);
+        }
+        if (setting == null) {
+            // No database selected on MySQL: there is nothing to switch the connection back to
+            SchemaNameUtils.warnAbsentSchemaSetting(dialect);
+        }
+        return setting;
+    }
+
+    @Override
+    public void restoreSchemaSetting(Connection connection, Dialect dialect, String setting) {
+        try {
+            switch (dialect) {
+                case H2 -> executeQuery(connection, "SET SCHEMA " + SchemaNameUtils.quote(dialect, setting));
+                case POSTGRES -> {
+                    if (DataSettings.QUERY_LOG.isTraceEnabled()) {
+                        DataSettings.QUERY_LOG.trace("Restoring the connection search path to: {}", setting);
+                    }
+                    try (PreparedStatement statement = connection.prepareStatement("SELECT set_config('search_path', ?, false)")) {
+                        statement.setString(1, setting);
+                        statement.execute();
+                    }
+                }
+                case MYSQL, SQL_SERVER -> executeQuery(connection, "USE " + SchemaNameUtils.quote(dialect, setting));
+                case ORACLE -> executeQuery(connection, "ALTER SESSION SET CURRENT_SCHEMA=" + SchemaNameUtils.quote(dialect, setting));
+                default -> useSchema(connection, dialect, setting);
+            }
+        } catch (SQLException e) {
+            throw new DataAccessException("Failed to restore the schema setting: " + e.getMessage(), e);
+        } catch (IllegalArgumentException e) {
+            throw new DataAccessException(INVALID_SCHEMA_NAME + e.getMessage(), e);
         }
     }
 

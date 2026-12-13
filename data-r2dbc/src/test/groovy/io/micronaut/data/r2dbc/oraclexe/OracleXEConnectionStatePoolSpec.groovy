@@ -17,6 +17,7 @@ package io.micronaut.data.r2dbc.oraclexe
 
 import io.micronaut.context.ApplicationContext
 import io.micronaut.data.r2dbc.operations.R2dbcOperations
+import io.micronaut.data.runtime.config.SchemaGenerate
 import io.micronaut.transaction.TransactionDefinition
 import io.micronaut.transaction.reactive.ReactiveTransactionOperations
 import io.micronaut.transaction.support.DefaultTransactionDefinition
@@ -51,9 +52,13 @@ class OracleXEConnectionStatePoolSpec extends Specification implements OracleXET
         ]
     }
 
+    /**
+     * The spec creates its own table: no entity is generated, an empty package list would generate every entity of the
+     * test classpath, including the fixtures of the placeholder specs whose properties are not set here.
+     */
     @Override
-    List<String> packages() {
-        return []
+    SchemaGenerate schemaGenerate() {
+        return SchemaGenerate.NONE
     }
 
     def setupSpec() {
