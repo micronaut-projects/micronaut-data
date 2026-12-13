@@ -19,8 +19,11 @@ import io.micronaut.core.annotation.Internal;
 import io.r2dbc.spi.Connection;
 import io.r2dbc.spi.IsolationLevel;
 import org.jspecify.annotations.Nullable;
+import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import reactor.core.publisher.Mono;
+
+import java.util.function.Supplier;
 
 /**
  * The state of a connection when it was opened, restored before the connection is closed (returned to the pool).
@@ -62,6 +65,28 @@ public record R2dbcConnectionState(boolean autoCommit, @Nullable IsolationLevel 
                 log.warn("Failed to restore the state of the R2DBC connection", e);
                 return Mono.empty();
             });
+    }
+
+    /**
+     * Runs a change of the session of the connection, such as the switch back to its schema, outside a transaction,
+     * so that the end of a transaction doesn't undo it. A transaction still open on the connection, or failed, is
+     * rolled back first: the connection is being released, the work that wasn't committed is discarded.
+     *
+     * @param connection The connection
+     * @param change     The change of the session
+     * @return The publisher
+     * @since 5.3.0
+     */
+    public static Mono<Void> outsideTransaction(Connection connection, Supplier<? extends Publisher<Void>> change) {
+        return Mono.defer(() -> {
+            if (connection.isAutoCommit()) {
+                return Mono.from(change.get());
+            }
+            return Mono.from(connection.rollbackTransaction())
+                .then(Mono.defer(() -> Mono.from(change.get())))
+                // Without auto-commit, the change itself runs in a transaction
+                .then(Mono.defer(() -> connection.isAutoCommit() ? Mono.<Void>empty() : Mono.from(connection.commitTransaction())));
+        });
     }
 
     private Mono<Void> restore(Connection connection) {
