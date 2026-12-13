@@ -231,9 +231,12 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
 
     private @Nullable DefaultReactiveConnectionStatus<Connection> connectionOwner(DefaultReactiveTransactionStatus<Connection> txStatus, ContextView contextView) {
         ConnectionStatus<Connection> owner = connectionOperations.findConnectionStatus(contextView).orElse(null);
-        if (owner instanceof DefaultReactiveConnectionStatus<Connection> reactiveOwner
-            && owner.isNew() && owner.getConnection() == txStatus.getConnectionStatus().getConnection()) {
-            return reactiveOwner;
+        if (owner instanceof DefaultReactiveConnectionStatus<Connection> reactiveStatus) {
+            // The status of a scope that reuses the connection leads to the status that opened it
+            DefaultReactiveConnectionStatus<Connection> reactiveOwner = reactiveStatus.getOpeningStatus();
+            if (reactiveOwner.isNew() && reactiveOwner.getConnection() == txStatus.getConnectionStatus().getConnection()) {
+                return reactiveOwner;
+            }
         }
         return null;
     }

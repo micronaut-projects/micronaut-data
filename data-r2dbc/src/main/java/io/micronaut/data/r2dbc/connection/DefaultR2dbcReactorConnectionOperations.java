@@ -21,6 +21,7 @@ import io.micronaut.core.annotation.Internal;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionStatus;
+import io.micronaut.data.connection.reactive.DefaultReactiveConnectionStatus;
 import io.micronaut.data.connection.reactive.ReactiveConnectionStatus;
 import io.micronaut.data.connection.reactive.ReactiveConnectionSynchronization;
 import io.micronaut.data.connection.support.AbstractReactorConnectionOperations;
@@ -215,6 +216,10 @@ public final class DefaultR2dbcReactorConnectionOperations extends AbstractReact
     @SuppressWarnings("ReferenceEquality")
     private @Nullable ReactiveConnectionStatus<Connection> findConnectionOwner(ConnectionStatus<Connection> status, ContextView contextView) {
         ConnectionStatus<Connection> owner = status.isNew() ? status : findConnectionStatus(contextView).orElse(null);
+        if (owner instanceof DefaultReactiveConnectionStatus<Connection> reusing) {
+            // The status of a scope that reuses the connection leads to the status that opened it
+            owner = reusing.getOpeningStatus();
+        }
         if (owner instanceof ReactiveConnectionStatus<Connection> reactiveOwner
             && owner.isNew() && owner.getConnection() == status.getConnection()) {
             return reactiveOwner;
