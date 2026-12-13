@@ -30,6 +30,8 @@ import io.micronaut.data.annotation.Duplicated;
 import io.micronaut.data.annotation.GeneratedValue;
 import io.micronaut.data.annotation.Index;
 import io.micronaut.data.annotation.Indexes;
+import io.micronaut.data.annotation.JsonSubView;
+import io.micronaut.data.annotation.JsonView;
 import io.micronaut.data.annotation.VectorIndex;
 import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.annotation.MappedProperty;
@@ -41,6 +43,7 @@ import io.micronaut.data.annotation.VectorShape;
 import io.micronaut.data.annotation.sql.SqlMembers;
 import io.micronaut.data.exceptions.MappingException;
 import io.micronaut.data.model.Association;
+import io.micronaut.data.model.Embedded;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.JsonDataType;
 import io.micronaut.data.model.geo.Geometry;
@@ -57,6 +60,7 @@ import io.micronaut.data.model.schema.sql.SqlColumnMapping.ReservableOptions;
 import io.micronaut.data.model.schema.sql.SqlColumnMapping.SqlCheckConstraint;
 import io.micronaut.data.model.schema.sql.SqlDbType;
 import io.micronaut.data.model.schema.sql.SqlIndexMapping;
+import io.micronaut.data.model.schema.sql.SqlJsonViewMapping;
 import io.micronaut.data.model.schema.sql.SqlSequenceMapping;
 import io.micronaut.data.model.schema.sql.SqlTableDistribution;
 import io.micronaut.data.model.schema.sql.SqlTableMapping;
@@ -77,16 +81,19 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -120,6 +127,17 @@ public final class SqlSchemaUtils {
 
     private static final int MAX_CONSTRAINT_NAME_LENGTH = 128;
     private static final int CONSTRAINT_NAME_HASH_LENGTH = 12;
+    // The lowest common identifier length limit (Oracle before 12.2)
+    private static final int MAX_SHORT_CONSTRAINT_NAME_LENGTH = 30;
+    private static final int SHORT_CONSTRAINT_NAME_HASH_LENGTH = 8;
+    // A PostgreSQL identifier that can be written unquoted, PostgreSQL folds it to lower case
+    private static final String PLACEHOLDER_PREFIX = "${";
+    private static final Pattern POSTGRES_UNQUOTED_IDENTIFIER = Pattern.compile("[\\p{L}_][\\p{L}\\p{N}_$]*");
+    private static final List<String> JPA_TABLE_ANNOTATIONS = List.of("jakarta.persistence.Table", "javax.persistence.Table");
+    /**
+     * The entity argument name, and the entity member of {@link JsonView} and {@link JsonSubView}.
+     */
+    private static final String ENTITY = "entity";
 
     private static final String JAKARTA_SIZE = "jakarta.validation.constraints.Size";
     private static final String JAKARTA_POSITIVE = "jakarta.validation.constraints.Positive";
@@ -186,7 +204,7 @@ public final class SqlSchemaUtils {
     public static List<SqlTableMapping> getSqlTableMappings(List<DefinitionProvider> definitionProviders,
                                                             PersistentEntity entity,
                                                             Dialect dialect) {
-        ArgumentUtils.requireNonNull("entity", entity);
+        ArgumentUtils.requireNonNull(ENTITY, entity);
 
         final String tableName = entity.getPersistedName();
         String schema = SqlQueryBuilderUtils.getSchemaName(entity);
@@ -268,12 +286,17 @@ public final class SqlSchemaUtils {
         List<SqlSequenceMapping> sequences = getSqlSequenceMappings(identities, namingStrategy);
         List<String> auxiliaryStatements = getAuxiliaryStatements(entity, tableName, namingStrategy, dialect);
         List<SqlIndexMapping> indexes = getSqlIndexMappings(entity, dialect, sqlIndexDefinitionProviders);
+        List<SqlIndexMapping> uniqueConstraints = getSqlUniqueConstraintMappings(entity,
+            isPrimaryKeyDeclared(primaryKeyColumns, dialect) ? primaryKeyColumns.stream().map(SqlColumnMapping::getName).toList() : List.of(),
+            Stream.concat(primaryKeyColumns.stream(), columns.stream()).map(SqlColumnMapping::getName).toList(),
+            indexes);
+        // The unique constraints are only created when enabled, they are checked when the statements are built
         validateReservableColumns(entity, primaryKeyColumns, columns, indexes);
 
         SqlTableDistribution distribution = getTableDistribution(entity, indexes);
 
         SqlTableMapping table = new SqlTableMapping(schema, tableName, escape, SqlTableMapping.TableType.MAIN, primaryKeyColumns, columns, sequences,
-            indexes, auxiliaryStatements, distribution);
+            indexes, auxiliaryStatements, uniqueConstraints, distribution);
         tables.add(table);
         return tables;
     }
@@ -949,6 +972,404 @@ public final class SqlSchemaUtils {
         return new ArrayList<>(indexMappings);
     }
 
+    /**
+     * Returns the JPA unique constraints of the entity table as unique indexes: the {@code @Column(unique = true)} columns
+     * (including the columns of embedded values and of a composite identity), the {@code @JoinColumn(unique = true)} join columns of the to-one associations
+     * and {@code @Table(uniqueConstraints = @UniqueConstraint(...))}.
+     *
+     * <p>The unique constraints are optional indexes, created only when enabled, and a database can reject an index
+     * on an already indexed column list (Oracle ORA-01408). A unique constraint is therefore kept only when no other
+     * index of the table covers its column set (in any order):
+     * <ul>
+     *     <li>the declared primary key (see {@link #isPrimaryKeyDeclared(List, Dialect)}),</li>
+     *     <li>a declared unique plain {@code @Index}, which already enforces the uniqueness,</li>
+     *     <li>another unique constraint, see {@link #deduplicateUniqueConstraints(Collection, Set)}.</li>
+     * </ul>
+     * A unique constraint on exactly the column list of a declared non unique {@code @Index} is kept, when the unique
+     * constraints are enabled the two are merged by {@link #withUniqueConstraintIndexes(SqlTableMapping)}.
+     *
+     * @param entity The entity
+     * @param primaryKeyColumns The primary key columns declared by the table, empty when the table has no primary key
+     * @param tableColumns The table columns
+     * @param indexes The declared indexes of the table
+     * @return The unique constraints
+     */
+    private static List<SqlIndexMapping> getSqlUniqueConstraintMappings(PersistentEntity entity,
+                                                                        List<String> primaryKeyColumns,
+                                                                        List<String> tableColumns,
+                                                                        List<SqlIndexMapping> indexes) {
+        String tableName = entity.getPersistedName();
+        Set<SqlIndexMapping> uniqueConstraints = new LinkedHashSet<>();
+        addUniqueIdentityColumns(tableName, entity, uniqueConstraints);
+        addUniqueColumns(tableName, entity, entity.getNamingStrategy(), Collections.emptyList(), uniqueConstraints);
+        Set<SqlIndexMapping> namedConstraints = new HashSet<>();
+        addJpaUniqueConstraints(entity, tableName, tableColumns, uniqueConstraints, namedConstraints);
+        Set<Set<String>> uniqueColumnSets = new HashSet<>();
+        if (!primaryKeyColumns.isEmpty()) {
+            uniqueColumnSets.add(new HashSet<>(primaryKeyColumns));
+        }
+        for (SqlIndexMapping index : indexes) {
+            if (index.unique() && isPlainIndex(index)) {
+                uniqueColumnSets.add(uniqueColumnSet(index));
+            }
+        }
+        return deduplicateUniqueConstraints(uniqueConstraints, namedConstraints).stream()
+            .filter(uniqueConstraint -> !uniqueColumnSets.contains(uniqueColumnSet(uniqueConstraint)))
+            .toList();
+    }
+
+    /**
+     * Returns the table mapping as it is created and validated with the unique constraints enabled: a unique constraint
+     * on exactly the column list (in the same order) of a declared non unique plain index makes that index unique,
+     * with its declared name, instead of creating a second index on the same columns, which some databases reject
+     * (Oracle ORA-01408). Without the unique constraints the declared index stays non unique.
+     *
+     * @param table The table mapping
+     * @return The table mapping with the merged indexes and the remaining unique constraints
+     * @since 5.3.0
+     */
+    @Internal
+    public static SqlTableMapping withUniqueConstraintIndexes(SqlTableMapping table) {
+        if (table.uniqueConstraints().isEmpty() || table.indexes().isEmpty()) {
+            return table;
+        }
+        List<SqlIndexMapping> indexes = new ArrayList<>(table.indexes());
+        List<SqlIndexMapping> uniqueConstraints = new ArrayList<>();
+        for (SqlIndexMapping uniqueConstraint : table.uniqueConstraints()) {
+            int indexPosition = indexOfNonUniquePlainIndex(indexes, uniqueConstraint.columns());
+            if (indexPosition < 0) {
+                uniqueConstraints.add(uniqueConstraint);
+            } else {
+                SqlIndexMapping index = indexes.get(indexPosition);
+                indexes.set(indexPosition, new SqlIndexMapping(index.name(), true, index.columns()));
+            }
+        }
+        if (uniqueConstraints.size() == table.uniqueConstraints().size()) {
+            return table;
+        }
+        return new SqlTableMapping(table.schema(), table.name(), table.escape(), table.type(), table.primaryKeyColumns(), table.columns(),
+            table.sequences(), indexes, table.auxiliaryStatements(), uniqueConstraints, table.distribution());
+    }
+
+    /**
+     * Returns the table mapping as it is validated with the unique constraints enabled: the declared indexes and the
+     * unique constraints are validated apart, so a schema can satisfy each with its own index, but a unique constraint
+     * merged into a declared index by {@link #withUniqueConstraintIndexes(SqlTableMapping)} takes the name of that
+     * index, since the creation discards its own name (which isn't resolved, it can be a placeholder without a value).
+     * The other unique constraints whose names the creation discards (duplicated, on the primary key or on a declared
+     * unique index) are not part of the mapping.
+     *
+     * @param table The table mapping
+     * @return The table mapping to validate
+     * @since 5.3.0
+     */
+    @Internal
+    public static SqlTableMapping withMergedUniqueConstraintNames(SqlTableMapping table) {
+        if (table.uniqueConstraints().isEmpty() || table.indexes().isEmpty()) {
+            return table;
+        }
+        List<SqlIndexMapping> uniqueConstraints = new ArrayList<>();
+        boolean renamed = false;
+        for (SqlIndexMapping uniqueConstraint : table.uniqueConstraints()) {
+            int indexPosition = indexOfNonUniquePlainIndex(table.indexes(), uniqueConstraint.columns());
+            if (indexPosition < 0) {
+                uniqueConstraints.add(uniqueConstraint);
+            } else {
+                String indexName = resolveIndexName(table.name(), table.indexes().get(indexPosition));
+                uniqueConstraints.add(new SqlIndexMapping(indexName, true, uniqueConstraint.columns()));
+                renamed = true;
+            }
+        }
+        if (!renamed) {
+            return table;
+        }
+        return new SqlTableMapping(table.schema(), table.name(), table.escape(), table.type(), table.primaryKeyColumns(), table.columns(),
+            table.sequences(), table.indexes(), table.auxiliaryStatements(), uniqueConstraints, table.distribution());
+    }
+
+    /**
+     * Checks that every unique index of a sharded table, the declared ones and the unique constraints, contains the
+     * sharding key columns, like the declared unique indexes are checked by the mapping of a sharded entity: a unique
+     * index without them can't be local to a shard (Oracle rejects it). The unique constraints are checked only when
+     * they are created, after a declared index on their columns has been made unique by
+     * {@link #withUniqueConstraintIndexes(SqlTableMapping)}.
+     *
+     * @param table The table mapping with the indexes that are created
+     * @throws MappingException if a unique index doesn't contain the sharding key columns
+     * @since 5.3.0
+     */
+    @Internal
+    public static void checkShardedUniqueIndexes(SqlTableMapping table) {
+        SqlTableDistribution distribution = table.distribution();
+        if (distribution == null || distribution.type() != SqlTableDistribution.Type.SHARDED) {
+            return;
+        }
+        List<String> keyColumns = distribution.keyColumns();
+        Stream.concat(table.indexes().stream(), table.uniqueConstraints().stream())
+            .filter(index -> index.unique() && !containsColumns(index.columns(), keyColumns))
+            .findFirst()
+            .ifPresent(index -> {
+                throw new MappingException("The unique index on " + Arrays.toString(index.columns()) + " of sharded table [" + table.name()
+                    + "] must contain the sharding key columns " + keyColumns);
+            });
+    }
+
+    private static int indexOfNonUniquePlainIndex(List<SqlIndexMapping> indexes, String[] columns) {
+        for (int i = 0; i < indexes.size(); i++) {
+            SqlIndexMapping index = indexes.get(i);
+            if (!index.unique() && isPlainIndex(index) && Arrays.equals(index.columns(), columns)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * @return Whether the index is a plain index on its columns, not a vector, spatial or provider defined index
+     */
+    private static boolean isPlainIndex(SqlIndexMapping index) {
+        return index.sqlIndexDefinitionProvider() == null && index.vectorIndexMetadata() == null && !index.spatial();
+    }
+
+    /**
+     * Keeps a single unique constraint for each set of columns, regardless of the column order, since a database
+     * can reject a second index on the same columns (Oracle ORA-01408). An explicitly named constraint
+     * ({@code @UniqueConstraint(name = ...)}) replaces a constraint with a generated name, among explicitly named
+     * constraints the first declared one is kept.
+     *
+     * @param uniqueConstraints The unique constraints in the declaration order
+     * @param namedConstraints The explicitly named constraints
+     * @return The deduplicated unique constraints, in the order of the first constraint of each column set
+     */
+    private static Collection<SqlIndexMapping> deduplicateUniqueConstraints(Collection<SqlIndexMapping> uniqueConstraints,
+                                                                            Set<SqlIndexMapping> namedConstraints) {
+        Map<Set<String>, SqlIndexMapping> byColumns = new LinkedHashMap<>();
+        for (SqlIndexMapping uniqueConstraint : uniqueConstraints) {
+            byColumns.merge(uniqueColumnSet(uniqueConstraint), uniqueConstraint, (existing, duplicate) ->
+                !namedConstraints.contains(existing) && namedConstraints.contains(duplicate) ? duplicate : existing);
+        }
+        return byColumns.values();
+    }
+
+    private static Set<String> uniqueColumnSet(SqlIndexMapping uniqueConstraint) {
+        return new HashSet<>(Arrays.asList(uniqueConstraint.columns()));
+    }
+
+    /**
+     * Whether the created table declares a primary key on the primary key columns. MySQL can't declare the primary key
+     * on a single not generated byte array column, a BLOB without a length, the table is created without a primary key.
+     * A generated identity column declares the primary key in its column definition.
+     *
+     * @param primaryKeyColumns The primary key columns
+     * @param dialect The dialect
+     * @return true if the created table has a primary key
+     */
+    static boolean isPrimaryKeyDeclared(List<SqlColumnMapping> primaryKeyColumns, Dialect dialect) {
+        if (primaryKeyColumns.isEmpty()) {
+            return false;
+        }
+        if (primaryKeyColumns.size() > 1) {
+            return true;
+        }
+        SqlColumnMapping primaryKeyColumn = primaryKeyColumns.getFirst();
+        return primaryKeyColumn.isAutoGenerated()
+            || dialect != Dialect.MYSQL
+            || primaryKeyColumn.getDataType() != DataType.BYTE_ARRAY;
+    }
+
+    /**
+     * Adds the unique columns of a composite identity: the {@code @Column(unique = true)} components of an
+     * {@code @EmbeddedId} or of an {@code @IdClass} identity, which aren't part of the persistent properties.
+     * A unique scalar identity column is collected too, the caller skips a constraint on all the primary key columns
+     * when the table declares the primary key (MySQL creates a table with a byte array identity without one).
+     */
+    private static void addUniqueIdentityColumns(String tableName, PersistentEntity entity, Set<SqlIndexMapping> uniqueConstraints) {
+        List<PersistentProperty> identities = entity.getIdentityProperties();
+        NamingStrategy namingStrategy = entity.getNamingStrategy();
+        for (PersistentProperty identity : identities) {
+            if (identity instanceof Association association) {
+                if (association.getKind() == Relation.Kind.EMBEDDED) {
+                    addUniqueColumns(tableName, association.getAssociatedEntity(), namingStrategy, List.of(association), uniqueConstraints);
+                }
+            } else if (SqlQueryBuilderUtils.isUniqueColumn(identity.getAnnotationMetadata())) {
+                String columnName = namingStrategy.mappedName(Collections.emptyList(), identity);
+                uniqueConstraints.add(new SqlIndexMapping(uniqueConstraintName(tableName, List.of(columnName)), true, new String[]{columnName}));
+            }
+        }
+    }
+
+    private static void addUniqueColumns(String tableName,
+                                         PersistentEntity entity,
+                                         NamingStrategy namingStrategy,
+                                         List<Association> associations,
+                                         Set<SqlIndexMapping> uniqueConstraints) {
+        for (PersistentProperty property : entity.getPersistentProperties()) {
+            if (property instanceof Association association) {
+                if (association.getKind() == Relation.Kind.EMBEDDED) {
+                    List<Association> newAssociations = new ArrayList<>(associations);
+                    newAssociations.add(association);
+                    addUniqueColumns(tableName, association.getAssociatedEntity(), namingStrategy, newAssociations, uniqueConstraints);
+                } else if (!association.isForeignKey()) {
+                    addUniqueJoinColumns(tableName, association, namingStrategy, associations, uniqueConstraints);
+                }
+            } else if (SqlQueryBuilderUtils.isUniqueColumn(property.getAnnotationMetadata())) {
+                String columnName = namingStrategy.mappedName(associations, property);
+                uniqueConstraints.add(new SqlIndexMapping(uniqueConstraintName(tableName, List.of(columnName)), true, new String[]{columnName}));
+            }
+        }
+    }
+
+    /**
+     * Adds a single column unique constraint for every {@code @JoinColumn(unique = true)} of the to-one association, also for
+     * a join column of a composite join ({@code @JoinColumns}), since the annotation declares the uniqueness of its own column.
+     * The uniqueness of the combined join columns is declared with {@code @Table(uniqueConstraints = ...)}.
+     * The annotated join column is matched to the table column stored by the association by its name, an unnamed one
+     * only when the association has a single join column.
+     */
+    private static void addUniqueJoinColumns(String tableName,
+                                             Association association,
+                                             NamingStrategy namingStrategy,
+                                             List<Association> associations,
+                                             Set<SqlIndexMapping> uniqueConstraints) {
+        List<String> uniqueJoinColumns = SqlQueryBuilderUtils.getUniqueJoinColumnNames(association.getAnnotationMetadata());
+        if (uniqueJoinColumns.isEmpty()) {
+            return;
+        }
+        List<String> joinColumns = new ArrayList<>();
+        PersistentEntityUtils.traversePersistentProperties(associations, association,
+            (joinAssociations, joinProperty) -> joinColumns.add(namingStrategy.mappedName(joinAssociations, joinProperty)));
+        for (String declaredColumn : uniqueJoinColumns) {
+            String column = resolveJoinColumn(joinColumns, declaredColumn);
+            if (column != null) {
+                uniqueConstraints.add(new SqlIndexMapping(uniqueConstraintName(tableName, List.of(column)), true, new String[]{column}));
+            } else if (LOG.isDebugEnabled()) {
+                LOG.debug("Unique join column [{}] of association [{}] doesn't match a single join column {}, it is not created",
+                    declaredColumn, association.getName(), joinColumns);
+            }
+        }
+    }
+
+    /**
+     * @return The join column matching the declared join column name, exactly or else a single one ignoring the case,
+     * the only join column for an unnamed one, or null
+     */
+    private static @Nullable String resolveJoinColumn(List<String> joinColumns, String declaredColumn) {
+        String name = unquote(declaredColumn.trim());
+        if (name.isEmpty()) {
+            return joinColumns.size() == 1 ? joinColumns.getFirst() : null;
+        }
+        if (joinColumns.contains(name)) {
+            return name;
+        }
+        List<String> matchingColumns = joinColumns.stream().filter(column -> column.equalsIgnoreCase(name)).distinct().toList();
+        return matchingColumns.size() == 1 ? matchingColumns.getFirst() : null;
+    }
+
+    /**
+     * Resolves the name of the index: the declared name, or the name generated by the schema generation
+     * ({@code idx_} followed by the table and column names) for an unnamed index.
+     *
+     * @param tableName The (unescaped) table name
+     * @param indexMapping The index mapping
+     * @return The index name
+     * @since 5.3.0
+     */
+    public static String resolveIndexName(String tableName, SqlIndexMapping indexMapping) {
+        if (StringUtils.isNotEmpty(indexMapping.name())) {
+            return indexMapping.name();
+        }
+        String columns = Arrays.stream(prepareIndexNamePart(String.join(", ", indexMapping.columns())).split(","))
+            .map(column -> "_" + column)
+            .collect(Collectors.joining());
+        return "idx_" + prepareIndexNamePart(tableName) + columns;
+    }
+
+    private static String prepareIndexNamePart(String value) {
+        return value.chars()
+            .mapToObj(c -> String.valueOf((char) c))
+            .filter(x -> !x.equals(" "))
+            .filter(x -> !x.equals("\""))
+            .map(String::toLowerCase)
+            .collect(Collectors.joining());
+    }
+
+    /**
+     * Resolves the table column of a unique constraint column name, the name can be quoted. The column with the exact name
+     * is preferred, since a database with case-sensitive names can have columns differing only by the case, then a single
+     * column matching the name case-insensitively, then the column of the property with the name (like the Hibernate logical
+     * column names). The mappings are resolved regardless of whether the unique constraints are generated,
+     * so an unresolved name doesn't fail, it is kept as declared.
+     */
+    private static String resolveUniqueConstraintColumn(PersistentEntity entity, List<String> tableColumns, String declaredColumn) {
+        String name = unquote(declaredColumn.trim());
+        if (tableColumns.contains(name)) {
+            return name;
+        }
+        List<String> matchingColumns = tableColumns.stream().filter(column -> column.equalsIgnoreCase(name)).distinct().toList();
+        if (matchingColumns.size() == 1) {
+            return matchingColumns.getFirst();
+        }
+        if (matchingColumns.isEmpty()) {
+            PersistentPropertyPath propertyPath = entity.getPropertyPath(name);
+            if (propertyPath != null && !(propertyPath.getProperty() instanceof Association)) {
+                String column = entity.getNamingStrategy().mappedName(propertyPath.getAssociations(), propertyPath.getProperty());
+                if (tableColumns.contains(column)) {
+                    return column;
+                }
+            }
+        }
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("Unique constraint column [{}] of entity [{}] doesn't match a single table column {}, using it as declared",
+                declaredColumn, entity.getName(), matchingColumns.isEmpty() ? tableColumns : matchingColumns);
+        }
+        return name;
+    }
+
+    private static String unquote(String name) {
+        if (name.length() > 1) {
+            char first = name.charAt(0);
+            char last = name.charAt(name.length() - 1);
+            if ((first == '"' && last == '"') || (first == '`' && last == '`') || (first == '[' && last == ']')) {
+                return name.substring(1, name.length() - 1);
+            }
+        }
+        return name;
+    }
+
+    /**
+     * Adds unique indexes for JPA {@code @Table(uniqueConstraints = @UniqueConstraint(...))}. The constraint declares
+     * physical column names, which can be any table column, including embedded and association columns.
+     * An unnamed constraint gets a bounded name, see {@link #uniqueConstraintName(String, List)}.
+     */
+    private static void addJpaUniqueConstraints(PersistentEntity entity,
+                                                String tableName,
+                                                List<String> tableColumns,
+                                                Set<SqlIndexMapping> indexMappings,
+                                                Set<SqlIndexMapping> namedIndexMappings) {
+        for (String tableAnnotation : JPA_TABLE_ANNOTATIONS) {
+            AnnotationValue<Annotation> table = entity.getAnnotationMetadata().getAnnotation(tableAnnotation);
+            if (table == null) {
+                continue;
+            }
+            for (AnnotationValue<Annotation> uniqueConstraint : table.getAnnotations("uniqueConstraints")) {
+                String[] declaredColumns = uniqueConstraint.stringValues("columnNames");
+                if (declaredColumns.length == 0) {
+                    continue;
+                }
+                List<String> columns = Arrays.stream(declaredColumns)
+                    .map(declaredColumn -> resolveUniqueConstraintColumn(entity, tableColumns, declaredColumn))
+                    .toList();
+                String declaredName = uniqueConstraint.stringValue("name").filter(StringUtils::isNotEmpty).orElse(null);
+                String name = declaredName != null ? declaredName : uniqueConstraintName(tableName, columns);
+                SqlIndexMapping indexMapping = new SqlIndexMapping(name, true, columns.toArray(new String[0]));
+                indexMappings.add(indexMapping);
+                if (declaredName != null) {
+                    namedIndexMappings.add(indexMapping);
+                }
+            }
+        }
+    }
+
     @SuppressWarnings("java:S3776")
     private static void addSqlIndexMappings(PersistentEntity entity,
                                             NamingStrategy namingStrategy,
@@ -1079,6 +1500,288 @@ public final class SqlSchemaUtils {
             }
         }
         return primaryKeyColumns;
+    }
+
+    /**
+     * Returns the Oracle JSON relational duality view mapping of the {@link JsonView} entity: the view name and the tree
+     * of its tables, each with its JSON key, relationship, allowed operations and JSON fields. The tree, JSON keys and columns
+     * are resolved the same way as when the view is created, see {@link SqlQueryBuilder#buildCreateTableStatements(PersistentEntity)}.
+     *
+     * @param viewEntity The {@link JsonView} entity
+     * @return The view mapping or null if the entity is not a JSON view
+     * @since 5.3.0
+     */
+    public static @Nullable SqlJsonViewMapping getSqlJsonViewMapping(PersistentEntity viewEntity) {
+        // Built by the query builder creating the view, so that the mapping follows the created view
+        return new SqlQueryBuilder(Dialect.ORACLE).buildJsonViewMapping(viewEntity);
+    }
+
+    /**
+     * Resolves the JSON keys and the columns of the fields of an embedded id in a JSON view.
+     * <p>
+     * The primary key columns of the entity table are those of all its identity properties (an embedded id or several
+     * {@code @Id} properties), each keyed by its property path, like {@code user.id} for the id of the association
+     * {@code user} of an embedded id, and named like the primary key columns are named when the table is created.
+     * Each persistent property of the view embedded id is matched by its property path. A scalar view field, like
+     * {@code Long supplier}, matches the single column of the association of the entity with the same name, like
+     * {@code supplier.id}. Its JSON key is its name, or its whole path when it is stored in more columns (an embedded or
+     * an association with a composite id).
+     *
+     * @param entity The entity of the view table
+     * @param identity The embedded id property of the view
+     * @return The column names by the JSON keys, in the order of the persistent properties
+     * @since 5.3.0
+     */
+    public static Map<String, String> jsonViewEmbeddedIdColumns(PersistentEntity entity, PersistentProperty identity) {
+        Map<String, String> primaryKeyColumns = new LinkedHashMap<>();
+        NamingStrategy namingStrategy = entity.getNamingStrategy();
+        for (PersistentProperty entityIdentity : entity.getIdentityProperties()) {
+            PersistentEntityUtils.traversePersistentProperties(Collections.emptyList(), entityIdentity, (associations, property) ->
+                primaryKeyColumns.put(identityPath(entityIdentity, associations, property), namingStrategy.mappedName(associations, property)));
+        }
+        // The property paths of the view embedded id grouped by its persistent properties
+        Map<String, List<String>> pathsByProperty = new LinkedHashMap<>();
+        PersistentEntityUtils.traversePersistentProperties(Collections.emptyList(), identity, (associations, property) -> {
+            String path = identityPath(identity, associations, property);
+            pathsByProperty.computeIfAbsent(path.split("\\.", 2)[0], name -> new ArrayList<>()).add(path);
+        });
+        Map<String, String> columns = new LinkedHashMap<>();
+        pathsByProperty.forEach((name, paths) -> {
+            for (String path : paths) {
+                String column = primaryKeyColumn(primaryKeyColumns, path);
+                if (column == null) {
+                    throw new IllegalStateException("Embedded id field [" + path + "] of JSON view " + identity.getOwner().getName()
+                        + " is not a primary key property of entity " + entity.getName());
+                }
+                columns.put(paths.size() == 1 ? name : path, column);
+            }
+        });
+        return columns;
+    }
+
+    /**
+     * @return The primary key column of the property path, or the single column of the association at that path
+     */
+    private static @Nullable String primaryKeyColumn(Map<String, String> primaryKeyColumns, String path) {
+        String column = primaryKeyColumns.get(path);
+        if (column != null) {
+            return column;
+        }
+        String associationPrefix = path + '.';
+        List<String> associationColumns = primaryKeyColumns.entrySet().stream()
+            .filter(entry -> entry.getKey().startsWith(associationPrefix))
+            .map(Map.Entry::getValue)
+            .toList();
+        return associationColumns.size() == 1 ? associationColumns.getFirst() : null;
+    }
+
+    /**
+     * @return The path of an identity column property, relative to the embedded id (its own name is not part of the path)
+     */
+    private static String identityPath(PersistentProperty identity, List<Association> associations, PersistentProperty property) {
+        Stream<String> names = Stream.concat(associations.stream().map(PersistentProperty::getName), Stream.of(property.getName()));
+        if (identity instanceof Embedded) {
+            names = names.skip(1);
+        }
+        return names.collect(Collectors.joining("."));
+    }
+
+    /**
+     * Resolves the generation strategy of the sequence mapping for the given dialect, using the dialect default
+     * when no strategy is declared.
+     *
+     * @param sequence The sequence mapping
+     * @param dialect The dialect
+     * @return The effective generation type
+     * @since 5.3.0
+     */
+    public static GeneratedValue.Type resolveGeneratedValueType(SqlSequenceMapping sequence, Dialect dialect) {
+        return sequence.generatedValueType()
+            .orElseGet(() -> defaultAutoStrategy(sequence.dataType(), dialect));
+    }
+
+    /**
+     * Returns the default generation type used for {@link GeneratedValue.Type#AUTO}.
+     *
+     * @param dataType The data type of the generated property
+     * @param dialect The dialect
+     * @return The default generation type
+     * @since 5.3.0
+     */
+    public static GeneratedValue.Type defaultAutoStrategy(DataType dataType, Dialect dialect) {
+        if (dataType == DataType.UUID) {
+            return GeneratedValue.Type.UUID;
+        }
+        if (dialect == Dialect.ORACLE) {
+            return GeneratedValue.Type.SEQUENCE;
+        }
+        return AUTO;
+    }
+
+    /**
+     * Whether a database sequence is expected to exist for the given sequence mapping.
+     *
+     * @param sequence The sequence mapping
+     * @param dialect The dialect
+     * @return true if schema generation creates a sequence for the mapping
+     * @since 5.3.0
+     */
+    public static boolean requiresSequence(SqlSequenceMapping sequence, Dialect dialect) {
+        if (sequence.definition() != null) {
+            return StringUtils.isNotEmpty(sequence.definedName());
+        }
+        return resolveGeneratedValueType(sequence, dialect) == GeneratedValue.Type.SEQUENCE;
+    }
+
+    /**
+     * Resolves the (unqualified and unquoted) name of the sequence.
+     *
+     * @param table The table mapping owning the sequence
+     * @param sequence The sequence mapping
+     * @param dialect The dialect
+     * @return The sequence name
+     * @since 5.3.0
+     */
+    public static String resolveSequenceName(SqlTableMapping table, SqlSequenceMapping sequence, Dialect dialect) {
+        if (StringUtils.isNotEmpty(sequence.definedName())) {
+            return Objects.requireNonNull(sequence.definedName());
+        }
+        if (sequence.definition() != null && dialect == Dialect.SQL_SERVER) {
+            throw new MappingException(
+                "@GeneratedValue with a custom sequence definition requires 'ref' for SQL Server column: " + sequence.columnName()
+            );
+        }
+        return table.name() + SqlQueryBuilderUtils.SEQ_SUFFIX;
+    }
+
+    /**
+     * Resolves the name of the sequence of a table: the explicit reference of {@code @GeneratedValue(ref = ...)}, or the
+     * identifier derived from the table name.
+     *
+     * @param table The table mapping owning the sequence
+     * @param sequence The sequence mapping
+     * @return The sequence name
+     * @since 5.3.0
+     */
+    public static SqlSequenceName sequenceName(SqlTableMapping table, SqlSequenceMapping sequence) {
+        return SqlSequenceName.of(sequence.definedName(), table.name());
+    }
+
+    /**
+     * The PostgreSQL reference to a sequence, used to create the sequence, in the {@code nextval('...')} of the inserts and
+     * to validate the sequence.
+     * <ul>
+     *     <li>A derived sequence name is a single identifier: kept unquoted when it is a valid unquoted identifier, so that
+     *     PostgreSQL folds it to lower case as the inserts always did, otherwise quoted, like the default sequence
+     *     {@code "order.items_seq"} of the quoted table {@code "order.items"}. It is qualified with the schema of the table.</li>
+     *     <li>An explicit reference is SQL kept as written. A qualified reference, like {@code shared.item_seq}, names its
+     *     own schema, an unqualified one is qualified with the schema of the table.</li>
+     * </ul>
+     * The schema of the table is quoted like the schema of the table.
+     * <p>
+     * The quoting and the qualification are decided on the resolved names. When the schema or the sequence name contains
+     * property placeholders, which are only resolved where the SQL is executed (the generated SQL of the repositories is
+     * rendered at compile time), the reference is a placeholder rendering it from the resolved names, see
+     * {@link PostgresSequenceReferenceExpressionResolver}: a table {@code ${table}} set to {@code Orders} has the sequence
+     * {@code Orders_seq}, and a ref {@code ${sequence}} set to {@code item_seq} or to {@code shared.item_seq} is rendered
+     * like the literal ref, in the schema creation, the inserts and the schema validation alike.
+     *
+     * @param schema The unquoted schema of the table or null
+     * @param sequenceName The sequence name, see {@link #sequenceName(SqlTableMapping, SqlSequenceMapping)}
+     * @param escape Whether the schema is quoted
+     * @return The sequence reference
+     * @since 5.3.0
+     */
+    public static String postgresSequenceReference(@Nullable String schema, SqlSequenceName sequenceName, boolean escape) {
+        if (hasPlaceholder(schema) || hasPlaceholder(sequenceName.name())) {
+            return PostgresSequenceReferenceExpressionResolver.placeholder(schema, sequenceName, escape, false);
+        }
+        return renderPostgresSequenceReference(schema, sequenceName, escape);
+    }
+
+    /**
+     * The PostgreSQL reference to a sequence in a string literal, like {@code nextval('...')}, with its quotes doubled,
+     * see {@link #postgresSequenceReference(String, SqlSequenceName, boolean)}.
+     *
+     * @param schema The unquoted schema of the table or null
+     * @param sequenceName The sequence name
+     * @param escape Whether the schema is quoted
+     * @return The sequence reference for a string literal
+     */
+    static String postgresSequenceReferenceLiteral(@Nullable String schema, SqlSequenceName sequenceName, boolean escape) {
+        if (hasPlaceholder(schema) || hasPlaceholder(sequenceName.name())) {
+            return PostgresSequenceReferenceExpressionResolver.placeholder(schema, sequenceName, escape, true);
+        }
+        return renderPostgresSequenceReference(schema, sequenceName, escape).replace("'", "''");
+    }
+
+    /**
+     * Renders the PostgreSQL reference to a sequence from resolved names.
+     */
+    static String renderPostgresSequenceReference(@Nullable String schema, SqlSequenceName sequenceName, boolean escape) {
+        String name = sequenceName.name();
+        if (sequenceName.explicitRef() && isQualifiedPostgresName(name)) {
+            return name;
+        }
+        String identifier = sequenceName.explicitRef() ? name : postgresIdentifier(name);
+        if (StringUtils.isEmpty(schema)) {
+            return identifier;
+        }
+        return (escape ? '"' + schema + '"' : schema) + '.' + identifier;
+    }
+
+    private static boolean hasPlaceholder(@Nullable String name) {
+        return name != null && name.contains(PLACEHOLDER_PREFIX);
+    }
+
+    /**
+     * @return The identifier, quoted unless it is a valid unquoted identifier
+     */
+    private static String postgresIdentifier(String identifier) {
+        if (POSTGRES_UNQUOTED_IDENTIFIER.matcher(identifier).matches()) {
+            return identifier;
+        }
+        return '"' + identifier.replace("\"", "\"\"") + '"';
+    }
+
+    /**
+     * Parses the SQL name written by the user: it is qualified when it has a separator outside of the quoted identifiers.
+     */
+    private static boolean isQualifiedPostgresName(String name) {
+        boolean quoted = false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c == '"') {
+                // A doubled quote inside a quoted identifier toggles twice
+                quoted = !quoted;
+            } else if (c == '.' && !quoted) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Builds a deterministic unique constraint (index) name that fits the identifier length limit of all supported databases:
+     * a readable part followed by a hash of the table and column names, which keeps the names of different column lists distinct.
+     *
+     * @param tableName The owning table
+     * @param columns The unique columns
+     * @return The constraint name
+     */
+    static String uniqueConstraintName(String tableName, List<String> columns) {
+        return shortConstraintName("UK_", tableName, columns);
+    }
+
+    private static String shortConstraintName(String prefix, String tableName, List<String> columns) {
+        String name = prefix + sanitize(tableName) + "_" + sanitize(String.join("_", columns));
+        // The readable part is ambiguous: the sanitization folds the case and the special characters (the quoted columns
+        // "Code" and "code"), and the underscores don't mark the table and column boundaries (the columns a_b and (a, b),
+        // or the tables item_a and item). The constraint names are unique per schema in some databases, the hash of
+        // the names separated by a character not allowed in identifiers keeps them distinct.
+        String hash = constraintNameHash(prefix + '\0' + tableName + '\0' + String.join("\0", columns))
+            .substring(0, SHORT_CONSTRAINT_NAME_HASH_LENGTH).toUpperCase(Locale.ENGLISH);
+        return name.substring(0, Math.min(name.length(), MAX_SHORT_CONSTRAINT_NAME_LENGTH - hash.length() - 1)) + "_" + hash;
     }
 
     private record ColumnOptions(@Nullable Integer length,

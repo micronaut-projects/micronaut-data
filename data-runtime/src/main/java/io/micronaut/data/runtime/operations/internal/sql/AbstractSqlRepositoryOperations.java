@@ -750,7 +750,7 @@ public abstract class AbstractSqlRepositoryOperations<RS, PS, Exc extends Except
 
             @Override
             public List<String> getQueryParts() {
-                return queryResult.getQueryParts();
+                return queryResult.getQueryParts().stream().map(AbstractSqlRepositoryOperations.this::resolveEnvPlaceholderValues).toList();
             }
 
             /**

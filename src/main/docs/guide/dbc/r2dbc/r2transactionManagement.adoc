@@ -11,6 +11,8 @@ snippet::example.BookControllerTest[project-base="doc-examples/r2dbc-example", s
 
 In the above case the `withTransaction` method is used to initiate a transaction.
 
+NOTE: Reactive transactions do not implement every transaction propagation in the same way as synchronous transactions. See <<reactiveTransactions, Reactive Transactions>> for the propagations and for how failures are handled.
+
 Note however, that transaction management is possibly one of the most challenging areas to get right in reactive programming since you need to propagate the transaction across the reactive flow.
 
 Most R2DBC drivers are implemented in https://projectreactor.io/[Project Reactor] which has the ability to https://projectreactor.io/docs/core/release/reference/#context[propagate a context] across reactive operators and Micronaut Data R2DBC will populate this context and ensure the transaction is re-used if it is found within it.
@@ -29,3 +31,5 @@ snippet::example.BookControllerTest[project-base="doc-examples/r2dbc-example", s
 
 <1> An outer `withTransaction` call starts the transaction
 <2> An inner call ensures the existing transaction is propagated
+
+A transaction that runs on the connection of an outer connection scope, and whose subscriber cancels it, for example with `take(1)`, is completed after the cancellation: it is committed, and the session settings it changed, such as an Oracle transaction priority, are restored. The next operations of the outer scope that use the connection through Micronaut Data, such as repository methods, the `withConnectionFlux` and `withConnectionMono` methods of the connection operations and `withTransaction`, start once that completion has finished, and the outer scope closes the connection after it. A statement that the outer scope executes directly on the R2DBC `Connection` object right after the cancellation is not ordered with that completion: use the connection operations or a repository to run it.
