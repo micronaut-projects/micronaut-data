@@ -277,6 +277,39 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         getParameterPropertyPaths(method) == ["tracking.code"] as String[]
     }
 
+    void "Python explicit traversal keeps an association with a trailing underscore"() {
+        given:
+        def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Annotated
+from micronaut.data.annotation import Id, MappedEntity, Relation
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.repository import GenericRepository
+
+@MappedEntity("category")
+@dataclass
+class Category:
+    id: Annotated[int, Id]
+    name: str
+
+@MappedEntity("item")
+@dataclass
+class Item:
+    id: Annotated[int, Id]
+    class_: Annotated[Category, Relation(Relation.Kind.MANY_TO_ONE)]
+
+@JdbcRepository(dialect="H2")
+class ItemRepository(GenericRepository[Item, int], ABC):
+    @abstractmethod
+    def find_by_class___name(self, name: str) -> list[Item]: ...
+""")
+        def method = definition.executableMethods.find { it.methodName == "find_by_class___name" }
+
+        expect:
+        getParameterPropertyPaths(method) == ["class_.name"] as String[]
+    }
+
     void "Python exact numeric limit stays structural beside a native #field property"() {
         given:
         def definition = buildBeanDefinition("python", "ItemRepository\$Intercepted", """

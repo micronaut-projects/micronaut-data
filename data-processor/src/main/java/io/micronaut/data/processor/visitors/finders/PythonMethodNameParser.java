@@ -654,6 +654,10 @@ final class PythonMethodNameParser {
         int explicit = input.indexOf("__");
         if (explicit >= 0) {
             String association = associationPath(entity, input.substring(0, explicit), input.substring(explicit + 2));
+            if (association == null && input.startsWith("___", explicit)) {
+                // An association with a trailing underscore, such as `class_` in `class___name`
+                association = associationPath(entity, input.substring(0, explicit + 1), input.substring(explicit + 3));
+            }
             if (association != null) {
                 return association;
             }
