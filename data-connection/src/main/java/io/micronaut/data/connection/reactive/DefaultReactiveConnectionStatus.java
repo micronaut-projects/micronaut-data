@@ -218,16 +218,16 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
      */
     @Internal
     public void addCompletingScope(Publisher<Void> completion) {
-        Queue<Mono<Void>> completingScopes = root().completingScopes;
+        Queue<Mono<Void>> rootCompletingScopes = root().completingScopes;
         AtomicReference<Mono<Void>> self = new AtomicReference<>();
         Mono<Void> completed = Mono.from(completion)
             .onErrorResume(e -> Mono.empty())
             .contextWrite(context -> context.put(COMPLETING_SCOPE, Boolean.TRUE))
             // Removed before the waiters are signalled, so that they don't wait for it again
-            .doOnTerminate(() -> completingScopes.remove(self.get()))
+            .doOnTerminate(() -> rootCompletingScopes.remove(self.get()))
             .cache();
         self.set(completed);
-        completingScopes.add(completed);
+        rootCompletingScopes.add(completed);
         completed.subscribe();
     }
 
@@ -382,28 +382,28 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     public Mono<Void> acquire() {
         return Mono.defer(() -> {
             List<DefaultReactiveConnectionStatus<C>> rootAcquisitions = root().acquisitions;
-            List<DefaultReactiveConnectionStatus<C>> completingScopes = new ArrayList<>(1);
+            List<DefaultReactiveConnectionStatus<C>> finishingAcquisitions = new ArrayList<>(1);
             synchronized (rootAcquisitions) {
                 for (DefaultReactiveConnectionStatus<C> acquired : rootAcquisitions) {
                     if (overlapsWith(acquired)) {
                         if (acquired.working) {
                             return Mono.error(overlapFailure(acquired));
                         }
-                        completingScopes.add(acquired);
+                        finishingAcquisitions.add(acquired);
                     }
                 }
-                if (completingScopes.isEmpty()) {
+                if (finishingAcquisitions.isEmpty()) {
                     working = true;
                     rootAcquisitions.add(this);
                     return EMPTY;
                 }
                 if (runsInACompletingScope()) {
                     // The completing scope this scope runs in waits for it: waiting could close a cycle
-                    return Mono.error(overlapFailure(completingScopes.get(0)));
+                    return Mono.error(overlapFailure(finishingAcquisitions.get(0)));
                 }
             }
             // Neither a completion nor what it waits for depends on this scope
-            return Mono.when(completingScopes.stream().map(acquired -> acquired.scopeDone).toList()).then(acquire());
+            return Mono.when(finishingAcquisitions.stream().map(acquired -> acquired.scopeDone).toList()).then(acquire());
         });
     }
 
