@@ -1,5 +1,6 @@
 package example
 
+import io.micronaut.data.annotation.QueryHint
 import io.micronaut.data.jdbc.annotation.JdbcRepository
 import io.micronaut.data.model.query.builder.sql.Dialect
 import io.micronaut.data.repository.CrudRepository
@@ -17,5 +18,15 @@ abstract class AccountBalanceRepository implements CrudRepository<AccountBalance
         accountBalance.addAmount(amount)
         update(accountBalance) // <4>
     }
+// end::forUpdate[]
+
+    // tag::lockTimeout[]
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2") // <1>
+    abstract List<AccountBalance> findAllOrderByIdForUpdate()
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "0") // <2>
+    abstract Optional<AccountBalance> getByIdForUpdate(Long id)
+    // end::lockTimeout[]
+// tag::forUpdate[]
 }
 // end::forUpdate[]

@@ -44,6 +44,16 @@ class PessimisticLockingSpec:
         assert actual == 300, f"balance was {actual}"
 
     @Test
+    def lockTimeoutMethods(self):
+        id = self.accountBalanceRepository.save(AccountBalance(100)).id
+        self.accountBalanceRepository.save(AccountBalance(200))
+
+        balances = self.accountBalanceRepository.findAllOrderByIdForUpdate()
+        assert [b.balance for b in balances] == [100, 200]
+
+        assert self.accountBalanceRepository.getByIdForUpdate(id).orElseThrow().balance == 100
+
+    @Test
     def findMethodsForUpdate(self):
         apple = self.manufacturerRepository.save("Apple")
         mac_book = self.productLockingRepository.save(Product("MacBook", apple))

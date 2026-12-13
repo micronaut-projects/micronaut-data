@@ -44,6 +44,16 @@ class PessimisticLockingTest {
     }
 
     @Test
+    fun `lock timeout methods`() {
+        val id = accountBalanceRepository.save(AccountBalance(null, BigInteger.valueOf(100))).id!!
+        accountBalanceRepository.save(AccountBalance(null, BigInteger.valueOf(200)))
+
+        assertEquals(listOf(BigInteger.valueOf(100), BigInteger.valueOf(200)), accountBalanceRepository.findAllOrderByIdForUpdate().map { it.balance })
+
+        assertEquals(BigInteger.valueOf(100), accountBalanceRepository.getByIdForUpdate(id)?.balance)
+    }
+
+    @Test
     fun `find methods for update`() {
         val apple = manufacturerRepository.save("Apple")
         val macBook = productLockingRepository.save(Product(null, "MacBook", apple))

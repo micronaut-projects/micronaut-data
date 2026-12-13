@@ -62,6 +62,15 @@ Jakarta Data `@Query` methods (JDQL) on entities with a `@TenantId` property now
 
 When a repository doesn't declare its root entity, for example because it doesn't extend `GenericRepository<E, ID>`, the methods that need one, such as `countById`, use the entity of the lifecycle methods (`@Insert`, `@Update`, `@Upsert`, `@Delete`). If those methods use different entities, such a method now fails to compile. Previously, it silently used the entity of the first lifecycle method, so the result depended on the declaration order. Declare the root entity, for example by extending `GenericRepository<E, ID>`.
 
+=== The lock timeout query hint of `ForUpdate` finders
+
+A JDBC or R2DBC `ForUpdate` finder now applies the `jakarta.persistence.lock.timeout` ann:data.annotation.QueryHint[], see <<pessimisticLocking, Pessimistic Locking>>. Previously, the hint was ignored. As a result:
+
+* `0` adds `NOWAIT` and `-2` adds `SKIP LOCKED` to the query. Both require MySQL 8.0.1 or later. On MariaDB, `NOWAIT` requires 10.3 or later and `SKIP LOCKED` 10.6 or later.
+* Values other than `0`, `-1` and `-2`, and `-2` on a query with joins, now fail to compile. A criteria or specification query built with `forUpdate(true)` fails when it runs instead.
+
+Remove the hint to keep the previous behaviour.
+
 === MongoDB ids of entities with a serialization naming strategy
 
 The id of a MongoDB entity whose names come from a serialization naming strategy resolved at compile time, such as `@Serdeable(naming = SnakeCaseStrategy.class)` with an id property `userId`, is now stored as `_id`. Previously the naming strategy renamed the id, so it was stored as a separate field, such as `user_id`, and the driver added its own `_id` next to it. The id did not round-trip:

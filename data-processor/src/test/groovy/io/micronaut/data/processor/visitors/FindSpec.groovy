@@ -570,6 +570,137 @@ interface TestRepository extends CrudRepository<Book, Long> {
         List       | 'findTop10ForUpdate'                       | ''
     }
 
+    @Issue('#2942')
+    void "test find for update lock timeout #lockTimeout #dialect"() {
+        given:
+        def repository = buildRepository('test.TestRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.tck.entities.Book;
+
+@JdbcRepository(dialect= Dialect.$dialect)
+@io.micronaut.context.annotation.Executable
+interface TestRepository extends CrudRepository<Book, Long> {
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "$lockTimeout")
+    List<Book> findAllByTitleOrderByTotalPagesForUpdate(String title);
+}
+""")
+        expect:
+        repository.findPossibleMethods('findAllByTitleOrderByTotalPagesForUpdate').findFirst().get()
+                .stringValue(Query).get().endsWith(" ASC $clause")
+
+        where:
+        dialect    | lockTimeout | clause
+        'H2'       | '0'         | 'FOR UPDATE NOWAIT'
+        'H2'       | '-1'        | 'FOR UPDATE'
+        'H2'       | '-2'        | 'FOR UPDATE SKIP LOCKED'
+        'MYSQL'    | '0'         | 'FOR UPDATE NOWAIT'
+        'MYSQL'    | '-2'        | 'FOR UPDATE SKIP LOCKED'
+        'POSTGRES' | '0'         | 'FOR UPDATE NOWAIT'
+        'POSTGRES' | '-2'        | 'FOR UPDATE SKIP LOCKED'
+        'ORACLE'   | '0'         | 'FOR UPDATE NOWAIT'
+        'ORACLE'   | '-2'        | 'FOR UPDATE SKIP LOCKED'
+    }
+
+    @Issue('#2942')
+    void "test find for update lock timeout #lockTimeout sql server"() {
+        given:
+        def repository = buildRepository('test.TestRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.tck.entities.Book;
+
+@JdbcRepository(dialect= Dialect.SQL_SERVER)
+@io.micronaut.context.annotation.Executable
+interface TestRepository extends CrudRepository<Book, Long> {
+
+    $join
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "$lockTimeout")
+    List<Book> findAllByTitleForUpdate(String title);
+}
+""")
+        expect:
+        repository.findPossibleMethods('findAllByTitleForUpdate').findFirst().get().stringValue(Query).get().contains(tables)
+
+        where:
+        lockTimeout | join              | tables
+        '0'         | '@Join("author")' | '[book] book_ WITH (UPDLOCK, ROWLOCK, NOWAIT) INNER JOIN [author] book_author_ WITH (UPDLOCK, ROWLOCK, NOWAIT)'
+        '-1'        | ''                | '[book] book_ WITH (UPDLOCK, ROWLOCK) WHERE'
+        '-2'        | ''                | '[book] book_ WITH (UPDLOCK, ROWLOCK, READPAST) WHERE'
+    }
+
+    @Issue('#2942')
+    void "test find for update skip locked with joins #dialect"() {
+        when:
+        buildRepository('test.TestRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.tck.entities.Book;
+
+@JdbcRepository(dialect= Dialect.$dialect)
+@io.micronaut.context.annotation.Executable
+interface TestRepository extends CrudRepository<Book, Long> {
+
+    $join
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2")
+    List<Book> $method;
+}
+""")
+        then:
+        RuntimeException exception = thrown()
+        exception.message.contains("SKIP LOCKED is not supported on a query with joins")
+
+        where:
+        dialect      | join              | method
+        'POSTGRES'   | '@Join("author")' | 'findAllByTitleForUpdate(String title)'
+        'SQL_SERVER' | ''                | 'findAllByAuthorNameForUpdate(String name)'
+    }
+
+    @Issue('#2942')
+    void "test find for update unsupported lock timeout"() {
+        when:
+        buildRepository('test.TestRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.tck.entities.Book;
+
+@JdbcRepository(dialect= Dialect.POSTGRES)
+@io.micronaut.context.annotation.Executable
+interface TestRepository extends CrudRepository<Book, Long> {
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "1000")
+    List<Book> findAllByTitleForUpdate(String title);
+}
+""")
+        then:
+        RuntimeException exception = thrown()
+        exception.message.contains("Unsupported value [1000] of query hint [jakarta.persistence.lock.timeout]: use 0 for NOWAIT, -2 for SKIP LOCKED or -1 to wait")
+    }
+
+    @Issue('#2942')
+    void "test find without for update ignores lock timeout #lockTimeout"() {
+        given:
+        def repository = buildRepository('test.TestRepository', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.tck.entities.Book;
+
+@JdbcRepository(dialect= Dialect.POSTGRES)
+@io.micronaut.context.annotation.Executable
+interface TestRepository extends CrudRepository<Book, Long> {
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "$lockTimeout")
+    List<Book> findAllByTitle(String title);
+}
+""")
+        expect:
+        !repository.findPossibleMethods('findAllByTitle').findFirst().get().stringValue(Query).get().contains("FOR UPDATE")
+
+        where:
+        lockTimeout << ['-2', '1000']
+    }
+
     void "test find for update jpa"() {
         when:
         buildRepository('test.TestRepository', """

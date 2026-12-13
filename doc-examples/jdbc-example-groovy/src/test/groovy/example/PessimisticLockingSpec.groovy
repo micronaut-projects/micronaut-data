@@ -38,6 +38,16 @@ class PessimisticLockingSpec extends Specification {
         executor.shutdown()
     }
 
+    void 'lock timeout methods'() {
+        given:
+        Long id = accountBalanceRepository.save(new AccountBalance(100G)).id
+        accountBalanceRepository.save(new AccountBalance(200G))
+
+        expect:
+        accountBalanceRepository.findAllOrderByIdForUpdate()*.balance == [100G, 200G]
+        accountBalanceRepository.getByIdForUpdate(id).get().balance == 100G
+    }
+
     void 'find methods for update'() {
         given:
         Manufacturer apple = manufacturerRepository.save("Apple")
