@@ -111,7 +111,7 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
             if (existing != null) {
                 scope = switch (definition.getPropagationBehavior()) {
                     case REQUIRED, MANDATORY ->
-                        existingConnectionFlux(definition, callback, existing, transaction);
+                        existingConnectionFlux(definition, callback, existing, transaction, contextView);
                     case REQUIRES_NEW -> openConnectionFlux(definition, callback);
                 };
             } else {
@@ -131,13 +131,16 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
      * The status of the scope is the one found in the context of its work and of its completion. The scope
      * acquires the connection following the rules of {@link DefaultReactiveConnectionStatus}: its work fails when
      * it overlaps with a scope it would mix its statements with. The acquisition is part of the work, so that
-     * a scope that fails or is cancelled while it acquires the connection is completed.
+     * a scope that fails or is cancelled while it acquires the connection is completed. Before that, the scope waits for
+     * the completions registered with {@link DefaultReactiveConnectionStatus#addCompletingScope(Publisher)}, such as the
+     * commit of a cancelled transaction, unless such a completion started it.
      */
     private <T> Flux<T> existingConnectionFlux(ConnectionDefinition definition,
                                                Function<ConnectionStatus<C>, Flux<T>> callback,
                                                ConnectionStatus<C> existing,
-                                               boolean transaction) {
-        return Flux.usingWhen(
+                                               boolean transaction,
+                                               ContextView contextView) {
+        return awaitCompletingScopes(existing, contextView).thenMany(Flux.usingWhen(
             Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing, transaction)),
             connectionStatus -> connectionStatus.acquire()
                 .thenMany(Flux.defer(() -> applyCallbackFlux(callback, connectionStatus)))
@@ -145,7 +148,14 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
             connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onComplete(NO_CLOSE)),
             (connectionStatus, throwable) -> reusingScopeCompletion(connectionStatus, connectionStatus.onError(throwable, NO_CLOSE)),
             connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onCancel(NO_CLOSE))
-        );
+        ));
+    }
+
+    private static Mono<Void> awaitCompletingScopes(ConnectionStatus<?> existing, ContextView contextView) {
+        // A scope started by such a completion doesn't wait for it
+        return existing instanceof DefaultReactiveConnectionStatus<?> status && !contextView.hasKey(DefaultReactiveConnectionStatus.COMPLETING_SCOPE)
+            ? status.awaitCompletingScopes()
+            : Mono.empty();
     }
 
     private <T> Flux<T> openConnectionFlux(ConnectionDefinition definition, Function<ConnectionStatus<C>, Flux<T>> callback) {
@@ -170,7 +180,7 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
             if (existing != null) {
                 scope = switch (definition.getPropagationBehavior()) {
                     case REQUIRED, MANDATORY ->
-                        existingConnectionMono(definition, callback, existing, transaction);
+                        existingConnectionMono(definition, callback, existing, transaction, contextView);
                     case REQUIRES_NEW -> openConnectionMono(definition, callback);
                 };
             } else {
@@ -185,13 +195,14 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
     }
 
     /**
-     * See {@link #existingConnectionFlux(ConnectionDefinition, Function, ConnectionStatus, boolean)}.
+     * See {@link #existingConnectionFlux(ConnectionDefinition, Function, ConnectionStatus, boolean, ContextView)}.
      */
     private <T> Mono<T> existingConnectionMono(ConnectionDefinition definition,
                                                Function<ConnectionStatus<C>, Mono<T>> callback,
                                                ConnectionStatus<C> existing,
-                                               boolean transaction) {
-        return Mono.usingWhen(
+                                               boolean transaction,
+                                               ContextView contextView) {
+        return awaitCompletingScopes(existing, contextView).then(Mono.usingWhen(
             Mono.fromSupplier(() -> reusedConnectionStatus(definition, existing, transaction)),
             connectionStatus -> connectionStatus.acquire()
                 .then(Mono.defer(() -> applyCallbackMono(callback, connectionStatus)))
@@ -199,7 +210,7 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
             connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onComplete(NO_CLOSE)),
             (connectionStatus, throwable) -> reusingScopeCompletion(connectionStatus, connectionStatus.onError(throwable, NO_CLOSE)),
             connectionStatus -> reusingScopeCompletion(connectionStatus, connectionStatus.onCancel(NO_CLOSE))
-        );
+        ));
     }
 
     private DefaultReactiveConnectionStatus<C> reusedConnectionStatus(ConnectionDefinition definition, ConnectionStatus<C> existing, boolean transaction) {

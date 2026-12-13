@@ -37,6 +37,7 @@ import java.util.ListIterator;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -86,6 +87,15 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     @Internal
     public static final String TRANSACTION_SCOPE = "io.micronaut.data.connection.reactive.TRANSACTION_SCOPE";
 
+    /**
+     * The key of the Reactor context of a completion registered with {@link #addCompletingScope(Publisher)}: the scopes
+     * it starts on the connection don't wait for it.
+     *
+     * @since 5.3.0
+     */
+    @Internal
+    public static final String COMPLETING_SCOPE = "io.micronaut.data.connection.reactive.COMPLETING_SCOPE";
+
     private static final Logger LOG = LoggerFactory.getLogger(DefaultReactiveConnectionStatus.class);
     private static final Mono<Void> EMPTY = Mono.empty();
 
@@ -100,6 +110,9 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
 
     @Nullable
     private List<ReactiveConnectionSynchronization> connectionSynchronizations;
+    // The completions of the scopes on this connection that ended before their completion finished, such as a cancelled
+    // transaction: the next scope that reuses the connection, and the close of the connection, wait for them
+    private final Queue<Mono<Void>> completingScopes = new ConcurrentLinkedQueue<>();
 
     // The scopes that reuse the connection, from when they acquire it until their completion has finished
     private final Queue<Mono<Void>> reusingScopes = new ConcurrentLinkedQueue<>();
@@ -190,6 +203,58 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         Flux<T> flux = Flux.defer(work);
         // Only the subscription needs the connection's thread, not the subscriber's requests
         return scheduler == null ? flux : flux.subscribeOn(scheduler, false);
+    }
+
+    /**
+     * Registers the completion of a scope on this connection that ended before its completion finished, such as
+     * a transaction cancelled by its subscriber, whose commit still runs. The scopes that reuse the connection next
+     * start, and the connection is closed, once the completion has finished. A failure of the completion is ignored
+     * here: it is the scope's to report. A completion that is already running should have {@link #COMPLETING_SCOPE} in
+     * its context, so that the scopes it starts on the connection don't wait for it. The completion is registered
+     * with the status that opened the connection, also when this status is the one of a scope that reuses it.
+     *
+     * @param completion The completion
+     * @since 5.3.0
+     */
+    @Internal
+    public void addCompletingScope(Publisher<Void> completion) {
+        Queue<Mono<Void>> completingScopes = root().completingScopes;
+        AtomicReference<Mono<Void>> self = new AtomicReference<>();
+        Mono<Void> completed = Mono.from(completion)
+            .onErrorResume(e -> Mono.empty())
+            .contextWrite(context -> context.put(COMPLETING_SCOPE, Boolean.TRUE))
+            // Removed before the waiters are signalled, so that they don't wait for it again
+            .doOnTerminate(() -> completingScopes.remove(self.get()))
+            .cache();
+        self.set(completed);
+        completingScopes.add(completed);
+        completed.subscribe();
+    }
+
+    /**
+     * @return A publisher that completes once the completions registered with {@link #addCompletingScope(Publisher)} on
+     * the connection have finished
+     * @since 5.3.0
+     */
+    @Internal
+    public Mono<Void> awaitCompletingScopes() {
+        return root().awaitOwnCompletingScopes();
+    }
+
+    /**
+     * Only the status that opened the connection holds completions: the release of a scope that reuses the connection,
+     * which can be started by such a completion, doesn't wait for them.
+     */
+    private Mono<Void> awaitOwnCompletingScopes() {
+        return Mono.defer(() -> {
+            List<Mono<Void>> pending = List.copyOf(completingScopes);
+            // A completion may register another one
+            return pending.isEmpty() ? EMPTY : Mono.when(pending).then(awaitOwnCompletingScopes());
+        });
+    }
+
+    int completingScopeCount() {
+        return root().completingScopes.size();
     }
 
     public boolean isConnectionOf(ReactorConnectionOperations<C> connectionOperations) {
@@ -383,6 +448,16 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         return false;
     }
 
+    /**
+     * @return The status of the scope that opened the connection: this status, or the one whose connection the scope
+     * of this status reuses, directly or through other scopes
+     * @since 5.3.0
+     */
+    @Internal
+    public DefaultReactiveConnectionStatus<C> getOpeningStatus() {
+        return root();
+    }
+
     private DefaultReactiveConnectionStatus<C> root() {
         DefaultReactiveConnectionStatus<C> root = this;
         while (root.reusedFrom != null) {
@@ -449,8 +524,9 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     private Mono<Void> release(Function<ReactiveConnectionSynchronization, Publisher<Void>> completion,
                                Supplier<Publisher<Void>> closeConnection,
                                List<Throwable> failures) {
-        // The scopes that reuse the connection can still be using it
-        Mono<Void> release = awaitAll(reusingScopes).then(forEachSynchronizations(completion, failures));
+        // The completions registered with addCompletingScope, such as the commit of a cancelled transaction, and the
+        // scopes that reuse the connection can still be using it
+        Mono<Void> release = awaitOwnCompletingScopes().then(awaitAll(reusingScopes)).then(forEachSynchronizations(completion, failures));
         if (isNew) {
             release = release.then(forEachSynchronizations(ReactiveConnectionSynchronization::onClose, failures));
         }
