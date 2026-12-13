@@ -105,6 +105,9 @@ micronaut {
 tasks.withType(Test).configureEach {
     jvmArgs '-Xmx1024m'
     systemProperty "oracle.jdbc.timezoneAsRegion", "false"
+    // The suite starts Oracle, Postgres, MySQL, MariaDB and SQL Server containers and runs for
+    // 35 to 60 minutes on CI, so the 1 hour default of the shared convention is too tight
+    timeout = java.time.Duration.ofMinutes(90)
 }
 
 micronautBuild {
