@@ -538,22 +538,24 @@ final class PythonMethodNameParser {
     }
 
     /**
-     * Whether the text after a filter property is empty, or operator suffixes such as {@code not_like} followed by
-     * the end of the name or a connector or clause that continues the filter.
+     * Whether the text after a filter property is empty, or a supported operator suffix such as {@code not_like}
+     * followed by the end of the name or a connector or clause that continues the filter, unlike {@code like_like}.
      */
     private boolean predicateTail(String tail) {
         if (tail.isEmpty()) {
             return true;
         }
+        StringBuilder suffix = new StringBuilder();
         String next = afterSeparator(tail);
         while (next != null) {
             Map.Entry<String, String> keyword = keyword(next);
             if (keyword == null || !propertySuffix(keyword.getValue())) {
-                return continuesPredicate(next);
+                return PROPERTY_SUFFIXES.contains(suffix.toString()) && continuesPredicate(next);
             }
+            suffix.append(keyword.getValue());
             String rest = next.substring(keyword.getKey().length());
             if (rest.isEmpty()) {
-                return true;
+                return PROPERTY_SUFFIXES.contains(suffix.toString());
             }
             next = afterSeparator(rest);
         }

@@ -551,6 +551,7 @@ class Ordering:
     returning_status_text: str
     returning_status_and_id: str
     and_status_text: str
+    and_status_like_like: str
 
 @MappedEntity("item")
 @dataclass
@@ -572,12 +573,15 @@ class ItemRepository(GenericRepository[Item, int], ABC):
     def update_status_by_by_ids__returning_status_and_id(self, value: str, status: str) -> int: ...
     @abstractmethod
     def update_status_by_by_ids__and_status_text(self, value: str, status: str) -> int: ...
+    @abstractmethod
+    def update_status_by_by_ids__and_status_like_like(self, value: str, status: str) -> int: ...
 """)
         def method = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__sort_by" }
         def returning = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__returning_label" }
         def partial = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__returning_status_text" }
         def joined = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__returning_status_and_id" }
         def connected = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__and_status_text" }
+        def suffixed = definition.executableMethods.find { it.methodName == "update_status_by_by_ids__and_status_like_like" }
 
         expect:
         getQuery(method) == 'UPDATE `item` SET `status`=? WHERE (`sort_by` = ?)'
@@ -590,6 +594,8 @@ class ItemRepository(GenericRepository[Item, int], ABC):
         getParameterPropertyPaths(joined) == ["status", "by_ids.returning_status_and_id"] as String[]
         getQuery(connected) == 'UPDATE `item` SET `status`=? WHERE (`and_status_text` = ?)'
         getParameterPropertyPaths(connected) == ["status", "by_ids.and_status_text"] as String[]
+        getQuery(suffixed) == 'UPDATE `item` SET `status`=? WHERE (`and_status_like_like` = ?)'
+        getParameterPropertyPaths(suffixed) == ["status", "by_ids.and_status_like_like"] as String[]
     }
 
     void "Python spaced numeric limit takes precedence over a shorter native #field property"() {
