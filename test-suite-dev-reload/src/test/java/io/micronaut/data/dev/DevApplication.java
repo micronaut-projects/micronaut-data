@@ -314,6 +314,62 @@ final class DevApplication {
     }
 
     /**
+     * The book of the first version with a many-to-many association to a new author entity: the book keeps its
+     * table, and create mode creates the author table and the join table.
+     *
+     * @param harness The harness
+     */
+    static void withAuthors(ReloadHarness harness) {
+        harness.source("example.Author", """
+            package example;
+
+            import io.micronaut.data.annotation.GeneratedValue;
+            import io.micronaut.data.annotation.Id;
+            import io.micronaut.data.annotation.MappedEntity;
+
+            @MappedEntity
+            public class Author {
+                @Id
+                @GeneratedValue
+                private Long id;
+                private String name;
+
+                public Long getId() { return id; }
+                public void setId(Long id) { this.id = id; }
+                public String getName() { return name; }
+                public void setName(String name) { this.name = name; }
+            }
+            """);
+        harness.source(BOOK, """
+            package example;
+
+            import io.micronaut.data.annotation.GeneratedValue;
+            import io.micronaut.data.annotation.Id;
+            import io.micronaut.data.annotation.MappedEntity;
+            import io.micronaut.data.annotation.Relation;
+
+            import java.util.List;
+
+            @MappedEntity
+            public class Book {
+                @Id
+                @GeneratedValue
+                private Long id;
+                private String title;
+                @Relation(Relation.Kind.MANY_TO_MANY)
+                private List<Author> authors;
+
+                public Long getId() { return id; }
+                public void setId(Long id) { this.id = id; }
+                public String getTitle() { return title; }
+                public void setTitle(String title) { this.title = title; }
+                public List<Author> getAuthors() { return authors; }
+                public void setAuthors(List<Author> authors) { this.authors = authors; }
+            }
+            """);
+    }
+
+    /**
      * Saves a book and reads it back through the first version.
      *
      * @param harness The harness, on generation one

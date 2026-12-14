@@ -204,6 +204,12 @@ class JdbcRestartReloadTest {
         assertEquals(List.of(), warnings);
     }
 
+    @Test
+    void createModeWarnsAboutNothingWhenAnAssociationAddsAJoinTable() {
+        List<String> warnings = createModeWarnings(DevApplication::withAuthors);
+        assertEquals(List.of(), warnings);
+    }
+
     /**
      * @return The warnings of the schema reloader as the first version changes, on a database that outlives the pool
      */
