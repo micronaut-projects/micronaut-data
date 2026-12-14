@@ -1083,10 +1083,19 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             ExpressionDef instance = instantiation(type, constructor, arguments);
             if (node.isRoot()) {
                 // A required argument that is NULL fails as in the general mapper
-                for (String argument : requiredArguments(node, constructor)) {
+                List<String> required = requiredArguments(node, constructor);
+                for (String argument : required) {
                     statements.add(condition(members.isNull, argument).doIf(DATA_ACCESS_EXCEPTION.instantiate(
                         ExpressionDef.constant("Null value read for non-null constructor argument [" + argument + "] of type: " + node.type().getName())
                     ).doThrow()));
+                }
+                // Then the introspection rejects a NULL for a parameter not declared nullable, whatever the property says
+                for (String argument : nonNullableParameters(constructor)) {
+                    if (!required.contains(argument)) {
+                        statements.add(condition(members.isNull, argument).doIf(DATA_ACCESS_EXCEPTION.instantiate(
+                            ExpressionDef.constant("Error instantiating entity [" + node.type().getName() + "]: Null argument specified for [" + argument + "]. If this argument is allowed to be null annotate it with @Nullable")
+                        ).doThrow()));
+                    }
                 }
                 StatementDef.DefineAndAssign object = instance.newLocal("o" + locals++);
                 statements.add(object);

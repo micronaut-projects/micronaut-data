@@ -29,6 +29,7 @@ import io.micronaut.data.jdbc.mapper.generated.Lenient
 import io.micronaut.data.jdbc.mapper.generated.Level
 import io.micronaut.data.jdbc.mapper.generated.Leveled
 import io.micronaut.data.jdbc.mapper.generated.Ranged
+import io.micronaut.data.jdbc.mapper.generated.Rooted
 import io.micronaut.data.jdbc.mapper.generated.ThrowingCreator
 import io.micronaut.data.jdbc.mapper.generated.ThrowingSetter
 import io.micronaut.data.jdbc.mapper.generated.TintedOwner
@@ -512,6 +513,34 @@ class GeneratedRowMapperSpec extends Specification {
 
         cleanup:
         execute("DROP TABLE generated_labeled")
+    }
+
+    void "a root entity is rejected by its creator parameters' nullability after its properties', as the general mapper rejects it"() {
+        given: "a nullable property whose constructor parameter is not declared nullable"
+        def entity = entity(Rooted)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_rooted", ["id BIGINT", "note VARCHAR(255)"])
+        execute("INSERT INTO generated_rooted VALUES (1, NULL)")
+
+        expect:
+        plan.generatedMapper != null
+
+        when:
+        mapGeneral(entity, "SELECT * FROM generated_rooted")
+
+        then:
+        DataAccessException generalFailure = thrown()
+        generalFailure.message.contains("Null argument specified for [note]")
+
+        when:
+        mapGenerated(plan, "SELECT * FROM generated_rooted")
+
+        then:
+        DataAccessException generatedFailure = thrown()
+        generatedFailure.message == generalFailure.message
+
+        cleanup:
+        execute("DROP TABLE generated_rooted")
     }
 
     void "a JSON column is read through the query's JSON column reader"() {
