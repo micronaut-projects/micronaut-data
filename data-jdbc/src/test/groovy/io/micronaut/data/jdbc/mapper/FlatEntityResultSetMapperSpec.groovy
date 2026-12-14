@@ -399,6 +399,50 @@ class FlatEntityResultSetMapperSpec extends Specification {
         execute("DROP TABLE flat_versioned")
     }
 
+    void "a read-only version the creator does not keep is applied through its wither, as the general mapper applies it"() {
+        given:
+        def entity = entity(FlatWithered)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("flat_withered", ["id BIGINT", "version BIGINT", "name VARCHAR(255)"])
+        execute("INSERT INTO flat_withered VALUES (7, 3, 'withered')")
+
+        when:
+        List<FlatWithered> flat = mapFlat(plan, "SELECT * FROM flat_withered")
+        List<FlatWithered> general = mapGeneral(entity, "SELECT * FROM flat_withered")
+
+        then: "the creator started at version zero, the copy the wither returns holds the stored version"
+        flat[0].id == 7L
+        flat[0].version == 3L
+        flat[0].name == "withered"
+        general[0].id == 7L
+        general[0].version == 3L
+
+        cleanup:
+        execute("DROP TABLE flat_withered")
+    }
+
+    void "the identity is applied before the version when only the version is a constructor argument"() {
+        given:
+        def entity = entity(FlatMixed)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("flat_mixed", ["id BIGINT", "version BIGINT", "name VARCHAR(255)"])
+        execute("INSERT INTO flat_mixed VALUES (7, 3, 'mixed')")
+
+        when:
+        List<FlatMixed> flat = mapFlat(plan, "SELECT * FROM flat_mixed")
+        List<FlatMixed> general = mapGeneral(entity, "SELECT * FROM flat_mixed")
+
+        then: "the identity setter reset the version, the stored version was set after it"
+        flat[0].id == 7L
+        flat[0].version == 3L
+        flat[0].name == "mixed"
+        general[0].id == 7L
+        general[0].version == 3L
+
+        cleanup:
+        execute("DROP TABLE flat_mixed")
+    }
+
     void "the one mapper rejects a second row before the load listener runs"() {
         given:
         def plan = FlatEntityMappingPlan.of(entity(FlatRecord))
