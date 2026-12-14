@@ -123,6 +123,12 @@ public final class FlatEntityMappingPlan<R> {
      * argument is NULL, as it is for the general mapper.
      */
     private final boolean embeddable;
+    /**
+     * The columns of the identity and the version, {@code -1} without one: the mapper applies them first, in that
+     * order, as the general mapper does.
+     */
+    private final int identityColumn;
+    private final int versionColumn;
 
     private FlatEntityMappingPlan(RuntimePersistentEntity<R> entity, GeneratedRowMapper<R> generatedMapper) {
         this.entity = entity;
@@ -137,6 +143,8 @@ public final class FlatEntityMappingPlan<R> {
         this.requiredConstructorArguments = new boolean[0];
         this.constructorArgumentCount = 0;
         this.embeddable = false;
+        this.identityColumn = -1;
+        this.versionColumn = -1;
     }
 
     private FlatEntityMappingPlan(RuntimePersistentEntity<R> entity, List<Column<R>> columns, boolean[] requiredConstructorArguments) {
@@ -161,6 +169,8 @@ public final class FlatEntityMappingPlan<R> {
         }
         this.requiredConstructorArguments = requiredConstructorArguments;
         this.constructorArgumentCount = requiredConstructorArguments.length;
+        this.identityColumn = entity.hasIdentity() ? indexOf(persistentProperties, entity.getIdentity()) : -1;
+        this.versionColumn = entity.hasVersion() ? indexOf(persistentProperties, entity.getVersion()) : -1;
         this.embeddable = entity.getAnnotationMetadata().hasAnnotation(Embeddable.class)
             || entity.getAnnotationMetadata().hasAnnotation(EmbeddedId.class);
     }
@@ -437,6 +447,20 @@ public final class FlatEntityMappingPlan<R> {
 
     boolean isEmbeddable() {
         return embeddable;
+    }
+
+    /**
+     * @return The column of the identity, or {@code -1}
+     */
+    int getIdentityColumn() {
+        return identityColumn;
+    }
+
+    /**
+     * @return The column of the version, or {@code -1}
+     */
+    int getVersionColumn() {
+        return versionColumn;
     }
 
     /**

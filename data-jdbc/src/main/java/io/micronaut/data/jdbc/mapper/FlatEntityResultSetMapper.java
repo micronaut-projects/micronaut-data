@@ -104,7 +104,8 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
      * mapper sets both again after construction, so an entity whose constructor does not keep them still holds
      * the stored values.
      */
-    private final int[] reappliedColumns;
+    private final int identityColumn;
+    private final int versionColumn;
     private final boolean embeddable;
     @Nullable
     private final GeneratedRowMapper<R> generatedMapper;
@@ -171,27 +172,12 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
         this.constructorArgumentIndexes = plan.getConstructorArgumentIndexes();
         this.requiredConstructorArguments = plan.getRequiredConstructorArguments();
         this.constructorArgumentCount = plan.getConstructorArgumentCount();
-        this.reappliedColumns = reappliedColumns(plan);
+        this.identityColumn = plan.getIdentityColumn();
+        this.versionColumn = plan.getVersionColumn();
         this.embeddable = plan.isEmbeddable();
         this.conversionService = conversionService;
         this.loadListener = loadListener;
         this.generalMapper = generalMapper;
-    }
-
-    private static <R> int[] reappliedColumns(FlatEntityMappingPlan<R> plan) {
-        RuntimePersistentEntity<R> entity = plan.getEntity();
-        RuntimePersistentProperty<R>[] persistentProperties = plan.getPersistentProperties();
-        int[] constructorArgumentIndexes = plan.getConstructorArgumentIndexes();
-        List<Integer> columns = new ArrayList<>(2);
-        for (int i = 0; i < persistentProperties.length; i++) {
-            RuntimePersistentProperty<R> property = persistentProperties[i];
-            boolean identityOrVersion = (entity.hasIdentity() && property.equals(entity.getIdentity()))
-                || (entity.hasVersion() && property.equals(entity.getVersion()));
-            if (identityOrVersion && constructorArgumentIndexes[i] >= 0 && !property.getProperty().isReadOnly()) {
-                columns.add(i);
-            }
-        }
-        return columns.stream().mapToInt(Integer::intValue).toArray();
     }
 
     /**
@@ -354,16 +340,26 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
     @Nullable
     private R readFlatRow(ResultSet rs) {
         R entity;
+        @Nullable Object @Nullable [] arguments = null;
         try {
-            entity = constructorArgumentCount == 0 ? introspection.instantiate() : instantiate(rs);
+            if (constructorArgumentCount == 0) {
+                entity = introspection.instantiate();
+            } else {
+                arguments = readArguments(rs);
+                if (arguments == null) {
+                    return null;
+                }
+                entity = introspection.instantiate(arguments);
+            }
         } catch (InstantiationException e) {
             throw new DataAccessException("Error instantiating entity [" + plan.getEntity().getName() + "]: " + e.getMessage(), e);
         }
-        if (entity == null) {
-            return null;
-        }
+        // The identity first, then the version, then the rest, as the general mapper applies them: an identity
+        // setter may reset the version
+        entity = applyKeyed(rs, entity, identityColumn, arguments);
+        entity = applyKeyed(rs, entity, versionColumn, arguments);
         for (int i = 0; i < kinds.length; i++) {
-            if (constructorArgumentIndexes[i] >= 0) {
+            if (constructorArgumentIndexes[i] >= 0 || i == identityColumn || i == versionColumn) {
                 continue;
             }
             Object value = read(rs, ordinals[i], kinds[i], i);
@@ -372,6 +368,34 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
             }
         }
         return entity;
+    }
+
+    /**
+     * Applies the stored identity or version to the entity, as the general mapper does: through the setter, or for
+     * a read-only property through {@code withValue} (a wither or a copy), which yields a new instance; the copy is
+     * made only when the constructor did not keep the value, which is the case the general mapper's copy changes.
+     *
+     * @param rs        The result set
+     * @param entity    The entity
+     * @param column    The column of the identity or the version, or {@code -1}
+     * @param arguments The constructor arguments, when the entity was built with some
+     * @return The entity holding the value
+     */
+    private R applyKeyed(ResultSet rs, R entity, int column, @Nullable Object @Nullable [] arguments) {
+        if (column < 0) {
+            return entity;
+        }
+        int argumentIndex = constructorArgumentIndexes[column];
+        Object value = argumentIndex >= 0 ? Objects.requireNonNull(arguments)[argumentIndex] : read(rs, ordinals[column], kinds[column], column);
+        if (value == null) {
+            return entity;
+        }
+        BeanProperty<R, Object> property = properties[column];
+        if (!property.isReadOnly()) {
+            property.set(entity, value);
+            return entity;
+        }
+        return value.equals(property.get(entity)) ? entity : property.withValue(entity, value);
     }
 
     @SuppressWarnings("unchecked")
@@ -383,14 +407,14 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
     }
 
     /**
-     * Instantiates the entity with the columns of its constructor arguments. A required argument that is NULL is
-     * an error, except for an embeddable, which the general mapper reads as {@code null} then (an embedded
-     * projection of a row without the value). The identity and the version are set again through their setters,
-     * as the general mapper does, so that a constructor that does not keep them still yields the stored values.
+     * Reads the columns of the constructor arguments. A required argument that is NULL is an error, except for an
+     * embeddable, which the general mapper reads as {@code null} then (an embedded projection of a row without the
+     * value).
+     *
+     * @return The arguments, or {@code null} for an embeddable without a required value
      */
-    @Nullable
-    private R instantiate(ResultSet rs) {
-        Object[] arguments = new Object[constructorArgumentCount];
+    private @Nullable Object @Nullable [] readArguments(ResultSet rs) {
+        @Nullable Object[] arguments = new Object[constructorArgumentCount];
         for (int i = 0; i < kinds.length; i++) {
             int argumentIndex = constructorArgumentIndexes[i];
             if (argumentIndex < 0) {
@@ -405,14 +429,7 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
             }
             arguments[argumentIndex] = value;
         }
-        R entity = introspection.instantiate(arguments);
-        for (int column : reappliedColumns) {
-            Object value = arguments[constructorArgumentIndexes[column]];
-            if (value != null) {
-                properties[column].set(entity, value);
-            }
-        }
-        return entity;
+        return arguments;
     }
 
     /**
