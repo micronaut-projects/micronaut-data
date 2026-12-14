@@ -54,7 +54,8 @@ import java.util.StringJoiner;
  * <p>The {@code columnIndexes} parameter switches the column ordinal caching on and off: when off the mapper is
  * given a reader that reports no column index reader, which is how the mapper behaved before the ordinals were
  * cached. Both arms therefore run the same binary and differ only in that one flag. {@link #mapRowsFlat} measures
- * the opt-in flat entity mapper over the same result set.</p>
+ * the flat entity mapper, which the JDBC operations select by default for an entity the annotation processor
+ * marked flat, over the same result set.</p>
  *
  * <p>The query is executed once and re-read with a scrollable result set, so the measured work is the mapping of
  * the rows rather than the execution of the statement. A mapper is created per invocation, the way the repository
@@ -146,9 +147,11 @@ public class ResultSetMapping {
     }
 
     /**
-     * Maps every row of the result set with the flat entity mapper, the opt-in path that reads each column with the
-     * typed getter of the property type by ordinal and sets it through the bean introspection. Compare with
-     * {@link #mapRows} at {@code columnIndexes=true}; the {@code columnIndexes} parameter does not apply here.
+     * Maps every row of the result set with the flat entity mapper, the path the JDBC operations select for every
+     * entity the annotation processor marked flat (no associations, embedded values, JSON columns or attribute
+     * converters), which reads each column with the typed getter of the property type by ordinal and sets it
+     * through the bean introspection. Compare with {@link #mapRows} at {@code columnIndexes=true}; the
+     * {@code columnIndexes} parameter does not apply here.
      */
     @Benchmark
     public List<WideBook> mapRowsFlat() throws SQLException {

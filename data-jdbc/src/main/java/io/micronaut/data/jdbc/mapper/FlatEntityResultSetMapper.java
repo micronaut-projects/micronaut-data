@@ -22,13 +22,19 @@ import io.micronaut.core.convert.ConversionService;
 import io.micronaut.core.reflect.exception.InstantiationException;
 import io.micronaut.core.type.Argument;
 import io.micronaut.data.exceptions.DataAccessException;
+import io.micronaut.data.exceptions.NonUniqueResultException;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.runtime.RuntimePersistentProperty;
+import io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper;
+import io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper.PushingMapper;
 import io.micronaut.data.runtime.mapper.sql.SqlTypeMapper;
 import org.jspecify.annotations.Nullable;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.ListIterator;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
@@ -53,16 +59,23 @@ import static io.micronaut.data.jdbc.mapper.FlatEntityMappingPlan.UUID_VALUE;
  * Maps the rows of a {@link ResultSet} onto a flat entity by reading every column with the typed getter of its
  * data type by ordinal and setting the property through the compile time bean introspection.
  *
- * <p>The values are the ones {@link io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper} produces: a
- * column is read with the getter {@code readDynamic} uses for its data type, a SQL NULL is {@code null} whatever
- * the property type (so a primitive property keeps its initial value, and a non-null constructor argument fails),
- * and a value that is not of the property type goes through the conversion service, including any converter
- * registered for it. What is saved is the per-column dispatch, boxing and mapping context of the general mapper,
- * and the conversion of every property whose type is what its getter returns.</p>
+ * <p>The values are the ones {@link SqlResultEntityTypeMapper} produces: a column is read with the getter
+ * {@code readDynamic} uses for its data type, a SQL NULL is {@code null} whatever the property type (so a
+ * primitive property keeps its initial value, and a non-null constructor argument fails), and a value that is not
+ * of the property type goes through the conversion service, including any converter registered for it. What is
+ * saved is the per-column dispatch, boxing and mapping context of the general mapper, and the conversion of every
+ * property whose type is what its getter returns.</p>
+ *
+ * <p>The rows are read the way the general mapper reads them too: {@link #readOneMapper()} and
+ * {@link #readManyMapper()} invoke the post load listener once every row is read, so a {@code findOne} that is
+ * rejected for returning two rows invokes no listener, and the many mapper skips a row the entity cannot be read
+ * from (an embeddable none of whose required values the row holds), while {@link #map} reports it, as the general
+ * mapper's {@code map} does.</p>
  *
  * <p>The column ordinals are resolved once from the first row, so an instance belongs to one query execution and
- * is not thread safe, like the general mapper. The plan that decides what to read is shared between executions,
- * see {@link FlatEntityMappingPlan}.</p>
+ * is not thread safe, like the general mapper. A result set that cannot resolve a column's ordinal by its name is
+ * read by the general mapper instead, whose reader falls back to the named getters. The plan that decides what to
+ * read is shared between executions, see {@link FlatEntityMappingPlan}.</p>
  *
  * @param <R> The entity type
  * @since 5.3.0
@@ -79,30 +92,41 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
     private final int[] constructorArgumentIndexes;
     private final boolean[] requiredConstructorArguments;
     private final int constructorArgumentCount;
+    /**
+     * The columns of the identity and the version that are constructor arguments and have a setter: the general
+     * mapper sets both again after construction, so an entity whose constructor does not keep them still holds
+     * the stored values.
+     */
+    private final int[] reappliedColumns;
     private final boolean embeddable;
     private final ConversionService conversionService;
     @Nullable
     private final BiFunction<RuntimePersistentEntity<Object>, Object, Object> loadListener;
-    private final Supplier<SqlTypeMapper<ResultSet, R>> generalMapper;
+    private final Supplier<SqlResultEntityTypeMapper<ResultSet, R>> generalMapper;
     @Nullable
-    private SqlTypeMapper<ResultSet, R> resolvedGeneralMapper;
+    private SqlResultEntityTypeMapper<ResultSet, R> resolvedGeneralMapper;
     /**
      * The ordinals of the plan's columns in {@link #resolvedResultSet}.
      */
     private int[] ordinals = new int[0];
     @Nullable
     private ResultSet resolvedResultSet;
+    /**
+     * Whether {@link #resolvedResultSet} is read by the general mapper, because an ordinal could not be resolved.
+     */
+    private boolean delegated;
 
     /**
      * @param plan              The plan
      * @param conversionService The conversion service, for the values a getter doesn't return in the property type
      * @param loadListener      The listener invoked with every mapped entity, for the post load events
-     * @param generalMapper     Supplies the general mapper for the operations this mapper does not perform
+     * @param generalMapper     Supplies the general mapper for the operations this mapper does not perform, and
+     *                          for a result set whose column ordinals cannot be resolved
      */
     public FlatEntityResultSetMapper(FlatEntityMappingPlan<R> plan,
                                      ConversionService conversionService,
                                      @Nullable BiFunction<RuntimePersistentEntity<Object>, Object, Object> loadListener,
-                                     Supplier<SqlTypeMapper<ResultSet, R>> generalMapper) {
+                                     Supplier<SqlResultEntityTypeMapper<ResultSet, R>> generalMapper) {
         this.plan = plan;
         this.introspection = plan.getIntrospection();
         this.properties = plan.getProperties();
@@ -112,10 +136,27 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
         this.constructorArgumentIndexes = plan.getConstructorArgumentIndexes();
         this.requiredConstructorArguments = plan.getRequiredConstructorArguments();
         this.constructorArgumentCount = plan.getConstructorArgumentCount();
+        this.reappliedColumns = reappliedColumns(plan);
         this.embeddable = plan.isEmbeddable();
         this.conversionService = conversionService;
         this.loadListener = loadListener;
         this.generalMapper = generalMapper;
+    }
+
+    private static <R> int[] reappliedColumns(FlatEntityMappingPlan<R> plan) {
+        RuntimePersistentEntity<R> entity = plan.getEntity();
+        RuntimePersistentProperty<R>[] persistentProperties = plan.getPersistentProperties();
+        int[] constructorArgumentIndexes = plan.getConstructorArgumentIndexes();
+        List<Integer> columns = new ArrayList<>(2);
+        for (int i = 0; i < persistentProperties.length; i++) {
+            RuntimePersistentProperty<R> property = persistentProperties[i];
+            boolean identityOrVersion = (entity.hasIdentity() && property.equals(entity.getIdentity()))
+                || (entity.hasVersion() && property.equals(entity.getVersion()));
+            if (identityOrVersion && constructorArgumentIndexes[i] >= 0 && !property.getProperty().isReadOnly()) {
+                columns.add(i);
+            }
+        }
+        return columns.stream().mapToInt(Integer::intValue).toArray();
     }
 
     /**
@@ -139,24 +180,126 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
         }
     }
 
-    @Nullable
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A row the entity cannot be read from is an error, as it is for the general mapper's {@code map}, so that
+     * a stream of entities never carries {@code null}.</p>
+     */
     @Override
     public R map(ResultSet rs, Class<R> type) throws DataAccessException {
-        return readEntity(rs);
+        R entity = readEntity(rs);
+        if (entity == null) {
+            throw new DataAccessException("Unable to map result to entity of type [" + introspection.getBeanType() + "]. Missing result data.");
+        }
+        return entity;
     }
 
     /**
-     * Reads the entity of the current row.
+     * Reads the entity of the current row and invokes the post load listener on it.
      *
      * @param rs The result set
      * @return The entity, or {@code null} for an embeddable whose required constructor argument is NULL
      */
     @Nullable
-    @SuppressWarnings("ReferenceEquality")
     public R readEntity(ResultSet rs) {
-        if (rs != resolvedResultSet) {
-            resolveOrdinals(rs);
+        if (!resolve(rs)) {
+            return getGeneralMapper().readEntityOrNull(rs);
         }
+        R entity = readRow(rs);
+        return entity == null ? null : postLoad(entity);
+    }
+
+    /**
+     * @return A mapper of the single entity of a result set, which invokes the post load listener when the result
+     * is asked for, so that a caller rejecting a second row invokes none, like the general mapper's
+     */
+    public PushingMapper<ResultSet, R> readOneMapper() {
+        return new PushingMapper<>() {
+            @Nullable
+            private PushingMapper<ResultSet, R> delegate;
+            @Nullable
+            private R entity;
+            private boolean read;
+
+            @Override
+            public void processRow(ResultSet row) {
+                if (delegate == null && !read && !resolve(row)) {
+                    delegate = getGeneralMapper().readOneMapper();
+                }
+                if (delegate != null) {
+                    delegate.processRow(row);
+                } else if (read) {
+                    throw new NonUniqueResultException();
+                } else {
+                    entity = readRow(row);
+                    read = true;
+                }
+            }
+
+            @Nullable
+            @Override
+            public R getResult() {
+                if (delegate != null) {
+                    return delegate.getResult();
+                }
+                return entity == null ? null : postLoad(entity);
+            }
+        };
+    }
+
+    /**
+     * @return A mapper of every entity of a result set, which skips a row the entity cannot be read from and
+     * invokes the post load listener on each entity when the result is asked for, like the general mapper's
+     */
+    public PushingMapper<ResultSet, List<R>> readManyMapper() {
+        return new PushingMapper<>() {
+            @Nullable
+            private PushingMapper<ResultSet, List<R>> delegate;
+            private final List<R> entities = new ArrayList<>(20);
+            private boolean read;
+
+            @Override
+            public void processRow(ResultSet row) {
+                if (delegate == null && !read && !resolve(row)) {
+                    delegate = getGeneralMapper().readManyMapper();
+                }
+                read = true;
+                if (delegate != null) {
+                    delegate.processRow(row);
+                    return;
+                }
+                R entity = readRow(row);
+                if (entity != null) {
+                    entities.add(entity);
+                }
+            }
+
+            @Override
+            public List<R> getResult() {
+                if (delegate != null) {
+                    List<R> result = delegate.getResult();
+                    return result == null ? List.of() : result;
+                }
+                if (loadListener != null) {
+                    for (ListIterator<R> iterator = entities.listIterator(); iterator.hasNext(); ) {
+                        R entity = iterator.next();
+                        R loaded = postLoad(entity);
+                        if (loaded != entity) {
+                            iterator.set(loaded);
+                        }
+                    }
+                }
+                return entities;
+            }
+        };
+    }
+
+    /**
+     * Reads the entity of the current row without invoking the post load listener. The ordinals must be resolved.
+     */
+    @Nullable
+    private R readRow(ResultSet rs) {
         R entity;
         try {
             entity = constructorArgumentCount == 0 ? introspection.instantiate() : instantiate(rs);
@@ -175,16 +318,22 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
                 properties[i].set(entity, value);
             }
         }
-        if (loadListener != null) {
-            entity = (R) loadListener.apply((RuntimePersistentEntity<Object>) plan.getEntity(), entity);
-        }
         return entity;
+    }
+
+    @SuppressWarnings("unchecked")
+    private R postLoad(R entity) {
+        if (loadListener == null) {
+            return entity;
+        }
+        return (R) loadListener.apply((RuntimePersistentEntity<Object>) plan.getEntity(), entity);
     }
 
     /**
      * Instantiates the entity with the columns of its constructor arguments. A required argument that is NULL is
      * an error, except for an embeddable, which the general mapper reads as {@code null} then (an embedded
-     * projection of a row without the value).
+     * projection of a row without the value). The identity and the version are set again through their setters,
+     * as the general mapper does, so that a constructor that does not keep them still yields the stored values.
      */
     @Nullable
     private R instantiate(ResultSet rs) {
@@ -203,7 +352,14 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
             }
             arguments[argumentIndex] = value;
         }
-        return introspection.instantiate(arguments);
+        R entity = introspection.instantiate(arguments);
+        for (int column : reappliedColumns) {
+            Object value = arguments[constructorArgumentIndexes[column]];
+            if (value != null) {
+                properties[column].set(entity, value);
+            }
+        }
+        return entity;
     }
 
     /**
@@ -230,14 +386,14 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
                 case DATE -> rs.getDate(ordinal);
                 case TIME -> rs.getTime(ordinal);
                 case CHARACTER -> readChar(rs, ordinal);
-                case UUID_VALUE -> readUuid(rs, ordinal, property);
+                case UUID_VALUE -> readUuid(rs, ordinal);
                 default -> throw new IllegalStateException("Unknown read kind " + kind);
             };
         } catch (SQLException e) {
             throw new DataAccessException("Error reading object for name [" + plan.getColumnNames()[property] + "] from result set: " + e.getMessage(), e);
         }
         if (value != null && conversions[property]) {
-            return convert(value, property);
+            return convert(value, persistentProperties[property].getArgument());
         }
         return value;
     }
@@ -299,11 +455,12 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
 
     /**
      * A UUID the way {@link ColumnIndexResultSetReader#getRequiredValue} reads one: through
-     * {@link ResultSet#getObject(int, Class)}, or {@link ResultSet#getObject(int)} and a conversion when the driver
-     * cannot return the type.
+     * {@link ResultSet#getObject(int, Class)}, or {@link ResultSet#getObject(int)} and a conversion to UUID when
+     * the driver cannot return the type. The property's own conversion, for a property of another type, follows
+     * in {@link #read} once the value is a UUID.
      */
     @Nullable
-    private Object readUuid(ResultSet rs, int ordinal, int property) throws SQLException {
+    private UUID readUuid(ResultSet rs, int ordinal) throws SQLException {
         Object v;
         try {
             v = rs.getObject(ordinal, UUID.class);
@@ -311,36 +468,49 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
             v = rs.getObject(ordinal);
         }
         if (v == null || v instanceof UUID) {
-            return v;
+            return (UUID) v;
         }
-        return convert(v, property);
+        return convert(v, Argument.of(UUID.class));
     }
 
     /**
      * Converts a value the getter did not return in the property type, the way the general mapper converts every
      * value whose type doesn't match, through the conversion service and whatever converters are registered with it.
      */
-    private Object convert(Object v, int property) {
-        Argument<Object> argument = persistentProperties[property].getArgument();
-        Object converted = conversionService.convert(v, argument).orElse(null);
+    private <T> T convert(Object v, Argument<T> argument) {
+        T converted = conversionService.convert(v, argument).orElse(null);
         if (converted == null) {
             throw new DataAccessException("Cannot convert type [" + v.getClass() + "] with value [" + v + "] to target type: " + argument + ". Consider defining a TypeConverter bean to handle this case.");
         }
         return converted;
     }
 
-    private void resolveOrdinals(ResultSet rs) {
+    /**
+     * Resolves the ordinals of the plan's columns in the result set, once per result set.
+     *
+     * @return Whether the result set is read here; {@code false} when an ordinal could not be resolved, in which
+     * case the general mapper reads it, through the named getters its reader falls back to, and reports a column
+     * the result set does not hold at all
+     */
+    @SuppressWarnings("ReferenceEquality")
+    private boolean resolve(ResultSet rs) {
+        if (rs == resolvedResultSet) {
+            return !delegated;
+        }
         String[] columnNames = plan.getColumnNames();
         int[] resolved = new int[columnNames.length];
-        for (int i = 0; i < columnNames.length; i++) {
+        boolean failed = false;
+        for (int i = 0; i < columnNames.length && !failed; i++) {
             try {
                 resolved[i] = rs.findColumn(columnNames[i]);
             } catch (SQLException e) {
-                throw new DataAccessException("Error reading object for name [" + columnNames[i] + "] from result set: " + e.getMessage(), e);
+                failed = true;
             }
         }
         this.ordinals = resolved;
         this.resolvedResultSet = rs;
+        this.delegated = failed;
+        return !failed;
     }
 
     @Nullable
@@ -355,7 +525,7 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
         return getGeneralMapper().read(resultSet, argument);
     }
 
-    private SqlTypeMapper<ResultSet, R> getGeneralMapper() {
+    private SqlResultEntityTypeMapper<ResultSet, R> getGeneralMapper() {
         if (resolvedGeneralMapper == null) {
             resolvedGeneralMapper = generalMapper.get();
         }

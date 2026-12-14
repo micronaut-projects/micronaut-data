@@ -18,6 +18,7 @@ package io.micronaut.data.jdbc.mapper
 import io.micronaut.context.ApplicationContext
 import io.micronaut.core.beans.BeanIntrospection
 import io.micronaut.data.exceptions.DataAccessException
+import io.micronaut.data.exceptions.NonUniqueResultException
 import io.micronaut.data.model.runtime.RuntimePersistentEntity
 import io.micronaut.data.runtime.convert.DataConversionService
 import io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper
@@ -30,9 +31,11 @@ import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
 
+import java.lang.reflect.Proxy
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet
+import java.sql.SQLException
 import java.sql.Statement
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -231,6 +234,40 @@ class FlatEntityResultSetMapperSpec extends Specification {
         flat[0].zipCode == general[0].zipCode
         flat[1] == null
 
+        when: "the rows are read the way findAll reads them"
+        def mapper = flatMapper(plan)
+        List<Address> many = withRows("SELECT * FROM address ORDER BY street NULLS LAST") { ResultSet rs ->
+            def manyMapper = mapper.readManyMapper()
+            while (rs.next()) {
+                manyMapper.processRow(rs)
+            }
+            manyMapper.getResult()
+        }
+
+        then: "the row without the value is skipped, as the general mapper skips it"
+        many*.street == ["Main St."]
+
+        when: "the row without the value is read the way a stream reads it"
+        withRows("SELECT * FROM address WHERE street IS NULL") { ResultSet rs ->
+            rs.next()
+            flatMapper(plan).map(rs, Address)
+        }
+
+        then: "it is an error, as it is for the general mapper, so a stream never carries null"
+        def e = thrown(DataAccessException)
+        e.message.contains("Missing result data")
+
+        when: "the row without the value is read the way findOne reads it"
+        Address one = withRows("SELECT * FROM address WHERE street IS NULL") { ResultSet rs ->
+            def oneMapper = flatMapper(plan).readOneMapper()
+            rs.next()
+            oneMapper.processRow(rs)
+            oneMapper.getResult()
+        }
+
+        then:
+        one == null
+
         cleanup:
         execute("DROP TABLE address")
     }
@@ -247,6 +284,168 @@ class FlatEntityResultSetMapperSpec extends Specification {
         then:
         def e = thrown(DataAccessException)
         e.message.contains("[quantity]")
+
+        cleanup:
+        execute("DROP TABLE flat_record")
+    }
+
+    void "a result set that cannot resolve a column's ordinal is read by the general mapper"() {
+        given: "a result set whose named getters work but whose findColumn does not"
+        def entity = entity(FlatRecord)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("flat_record", ["id BIGINT", "name VARCHAR(255)", "quantity INT", "since DATE", "count INT"])
+        execute("INSERT INTO flat_record VALUES (1, 'first', 5, DATE '2024-06-07', 3), (2, 'second', NULL, NULL, 0)")
+        def generalMappers = 0
+        def mapper = new FlatEntityResultSetMapper<FlatRecord>(plan, conversionService, null, {
+            generalMappers++
+            generalMapper(entity)
+        })
+
+        when:
+        List<FlatRecord> each = withRows("SELECT * FROM flat_record ORDER BY id") { ResultSet rs ->
+            def unresolvable = withoutFindColumn(rs)
+            List<FlatRecord> result = []
+            while (unresolvable.next()) {
+                result.add(mapper.readEntity(unresolvable))
+            }
+            result
+        }
+        List<FlatRecord> many = withRows("SELECT * FROM flat_record ORDER BY id") { ResultSet rs ->
+            def unresolvable = withoutFindColumn(rs)
+            def manyMapper = mapper.readManyMapper()
+            while (unresolvable.next()) {
+                manyMapper.processRow(unresolvable)
+            }
+            manyMapper.getResult()
+        }
+        FlatRecord one = withRows("SELECT * FROM flat_record WHERE id = 2") { ResultSet rs ->
+            def unresolvable = withoutFindColumn(rs)
+            def oneMapper = mapper.readOneMapper()
+            unresolvable.next()
+            oneMapper.processRow(unresolvable)
+            oneMapper.getResult()
+        }
+
+        then: "the general mapper read the rows through the named getters"
+        each == [new FlatRecord(1L, "first", 5, LocalDate.of(2024, 6, 7), 3), new FlatRecord(2L, "second", null, null, 0)]
+        many == each
+        one == each[1]
+        generalMappers == 1
+
+        when: "a result set that resolves its ordinals is read here again"
+        List<FlatRecord> resolved = mapAll(mapper, "SELECT * FROM flat_record ORDER BY id")
+
+        then:
+        resolved == each
+        generalMappers == 1
+
+        cleanup:
+        execute("DROP TABLE flat_record")
+    }
+
+    void "a UUID the driver returns as text is converted to a UUID before the property's own conversion"() {
+        given: "a property of a domain type stored as a UUID, with a converter from UUID registered"
+        def entity = entity(FlatTagged)
+        def plan = FlatEntityMappingPlan.of(entity)
+        conversionService.addConverter(UUID, FlatTag, { UUID value -> new FlatTag(value) } as java.util.function.Function)
+        createTable("flat_tagged", ["id BIGINT", "tag UUID"])
+        execute("INSERT INTO flat_tagged VALUES (1, 'c2b9f4a0-3c9e-4c6e-9a7c-6b1f1a2b3c4d'), (2, NULL)")
+        def expected = new FlatTag(UUID.fromString("c2b9f4a0-3c9e-4c6e-9a7c-6b1f1a2b3c4d"))
+
+        when: "the driver returns the UUID"
+        List<FlatTagged> typed = mapFlat(plan, "SELECT * FROM flat_tagged ORDER BY id")
+        List<FlatTagged> general = mapGeneral(entity, "SELECT * FROM flat_tagged ORDER BY id")
+
+        then:
+        typed*.tag == [expected, null]
+        general*.tag == [expected, null]
+
+        when: "the driver cannot return a UUID and falls back to text"
+        List<FlatTagged> text = withRows("SELECT * FROM flat_tagged ORDER BY id") { ResultSet rs ->
+            def textual = withTextualUuids(rs)
+            List<FlatTagged> result = []
+            while (textual.next()) {
+                result.add(flatMapper(plan).readEntity(textual))
+            }
+            result
+        }
+
+        then: "the text is a UUID first, then the property's type, with the one converter"
+        text*.tag == [expected, null]
+
+        cleanup:
+        execute("DROP TABLE flat_tagged")
+    }
+
+    void "the identity and the version a constructor does not keep are set again, as the general mapper sets them"() {
+        given:
+        def entity = entity(FlatVersioned)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("flat_versioned", ["id BIGINT", "version BIGINT", "name VARCHAR(255)"])
+        execute("INSERT INTO flat_versioned VALUES (7, 3, 'kept')")
+
+        when:
+        List<FlatVersioned> flat = mapFlat(plan, "SELECT * FROM flat_versioned")
+        List<FlatVersioned> general = mapGeneral(entity, "SELECT * FROM flat_versioned")
+
+        then: "the constructor started at version zero without an identity, the stored values are set through the setters"
+        flat[0].id == 7L
+        flat[0].version == 3L
+        flat[0].name == "kept"
+        general[0].id == 7L
+        general[0].version == 3L
+
+        cleanup:
+        execute("DROP TABLE flat_versioned")
+    }
+
+    void "the one mapper rejects a second row before the load listener runs"() {
+        given:
+        def plan = FlatEntityMappingPlan.of(entity(FlatRecord))
+        createTable("flat_record", ["id BIGINT", "name VARCHAR(255)", "quantity INT", "since DATE", "count INT"])
+        execute("INSERT INTO flat_record VALUES (1, 'first', 5, NULL, 1), (2, 'second', NULL, NULL, 2)")
+        def seen = []
+        def mapper = new FlatEntityResultSetMapper<FlatRecord>(plan, conversionService, { e, o -> seen.add(o); o }, { throw new IllegalStateException() })
+
+        when: "two rows are pushed, as findOne pushes them when it requires a unique result"
+        withRows("SELECT * FROM flat_record ORDER BY id") { ResultSet rs ->
+            def oneMapper = mapper.readOneMapper()
+            rs.next()
+            oneMapper.processRow(rs)
+            rs.next()
+            oneMapper.processRow(rs)
+        }
+
+        then:
+        thrown(NonUniqueResultException)
+        seen.isEmpty()
+
+        when: "one row is pushed"
+        FlatRecord one = withRows("SELECT * FROM flat_record WHERE id = 1") { ResultSet rs ->
+            def oneMapper = mapper.readOneMapper()
+            rs.next()
+            oneMapper.processRow(rs)
+            seen.isEmpty() ? oneMapper.getResult() : null
+        }
+
+        then: "the listener ran once the result was asked for"
+        one.name() == "first"
+        seen*.name() == ["first"]
+
+        when: "every row is pushed, as findAll pushes them"
+        seen.clear()
+        List<FlatRecord> many = withRows("SELECT * FROM flat_record ORDER BY id") { ResultSet rs ->
+            def manyMapper = mapper.readManyMapper()
+            while (rs.next()) {
+                manyMapper.processRow(rs)
+                assert seen.isEmpty()
+            }
+            manyMapper.getResult()
+        }
+
+        then:
+        many*.name() == ["first", "second"]
+        seen*.name() == ["first", "second"]
 
         cleanup:
         execute("DROP TABLE flat_record")
@@ -301,7 +500,18 @@ class FlatEntityResultSetMapperSpec extends Specification {
     }
 
     private <T> List<T> mapFlat(Connection connection, FlatEntityMappingPlan<T> plan, String sql) {
-        mapAll(connection, new FlatEntityResultSetMapper<T>(plan, conversionService, null, { throw new IllegalStateException("No general mapper needed") }), sql)
+        mapAll(connection, flatMapper(plan), sql)
+    }
+
+    /**
+     * A flat mapper with the general mapper of the plan's entity to fall back to.
+     */
+    private <T> FlatEntityResultSetMapper<T> flatMapper(FlatEntityMappingPlan<T> plan) {
+        new FlatEntityResultSetMapper<T>(plan, conversionService, null, { generalMapper(plan.entity) })
+    }
+
+    private <T> SqlResultEntityTypeMapper<ResultSet, T> generalMapper(RuntimePersistentEntity<T> entity) {
+        new SqlResultEntityTypeMapper<ResultSet, T>(entity, new ColumnNameResultSetReader(conversionService), Set.of(), null, conversionService)
     }
 
     private <T> List<T> mapAll(FlatEntityResultSetMapper<T> mapper, String sql) {
@@ -309,17 +519,12 @@ class FlatEntityResultSetMapperSpec extends Specification {
     }
 
     private <T> List<T> mapAll(Connection connection, FlatEntityResultSetMapper<T> mapper, String sql) {
-        Statement statement = connection.createStatement()
-        ResultSet rs = statement.executeQuery(sql)
-        try {
+        withRows(connection, sql) { ResultSet rs ->
             List<T> result = []
             while (rs.next()) {
                 result.add(mapper.readEntity(rs))
             }
-            return result
-        } finally {
-            rs.close()
-            statement.close()
+            result
         }
     }
 
@@ -328,19 +533,57 @@ class FlatEntityResultSetMapperSpec extends Specification {
     }
 
     private <T> List<T> mapGeneral(Connection connection, RuntimePersistentEntity<T> entity, String sql) {
-        Statement statement = connection.createStatement()
-        ResultSet rs = statement.executeQuery(sql)
-        try {
-            def mapper = new SqlResultEntityTypeMapper<ResultSet, T>(entity, new ColumnNameResultSetReader(conversionService), Set.of(), null, conversionService)
+        withRows(connection, sql) { ResultSet rs ->
+            def mapper = generalMapper(entity)
             List<T> result = []
             while (rs.next()) {
                 result.add(mapper.readEntity(rs))
             }
-            return result
+            result
+        }
+    }
+
+    private <T> T withRows(String sql, Closure<T> reader) {
+        withRows(connection, sql, reader)
+    }
+
+    private static <T> T withRows(Connection connection, String sql, Closure<T> reader) {
+        Statement statement = connection.createStatement()
+        ResultSet rs = statement.executeQuery(sql)
+        try {
+            return reader.call(rs)
         } finally {
             rs.close()
             statement.close()
         }
+    }
+
+    /**
+     * The result set with a findColumn that fails, as a driver whose named getters still work.
+     */
+    private static ResultSet withoutFindColumn(ResultSet rs) {
+        Proxy.newProxyInstance(ResultSet.classLoader, [ResultSet] as Class[]) { proxy, method, args ->
+            if (method.name == "findColumn") {
+                throw new SQLException("findColumn is not supported")
+            }
+            method.invoke(rs, args)
+        } as ResultSet
+    }
+
+    /**
+     * The result set with a getObject(int, Class) that fails and a getObject(int) returning the UUID as text, as a
+     * driver that cannot return a UUID.
+     */
+    private static ResultSet withTextualUuids(ResultSet rs) {
+        Proxy.newProxyInstance(ResultSet.classLoader, [ResultSet] as Class[]) { proxy, method, args ->
+            if (method.name == "getObject" && args.length == 2 && args[1] == UUID) {
+                throw new SQLException("UUID is not supported")
+            }
+            if (method.name == "getObject" && args.length == 1) {
+                return rs.getString(args[0] as int)
+            }
+            method.invoke(rs, args)
+        } as ResultSet
     }
 
     private static <T> boolean sameProperties(RuntimePersistentEntity<T> entity, T a, T b) {
