@@ -430,6 +430,26 @@ class FlatEntityResultSetMapperSpec extends Specification {
         execute("DROP TABLE flat_withered")
     }
 
+    void "a read-only identity the constructor normalizes to an equal but distinct value is applied through its wither"() {
+        given:
+        def entity = entity(FlatUriKeyed)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("flat_uri_keyed", ["id VARCHAR(255)", "name VARCHAR(255)"])
+        execute("INSERT INTO flat_uri_keyed VALUES ('http://Example.com/1', 'cased')")
+
+        when:
+        List<FlatUriKeyed> flat = mapFlat(plan, "SELECT * FROM flat_uri_keyed")
+        List<FlatUriKeyed> general = mapGeneral(entity, "SELECT * FROM flat_uri_keyed")
+
+        then: "the constructor lower-cased the URI, which stays equal to the stored one; the wither restores the stored text"
+        flat[0].id.toString() == "http://Example.com/1"
+        general[0].id.toString() == "http://Example.com/1"
+        flat[0].name == "cased"
+
+        cleanup:
+        execute("DROP TABLE flat_uri_keyed")
+    }
+
     void "the identity is applied before the version when only the version is a constructor argument"() {
         given:
         def entity = entity(FlatMixed)
