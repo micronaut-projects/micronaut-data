@@ -54,8 +54,15 @@ loadScripts(document, 'script');</script>
 <div class="toc-header">Contents&nbsp;<input type="text" class="filter-input" disabled placeholder="Filter contents (type .)" aria-label="Filter table of contents" autocomplete="off" spellcheck="false"><input type="reset" class="reset-filter" disabled tabindex="-1" value="Reset"></div>
 <ol class="toc-list" tabindex="-1">
 <li><a href="#" tabindex="0">Description</a></li>
+<li><a href="#field-summary" tabindex="0">Field Summary</a></li>
 <li><a href="#constructor-summary" tabindex="0">Constructor Summary</a></li>
 <li><a href="#method-summary" tabindex="0">Method Summary</a></li>
+<li><a href="#field-detail" tabindex="0">Field Details</a>
+<ol class="toc-list">
+<li><a href="#TRANSACTION_SCOPE" tabindex="0">TRANSACTION_SCOPE</a></li>
+<li><a href="#COMPLETING_SCOPE" tabindex="0">COMPLETING_SCOPE</a></li>
+</ol>
+</li>
 <li><a href="#constructor-detail" tabindex="0">Constructor Details</a>
 <ol class="toc-list">
 <li><a href="#%3Cinit%3E(C,io.micronaut.data.connection.ConnectionDefinition,io.micronaut.data.connection.reactive.ReactorConnectionOperations,boolean)" tabindex="0">DefaultReactiveConnectionStatus(C, ConnectionDefinition, ReactorConnectionOperations, boolean)</a></li>
@@ -68,6 +75,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#getScheduler()" tabindex="0">getScheduler()</a></li>
 <li><a href="#onConnectionExecutor(java.util.function.Supplier)" tabindex="0">onConnectionExecutor(Supplier)</a></li>
 <li><a href="#onConnectionExecutorFlux(java.util.function.Supplier)" tabindex="0">onConnectionExecutorFlux(Supplier)</a></li>
+<li><a href="#addCompletingScope(org.reactivestreams.Publisher)" tabindex="0">addCompletingScope(Publisher)</a></li>
+<li><a href="#awaitCompletingScopes()" tabindex="0">awaitCompletingScopes()</a></li>
 <li><a href="#isConnectionOf(io.micronaut.data.connection.reactive.ReactorConnectionOperations)" tabindex="0">isConnectionOf(ReactorConnectionOperations)</a></li>
 <li><a href="#isNew()" tabindex="0">isNew()</a></li>
 <li><a href="#getConnection()" tabindex="0">getConnection()</a></li>
@@ -77,6 +86,10 @@ loadScripts(document, 'script');</script>
 <li><a href="#onComplete(java.util.function.Supplier)" tabindex="0">onComplete(Supplier)</a></li>
 <li><a href="#onError(java.lang.Throwable,java.util.function.Supplier)" tabindex="0">onError(Throwable, Supplier)</a></li>
 <li><a href="#onCancel(java.util.function.Supplier)" tabindex="0">onCancel(Supplier)</a></li>
+<li><a href="#reuse(io.micronaut.data.connection.ConnectionDefinition,io.micronaut.data.connection.reactive.ReactorConnectionOperations,boolean)" tabindex="0">reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)</a></li>
+<li><a href="#acquire()" tabindex="0">acquire()</a></li>
+<li><a href="#getOpeningStatus()" tabindex="0">getOpeningStatus()</a></li>
+<li><a href="#completeReusingScope(org.reactivestreams.Publisher)" tabindex="0">completeReusingScope(Publisher)</a></li>
 </ol>
 </li>
 </ol>
@@ -104,7 +117,33 @@ loadScripts(document, 'script');</script>
 </span><span class="modifiers">public final class </span><span class="element-name type-name-label">DefaultReactiveConnectionStatus&lt;C&gt;</span>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>
 implements <a href="ReactiveConnectionStatus.html" title="interface in io.micronaut.data.connection.reactive">ReactiveConnectionStatus</a>&lt;C&gt;</span></div>
-<div class="block">The default reactive connection status.</div>
+<div class="block">The default reactive connection status.
+
+<p>A scope that reuses the connection of an enclosing scope gets its own status, created with
+<a href="#reuse(io.micronaut.data.connection.ConnectionDefinition,io.micronaut.data.connection.reactive.ReactorConnectionOperations,boolean)"><code>reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)</code></a>. The scopes reusing a connection
+form a tree, following the Reactor context: a scope started by the work, a synchronization or the completion
+of another scope descends from it. A scope never waits for the work of another scope: overlapping uses of the
+connection that would mix statements across transactions are rejected instead, with a <a href="../exceptions/ConnectionException.html" title="class in io.micronaut.data.connection.exceptions"><code>ConnectionException</code></a>:</p>
+<ul>
+    <li>A transaction that begins on a reused connection owns the connection for its subtree, from when its scope
+    acquires the connection until its completion, commit or rollback and the completion of its descendants
+    included, has finished, even when its cancellation arrives late. A scope that doesn't run within the
+    transaction, with or without a transaction, fails while the work of the transaction is running.</li>
+    <li>A transaction fails when it begins while the work of a scope without a transaction that it doesn't run
+    within is running, so that the statements of that scope can't end up in the transaction.</li>
+    <li>Scopes without a transaction run concurrently with one another, as do the scopes within one
+    transaction.</li>
+    <li>The work of a scope ends when it is cancelled, or when it completes or fails: the commit or rollback of
+    a transaction that completes or fails is part of its work, while the commit or rollback of a cancelled
+    transaction is part of its completion. A scope that would be rejected by a scope whose work has already ended
+    waits for the completion of that scope to finish instead, then acquires the connection following the same
+    rules, unless one of the scopes it runs in is completing: such a scope is rejected. Only a completing scope
+    waits for the scopes that run in it, so a waiting scope is never waited for, and waits never form a cycle.
+    A transaction that follows a cancelled one, for example after taking the first result of the cancelled one,
+    waits for its commit or rollback; it fails when the cancellation hasn't arrived yet.</li>
+</ul>
+<p>The status that opened the connection, and every scope, ends once the scopes that reuse its connection have
+finished.</p></div>
 <dl class="notes">
 <dt>Since:</dt>
 <dd>4.2.0</dd>
@@ -115,6 +154,30 @@ implements <a href="ReactiveConnectionStatus.html" title="interface in io.micron
 </section>
 <section class="summary">
 <ul class="summary-list">
+<!-- =========== FIELD SUMMARY =========== -->
+<li>
+<section class="field-summary" id="field-summary">
+<h2>Field Summary</h2>
+<div class="caption"><span>Fields</span></div>
+<div class="summary-table three-column-summary">
+<div class="table-header col-first">Modifier and Type</div>
+<div class="table-header col-second">Field</div>
+<div class="table-header col-last">Description</div>
+<div class="col-first even-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color"><code><a href="#COMPLETING_SCOPE" class="member-name-link">COMPLETING_SCOPE</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">The key of the Reactor context of a completion registered with <a href="#addCompletingScope(org.reactivestreams.Publisher)"><code>addCompletingScope(Publisher)</code></a>: the scopes
+it starts on the connection don't wait for it.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#TRANSACTION_SCOPE" class="member-name-link">TRANSACTION_SCOPE</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">The key of the Reactor context entry that tells the connection operations that the scope acquiring
+a connection begins a transaction.</div>
+</div>
+</div>
+</section>
+</li>
 <!-- ======== CONSTRUCTOR SUMMARY ======== -->
 <li>
 <section class="constructor-summary" id="constructor-summary">
@@ -148,6 +211,30 @@ implements <a href="ReactiveConnectionStatus.html" title="interface in io.micron
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Method</div>
 <div class="table-header col-last">Description</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#acquire()" class="member-name-link">acquire</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Acquires the connection for the work of a scope created with
+<a href="#reuse(io.micronaut.data.connection.ConnectionDefinition,io.micronaut.data.connection.reactive.ReactorConnectionOperations,boolean)"><code>reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)</code></a>, following the rules of the class
+documentation: fails with a <a href="../exceptions/ConnectionException.html" title="class in io.micronaut.data.connection.exceptions"><code>ConnectionException</code></a> when the use of the connection by the scope overlaps
+with the work of a scope it would mix its statements with.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#addCompletingScope(org.reactivestreams.Publisher)" class="member-name-link">addCompletingScope</a><wbr>(org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&nbsp;completion)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Registers the completion of a scope on this connection that ended before its completion finished, such as
+a transaction cancelled by its subscriber, whose commit still runs.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#awaitCompletingScopes()" class="member-name-link">awaitCompletingScopes</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#completeReusingScope(org.reactivestreams.Publisher)" class="member-name-link">completeReusingScope</a><wbr>(org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&nbsp;completion)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Runs the completion of a scope created with <a href="#reuse(io.micronaut.data.connection.ConnectionDefinition,io.micronaut.data.connection.reactive.ReactorConnectionOperations,boolean)"><code>reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)</code></a>
+after its work completed, failed or was cancelled, and ends the scope once it has finished, together with the
+scopes that the completion started on the connection, for example a synchronization that runs a statement.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#type-param-C" title="type parameter in DefaultReactiveConnectionStatus">C</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getConnection()" class="member-name-link">getConnection</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
@@ -161,46 +248,62 @@ implements <a href="ReactiveConnectionStatus.html" title="interface in io.micron
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/Executor.html" title="class or interface in java.util.concurrent" class="external-link">Executor</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getExecutor()" class="member-name-link">getExecutor</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable reactor.core.scheduler.Scheduler</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getScheduler()" class="member-name-link">getScheduler</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="DefaultReactiveConnectionStatus.html" title="class in io.micronaut.data.connection.reactive">DefaultReactiveConnectionStatus</a><wbr>&lt;<a href="#type-param-C" title="type parameter in DefaultReactiveConnectionStatus">C</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getOpeningStatus()" class="member-name-link">getOpeningStatus</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isConnectionOf(io.micronaut.data.connection.reactive.ReactorConnectionOperations)" class="member-name-link">isConnectionOf</a><wbr>(<a href="ReactorConnectionOperations.html" title="interface in io.micronaut.data.connection.reactive">ReactorConnectionOperations</a>&lt;<a href="#type-param-C" title="type parameter in DefaultReactiveConnectionStatus">C</a>&gt;&nbsp;connectionOperations)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable reactor.core.scheduler.Scheduler</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getScheduler()" class="member-name-link">getScheduler</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isNew()" class="member-name-link">isNew</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isConnectionOf(io.micronaut.data.connection.reactive.ReactorConnectionOperations)" class="member-name-link">isConnectionOf</a><wbr>(<a href="ReactorConnectionOperations.html" title="interface in io.micronaut.data.connection.reactive">ReactorConnectionOperations</a>&lt;<a href="#type-param-C" title="type parameter in DefaultReactiveConnectionStatus">C</a>&gt;&nbsp;connectionOperations)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isNew()" class="member-name-link">isNew</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">A new connection value.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.reactivestreams.Publisher<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onCancel(java.util.function.Supplier)" class="member-name-link">onCancel</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;closeConnection)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.reactivestreams.Publisher<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onComplete(java.util.function.Supplier)" class="member-name-link">onComplete</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;closeConnection)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onConnectionExecutor(java.util.function.Supplier)" class="member-name-link">onConnectionExecutor</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;? extends reactor.core.publisher.Mono&lt;T&gt;&gt;&nbsp;work)</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onCancel(java.util.function.Supplier)" class="member-name-link">onCancel</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;closeConnection)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Completes the connection after the work was cancelled.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.reactivestreams.Publisher<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onComplete(java.util.function.Supplier)" class="member-name-link">onComplete</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;closeConnection)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Completes the connection after the work completed.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onConnectionExecutor(java.util.function.Supplier)" class="member-name-link">onConnectionExecutor</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;? extends reactor.core.publisher.Mono&lt;T&gt;&gt;&nbsp;work)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Run the work on the connection's executor, if it has one.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onConnectionExecutorFlux(java.util.function.Supplier)" class="member-name-link">onConnectionExecutorFlux</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;? extends reactor.core.publisher.Flux&lt;T&gt;&gt;&nbsp;work)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Run the work on the connection's executor, if it has one.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onConnectionExecutorFlux(java.util.function.Supplier)" class="member-name-link">onConnectionExecutorFlux</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;? extends reactor.core.publisher.Flux&lt;T&gt;&gt;&nbsp;work)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Run the work on the connection's executor, if it has one.</div>
-</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.reactivestreams.Publisher<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onError(java.lang.Throwable,java.util.function.Supplier)" class="member-name-link">onError</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Throwable.html" title="class or interface in java.lang" class="external-link">Throwable</a>&nbsp;outterThrowable,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>org.reactivestreams.Publisher<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#onError(java.lang.Throwable,java.util.function.Supplier)" class="member-name-link">onError</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Throwable.html" title="class or interface in java.lang" class="external-link">Throwable</a>&nbsp;workFailure,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;closeConnection)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#registerReactiveSynchronization(io.micronaut.data.connection.reactive.ReactiveConnectionSynchronization)" class="member-name-link">registerReactiveSynchronization</a><wbr>(<a href="ReactiveConnectionSynchronization.html" title="interface in io.micronaut.data.connection.reactive">ReactiveConnectionSynchronization</a>&nbsp;synchronization)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Register reactive connection synchronization.</div>
+<div class="block">Completes the connection after the work failed.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#registerSynchronization(io.micronaut.data.connection.ConnectionSynchronization)" class="member-name-link">registerSynchronization</a><wbr>(<a href="../ConnectionSynchronization.html" title="interface in io.micronaut.data.connection">ConnectionSynchronization</a>&nbsp;synchronization)</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#registerReactiveSynchronization(io.micronaut.data.connection.reactive.ReactiveConnectionSynchronization)" class="member-name-link">registerReactiveSynchronization</a><wbr>(<a href="ReactiveConnectionSynchronization.html" title="interface in io.micronaut.data.connection.reactive">ReactiveConnectionSynchronization</a>&nbsp;synchronization)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Register reactive connection synchronization.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#registerSynchronization(io.micronaut.data.connection.ConnectionSynchronization)" class="member-name-link">registerSynchronization</a><wbr>(<a href="../ConnectionSynchronization.html" title="interface in io.micronaut.data.connection">ConnectionSynchronization</a>&nbsp;synchronization)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Register connection synchronization.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="DefaultReactiveConnectionStatus.html" title="class in io.micronaut.data.connection.reactive">DefaultReactiveConnectionStatus</a><wbr>&lt;<a href="#type-param-C" title="type parameter in DefaultReactiveConnectionStatus">C</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#reuse(io.micronaut.data.connection.ConnectionDefinition,io.micronaut.data.connection.reactive.ReactorConnectionOperations,boolean)" class="member-name-link">reuse</a><wbr>(<a href="../ConnectionDefinition.html" title="interface in io.micronaut.data.connection">ConnectionDefinition</a>&nbsp;definition,
+ <a href="ReactorConnectionOperations.html" title="interface in io.micronaut.data.connection.reactive">ReactorConnectionOperations</a>&lt;<a href="#type-param-C" title="type parameter in DefaultReactiveConnectionStatus">C</a>&gt;&nbsp;connectionOperations,
+ boolean&nbsp;transaction)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Creates the status of a scope that reuses the connection of this status.</div>
 </div>
 </div>
 </div>
@@ -217,6 +320,57 @@ implements <a href="ReactiveConnectionStatus.html" title="interface in io.micron
 </section>
 <section class="details">
 <ul class="details-list">
+<!-- ============ FIELD DETAIL =========== -->
+<li>
+<section class="field-details" id="field-detail">
+<h2>Field Details</h2>
+<ul class="member-list">
+<li>
+<section class="detail" id="TRANSACTION_SCOPE">
+<h3>TRANSACTION_SCOPE</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Internal
+</span><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">TRANSACTION_SCOPE</span></div>
+<div class="block">The key of the Reactor context entry that tells the connection operations that the scope acquiring
+a connection begins a transaction. The entry only applies to the acquisition: it is removed from the context
+of the work and of the completion of the scope.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="../../../../../constant-values.html#io.micronaut.data.connection.reactive.DefaultReactiveConnectionStatus.TRANSACTION_SCOPE">Constant Field Values</a></li>
+</ul>
+</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="COMPLETING_SCOPE">
+<h3>COMPLETING_SCOPE</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Internal
+</span><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">COMPLETING_SCOPE</span></div>
+<div class="block">The key of the Reactor context of a completion registered with <a href="#addCompletingScope(org.reactivestreams.Publisher)"><code>addCompletingScope(Publisher)</code></a>: the scopes
+it starts on the connection don't wait for it.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="../../../../../constant-values.html#io.micronaut.data.connection.reactive.DefaultReactiveConnectionStatus.COMPLETING_SCOPE">Constant Field Values</a></li>
+</ul>
+</dd>
+</dl>
+</div>
+</section>
+</li>
+</ul>
+</section>
+</li>
 <!-- ========= CONSTRUCTOR DETAIL ======== -->
 <li>
 <section class="constructor-details" id="constructor-detail">
@@ -335,6 +489,43 @@ implements <a href="ReactiveConnectionStatus.html" title="interface in io.micron
 </section>
 </li>
 <li>
+<section class="detail" id="addCompletingScope(org.reactivestreams.Publisher)">
+<h3>addCompletingScope</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Internal
+</span><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">addCompletingScope</span><wbr><span class="parameters">(org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&nbsp;completion)</span></div>
+<div class="block">Registers the completion of a scope on this connection that ended before its completion finished, such as
+a transaction cancelled by its subscriber, whose commit still runs. The scopes that reuse the connection next
+start, and the connection is closed, once the completion has finished. A failure of the completion is ignored
+here: it is the scope's to report. A completion that is already running should have <a href="#COMPLETING_SCOPE"><code>COMPLETING_SCOPE</code></a> in
+its context, so that the scopes it starts on the connection don't wait for it. The completion is registered
+with the status that opened the connection, also when this status is the one of a scope that reuses it.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>completion</code> - The completion</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="awaitCompletingScopes()">
+<h3>awaitCompletingScopes</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Internal
+</span><span class="modifiers">public</span>&nbsp;<span class="return-type">reactor.core.publisher.Mono&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">awaitCompletingScopes</span>()</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>A publisher that completes once the completions registered with <a href="#addCompletingScope(org.reactivestreams.Publisher)"><code>addCompletingScope(Publisher)</code></a> on
+the connection have finished</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="isConnectionOf(io.micronaut.data.connection.reactive.ReactorConnectionOperations)">
 <h3>isConnectionOf</h3>
 <div class="horizontal-scroll">
@@ -428,6 +619,14 @@ Based on the propagation value the connection manager might decide to reuse the 
 <h3>onComplete</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">onComplete</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;closeConnection)</span></div>
+<div class="block">Completes the connection after the work completed. A failure of a callback or of the close is signalled
+once every callback has run and the connection has been closed.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>closeConnection</code> - The close of the connection</dd>
+<dt>Returns:</dt>
+<dd>The publisher of the completion</dd>
+</dl>
 </div>
 </section>
 </li>
@@ -435,8 +634,17 @@ Based on the propagation value the connection manager might decide to reuse the 
 <section class="detail" id="onError(java.lang.Throwable,java.util.function.Supplier)">
 <h3>onError</h3>
 <div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">onError</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Throwable.html" title="class or interface in java.lang" class="external-link">Throwable</a>&nbsp;outterThrowable,
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">onError</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Throwable.html" title="class or interface in java.lang" class="external-link">Throwable</a>&nbsp;workFailure,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;closeConnection)</span></div>
+<div class="block">Completes the connection after the work failed. The failure of the work stays the primary failure:
+a failure of a callback or of the close is added to it as suppressed.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>workFailure</code> - The failure of the work, signalled by the caller once the completion is done</dd>
+<dd><code>closeConnection</code> - The close of the connection</dd>
+<dt>Returns:</dt>
+<dd>The publisher of the completion</dd>
+</dl>
 </div>
 </section>
 </li>
@@ -445,6 +653,95 @@ Based on the propagation value the connection manager might decide to reuse the 
 <h3>onCancel</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">onCancel</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;closeConnection)</span></div>
+<div class="block">Completes the connection after the work was cancelled. There is no subscriber left to signal
+a failure of a callback or of the close to, so it is logged.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>closeConnection</code> - The close of the connection</dd>
+<dt>Returns:</dt>
+<dd>The publisher of the completion</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="reuse(io.micronaut.data.connection.ConnectionDefinition,io.micronaut.data.connection.reactive.ReactorConnectionOperations,boolean)">
+<h3>reuse</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Internal
+</span><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="DefaultReactiveConnectionStatus.html" title="class in io.micronaut.data.connection.reactive">DefaultReactiveConnectionStatus</a>&lt;<a href="#type-param-C" title="type parameter in DefaultReactiveConnectionStatus">C</a>&gt;</span>&nbsp;<span class="element-name">reuse</span><wbr><span class="parameters">(<a href="../ConnectionDefinition.html" title="interface in io.micronaut.data.connection">ConnectionDefinition</a>&nbsp;definition,
+ <a href="ReactorConnectionOperations.html" title="interface in io.micronaut.data.connection.reactive">ReactorConnectionOperations</a>&lt;<a href="#type-param-C" title="type parameter in DefaultReactiveConnectionStatus">C</a>&gt;&nbsp;connectionOperations,
+ boolean&nbsp;transaction)</span></div>
+<div class="block">Creates the status of a scope that reuses the connection of this status. The scope is tracked from now
+until its completion has finished, whether it completes, fails or is cancelled, and whenever its cancellation
+arrives: this status waits for it before it releases or closes the connection. The work of the scope starts
+once <a href="#acquire()"><code>acquire()</code></a> has completed.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>definition</code> - The definition of the scope</dd>
+<dd><code>connectionOperations</code> - The connection operations</dd>
+<dd><code>transaction</code> - Whether the scope begins a transaction, which owns the connection for its subtree</dd>
+<dt>Returns:</dt>
+<dd>The status of the scope</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="acquire()">
+<h3>acquire</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Internal
+</span><span class="modifiers">public</span>&nbsp;<span class="return-type">reactor.core.publisher.Mono&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">acquire</span>()</div>
+<div class="block">Acquires the connection for the work of a scope created with
+<a href="#reuse(io.micronaut.data.connection.ConnectionDefinition,io.micronaut.data.connection.reactive.ReactorConnectionOperations,boolean)"><code>reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)</code></a>, following the rules of the class
+documentation: fails with a <a href="../exceptions/ConnectionException.html" title="class in io.micronaut.data.connection.exceptions"><code>ConnectionException</code></a> when the use of the connection by the scope overlaps
+with the work of a scope it would mix its statements with.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>A publisher that completes once the work of the scope can start</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getOpeningStatus()">
+<h3>getOpeningStatus</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Internal
+</span><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="DefaultReactiveConnectionStatus.html" title="class in io.micronaut.data.connection.reactive">DefaultReactiveConnectionStatus</a>&lt;<a href="#type-param-C" title="type parameter in DefaultReactiveConnectionStatus">C</a>&gt;</span>&nbsp;<span class="element-name">getOpeningStatus</span>()</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>The status of the scope that opened the connection: this status, or the one whose connection the scope
+of this status reuses, directly or through other scopes</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="completeReusingScope(org.reactivestreams.Publisher)">
+<h3>completeReusingScope</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Internal
+</span><span class="modifiers">public</span>&nbsp;<span class="return-type">reactor.core.publisher.Mono&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">completeReusingScope</span><wbr><span class="parameters">(org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&nbsp;completion)</span></div>
+<div class="block">Runs the completion of a scope created with <a href="#reuse(io.micronaut.data.connection.ConnectionDefinition,io.micronaut.data.connection.reactive.ReactorConnectionOperations,boolean)"><code>reuse(ConnectionDefinition, ReactorConnectionOperations, boolean)</code></a>
+after its work completed, failed or was cancelled, and ends the scope once it has finished, together with the
+scopes that the completion started on the connection, for example a synchronization that runs a statement.
+The scope ends before the completion signals its end, so the work that follows the scope finds it ended.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>completion</code> - The completion of the scope</dd>
+<dt>Returns:</dt>
+<dd>The completion</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
 </div>
 </section>
 </li>

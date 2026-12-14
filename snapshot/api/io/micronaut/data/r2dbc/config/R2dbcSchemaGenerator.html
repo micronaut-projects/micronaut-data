@@ -59,6 +59,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#constructor-detail" tabindex="0">Constructor Details</a>
 <ol class="toc-list">
 <li><a href="#%3Cinit%3E(java.util.List,io.micronaut.data.r2dbc.operations.R2dbcSchemaHandler,java.util.List)" tabindex="0">R2dbcSchemaGenerator(List, R2dbcSchemaHandler, List)</a></li>
+<li><a href="#%3Cinit%3E(java.util.List,io.micronaut.data.r2dbc.operations.R2dbcSchemaHandler,java.util.List,java.util.List)" tabindex="0">R2dbcSchemaGenerator(List, R2dbcSchemaHandler, List, List)</a></li>
 </ol>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
@@ -107,6 +108,13 @@ loadScripts(document, 'script');</script>
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../model/runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders)</code></div>
 <div class="col-last even-row-color">
 <div class="block">Default constructor.</div>
+</div>
+<div class="col-constructor-name odd-row-color"><code><a href="#%3Cinit%3E(java.util.List,io.micronaut.data.r2dbc.operations.R2dbcSchemaHandler,java.util.List,java.util.List)" class="member-name-link">R2dbcSchemaGenerator</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="DataR2dbcConfiguration.html" title="class in io.micronaut.data.r2dbc.config">DataR2dbcConfiguration</a>&gt;&nbsp;configurations,
+ <a href="../operations/R2dbcSchemaHandler.html" title="interface in io.micronaut.data.r2dbc.operations">R2dbcSchemaHandler</a>&nbsp;schemaHandler,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../model/runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="R2dbcSchemaContributor.html" title="interface in io.micronaut.data.r2dbc.config">R2dbcSchemaContributor</a>&gt;&nbsp;schemaContributors)</code></div>
+<div class="col-last odd-row-color">
+<div class="block">Constructor with schema contributors.</div>
 </div>
 </div>
 </section>
@@ -157,6 +165,28 @@ loadScripts(document, 'script');</script>
 <dd><code>configurations</code> - The configurations.</dd>
 <dd><code>schemaHandler</code> - The schema handler</dd>
 <dd><code>definitionProviders</code> - Providers of vendor-specific SQL definitions</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="&lt;init&gt;(java.util.List,io.micronaut.data.r2dbc.operations.R2dbcSchemaHandler,java.util.List,java.util.List)">
+<h3>R2dbcSchemaGenerator</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Inject
+</span><span class="modifiers">public</span>&nbsp;<span class="element-name">R2dbcSchemaGenerator</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="DataR2dbcConfiguration.html" title="class in io.micronaut.data.r2dbc.config">DataR2dbcConfiguration</a>&gt;&nbsp;configurations,
+ <a href="../operations/R2dbcSchemaHandler.html" title="interface in io.micronaut.data.r2dbc.operations">R2dbcSchemaHandler</a>&nbsp;schemaHandler,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../model/runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="R2dbcSchemaContributor.html" title="interface in io.micronaut.data.r2dbc.config">R2dbcSchemaContributor</a>&gt;&nbsp;schemaContributors)</span></div>
+<div class="block">Constructor with schema contributors.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>configurations</code> - The configurations.</dd>
+<dd><code>schemaHandler</code> - The schema handler</dd>
+<dd><code>definitionProviders</code> - Providers of vendor-specific SQL definitions</dd>
+<dd><code>schemaContributors</code> - Contributors that generate the schema of some entities, such as the tables and property graphs of graph entities</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

@@ -70,6 +70,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#isComparable()" tabindex="0">isComparable()</a></li>
 <li><a href="#isTextual()" tabindex="0">isTextual()</a></li>
 <li><a href="#getJavaType()" tabindex="0">getJavaType()</a></li>
+<li><a href="#isCollection()" tabindex="0">isCollection()</a></li>
 </ol>
 </li>
 </ol>
@@ -151,14 +152,17 @@ implements <a href="../../../../model/jpa/criteria/ExpressionType.html" title="i
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isBoolean()" class="member-name-link">isBoolean</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isComparable()" class="member-name-link">isComparable</a>()</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isCollection()" class="member-name-link">isCollection</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isNumeric()" class="member-name-link">isNumeric</a>()</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isComparable()" class="member-name-link">isComparable</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isTextual()" class="member-name-link">isTextual</a>()</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isNumeric()" class="member-name-link">isNumeric</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isTextual()" class="member-name-link">isTextual</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 </div>
 </div>
 </div>
@@ -272,6 +276,20 @@ implements <a href="../../../../model/jpa/criteria/ExpressionType.html" title="i
 <dd><code><a href="../../../../model/jpa/criteria/ExpressionType.html#getJavaType()">getJavaType</a></code>&nbsp;in interface&nbsp;<code><a href="../../../../model/jpa/criteria/ExpressionType.html" title="interface in io.micronaut.data.model.jpa.criteria">ExpressionType</a>&lt;<a href="#type-param-T" title="type parameter in ClassElementExpressionType">T</a>&gt;</code></dd>
 <dt>Returns:</dt>
 <dd>The Java type</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isCollection()">
+<h3>isCollection</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">isCollection</span>()</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../../../../model/jpa/criteria/ExpressionType.html#isCollection()">isCollection</a></code>&nbsp;in interface&nbsp;<code><a href="../../../../model/jpa/criteria/ExpressionType.html" title="interface in io.micronaut.data.model.jpa.criteria">ExpressionType</a>&lt;<a href="#type-param-T" title="type parameter in ClassElementExpressionType">T</a>&gt;</code></dd>
+<dt>Returns:</dt>
+<dd>true if the expression is a collection, an array or a map</dd>
 </dl>
 </div>
 </section>

@@ -67,6 +67,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#rootTable()" tabindex="0">rootTable()</a></li>
 <li><a href="#tables()" tabindex="0">tables()</a></li>
 <li><a href="#fields()" tabindex="0">fields()</a></li>
+<li><a href="#withNames(java.util.function.UnaryOperator)" tabindex="0">withNames(UnaryOperator)</a></li>
 <li><a href="#toString()" tabindex="0">toString()</a></li>
 <li><a href="#hashCode()" tabindex="0">hashCode()</a></li>
 <li><a href="#equals(java.lang.Object)" tabindex="0">equals(Object)</a></li>
@@ -200,6 +201,11 @@ as the view is created, each table with its JSON key, relationship, allowed oper
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns a string representation of this record class.</div>
 </div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="SqlJsonViewMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlJsonViewMapping</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withNames(java.util.function.UnaryOperator)" class="member-name-link">withNames</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/UnaryOperator.html" title="class or interface in java.util.function" class="external-link">UnaryOperator</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;nameMapper)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Maps all the names of the view, like resolving the property placeholders the same way as in the SQL creating the view.</div>
+</div>
 </div>
 </div>
 </div>
@@ -274,6 +280,21 @@ as the view is created, each table with its JSON key, relationship, allowed oper
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>All the JSON fields of the view</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="withNames(java.util.function.UnaryOperator)">
+<h3>withNames</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="SqlJsonViewMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlJsonViewMapping</a></span>&nbsp;<span class="element-name">withNames</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/UnaryOperator.html" title="class or interface in java.util.function" class="external-link">UnaryOperator</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;nameMapper)</span></div>
+<div class="block">Maps all the names of the view, like resolving the property placeholders the same way as in the SQL creating the view.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>nameMapper</code> - The name mapper</dd>
+<dt>Returns:</dt>
+<dd>The view mapping with the mapped names</dd>
 </dl>
 </div>
 </section>

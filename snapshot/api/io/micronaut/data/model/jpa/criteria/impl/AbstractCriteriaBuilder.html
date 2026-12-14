@@ -252,6 +252,13 @@ loadScripts(document, 'script');</script>
 <li><a href="#geoIntersects(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" tabindex="0">geoIntersects(Expression, Expression)</a></li>
 <li><a href="#near(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" tabindex="0">near(Expression, Expression, Expression)</a></li>
 <li><a href="#arrayContains(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" tabindex="0">arrayContains(Expression, Expression)</a></li>
+<li><a href="#textMatch(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" tabindex="0">textMatch(Expression, Expression, MatchMode)</a></li>
+<li><a href="#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" tabindex="0">textMatch(List, Expression, MatchMode)</a></li>
+<li><a href="#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" tabindex="0">textMatch(List, Expression, MatchMode, TextMatchOptions)</a></li>
+<li><a href="#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" tabindex="0">searchScore(List, Expression, MatchMode)</a></li>
+<li><a href="#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" tabindex="0">searchScore(List, Expression, MatchMode, TextMatchOptions)</a></li>
+<li><a href="#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" tabindex="0">searchHighlight(Expression, Expression, MatchMode)</a></li>
+<li><a href="#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" tabindex="0">searchHighlight(Expression, Expression, MatchMode, TextMatchOptions)</a></li>
 <li><a href="#localDate()" tabindex="0">localDate()</a></li>
 <li><a href="#localDateTime()" tabindex="0">localDateTime()</a></li>
 <li><a href="#localTime()" tabindex="0">localTime()</a></li>
@@ -994,6 +1001,36 @@ implements <a href="../PersistentEntityCriteriaBuilder.html" title="interface in
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#round(jakarta.persistence.criteria.Expression,java.lang.Integer)" class="member-name-link">round</a><wbr>(jakarta.persistence.criteria.Expression&lt;T&gt;&nbsp;x,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link">Integer</a>&nbsp;n)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" class="member-name-link">searchHighlight</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The fragment of a field with the matched terms wrapped in <code>&amp;lt;em&amp;gt;</code> tags, usable in a selection.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" class="member-name-link">searchHighlight</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The highlighted fragment of a field, analysed with the options' language override when set.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" class="member-name-link">searchScore</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The relevance score of a full-text match, usable in a selection or an order.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" class="member-name-link">searchScore</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The relevance score of a full-text match with boosts and fuzziness, usable in a selection or an order.</div>
+</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;R&gt;&nbsp;jakarta.persistence.criteria.CriteriaBuilder.Case<wbr>&lt;R&gt;</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#selectCase()" class="member-name-link">selectCase</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
@@ -1099,142 +1136,164 @@ implements <a href="../PersistentEntityCriteriaBuilder.html" title="interface in
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Long.html" title="class or interface in java.lang" class="external-link">Long</a>&gt;</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#sumAsLong(jakarta.persistence.criteria.Expression)" class="member-name-link">sumAsLong</a><wbr>(jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link">Integer</a>&gt;&nbsp;x)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html" title="class or interface in java.math" class="external-link">BigDecimal</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toBigDecimal(jakarta.persistence.criteria.Expression)" class="member-name-link">toBigDecimal</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Predicate</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#textMatch(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" class="member-name-link">textMatch</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
+<div class="block">Full-text match of the query against a field.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigInteger.html" title="class or interface in java.math" class="external-link">BigInteger</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toBigInteger(jakarta.persistence.criteria.Expression)" class="member-name-link">toBigInteger</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Predicate</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" class="member-name-link">textMatch</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Full-text match of the query against several fields.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Predicate</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" class="member-name-link">textMatch</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Full-text match of the query against several fields with boosts and fuzziness.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html" title="class or interface in java.math" class="external-link">BigDecimal</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toBigDecimal(jakarta.persistence.criteria.Expression)" class="member-name-link">toBigDecimal</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toDouble(jakarta.persistence.criteria.Expression)" class="member-name-link">toDouble</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigInteger.html" title="class or interface in java.math" class="external-link">BigInteger</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toBigInteger(jakarta.persistence.criteria.Expression)" class="member-name-link">toBigInteger</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Float.html" title="class or interface in java.lang" class="external-link">Float</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toFloat(jakarta.persistence.criteria.Expression)" class="member-name-link">toFloat</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toDouble(jakarta.persistence.criteria.Expression)" class="member-name-link">toDouble</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link">Integer</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toInteger(jakarta.persistence.criteria.Expression)" class="member-name-link">toInteger</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Float.html" title="class or interface in java.lang" class="external-link">Float</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toFloat(jakarta.persistence.criteria.Expression)" class="member-name-link">toFloat</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Long.html" title="class or interface in java.lang" class="external-link">Long</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toLong(jakarta.persistence.criteria.Expression)" class="member-name-link">toLong</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link">Integer</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toInteger(jakarta.persistence.criteria.Expression)" class="member-name-link">toInteger</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString(jakarta.persistence.criteria.Expression)" class="member-name-link">toString</a><wbr>(jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Character.html" title="class or interface in java.lang" class="external-link">Character</a>&gt;&nbsp;x)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T, E extends T&gt;<br>jakarta.persistence.criteria.CollectionJoin<wbr>&lt;X,<wbr>E&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.CollectionJoin,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.CollectionJoin&lt;X,<wbr>T&gt;&nbsp;join,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;E&gt;&nbsp;type)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T, V extends T&gt;<br>jakarta.persistence.criteria.Join<wbr>&lt;X,<wbr>V&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.Join,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.Join&lt;X,<wbr>T&gt;&nbsp;join,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;V&gt;&nbsp;type)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T, E extends T&gt;<br>jakarta.persistence.criteria.ListJoin<wbr>&lt;X,<wbr>E&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.ListJoin,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.ListJoin&lt;X,<wbr>T&gt;&nbsp;join,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;E&gt;&nbsp;type)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, K, T, V extends T&gt;<br>jakarta.persistence.criteria.MapJoin<wbr>&lt;X,<wbr>K,<wbr>V&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.MapJoin,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.MapJoin&lt;X,<wbr>K,<wbr>T&gt;&nbsp;join,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;V&gt;&nbsp;type)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T extends X&gt;<br>jakarta.persistence.criteria.Path<wbr>&lt;T&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.Path,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.Path&lt;X&gt;&nbsp;path,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T extends X&gt;<br>jakarta.persistence.criteria.Root<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.Root,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.Root&lt;X&gt;&nbsp;root,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T, E extends T&gt;<br>jakarta.persistence.criteria.SetJoin<wbr>&lt;X,<wbr>E&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.SetJoin,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.SetJoin&lt;X,<wbr>T&gt;&nbsp;join,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;E&gt;&nbsp;type)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(char,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(char&nbsp;t,
- jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Long.html" title="class or interface in java.lang" class="external-link">Long</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toLong(jakarta.persistence.criteria.Expression)" class="member-name-link">toLong</a><wbr>(jakarta.persistence.criteria.Expression&lt;? extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Number.html" title="class or interface in java.lang" class="external-link">Number</a>&gt;&nbsp;x)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.CriteriaBuilder.Trimspec,char,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.CriteriaBuilder.Trimspec&nbsp;ts,
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString(jakarta.persistence.criteria.Expression)" class="member-name-link">toString</a><wbr>(jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Character.html" title="class or interface in java.lang" class="external-link">Character</a>&gt;&nbsp;x)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T, E extends T&gt;<br>jakarta.persistence.criteria.CollectionJoin<wbr>&lt;X,<wbr>E&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.CollectionJoin,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.CollectionJoin&lt;X,<wbr>T&gt;&nbsp;join,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;E&gt;&nbsp;type)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T, V extends T&gt;<br>jakarta.persistence.criteria.Join<wbr>&lt;X,<wbr>V&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.Join,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.Join&lt;X,<wbr>T&gt;&nbsp;join,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;V&gt;&nbsp;type)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T, E extends T&gt;<br>jakarta.persistence.criteria.ListJoin<wbr>&lt;X,<wbr>E&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.ListJoin,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.ListJoin&lt;X,<wbr>T&gt;&nbsp;join,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;E&gt;&nbsp;type)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, K, T, V extends T&gt;<br>jakarta.persistence.criteria.MapJoin<wbr>&lt;X,<wbr>K,<wbr>V&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.MapJoin,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.MapJoin&lt;X,<wbr>K,<wbr>T&gt;&nbsp;join,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;V&gt;&nbsp;type)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T extends X&gt;<br>jakarta.persistence.criteria.Path<wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.Path,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.Path&lt;X&gt;&nbsp;path,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T extends X&gt;<br>jakarta.persistence.criteria.Root<wbr>&lt;T&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.Root,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.Root&lt;X&gt;&nbsp;root,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;T&gt;&nbsp;type)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;X, T, E extends T&gt;<br>jakarta.persistence.criteria.SetJoin<wbr>&lt;X,<wbr>E&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#treat(jakarta.persistence.criteria.SetJoin,java.lang.Class)" class="member-name-link">treat</a><wbr>(jakarta.persistence.criteria.SetJoin&lt;X,<wbr>T&gt;&nbsp;join,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;E&gt;&nbsp;type)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(char,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(char&nbsp;t,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.CriteriaBuilder.Trimspec,char,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.CriteriaBuilder.Trimspec&nbsp;ts,
  char&nbsp;t,
  jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.CriteriaBuilder.Trimspec,jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.CriteriaBuilder.Trimspec&nbsp;ts,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.CriteriaBuilder.Trimspec,jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.CriteriaBuilder.Trimspec&nbsp;ts,
  jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Character.html" title="class or interface in java.lang" class="external-link">Character</a>&gt;&nbsp;t,
  jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.CriteriaBuilder.Trimspec,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.CriteriaBuilder.Trimspec&nbsp;ts,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.CriteriaBuilder.Trimspec,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.CriteriaBuilder.Trimspec&nbsp;ts,
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Character.html" title="class or interface in java.lang" class="external-link">Character</a>&gt;&nbsp;t,
  jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Character.html" title="class or interface in java.lang" class="external-link">Character</a>&gt;&nbsp;t,
- jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Not supported yet.</div>
-</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.CompoundSelection<wbr>&lt;jakarta.persistence.Tuple&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#tuple(jakarta.persistence.criteria.Selection...)" class="member-name-link">tuple</a><wbr>(jakarta.persistence.criteria.Selection&lt;?&gt;...&nbsp;selections)</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#trim(jakarta.persistence.criteria.Expression)" class="member-name-link">trim</a><wbr>(jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.CompoundSelection<wbr>&lt;jakarta.persistence.Tuple&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#tuple(java.util.List)" class="member-name-link">tuple</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Selection&lt;?&gt;&gt;&nbsp;selections)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;jakarta.persistence.criteria.CriteriaSelect<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#union(jakarta.persistence.criteria.CriteriaSelect,jakarta.persistence.criteria.CriteriaSelect)" class="member-name-link">union</a><wbr>(jakarta.persistence.criteria.CriteriaSelect&lt;? extends T&gt;&nbsp;left,
- jakarta.persistence.criteria.CriteriaSelect&lt;? extends T&gt;&nbsp;right)</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#tuple(jakarta.persistence.criteria.Selection...)" class="member-name-link">tuple</a><wbr>(jakarta.persistence.criteria.Selection&lt;?&gt;...&nbsp;selections)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Not supported yet.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.CompoundSelection<wbr>&lt;jakarta.persistence.Tuple&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#tuple(java.util.List)" class="member-name-link">tuple</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Selection&lt;?&gt;&gt;&nbsp;selections)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;jakarta.persistence.criteria.CriteriaSelect<wbr>&lt;T&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#unionAll(jakarta.persistence.criteria.CriteriaSelect,jakarta.persistence.criteria.CriteriaSelect)" class="member-name-link">unionAll</a><wbr>(jakarta.persistence.criteria.CriteriaSelect&lt;? extends T&gt;&nbsp;left,
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#union(jakarta.persistence.criteria.CriteriaSelect,jakarta.persistence.criteria.CriteriaSelect)" class="member-name-link">union</a><wbr>(jakarta.persistence.criteria.CriteriaSelect&lt;? extends T&gt;&nbsp;left,
  jakarta.persistence.criteria.CriteriaSelect&lt;? extends T&gt;&nbsp;right)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#upper(jakarta.persistence.criteria.Expression)" class="member-name-link">upper</a><wbr>(jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;jakarta.persistence.criteria.CriteriaSelect<wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#unionAll(jakarta.persistence.criteria.CriteriaSelect,jakarta.persistence.criteria.CriteriaSelect)" class="member-name-link">unionAll</a><wbr>(jakarta.persistence.criteria.CriteriaSelect&lt;? extends T&gt;&nbsp;left,
+ jakarta.persistence.criteria.CriteriaSelect&lt;? extends T&gt;&nbsp;right)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;V, M extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a>&lt;?,<wbr>V&gt;&gt;<br>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Collection.html" title="class or interface in java.util" class="external-link">Collection</a>&lt;V&gt;&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#values(M)" class="member-name-link">values</a><wbr>(M&nbsp;map)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#upper(jakarta.persistence.criteria.Expression)" class="member-name-link">upper</a><wbr>(jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;x)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;V, M extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html" title="class or interface in java.util" class="external-link">Map</a>&lt;?,<wbr>V&gt;&gt;<br>jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Collection.html" title="class or interface in java.util" class="external-link">Collection</a>&lt;V&gt;&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#values(M)" class="member-name-link">values</a><wbr>(M&nbsp;map)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Not supported yet.</div>
 </div>
 </div>
@@ -4061,6 +4120,168 @@ implements <a href="../PersistentEntityCriteriaBuilder.html" title="interface in
 <dd><code>y</code> - The expression (value to be contained in the array represented by x property in the db)</dd>
 <dt>Returns:</dt>
 <dd>a new predicate</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="textMatch(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">
+<h3>textMatch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Predicate</span>&nbsp;<span class="element-name">textMatch</span><wbr><span class="parameters">(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</span></div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html#textMatch(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">PersistentEntityCriteriaBuilder</a></code></span></div>
+<div class="block">Full-text match of the query against a field.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../PersistentEntityCriteriaBuilder.html#textMatch(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">textMatch</a></code>&nbsp;in interface&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html" title="interface in io.micronaut.data.model.jpa.criteria">PersistentEntityCriteriaBuilder</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>field</code> - The field expression (property)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dt>Returns:</dt>
+<dd>a new predicate</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">
+<h3>textMatch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Predicate</span>&nbsp;<span class="element-name">textMatch</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</span></div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">PersistentEntityCriteriaBuilder</a></code></span></div>
+<div class="block">Full-text match of the query against several fields.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../PersistentEntityCriteriaBuilder.html#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">textMatch</a></code>&nbsp;in interface&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html" title="interface in io.micronaut.data.model.jpa.criteria">PersistentEntityCriteriaBuilder</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>fields</code> - The field expressions (properties)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dt>Returns:</dt>
+<dd>a new predicate</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">
+<h3>textMatch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Predicate</span>&nbsp;<span class="element-name">textMatch</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</span></div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">PersistentEntityCriteriaBuilder</a></code></span></div>
+<div class="block">Full-text match of the query against several fields with boosts and fuzziness.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../PersistentEntityCriteriaBuilder.html#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">textMatch</a></code>&nbsp;in interface&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html" title="interface in io.micronaut.data.model.jpa.criteria">PersistentEntityCriteriaBuilder</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>fields</code> - The field expressions (properties)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dd><code>options</code> - The boosts, keyed by the property path of a matched field, and the edit distance of a
+<a href="../../../search/MatchMode.html#FUZZY"><code>MatchMode.FUZZY</code></a> match</dd>
+<dt>Returns:</dt>
+<dd>a new predicate</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">
+<h3>searchScore</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</span>&nbsp;<span class="element-name">searchScore</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</span></div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">PersistentEntityCriteriaBuilder</a></code></span></div>
+<div class="block">The relevance score of a full-text match, usable in a selection or an order.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../PersistentEntityCriteriaBuilder.html#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">searchScore</a></code>&nbsp;in interface&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html" title="interface in io.micronaut.data.model.jpa.criteria">PersistentEntityCriteriaBuilder</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>fields</code> - The field expressions (properties)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dt>Returns:</dt>
+<dd>the score expression</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">
+<h3>searchScore</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</span>&nbsp;<span class="element-name">searchScore</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</span></div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">PersistentEntityCriteriaBuilder</a></code></span></div>
+<div class="block">The relevance score of a full-text match with boosts and fuzziness, usable in a selection or an order.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../PersistentEntityCriteriaBuilder.html#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">searchScore</a></code>&nbsp;in interface&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html" title="interface in io.micronaut.data.model.jpa.criteria">PersistentEntityCriteriaBuilder</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>fields</code> - The field expressions (properties)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dd><code>options</code> - The boosts, keyed by the property path of a matched field, and the edit distance of a
+<a href="../../../search/MatchMode.html#FUZZY"><code>MatchMode.FUZZY</code></a> match</dd>
+<dt>Returns:</dt>
+<dd>the score expression</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">
+<h3>searchHighlight</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">searchHighlight</span><wbr><span class="parameters">(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</span></div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">PersistentEntityCriteriaBuilder</a></code></span></div>
+<div class="block">The fragment of a field with the matched terms wrapped in <code>&amp;lt;em&amp;gt;</code> tags, usable in a selection.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../PersistentEntityCriteriaBuilder.html#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">searchHighlight</a></code>&nbsp;in interface&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html" title="interface in io.micronaut.data.model.jpa.criteria">PersistentEntityCriteriaBuilder</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>field</code> - The field expression (a property)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dt>Returns:</dt>
+<dd>the highlight expression</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">
+<h3>searchHighlight</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">searchHighlight</span><wbr><span class="parameters">(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</span></div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">PersistentEntityCriteriaBuilder</a></code></span></div>
+<div class="block">The highlighted fragment of a field, analysed with the options' language override when set.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../PersistentEntityCriteriaBuilder.html#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">searchHighlight</a></code>&nbsp;in interface&nbsp;<code><a href="../PersistentEntityCriteriaBuilder.html" title="interface in io.micronaut.data.model.jpa.criteria">PersistentEntityCriteriaBuilder</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>field</code> - The field expression (a property)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dd><code>options</code> - The match options</dd>
+<dt>Returns:</dt>
+<dd>the highlight expression</dd>
 </dl>
 </div>
 </section>

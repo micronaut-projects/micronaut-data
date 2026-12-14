@@ -82,6 +82,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#findParameterBoundProperty(jakarta.persistence.criteria.Expression)" tabindex="0">findParameterBoundProperty(Expression)</a></li>
 <li><a href="#appendFunction(java.lang.String,jakarta.persistence.criteria.Expression)" tabindex="0">appendFunction(String, Expression)</a></li>
 <li><a href="#appendFunction(java.lang.String,java.util.List)" tabindex="0">appendFunction(String, List)</a></li>
+<li><a href="#appendSearchScore(java.util.List)" tabindex="0">appendSearchScore(List)</a></li>
+<li><a href="#appendConvertedParameter(java.lang.String)" tabindex="0">appendConvertedParameter(String)</a></li>
 <li><a href="#appendBindingParameter(io.micronaut.data.model.query.BindingParameter,io.micronaut.data.model.PersistentPropertyPath)" tabindex="0">appendBindingParameter(BindingParameter, PersistentPropertyPath)</a></li>
 <li><a href="#visit(io.micronaut.data.model.jpa.criteria.PersistentPropertyPath)" tabindex="0">visit(PersistentPropertyPath)</a></li>
 <li><a href="#visit(io.micronaut.data.model.jpa.criteria.PersistentEntityRoot)" tabindex="0">visit(PersistentEntityRoot)</a></li>
@@ -198,24 +200,35 @@ implements <a href="../../../jpa/criteria/impl/ExpressionVisitor.html" title="in
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendBindingParameter(io.micronaut.data.model.query.BindingParameter,io.micronaut.data.model.PersistentPropertyPath)" class="member-name-link">appendBindingParameter</a><wbr>(<a href="../../BindingParameter.html" title="interface in io.micronaut.data.model.query">BindingParameter</a>&nbsp;bindingParameter,
  @Nullable <a href="../../../PersistentPropertyPath.html" title="class in io.micronaut.data.model">PersistentPropertyPath</a>&nbsp;entityPropertyPath)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendExpression(jakarta.persistence.criteria.Expression)" class="member-name-link">appendExpression</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;expression)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Consumer.html" title="class or interface in java.util.function" class="external-link">Consumer</a><wbr>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendConvertedParameter(java.lang.String)" class="member-name-link">appendConvertedParameter</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;converterClassName)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Creates a renderer that binds a parameter expression with the given parameter converter.</div>
+</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendExpression(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" class="member-name-link">appendExpression</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;expression,
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendExpression(jakarta.persistence.criteria.Expression)" class="member-name-link">appendExpression</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;expression)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendExpression(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" class="member-name-link">appendExpression</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;expression,
  @Nullable jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;boundedExpression)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendFunction(java.lang.String,jakarta.persistence.criteria.Expression)" class="member-name-link">appendFunction</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName,
- jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;expression)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendFunction(java.lang.String,java.util.List)" class="member-name-link">appendFunction</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;expressions)</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendFunction(java.lang.String,jakarta.persistence.criteria.Expression)" class="member-name-link">appendFunction</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName,
+ jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;expression)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendPropertyRef(io.micronaut.data.model.PersistentPropertyPath)" class="member-name-link">appendPropertyRef</a><wbr>(<a href="../../../PersistentPropertyPath.html" title="class in io.micronaut.data.model">PersistentPropertyPath</a>&nbsp;propertyPath)</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendFunction(java.lang.String,java.util.List)" class="member-name-link">appendFunction</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;expressions)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendPropertyRef(io.micronaut.data.model.PersistentPropertyPath)" class="member-name-link">appendPropertyRef</a><wbr>(<a href="../../../PersistentPropertyPath.html" title="class in io.micronaut.data.model">PersistentPropertyPath</a>&nbsp;propertyPath)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#appendSearchScore(java.util.List)" class="member-name-link">appendSearchScore</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;expressions)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Renders the arguments of the synthetic <a href="../../../search/TextSearchSupport.html#SCORE_FUNCTION"><code>TextSearchSupport.SCORE_FUNCTION</code></a> as the dialect's
+relevance score.</div>
+</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final @Nullable <a href="../../../PersistentPropertyPath.html" title="class in io.micronaut.data.model">PersistentPropertyPath</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#findParameterBoundProperty(jakarta.persistence.criteria.Expression)" class="member-name-link">findParameterBoundProperty</a><wbr>(@Nullable jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;binaryOpExpression)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
@@ -433,6 +446,36 @@ implements <a href="../../../jpa/criteria/impl/ExpressionVisitor.html" title="in
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">protected final</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">appendFunction</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;functionName,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;expressions)</span></div>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="appendSearchScore(java.util.List)">
+<h3>appendSearchScore</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected final</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">appendSearchScore</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;expressions)</span></div>
+<div class="block">Renders the arguments of the synthetic <a href="../../../search/TextSearchSupport.html#SCORE_FUNCTION"><code>TextSearchSupport.SCORE_FUNCTION</code></a> as the dialect's
+relevance score. The arguments are the field expressions, the query parameter and a literal
+holding the <a href="../../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search"><code>MatchMode</code></a> name.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>expressions</code> - The function arguments</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="appendConvertedParameter(java.lang.String)">
+<h3>appendConvertedParameter</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Consumer.html" title="class or interface in java.util.function" class="external-link">Consumer</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;</span>&nbsp;<span class="element-name">appendConvertedParameter</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;converterClassName)</span></div>
+<div class="block">Creates a renderer that binds a parameter expression with the given parameter converter.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>converterClassName</code> - The converter class name</dd>
+<dt>Returns:</dt>
+<dd>The renderer</dd>
+</dl>
 </div>
 </section>
 </li>

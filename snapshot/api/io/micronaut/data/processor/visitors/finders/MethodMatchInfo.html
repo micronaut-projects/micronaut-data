@@ -82,6 +82,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#optimisticLock(boolean)" tabindex="0">optimisticLock(boolean)</a></li>
 <li><a href="#resultDataType(io.micronaut.data.model.DataType)" tabindex="0">resultDataType(DataType)</a></li>
 <li><a href="#optionalEmbeddedProjection(boolean)" tabindex="0">optionalEmbeddedProjection(boolean)</a></li>
+<li><a href="#scoreOrderedWhenUnsorted(boolean)" tabindex="0">scoreOrderedWhenUnsorted(boolean)</a></li>
 <li><a href="#shouldReadGeneratedId()" tabindex="0">shouldReadGeneratedId()</a></li>
 <li><a href="#readGeneratedId(boolean)" tabindex="0">readGeneratedId(boolean)</a></li>
 <li><a href="#getInterceptor()" tabindex="0">getInterceptor()</a></li>
@@ -91,6 +92,9 @@ loadScripts(document, 'script');</script>
 <li><a href="#isEncodeEntityParameters()" tabindex="0">isEncodeEntityParameters()</a></li>
 <li><a href="#getResultDataType()" tabindex="0">getResultDataType()</a></li>
 <li><a href="#isOptionalEmbeddedProjection()" tabindex="0">isOptionalEmbeddedProjection()</a></li>
+<li><a href="#isScoreOrderedWhenUnsorted()" tabindex="0">isScoreOrderedWhenUnsorted()</a></li>
+<li><a href="#vectorScore(boolean)" tabindex="0">vectorScore(boolean)</a></li>
+<li><a href="#isVectorScore()" tabindex="0">isVectorScore()</a></li>
 <li><a href="#getAdditionalQueries()" tabindex="0">getAdditionalQueries()</a></li>
 </ol>
 </li>
@@ -244,6 +248,12 @@ which is readable at runtime.</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="MethodMatchInfo.html" title="class in io.micronaut.data.processor.visitors.finders">MethodMatchInfo</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isRawQuery(boolean)" class="member-name-link">isRawQuery</a><wbr>(boolean&nbsp;isRawQuery)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isScoreOrderedWhenUnsorted()" class="member-name-link">isScoreOrderedWhenUnsorted</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isVectorScore()" class="member-name-link">isVectorScore</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="MethodMatchInfo.html" title="class in io.micronaut.data.processor.visitors.finders">MethodMatchInfo</a></code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#optimisticLock(boolean)" class="member-name-link">optimisticLock</a><wbr>(boolean&nbsp;optimisticLock)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
@@ -265,13 +275,22 @@ which is readable at runtime.</div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the result data type, overriding the one resolved from the result type.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setOptimisticLock(boolean)" class="member-name-link">setOptimisticLock</a><wbr>(boolean&nbsp;optimisticLock)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="MethodMatchInfo.html" title="class in io.micronaut.data.processor.visitors.finders">MethodMatchInfo</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#scoreOrderedWhenUnsorted(boolean)" class="member-name-link">scoreOrderedWhenUnsorted</a><wbr>(boolean&nbsp;scoreOrderedWhenUnsorted)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets whether the query orders by its relevance score when its <code>Pageable</code> or <code>Sort</code>
+parameter is unsorted.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setOptimisticLock(boolean)" class="member-name-link">setOptimisticLock</a><wbr>(boolean&nbsp;optimisticLock)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets optimistic lock value.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#shouldReadGeneratedId()" class="member-name-link">shouldReadGeneratedId</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#shouldReadGeneratedId()" class="member-name-link">shouldReadGeneratedId</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="MethodMatchInfo.html" title="class in io.micronaut.data.processor.visitors.finders">MethodMatchInfo</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#vectorScore(boolean)" class="member-name-link">vectorScore</a><wbr>(boolean&nbsp;vectorScore)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 </div>
 </div>
@@ -526,6 +545,22 @@ somehow in the query.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="scoreOrderedWhenUnsorted(boolean)">
+<h3>scoreOrderedWhenUnsorted</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="MethodMatchInfo.html" title="class in io.micronaut.data.processor.visitors.finders">MethodMatchInfo</a></span>&nbsp;<span class="element-name">scoreOrderedWhenUnsorted</span><wbr><span class="parameters">(boolean&nbsp;scoreOrderedWhenUnsorted)</span></div>
+<div class="block">Sets whether the query orders by its relevance score when its <code>Pageable</code> or <code>Sort</code>
+parameter is unsorted.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>scoreOrderedWhenUnsorted</code> - Whether an unsorted pageable or sort orders by score</dd>
+<dt>Returns:</dt>
+<dd>this</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="shouldReadGeneratedId()">
 <h3>shouldReadGeneratedId</h3>
 <div class="horizontal-scroll">
@@ -612,6 +647,48 @@ somehow in the query.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>Whether the query projects an optional embedded property</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isScoreOrderedWhenUnsorted()">
+<h3>isScoreOrderedWhenUnsorted</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">isScoreOrderedWhenUnsorted</span>()</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>Whether the query orders by its relevance score when its pageable or sort is unsorted</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="vectorScore(boolean)">
+<h3>vectorScore</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="MethodMatchInfo.html" title="class in io.micronaut.data.processor.visitors.finders">MethodMatchInfo</a></span>&nbsp;<span class="element-name">vectorScore</span><wbr><span class="parameters">(boolean&nbsp;vectorScore)</span></div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>vectorScore</code> - Whether the projected <code>SearchResults</code> score is a vector distance</dd>
+<dt>Returns:</dt>
+<dd>this</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isVectorScore()">
+<h3>isVectorScore</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">isVectorScore</span>()</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>Whether the projected <code>SearchResults</code> score is a vector distance</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

@@ -80,6 +80,10 @@ loadScripts(document, 'script');</script>
 <li><a href="#executeTransactionMono(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus,java.util.function.Function)" tabindex="0">executeTransactionMono(AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus, Function)</a></li>
 <li><a href="#executeCallbackFlux(io.micronaut.transaction.reactive.ReactiveTransactionStatus,io.micronaut.transaction.reactive.ReactiveTransactionOperations.TransactionalCallback)" tabindex="0">executeCallbackFlux(ReactiveTransactionStatus, ReactiveTransactionOperations.TransactionalCallback)</a></li>
 <li><a href="#executeCallbackMono(io.micronaut.transaction.reactive.ReactiveTransactionStatus,java.util.function.Function)" tabindex="0">executeCallbackMono(ReactiveTransactionStatus, Function)</a></li>
+<li><a href="#markFailedByJoinedScope(io.micronaut.transaction.reactive.ReactiveTransactionStatus)" tabindex="0">markFailedByJoinedScope(ReactiveTransactionStatus)</a></li>
+<li><a href="#setFailedByJoinedScope(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)" tabindex="0">setFailedByJoinedScope(AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)</a></li>
+<li><a href="#isFailedByJoinedScope(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)" tabindex="0">isFailedByJoinedScope(AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)</a></li>
+<li><a href="#unexpectedRollback()" tabindex="0">unexpectedRollback()</a></li>
 <li><a href="#doCancel(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)" tabindex="0">doCancel(AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)</a></li>
 <li><a href="#isOracleTransactionPriorityRollback(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus,java.lang.Throwable)" tabindex="0">isOracleTransactionPriorityRollback(AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus, Throwable)</a></li>
 <li><a href="#markCompleted(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)" tabindex="0">markCompleted(AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)</a></li>
@@ -161,7 +165,7 @@ implements <a href="../reactive/ReactorReactiveTransactionOperations.html" title
 <section class="method-summary" id="method-summary">
 <h2>Method Summary</h2>
 <div id="method-summary-table">
-<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="method-summary-table-tab0" role="tab" aria-selected="true" aria-controls="method-summary-table.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table', 3)" class="active-table-tab">All Methods</button><button id="method-summary-table-tab2" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab2', 3)" class="table-tab">Instance Methods</button><button id="method-summary-table-tab3" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab3', 3)" class="table-tab">Abstract Methods</button><button id="method-summary-table-tab4" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab4', 3)" class="table-tab">Concrete Methods</button></div>
+<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="method-summary-table-tab0" role="tab" aria-selected="true" aria-controls="method-summary-table.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table', 3)" class="active-table-tab">All Methods</button><button id="method-summary-table-tab1" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab1', 3)" class="table-tab">Static Methods</button><button id="method-summary-table-tab2" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab2', 3)" class="table-tab">Instance Methods</button><button id="method-summary-table-tab3" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab3', 3)" class="table-tab">Abstract Methods</button><button id="method-summary-table-tab4" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab4', 3)" class="table-tab">Concrete Methods</button></div>
 <div id="method-summary-table.tabpanel" role="tabpanel" aria-labelledby="method-summary-table-tab0">
 <div class="summary-table three-column-summary">
 <div class="table-header col-first">Modifier and Type</div>
@@ -219,33 +223,50 @@ implements <a href="../reactive/ReactorReactiveTransactionOperations.html" title
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Retrieve the transaction status associated to the current transaction manager from the Reactor context.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isOracleTransactionPriorityRollback(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus,java.lang.Throwable)" class="member-name-link">isOracleTransactionPriorityRollback</a><wbr>(@NonNull <a href="AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus.html" title="class in io.micronaut.transaction.support">AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;status,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isFailedByJoinedScope(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)" class="member-name-link">isFailedByJoinedScope</a><wbr>(@NonNull <a href="AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus.html" title="class in io.micronaut.transaction.support">AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;status)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isOracleTransactionPriorityRollback(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus,java.lang.Throwable)" class="member-name-link">isOracleTransactionPriorityRollback</a><wbr>(@NonNull <a href="AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus.html" title="class in io.micronaut.transaction.support">AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;status,
  @NonNull <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Throwable.html" title="class or interface in java.lang" class="external-link">Throwable</a>&nbsp;throwable)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Determines whether an error represents an Oracle priority rollback for the
 current reactive transaction.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#managesTransaction(io.micronaut.transaction.reactive.ReactiveTransactionStatus)" class="member-name-link">managesTransaction</a><wbr>(<a href="../reactive/ReactiveTransactionStatus.html" title="interface in io.micronaut.transaction.reactive">ReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;transactionStatus)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#managesTransaction(io.micronaut.transaction.reactive.ReactiveTransactionStatus)" class="member-name-link">managesTransaction</a><wbr>(<a href="../reactive/ReactiveTransactionStatus.html" title="interface in io.micronaut.transaction.reactive">ReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;transactionStatus)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Determine whether the given transaction status refers to a transaction
 managed by this <a href="../reactive/ReactiveTransactionOperations.html" title="interface in io.micronaut.transaction.reactive"><code>ReactiveTransactionOperations</code></a> instance.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#markCompleted(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)" class="member-name-link">markCompleted</a><wbr>(@NonNull <a href="AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus.html" title="class in io.micronaut.transaction.support">AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;status)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#markCompleted(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)" class="member-name-link">markCompleted</a><wbr>(@NonNull <a href="AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus.html" title="class in io.micronaut.transaction.support">AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;status)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Marks the transaction as completed, for an implementation that overrides
 <a href="#executeTransactionFlux(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus,io.micronaut.transaction.reactive.ReactiveTransactionOperations.TransactionalCallback)"><code>executeTransactionFlux(DefaultReactiveTransactionStatus, TransactionalCallback)</code></a> and
 <a href="#executeTransactionMono(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus,java.util.function.Function)"><code>executeTransactionMono(DefaultReactiveTransactionStatus, Function)</code></a> to complete the transaction itself.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#markFailedByJoinedScope(io.micronaut.transaction.reactive.ReactiveTransactionStatus)" class="member-name-link">markFailedByJoinedScope</a><wbr>(@NonNull <a href="../reactive/ReactiveTransactionStatus.html" title="interface in io.micronaut.transaction.reactive">ReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;existing)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Marks a transaction as rollback-only because a scope that joined it failed.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>protected abstract @NonNull org.reactivestreams.Publisher<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#rollbackTransaction(io.micronaut.data.connection.ConnectionStatus,io.micronaut.transaction.TransactionDefinition)" class="member-name-link">rollbackTransaction</a><wbr>(@NonNull <a href="../../data/connection/ConnectionStatus.html" title="interface in io.micronaut.data.connection">ConnectionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;connectionStatus,
  @NonNull <a href="../TransactionDefinition.html" title="interface in io.micronaut.transaction">TransactionDefinition</a>&nbsp;transactionDefinition)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#supportsSessionlessTransactions(io.micronaut.transaction.TransactionDefinition)" class="member-name-link">supportsSessionlessTransactions</a><wbr>(<a href="../TransactionDefinition.html" title="interface in io.micronaut.transaction">TransactionDefinition</a>&nbsp;definition)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected final void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setFailedByJoinedScope(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)" class="member-name-link">setFailedByJoinedScope</a><wbr>(@NonNull <a href="AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus.html" title="class in io.micronaut.transaction.support">AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;status)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Records that a scope that joined the transaction failed, for an implementation that
+overrides <a href="#markFailedByJoinedScope(io.micronaut.transaction.reactive.ReactiveTransactionStatus)"><code>markFailedByJoinedScope(ReactiveTransactionStatus)</code></a>.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#supportsSessionlessTransactions(io.micronaut.transaction.TransactionDefinition)" class="member-name-link">supportsSessionlessTransactions</a><wbr>(<a href="../TransactionDefinition.html" title="interface in io.micronaut.transaction">TransactionDefinition</a>&nbsp;definition)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>protected static <a href="../exceptions/UnexpectedRollbackException.html" title="class in io.micronaut.transaction.exceptions">UnexpectedRollbackException</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#unexpectedRollback()" class="member-name-link">unexpectedRollback</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected void</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#validateTransactionDefinition(io.micronaut.transaction.TransactionDefinition)" class="member-name-link">validateTransactionDefinition</a><wbr>(<a href="../TransactionDefinition.html" title="interface in io.micronaut.transaction">TransactionDefinition</a>&nbsp;definition)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
@@ -578,6 +599,69 @@ managed by this <a href="../reactive/ReactiveTransactionOperations.html" title="
 <dd><code>handler</code> - The callback</dd>
 <dt>Returns:</dt>
 <dd>The callback result</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="markFailedByJoinedScope(io.micronaut.transaction.reactive.ReactiveTransactionStatus)">
+<h3>markFailedByJoinedScope</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">markFailedByJoinedScope</span><wbr><span class="parameters">(@NonNull <a href="../reactive/ReactiveTransactionStatus.html" title="interface in io.micronaut.transaction.reactive">ReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;existing)</span></div>
+<div class="block">Marks a transaction as rollback-only because a scope that joined it failed. Unlike a transaction marked with
+<a href="../TransactionExecution.html#setRollbackOnly()"><code>TransactionExecution.setRollbackOnly()</code></a>, it can't complete normally: when its work completes,
+it is rolled back and fails with <a href="../exceptions/UnexpectedRollbackException.html" title="class in io.micronaut.transaction.exceptions"><code>UnexpectedRollbackException</code></a>.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>existing</code> - The transaction status found in the context, which can be the status of a scope that joined the transaction</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="setFailedByJoinedScope(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)">
+<h3>setFailedByJoinedScope</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected final</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">setFailedByJoinedScope</span><wbr><span class="parameters">(@NonNull <a href="AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus.html" title="class in io.micronaut.transaction.support">AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;status)</span></div>
+<div class="block">Records that a scope that joined the transaction failed, for an implementation that
+overrides <a href="#markFailedByJoinedScope(io.micronaut.transaction.reactive.ReactiveTransactionStatus)"><code>markFailedByJoinedScope(ReactiveTransactionStatus)</code></a>.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>status</code> - The status of the transaction</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isFailedByJoinedScope(io.micronaut.transaction.support.AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus)">
+<h3>isFailedByJoinedScope</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected final</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">isFailedByJoinedScope</span><wbr><span class="parameters">(@NonNull <a href="AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus.html" title="class in io.micronaut.transaction.support">AbstractReactorTransactionOperations.DefaultReactiveTransactionStatus</a>&lt;<a href="#type-param-C" title="type parameter in AbstractReactorTransactionOperations">C</a>&gt;&nbsp;status)</span></div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>status</code> - The status of the transaction</dd>
+<dt>Returns:</dt>
+<dd>Whether a scope that joined the transaction failed</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="unexpectedRollback()">
+<h3>unexpectedRollback</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected static</span>&nbsp;<span class="return-type"><a href="../exceptions/UnexpectedRollbackException.html" title="class in io.micronaut.transaction.exceptions">UnexpectedRollbackException</a></span>&nbsp;<span class="element-name">unexpectedRollback</span>()</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>The failure of a transaction that was rolled back because a scope that joined it failed</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

@@ -59,7 +59,6 @@ loadScripts(document, 'script');</script>
 <ol class="toc-list">
 <li><a href="#openConnection(io.micronaut.data.connection.ConnectionDefinition)" tabindex="0">openConnection(ConnectionDefinition)</a></li>
 <li><a href="#closeConnection(io.r2dbc.spi.Connection,io.micronaut.data.connection.ConnectionDefinition)" tabindex="0">closeConnection(Connection, ConnectionDefinition)</a></li>
-<li><a href="#withConnection(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)" tabindex="0">withConnection(ConnectionDefinition, Function)</a></li>
 <li><a href="#withConnectionFlux(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)" tabindex="0">withConnectionFlux(ConnectionDefinition, Function)</a></li>
 <li><a href="#withConnectionMono(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)" tabindex="0">withConnectionMono(ConnectionDefinition, Function)</a></li>
 </ol>
@@ -120,22 +119,16 @@ loadScripts(document, 'script');</script>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Open a new connection.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;org.reactivestreams.Publisher<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withConnection(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)" class="member-name-link">withConnection</a><wbr>(<a href="../../connection/ConnectionDefinition.html" title="interface in io.micronaut.data.connection">ConnectionDefinition</a>&nbsp;definition,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Function.html" title="class or interface in java.util.function" class="external-link">Function</a>&lt;<a href="../../connection/ConnectionStatus.html" title="interface in io.micronaut.data.connection">ConnectionStatus</a>&lt;io.r2dbc.spi.Connection&gt;, org.reactivestreams.Publisher&lt;T&gt;&gt;&nbsp;handler)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Execute the given handler with a new connection.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withConnectionFlux(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)" class="member-name-link">withConnectionFlux</a><wbr>(<a href="../../connection/ConnectionDefinition.html" title="interface in io.micronaut.data.connection">ConnectionDefinition</a>&nbsp;definition,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withConnectionFlux(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)" class="member-name-link">withConnectionFlux</a><wbr>(<a href="../../connection/ConnectionDefinition.html" title="interface in io.micronaut.data.connection">ConnectionDefinition</a>&nbsp;definition,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Function.html" title="class or interface in java.util.function" class="external-link">Function</a>&lt;<a href="../../connection/ConnectionStatus.html" title="interface in io.micronaut.data.connection">ConnectionStatus</a>&lt;io.r2dbc.spi.Connection&gt;, reactor.core.publisher.Flux&lt;T&gt;&gt;&nbsp;handler)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Execute the given handler with a new transaction.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withConnectionMono(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)" class="member-name-link">withConnectionMono</a><wbr>(<a href="../../connection/ConnectionDefinition.html" title="interface in io.micronaut.data.connection">ConnectionDefinition</a>&nbsp;definition,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withConnectionMono(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)" class="member-name-link">withConnectionMono</a><wbr>(<a href="../../connection/ConnectionDefinition.html" title="interface in io.micronaut.data.connection">ConnectionDefinition</a>&nbsp;definition,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Function.html" title="class or interface in java.util.function" class="external-link">Function</a>&lt;<a href="../../connection/ConnectionStatus.html" title="interface in io.micronaut.data.connection">ConnectionStatus</a>&lt;io.r2dbc.spi.Connection&gt;, reactor.core.publisher.Mono&lt;T&gt;&gt;&nbsp;handler)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Execute the given handler with a new connection.</div>
 </div>
 </div>
@@ -152,7 +145,7 @@ loadScripts(document, 'script');</script>
 <code><a href="../../connection/reactive/ReactiveStreamsConnectionOperations.html#withConnection(java.util.function.Function)" title="withConnection(Function)">withConnection</a></code></div>
 <div class="inherited-list">
 <h3 id="methods-inherited-from-class-io.micronaut.data.connection.reactive.ReactorConnectionOperations">Methods inherited from interface&nbsp;<a href="../../connection/reactive/ReactorConnectionOperations.html#method-summary" title="interface in io.micronaut.data.connection.reactive">ReactorConnectionOperations</a></h3>
-<code><a href="../../connection/reactive/ReactorConnectionOperations.html#getConnectionStatus(reactor.util.context.ContextView)" title="getConnectionStatus(ContextView)">getConnectionStatus</a>, <a href="../../connection/reactive/ReactorConnectionOperations.html#withConnectionFlux(java.util.function.Function)" title="withConnectionFlux(Function)">withConnectionFlux</a>, <a href="../../connection/reactive/ReactorConnectionOperations.html#withConnectionMono(java.util.function.Function)" title="withConnectionMono(Function)">withConnectionMono</a></code></div>
+<code><a href="../../connection/reactive/ReactorConnectionOperations.html#getConnectionStatus(reactor.util.context.ContextView)" title="getConnectionStatus(ContextView)">getConnectionStatus</a>, <a href="../../connection/reactive/ReactorConnectionOperations.html#withConnection(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)" title="withConnection(ConnectionDefinition, Function)">withConnection</a>, <a href="../../connection/reactive/ReactorConnectionOperations.html#withConnectionFlux(java.util.function.Function)" title="withConnectionFlux(Function)">withConnectionFlux</a>, <a href="../../connection/reactive/ReactorConnectionOperations.html#withConnectionMono(java.util.function.Function)" title="withConnectionMono(Function)">withConnectionMono</a></code></div>
 </section>
 </li>
 </ul>
@@ -198,26 +191,6 @@ loadScripts(document, 'script');</script>
 <dd><code>definition</code> - The connection definition</dd>
 <dt>Returns:</dt>
 <dd>closed publisher</dd>
-</dl>
-</div>
-</section>
-</li>
-<li>
-<section class="detail" id="withConnection(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)">
-<h3>withConnection</h3>
-<div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="type-parameters">&lt;T&gt;</span>&nbsp;<span class="return-type">org.reactivestreams.Publisher&lt;T&gt;</span>&nbsp;<span class="element-name">withConnection</span><wbr><span class="parameters">(<a href="../../connection/ConnectionDefinition.html" title="interface in io.micronaut.data.connection">ConnectionDefinition</a>&nbsp;definition,
- <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Function.html" title="class or interface in java.util.function" class="external-link">Function</a>&lt;<a href="../../connection/ConnectionStatus.html" title="interface in io.micronaut.data.connection">ConnectionStatus</a>&lt;io.r2dbc.spi.Connection&gt;, org.reactivestreams.Publisher&lt;T&gt;&gt;&nbsp;handler)</span></div>
-<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../../connection/reactive/ReactiveStreamsConnectionOperations.html#withConnection(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)">ReactiveStreamsConnectionOperations</a></code></span></div>
-<div class="block">Execute the given handler with a new connection.</div>
-<dl class="notes">
-<dt>Type Parameters:</dt>
-<dd><span id="withConnection(io.micronaut.data.connection.ConnectionDefinition,java.util.function.Function)-type-param-T"><code>T</code> - The emitted type</span></dd>
-<dt>Parameters:</dt>
-<dd><code>definition</code> - The definition</dd>
-<dd><code>handler</code> - The handler</dd>
-<dt>Returns:</dt>
-<dd>A publisher that emits the result type</dd>
 </dl>
 </div>
 </section>

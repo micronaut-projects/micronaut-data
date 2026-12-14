@@ -54,11 +54,20 @@ loadScripts(document, 'script');</script>
 <div class="toc-header">Contents&nbsp;<input type="text" class="filter-input" disabled placeholder="Filter contents (type .)" aria-label="Filter table of contents" autocomplete="off" spellcheck="false"><input type="reset" class="reset-filter" disabled tabindex="-1" value="Reset"></div>
 <ol class="toc-list" tabindex="-1">
 <li><a href="#" tabindex="0">Description</a></li>
+<li><a href="#field-summary" tabindex="0">Field Summary</a></li>
 <li><a href="#method-summary" tabindex="0">Method Summary</a></li>
+<li><a href="#field-detail" tabindex="0">Field Details</a>
+<ol class="toc-list">
+<li><a href="#ORACLE_RESTORE_CURRENT_SCHEMA" tabindex="0">ORACLE_RESTORE_CURRENT_SCHEMA</a></li>
+</ol>
+</li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
+<li><a href="#schemaSettingQuery(io.micronaut.data.model.query.builder.sql.Dialect)" tabindex="0">schemaSettingQuery(Dialect)</a></li>
+<li><a href="#warnAbsentSchemaSetting(io.micronaut.data.model.query.builder.sql.Dialect)" tabindex="0">warnAbsentSchemaSetting(Dialect)</a></li>
 <li><a href="#render(io.micronaut.data.model.query.builder.sql.Dialect,java.lang.String)" tabindex="0">render(Dialect, String)</a></li>
 <li><a href="#oracleCreateSchemaStatement(java.lang.String)" tabindex="0">oracleCreateSchemaStatement(String)</a></li>
+<li><a href="#quote(io.micronaut.data.model.query.builder.sql.Dialect,java.lang.String)" tabindex="0">quote(Dialect, String)</a></li>
 </ol>
 </li>
 </ol>
@@ -82,6 +91,24 @@ loadScripts(document, 'script');</script>
 </section>
 <section class="summary">
 <ul class="summary-list">
+<!-- =========== FIELD SUMMARY =========== -->
+<li>
+<section class="field-summary" id="field-summary">
+<h2>Field Summary</h2>
+<div class="caption"><span>Fields</span></div>
+<div class="summary-table three-column-summary">
+<div class="table-header col-first">Modifier and Type</div>
+<div class="table-header col-second">Field</div>
+<div class="table-header col-last">Description</div>
+<div class="col-first even-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color"><code><a href="#ORACLE_RESTORE_CURRENT_SCHEMA" class="member-name-link">ORACLE_RESTORE_CURRENT_SCHEMA</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">Switches an Oracle session back to a schema read from the database: the exact name, bound and quoted by the
+database so that its case is kept.</div>
+</div>
+</div>
+</section>
+</li>
 <!-- ========== METHOD SUMMARY =========== -->
 <li>
 <section class="method-summary" id="method-summary">
@@ -99,10 +126,28 @@ loadScripts(document, 'script');</script>
 <div class="block">Builds the Oracle statement that creates a schema.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#render(io.micronaut.data.model.query.builder.sql.Dialect,java.lang.String)" class="member-name-link">render</a><wbr>(<a href="../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect,
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#quote(io.micronaut.data.model.query.builder.sql.Dialect,java.lang.String)" class="member-name-link">quote</a><wbr>(<a href="../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="block">Quotes a schema name read from the database as a dialect-compatible SQL identifier.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#render(io.micronaut.data.model.query.builder.sql.Dialect,java.lang.String)" class="member-name-link">render</a><wbr>(<a href="../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
 <div class="block">Renders a schema name as a dialect-compatible SQL identifier.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#schemaSettingQuery(io.micronaut.data.model.query.builder.sql.Dialect)" class="member-name-link">schemaSettingQuery</a><wbr>(<a href="../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="block">The query that reads the setting that determines the schema a connection uses: the current schema (H2, Oracle),
+the search path (PostgreSQL) or the current database (MySQL, SQL Server).</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#warnAbsentSchemaSetting(io.micronaut.data.model.query.builder.sql.Dialect)" class="member-name-link">warnAbsentSchemaSetting</a><wbr>(<a href="../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="block">Reports a read of the schema setting that returned no value, such as <code>DATABASE()</code> on MySQL and MariaDB when
+the data source URL names no database.</div>
 </div>
 </div>
 </div>
@@ -116,11 +161,76 @@ loadScripts(document, 'script');</script>
 </section>
 <section class="details">
 <ul class="details-list">
+<!-- ============ FIELD DETAIL =========== -->
+<li>
+<section class="field-details" id="field-detail">
+<h2>Field Details</h2>
+<ul class="member-list">
+<li>
+<section class="detail" id="ORACLE_RESTORE_CURRENT_SCHEMA">
+<h3>ORACLE_RESTORE_CURRENT_SCHEMA</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">ORACLE_RESTORE_CURRENT_SCHEMA</span></div>
+<div class="block">Switches an Oracle session back to a schema read from the database: the exact name, bound and quoted by the
+database so that its case is kept.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="../../../../../../constant-values.html#io.micronaut.data.runtime.multitenancy.internal.SchemaNameUtils.ORACLE_RESTORE_CURRENT_SCHEMA">Constant Field Values</a></li>
+</ul>
+</dd>
+</dl>
+</div>
+</section>
+</li>
+</ul>
+</section>
+</li>
 <!-- ============ METHOD DETAIL ========== -->
 <li>
 <section class="method-details" id="method-detail">
 <h2>Method Details</h2>
 <ul class="member-list">
+<li>
+<section class="detail" id="schemaSettingQuery(io.micronaut.data.model.query.builder.sql.Dialect)">
+<h3>schemaSettingQuery</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">schemaSettingQuery</span><wbr><span class="parameters">(<a href="../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect)</span></div>
+<div class="block">The query that reads the setting that determines the schema a connection uses: the current schema (H2, Oracle),
+the search path (PostgreSQL) or the current database (MySQL, SQL Server).</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>dialect</code> - The SQL dialect</dd>
+<dt>Returns:</dt>
+<dd>The query, or <code>null</code> if the dialect has none</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="warnAbsentSchemaSetting(io.micronaut.data.model.query.builder.sql.Dialect)">
+<h3>warnAbsentSchemaSetting</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">warnAbsentSchemaSetting</span><wbr><span class="parameters">(<a href="../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect)</span></div>
+<div class="block">Reports a read of the schema setting that returned no value, such as <code>DATABASE()</code> on MySQL and MariaDB when
+the data source URL names no database. There is no statement that switches a connection back to no database,
+so the setting isn't restored, as before the schema setting was restored: a warning is logged once.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>dialect</code> - The SQL dialect</dd>
+<dt>Returns:</dt>
+<dd>Whether the warning was logged by this call</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
 <li>
 <section class="detail" id="render(io.micronaut.data.model.query.builder.sql.Dialect,java.lang.String)">
 <h3>render</h3>
@@ -165,6 +275,29 @@ loadScripts(document, 'script');</script>
 <li><a href="../../../model/query/builder/sql/SqlSchemaNames.html#oracleCreateSchemaStatement(java.lang.String)"><code>SqlSchemaNames.oracleCreateSchemaStatement(String)</code></a></li>
 </ul>
 </dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="quote(io.micronaut.data.model.query.builder.sql.Dialect,java.lang.String)">
+<h3>quote</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">quote</span><wbr><span class="parameters">(<a href="../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name)</span></div>
+<div class="block">Quotes a schema name read from the database as a dialect-compatible SQL identifier.
+Unlike <a href="#render(io.micronaut.data.model.query.builder.sql.Dialect,java.lang.String)"><code>render(Dialect, String)</code></a>, the name is always quoted and its case is kept,
+so the identifier names exactly the schema the database reported.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>dialect</code> - The SQL dialect</dd>
+<dd><code>name</code> - The schema name as stored by the database</dd>
+<dt>Returns:</dt>
+<dd>The quoted identifier</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - If the name is null, empty, or contains a NUL character</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

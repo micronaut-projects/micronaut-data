@@ -93,6 +93,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#persistManyAssociationBatch(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,io.micronaut.data.model.runtime.RuntimeAssociation,java.lang.Object,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.lang.Iterable,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.util.function.Predicate)" tabindex="0">persistManyAssociationBatch(DefaultReactiveMongoRepositoryOperations.MongoOperationContext, RuntimeAssociation, Object, RuntimePersistentEntity, Iterable, RuntimePersistentEntity, Predicate)</a></li>
 <li><a href="#withClientSession(java.util.function.Function)" tabindex="0">withClientSession(Function)</a></li>
 <li><a href="#withClientSessionMany(java.util.function.Function)" tabindex="0">withClientSessionMany(Function)</a></li>
+<li><a href="#supportsNativeHybridSearch(io.micronaut.data.model.search.SearchQuery,io.micronaut.data.model.runtime.RuntimePersistentEntity)" tabindex="0">supportsNativeHybridSearch(SearchQuery, RuntimePersistentEntity)</a></li>
+<li><a href="#nativeHybridSearchUnavailable(java.lang.Throwable)" tabindex="0">nativeHybridSearchUnavailable(Throwable)</a></li>
 <li><a href="#getReplaceOptions(io.micronaut.core.annotation.AnnotationMetadata)" tabindex="0">getReplaceOptions(AnnotationMetadata)</a></li>
 <li><a href="#checkSaveMatchedCount(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity,int,long)" tabindex="0">checkSaveMatchedCount(AnnotationMetadata, RuntimePersistentEntity, int, long)</a></li>
 <li><a href="#getModifiedOrUpsertedCount(com.mongodb.client.result.UpdateResult)" tabindex="0">getModifiedOrUpsertedCount(UpdateResult)</a></li>
@@ -108,6 +110,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#decorate(io.micronaut.aop.MethodInvocationContext,io.micronaut.data.model.runtime.StoredQuery)" tabindex="0">decorate(MethodInvocationContext, StoredQuery)</a></li>
 <li><a href="#convertResult(io.micronaut.data.model.runtime.PreparedQuery,org.bson.codecs.configuration.CodecRegistry,java.lang.Class,org.bson.BsonDocument,boolean)" tabindex="0">convertResult(PreparedQuery, CodecRegistry, Class, BsonDocument, boolean)</a></li>
 <li><a href="#isEmbeddedProjection(io.micronaut.data.model.runtime.PreparedQuery,java.lang.Class)" tabindex="0">isEmbeddedProjection(PreparedQuery, Class)</a></li>
+<li><a href="#toSearchResult(org.bson.BsonDocument,org.bson.codecs.Codec,io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity)" tabindex="0">toSearchResult(BsonDocument, Codec, AnnotationMetadata, RuntimePersistentEntity)</a></li>
 <li><a href="#convertUsingIntrospected(io.micronaut.data.model.runtime.PreparedQuery,org.bson.BsonDocument,java.lang.Class)" tabindex="0">convertUsingIntrospected(PreparedQuery, BsonDocument, Class)</a></li>
 <li><a href="#association(org.bson.codecs.configuration.CodecRegistry,java.lang.Object,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.lang.Object,io.micronaut.data.model.runtime.RuntimePersistentEntity)" tabindex="0">association(CodecRegistry, Object, RuntimePersistentEntity, Object, RuntimePersistentEntity)</a></li>
 <li><a href="#createFilterIdAndVersion(io.micronaut.data.model.runtime.RuntimePersistentEntity,T,org.bson.codecs.configuration.CodecRegistry)" tabindex="0">createFilterIdAndVersion(RuntimePersistentEntity, T, CodecRegistry)</a></li>
@@ -130,7 +133,7 @@ loadScripts(document, 'script');</script>
 <section class="class-description" id="class-description">
 <dl class="notes">
 <dt>All Implemented Interfaces:</dt>
-<dd><code>io.micronaut.context.ApplicationContextProvider, io.micronaut.core.convert.ConversionServiceProvider, <a href="MongoReactiveRepositoryOperations.html" title="interface in io.micronaut.data.mongodb.operations">MongoReactiveRepositoryOperations</a>, <a href="MongoReactorRepositoryOperations.html" title="interface in io.micronaut.data.mongodb.operations">MongoReactorRepositoryOperations</a>, <a href="../../operations/HintsCapableRepository.html" title="interface in io.micronaut.data.operations">HintsCapableRepository</a>, <a href="../../operations/reactive/ReactiveRepositoryOperations.html" title="interface in io.micronaut.data.operations.reactive">ReactiveRepositoryOperations</a>, <a href="../../operations/reactive/ReactorReactiveRepositoryOperations.html" title="interface in io.micronaut.data.operations.reactive">ReactorReactiveRepositoryOperations</a>, <a href="../../runtime/operations/internal/ReactiveCascadeOperations.ReactiveCascadeOperationsHelper.html" title="interface in io.micronaut.data.runtime.operations.internal">ReactiveCascadeOperations.ReactiveCascadeOperationsHelper</a>&lt;<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&gt;, <a href="../../runtime/query/MethodContextAwareStoredQueryDecorator.html" title="interface in io.micronaut.data.runtime.query">MethodContextAwareStoredQueryDecorator</a>, <a href="../../runtime/query/PreparedQueryDecorator.html" title="interface in io.micronaut.data.runtime.query">PreparedQueryDecorator</a></code></dd>
+<dd><code>io.micronaut.context.ApplicationContextProvider, io.micronaut.core.convert.ConversionServiceProvider, <a href="MongoReactiveRepositoryOperations.html" title="interface in io.micronaut.data.mongodb.operations">MongoReactiveRepositoryOperations</a>, <a href="MongoReactorRepositoryOperations.html" title="interface in io.micronaut.data.mongodb.operations">MongoReactorRepositoryOperations</a>, <a href="../../operations/HintsCapableRepository.html" title="interface in io.micronaut.data.operations">HintsCapableRepository</a>, <a href="../../operations/reactive/ReactiveRepositoryOperations.html" title="interface in io.micronaut.data.operations.reactive">ReactiveRepositoryOperations</a>, <a href="../../operations/reactive/ReactorReactiveRepositoryOperations.html" title="interface in io.micronaut.data.operations.reactive">ReactorReactiveRepositoryOperations</a>, <a href="../../runtime/intercept/criteria/NativeHybridSearch.html" title="interface in io.micronaut.data.runtime.intercept.criteria">NativeHybridSearch</a>, <a href="../../runtime/operations/internal/ReactiveCascadeOperations.ReactiveCascadeOperationsHelper.html" title="interface in io.micronaut.data.runtime.operations.internal">ReactiveCascadeOperations.ReactiveCascadeOperationsHelper</a>&lt;<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&gt;, <a href="../../runtime/query/MethodContextAwareStoredQueryDecorator.html" title="interface in io.micronaut.data.runtime.query">MethodContextAwareStoredQueryDecorator</a>, <a href="../../runtime/query/PreparedQueryDecorator.html" title="interface in io.micronaut.data.runtime.query">PreparedQueryDecorator</a></code></dd>
 </dl>
 <hr>
 <div class="horizontal-scroll">
@@ -365,77 +368,100 @@ implements <a href="MongoReactorRepositoryOperations.html" title="interface in i
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected void</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#logFind(io.micronaut.data.mongodb.operations.MongoFind)" class="member-name-link">logFind</a><wbr>(<a href="MongoFind.html" title="class in io.micronaut.data.mongodb.operations">MongoFind</a>&nbsp;find)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persist(io.micronaut.data.model.runtime.InsertOperation)" class="member-name-link">persist</a><wbr>(<a href="../../model/runtime/InsertOperation.html" title="interface in io.micronaut.data.model.runtime">InsertOperation</a>&lt;T&gt;&nbsp;operation)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#nativeHybridSearchUnavailable(java.lang.Throwable)" class="member-name-link">nativeHybridSearchUnavailable</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Throwable.html" title="class or interface in java.lang" class="external-link">Throwable</a>&nbsp;failure)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">A server before MongoDB 8.1 rejects <code>$rankFusion</code> as an unknown stage, and one below feature
+compatibility version 8.1 as a feature not allowed: the hybrid searches are then fused in memory, as they
+are on any other store, and a warning is logged once.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persist(io.micronaut.data.model.runtime.InsertOperation)" class="member-name-link">persist</a><wbr>(<a href="../../model/runtime/InsertOperation.html" title="interface in io.micronaut.data.model.runtime">InsertOperation</a>&lt;T&gt;&nbsp;operation)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Persist the entity returning a possibly new entity.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistAll(io.micronaut.data.model.runtime.InsertBatchOperation)" class="member-name-link">persistAll</a><wbr>(<a href="../../model/runtime/InsertBatchOperation.html" title="interface in io.micronaut.data.model.runtime">InsertBatchOperation</a>&lt;T&gt;&nbsp;operation)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistAll(io.micronaut.data.model.runtime.InsertBatchOperation)" class="member-name-link">persistAll</a><wbr>(<a href="../../model/runtime/InsertBatchOperation.html" title="interface in io.micronaut.data.model.runtime">InsertBatchOperation</a>&lt;T&gt;&nbsp;operation)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Persist all the given entities.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistBatch(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,java.lang.Iterable,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.util.function.Predicate)" class="member-name-link">persistBatch</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistBatch(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,java.lang.Iterable,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.util.function.Predicate)" class="member-name-link">persistBatch</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Iterable.html" title="class or interface in java.lang" class="external-link">Iterable</a>&lt;T&gt;&nbsp;values,
  <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;T&gt;&nbsp;persistentEntity,
  @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Predicate.html" title="class or interface in java.util.function" class="external-link">Predicate</a>&lt;T&gt;&nbsp;predicate)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Persist multiple entities in batch during cascade.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistManyAssociation(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,io.micronaut.data.model.runtime.RuntimeAssociation,java.lang.Object,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.lang.Object,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">persistManyAssociation</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistManyAssociation(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,io.micronaut.data.model.runtime.RuntimeAssociation,java.lang.Object,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.lang.Object,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">persistManyAssociation</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
  <a href="../../model/runtime/RuntimeAssociation.html" title="class in io.micronaut.data.model.runtime">RuntimeAssociation</a>&nbsp;runtimeAssociation,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;value,
  <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&gt;&nbsp;persistentEntity,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;child,
  <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&gt;&nbsp;childPersistentEntity)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Persist JOIN table relationship.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistManyAssociationBatch(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,io.micronaut.data.model.runtime.RuntimeAssociation,java.lang.Object,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.lang.Iterable,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.util.function.Predicate)" class="member-name-link">persistManyAssociationBatch</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistManyAssociationBatch(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,io.micronaut.data.model.runtime.RuntimeAssociation,java.lang.Object,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.lang.Iterable,io.micronaut.data.model.runtime.RuntimePersistentEntity,java.util.function.Predicate)" class="member-name-link">persistManyAssociationBatch</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
  <a href="../../model/runtime/RuntimeAssociation.html" title="class in io.micronaut.data.model.runtime">RuntimeAssociation</a>&nbsp;runtimeAssociation,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&nbsp;value,
  <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&gt;&nbsp;persistentEntity,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Iterable.html" title="class or interface in java.lang" class="external-link">Iterable</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&gt;&nbsp;child,
  <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&gt;&nbsp;childPersistentEntity,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Predicate.html" title="class or interface in java.util.function" class="external-link">Predicate</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a>&gt;&nbsp;veto)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Persist JOIN table relationships in batch.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistOne(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,T,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">persistOne</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#persistOne(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,T,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">persistOne</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
  T&nbsp;value,
  <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;T&gt;&nbsp;persistentEntity)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Persist one entity during cascade.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#update(io.micronaut.data.model.runtime.UpdateOperation)" class="member-name-link">update</a><wbr>(<a href="../../model/runtime/UpdateOperation.html" title="interface in io.micronaut.data.model.runtime">UpdateOperation</a>&lt;T&gt;&nbsp;operation)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Updates the entity returning a possibly new entity.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#updateAll(io.micronaut.data.model.runtime.UpdateBatchOperation)" class="member-name-link">updateAll</a><wbr>(<a href="../../model/runtime/UpdateBatchOperation.html" title="interface in io.micronaut.data.model.runtime">UpdateBatchOperation</a>&lt;T&gt;&nbsp;operation)</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#supportsNativeHybridSearch(io.micronaut.data.model.search.SearchQuery,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">supportsNativeHybridSearch</a><wbr>(<a href="../../model/search/SearchQuery.html" title="class in io.micronaut.data.model.search">SearchQuery</a>&nbsp;searchQuery,
+ <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;?&gt;&nbsp;persistentEntity)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Updates the entities for the given operation.</div>
+<div class="block">MongoDB fuses a hybrid search with <code>$rankFusion</code> when the entity has a <code>@MongoSearchIndex</code>,
+the query keeps the rank constant the stage fixes at 60 and asks for no highlights, which the stage
+does not carry.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#updateOne(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,T,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">updateOne</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
- T&nbsp;value,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected &lt;T&gt;&nbsp;<a href="../../model/search/SearchResult.html" title="interface in io.micronaut.data.model.search">SearchResult</a><wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toSearchResult(org.bson.BsonDocument,org.bson.codecs.Codec,io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">toSearchResult</a><wbr>(org.bson.BsonDocument&nbsp;document,
+ org.bson.codecs.Codec&lt;T&gt;&nbsp;codec,
+ io.micronaut.core.annotation.AnnotationMetadata&nbsp;annotationMetadata,
  <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;T&gt;&nbsp;persistentEntity)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Update one entity during cascade.</div>
+<div class="block">Maps an aggregation document carrying the <code>mn_score</code> text score into a <a href="../../model/search/SearchResult.html" title="interface in io.micronaut.data.model.search"><code>SearchResult</code></a>.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withClientSession(java.util.function.Function)" class="member-name-link">withClientSession</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Function.html" title="class or interface in java.util.function" class="external-link">Function</a>&lt;com.mongodb.reactivestreams.client.ClientSession, reactor.core.publisher.Mono&lt;T&gt;&gt;&nbsp;function)</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#update(io.micronaut.data.model.runtime.UpdateOperation)" class="member-name-link">update</a><wbr>(<a href="../../model/runtime/UpdateOperation.html" title="interface in io.micronaut.data.model.runtime">UpdateOperation</a>&lt;T&gt;&nbsp;operation)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Starts a new session or reuses one from the context.</div>
+<div class="block">Updates the entity returning a possibly new entity.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withClientSessionMany(java.util.function.Function)" class="member-name-link">withClientSessionMany</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Function.html" title="class or interface in java.util.function" class="external-link">Function</a>&lt;com.mongodb.reactivestreams.client.ClientSession, reactor.core.publisher.Flux&lt;T&gt;&gt;&nbsp;function)</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#updateAll(io.micronaut.data.model.runtime.UpdateBatchOperation)" class="member-name-link">updateAll</a><wbr>(<a href="../../model/runtime/UpdateBatchOperation.html" title="interface in io.micronaut.data.model.runtime">UpdateBatchOperation</a>&lt;T&gt;&nbsp;operation)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Updates the entities for the given operation.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#updateOne(io.micronaut.data.mongodb.operations.DefaultReactiveMongoRepositoryOperations.MongoOperationContext,T,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">updateOne</a><wbr>(<a href="DefaultReactiveMongoRepositoryOperations.MongoOperationContext.html" title="class in io.micronaut.data.mongodb.operations">DefaultReactiveMongoRepositoryOperations.MongoOperationContext</a>&nbsp;ctx,
+ T&nbsp;value,
+ <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;T&gt;&nbsp;persistentEntity)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Update one entity during cascade.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Mono<wbr>&lt;T&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withClientSession(java.util.function.Function)" class="member-name-link">withClientSession</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Function.html" title="class or interface in java.util.function" class="external-link">Function</a>&lt;com.mongodb.reactivestreams.client.ClientSession, reactor.core.publisher.Mono&lt;T&gt;&gt;&nbsp;function)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Starts a new session or reuses one from the context.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;reactor.core.publisher.Flux<wbr>&lt;T&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#withClientSessionMany(java.util.function.Function)" class="member-name-link">withClientSessionMany</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Function.html" title="class or interface in java.util.function" class="external-link">Function</a>&lt;com.mongodb.reactivestreams.client.ClientSession, reactor.core.publisher.Flux&lt;T&gt;&gt;&nbsp;function)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Starts a new session or reuses one from the context.</div>
 </div>
 </div>
@@ -1093,6 +1119,46 @@ return the number of objects updated, then do so.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="supportsNativeHybridSearch(io.micronaut.data.model.search.SearchQuery,io.micronaut.data.model.runtime.RuntimePersistentEntity)">
+<h3>supportsNativeHybridSearch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">supportsNativeHybridSearch</span><wbr><span class="parameters">(<a href="../../model/search/SearchQuery.html" title="class in io.micronaut.data.model.search">SearchQuery</a>&nbsp;searchQuery,
+ <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;?&gt;&nbsp;persistentEntity)</span></div>
+<div class="block">MongoDB fuses a hybrid search with <code>$rankFusion</code> when the entity has a <code>@MongoSearchIndex</code>,
+the query keeps the rank constant the stage fixes at 60 and asks for no highlights, which the stage
+does not carry.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../../runtime/intercept/criteria/NativeHybridSearch.html#supportsNativeHybridSearch(io.micronaut.data.model.search.SearchQuery,io.micronaut.data.model.runtime.RuntimePersistentEntity)">supportsNativeHybridSearch</a></code>&nbsp;in interface&nbsp;<code><a href="../../runtime/intercept/criteria/NativeHybridSearch.html" title="interface in io.micronaut.data.runtime.intercept.criteria">NativeHybridSearch</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>searchQuery</code> - The hybrid query</dd>
+<dd><code>persistentEntity</code> - The searched entity</dd>
+<dt>Returns:</dt>
+<dd>Whether the store fuses this query itself</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="nativeHybridSearchUnavailable(java.lang.Throwable)">
+<h3>nativeHybridSearchUnavailable</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">nativeHybridSearchUnavailable</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Throwable.html" title="class or interface in java.lang" class="external-link">Throwable</a>&nbsp;failure)</span></div>
+<div class="block">A server before MongoDB 8.1 rejects <code>$rankFusion</code> as an unknown stage, and one below feature
+compatibility version 8.1 as a feature not allowed: the hybrid searches are then fused in memory, as they
+are on any other store, and a warning is logged once. Other failures are rethrown.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../../runtime/intercept/criteria/NativeHybridSearch.html#nativeHybridSearchUnavailable(java.lang.Throwable)">nativeHybridSearchUnavailable</a></code>&nbsp;in interface&nbsp;<code><a href="../../runtime/intercept/criteria/NativeHybridSearch.html" title="interface in io.micronaut.data.runtime.intercept.criteria">NativeHybridSearch</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>failure</code> - The failure</dd>
+<dt>Returns:</dt>
+<dd>Whether to fall back to fusing in memory</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="getReplaceOptions(io.micronaut.core.annotation.AnnotationMetadata)">
 <h3>getReplaceOptions</h3>
 <div class="horizontal-scroll">
@@ -1252,6 +1318,29 @@ return the number of objects updated, then do so.</div>
 <dd><code>resultType</code> - The result type</dd>
 <dt>Returns:</dt>
 <dd>true if the query result is an embedded property</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="toSearchResult(org.bson.BsonDocument,org.bson.codecs.Codec,io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity)">
+<h3>toSearchResult</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">protected</span>&nbsp;<span class="type-parameters">&lt;T&gt;</span>&nbsp;<span class="return-type"><a href="../../model/search/SearchResult.html" title="interface in io.micronaut.data.model.search">SearchResult</a>&lt;T&gt;</span>&nbsp;<span class="element-name">toSearchResult</span><wbr><span class="parameters">(org.bson.BsonDocument&nbsp;document,
+ org.bson.codecs.Codec&lt;T&gt;&nbsp;codec,
+ io.micronaut.core.annotation.AnnotationMetadata&nbsp;annotationMetadata,
+ <a href="../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;T&gt;&nbsp;persistentEntity)</span></div>
+<div class="block">Maps an aggregation document carrying the <code>mn_score</code> text score into a <a href="../../model/search/SearchResult.html" title="interface in io.micronaut.data.model.search"><code>SearchResult</code></a>.</div>
+<dl class="notes">
+<dt>Type Parameters:</dt>
+<dd><span id="toSearchResult(org.bson.BsonDocument,org.bson.codecs.Codec,io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity)-type-param-T"><code>T</code> - The entity type</span></dd>
+<dt>Parameters:</dt>
+<dd><code>document</code> - The document, modified by removing the score field</dd>
+<dd><code>codec</code> - The entity codec</dd>
+<dd><code>annotationMetadata</code> - The query annotation metadata</dd>
+<dd><code>persistentEntity</code> - The entity</dd>
+<dt>Returns:</dt>
+<dd>The search result</dd>
 </dl>
 </div>
 </section>

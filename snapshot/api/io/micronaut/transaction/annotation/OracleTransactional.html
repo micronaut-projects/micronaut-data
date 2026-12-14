@@ -463,7 +463,12 @@ JDBC driver and database defaults apply.</div>
 <h3>priority</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="return-type"><a href="OracleTransactional.Priority.html" title="enum class in io.micronaut.transaction.annotation">OracleTransactional.Priority</a></span>&nbsp;<span class="element-name">priority</span></div>
-<div class="block">The desired transaction priority level for Oracle priority transactions.</div>
+<div class="block">The desired transaction priority level for Oracle priority transactions.
+The priority is set on the session (<code>ALTER SESSION SET "txn_priority"</code>) when the transaction begins,
+which needs no privilege beyond <code>CREATE SESSION</code>, and the previous priority of the session is restored
+when the transaction completes. Reading the previous priority needs the privilege to read <code>V$PARAMETER</code>,
+for example <code>GRANT READ ON SYS.V_$PARAMETER TO &lt;user&gt;</code>; without it the session is reset to
+<a href="OracleTransactional.Priority.html#HIGH"><code>OracleTransactional.Priority.HIGH</code></a>, the default priority of Oracle Database.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>The priority level</dd>

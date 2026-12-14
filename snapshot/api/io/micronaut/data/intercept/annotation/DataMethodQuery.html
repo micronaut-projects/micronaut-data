@@ -72,6 +72,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#META_MEMBER_SORT" tabindex="0">META_MEMBER_SORT</a></li>
 <li><a href="#META_MEMBER_DTO" tabindex="0">META_MEMBER_DTO</a></li>
 <li><a href="#META_MEMBER_OPTIONAL_EMBEDDED_PROJECTION" tabindex="0">META_MEMBER_OPTIONAL_EMBEDDED_PROJECTION</a></li>
+<li><a href="#META_MEMBER_SCORE_ORDER" tabindex="0">META_MEMBER_SCORE_ORDER</a></li>
+<li><a href="#META_MEMBER_VECTOR_SCORE" tabindex="0">META_MEMBER_VECTOR_SCORE</a></li>
 <li><a href="#META_MEMBER_OPTIMISTIC_LOCK" tabindex="0">META_MEMBER_OPTIMISTIC_LOCK</a></li>
 <li><a href="#META_MEMBER_PARAMETERS" tabindex="0">META_MEMBER_PARAMETERS</a></li>
 <li><a href="#META_MEMBER_OUT_PARAMETERS" tabindex="0">META_MEMBER_OUT_PARAMETERS</a></li>
@@ -225,9 +227,21 @@ loadScripts(document, 'script');</script>
 <div class="block">The member name that holds the type role of the return type.</div>
 </div>
 <div class="col-first odd-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second odd-row-color"><code><a href="#META_MEMBER_SORT" class="member-name-link">META_MEMBER_SORT</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#META_MEMBER_SCORE_ORDER" class="member-name-link">META_MEMBER_SCORE_ORDER</a></code></div>
 <div class="col-last odd-row-color">
+<div class="block">Is the query a full-text search ordered by its relevance score unless its <code>Pageable</code> or
+<code>Sort</code> parameter is sorted.</div>
+</div>
+<div class="col-first even-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color"><code><a href="#META_MEMBER_SORT" class="member-name-link">META_MEMBER_SORT</a></code></div>
+<div class="col-last even-row-color">
 <div class="block">The parameter that holds the order value.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#META_MEMBER_VECTOR_SCORE" class="member-name-link">META_MEMBER_VECTOR_SCORE</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">Is the score a <code>SearchResults</code> query projects a vector distance, even when a text match filters the
+query, such as <code>searchByTitleSearchAndEmbeddingNear</code>.</div>
 </div>
 <div class="col-first even-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second even-row-color"><code><a href="#NAME" class="member-name-link">NAME</a></code></div>
@@ -484,6 +498,46 @@ loadScripts(document, 'script');</script>
 <dd>
 <ul class="tag-list">
 <li><a href="../../../../../constant-values.html#io.micronaut.data.intercept.annotation.DataMethodQuery.META_MEMBER_OPTIONAL_EMBEDDED_PROJECTION">Constant Field Values</a></li>
+</ul>
+</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="META_MEMBER_SCORE_ORDER">
+<h3>META_MEMBER_SCORE_ORDER</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">static final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">META_MEMBER_SCORE_ORDER</span></div>
+<div class="block">Is the query a full-text search ordered by its relevance score unless its <code>Pageable</code> or
+<code>Sort</code> parameter is sorted.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="../../../../../constant-values.html#io.micronaut.data.intercept.annotation.DataMethodQuery.META_MEMBER_SCORE_ORDER">Constant Field Values</a></li>
+</ul>
+</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="META_MEMBER_VECTOR_SCORE">
+<h3>META_MEMBER_VECTOR_SCORE</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">static final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">META_MEMBER_VECTOR_SCORE</span></div>
+<div class="block">Is the score a <code>SearchResults</code> query projects a vector distance, even when a text match filters the
+query, such as <code>searchByTitleSearchAndEmbeddingNear</code>.</div>
+<dl class="notes">
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="../../../../../constant-values.html#io.micronaut.data.intercept.annotation.DataMethodQuery.META_MEMBER_VECTOR_SCORE">Constant Field Values</a></li>
 </ul>
 </dd>
 </dl>

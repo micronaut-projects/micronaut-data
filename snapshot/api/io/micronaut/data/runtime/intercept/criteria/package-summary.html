@@ -94,7 +94,8 @@ loadScripts(document, 'script');</script>
 </li>
 <li>
 <div id="class-summary">
-<div class="caption"><span>Classes</span></div>
+<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="class-summary-tab0" role="tab" aria-selected="true" aria-controls="class-summary.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('class-summary', 'class-summary', 2)" class="active-table-tab">All Classes and Interfaces</button><button id="class-summary-tab1" role="tab" aria-selected="false" aria-controls="class-summary.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('class-summary', 'class-summary-tab1', 2)" class="table-tab">Interfaces</button><button id="class-summary-tab2" role="tab" aria-selected="false" aria-controls="class-summary.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('class-summary', 'class-summary-tab2', 2)" class="table-tab">Classes</button></div>
+<div id="class-summary.tabpanel" role="tabpanel" aria-labelledby="class-summary-tab0">
 <div class="summary-table two-column-summary">
 <div class="table-header col-first">Class</div>
 <div class="table-header col-last">Description</div>
@@ -130,9 +131,28 @@ loadScripts(document, 'script');</script>
 <div class="col-last odd-row-color class-summary class-summary-tab2">
 <div class="block">Runtime implementation of <code>Page find(Specification, Pageable)</code>.</div>
 </div>
-<div class="col-first even-row-color class-summary class-summary-tab2"><a href="UpdateAllSpecificationInterceptor.html" title="class in io.micronaut.data.runtime.intercept.criteria">UpdateAllSpecificationInterceptor</a></div>
+<div class="col-first even-row-color class-summary class-summary-tab1"><a href="NativeHybridSearch.html" title="interface in io.micronaut.data.runtime.intercept.criteria">NativeHybridSearch</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab1">
+<div class="block">Implemented by repository operations whose store fuses a hybrid search itself, such as MongoDB with
+<code>$rankFusion</code>.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="SearchQueryInterceptor.html" title="class in io.micronaut.data.runtime.intercept.criteria">SearchQueryInterceptor</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block">Implementation of <code>search(SearchQuery)</code> and <code>search(SearchQuery, Pageable)</code> of
+<a href="../../../repository/SearchRepository.html" title="interface in io.micronaut.data.repository"><code>SearchRepository</code></a>: builds a criteria query with a text match over the
+query's fields, projects the relevance score and executes it through the repository's query builder,
+so every store that renders <a href="../../../model/jpa/criteria/impl/predicate/TextMatchPredicate.html" title="class in io.micronaut.data.model.jpa.criteria.impl.predicate"><code>TextMatchPredicate</code></a>
+supports it.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="SearchQuerySupport.html" title="class in io.micronaut.data.runtime.intercept.criteria">SearchQuerySupport</a></div>
 <div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">The criteria queries and the result handling of <code>search(SearchQuery)</code>, shared by the blocking,
+reactive and async interceptors.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="UpdateAllSpecificationInterceptor.html" title="class in io.micronaut.data.runtime.intercept.criteria">UpdateAllSpecificationInterceptor</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
 <div class="block">Implementation of <code>updateAll(Specification)</code>.</div>
+</div>
 </div>
 </div>
 </div>

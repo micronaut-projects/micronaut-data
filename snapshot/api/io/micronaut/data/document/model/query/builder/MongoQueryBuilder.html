@@ -65,6 +65,10 @@ loadScripts(document, 'script');</script>
 <li><a href="#RECIPROCATE" tabindex="0">RECIPROCATE</a></li>
 <li><a href="#MONGO_DATE_IDENTIFIER" tabindex="0">MONGO_DATE_IDENTIFIER</a></li>
 <li><a href="#MONGO_ID_FIELD" tabindex="0">MONGO_ID_FIELD</a></li>
+<li><a href="#SEARCH_OPERATOR_PLACEHOLDER" tabindex="0">SEARCH_OPERATOR_PLACEHOLDER</a></li>
+<li><a href="#SEARCH_PATHS" tabindex="0">SEARCH_PATHS</a></li>
+<li><a href="#SEARCH_BOOSTS" tabindex="0">SEARCH_BOOSTS</a></li>
+<li><a href="#SEARCH_FUZZINESS" tabindex="0">SEARCH_FUZZINESS</a></li>
 </ol>
 </li>
 <li><a href="#constructor-detail" tabindex="0">Constructor Details</a>
@@ -78,6 +82,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#buildSelect(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.SelectQueryDefinition)" tabindex="0">buildSelect(AnnotationMetadata, QueryBuilder.SelectQueryDefinition)</a></li>
 <li><a href="#buildUpdate(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.UpdateQueryDefinition)" tabindex="0">buildUpdate(AnnotationMetadata, QueryBuilder.UpdateQueryDefinition)</a></li>
 <li><a href="#buildDelete(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.DeleteQueryDefinition)" tabindex="0">buildDelete(AnnotationMetadata, QueryBuilder.DeleteQueryDefinition)</a></li>
+<li><a href="#supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)" tabindex="0">supportsSearchCapability(PersistentEntity, SearchCapability)</a></li>
 <li><a href="#buildLimitAndOffset(long,long)" tabindex="0">buildLimitAndOffset(long, long)</a></li>
 </ol>
 </li>
@@ -148,6 +153,26 @@ implements <a href="../../../../model/query/builder/QueryBuilder.html" title="in
 <div class="col-first even-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
 <div class="col-second even-row-color"><code><a href="#RECIPROCATE" class="member-name-link">RECIPROCATE</a></code></div>
 <div class="col-last even-row-color">&nbsp;</div>
+<div class="col-first odd-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#SEARCH_BOOSTS" class="member-name-link">SEARCH_BOOSTS</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">The boosts of the <a href="#SEARCH_PATHS"><code>SEARCH_PATHS</code></a>, by path, when they differ from 1.</div>
+</div>
+<div class="col-first even-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color"><code><a href="#SEARCH_FUZZINESS" class="member-name-link">SEARCH_FUZZINESS</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">The maximum edit distance of a fuzzy <a href="#SEARCH_OPERATOR_PLACEHOLDER"><code>SEARCH_OPERATOR_PLACEHOLDER</code></a>, when set.</div>
+</div>
+<div class="col-first odd-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color"><code><a href="#SEARCH_OPERATOR_PLACEHOLDER" class="member-name-link">SEARCH_OPERATOR_PLACEHOLDER</a></code></div>
+<div class="col-last odd-row-color">
+<div class="block">Next to the <a href="#QUERY_PARAMETER_PLACEHOLDER"><code>QUERY_PARAMETER_PLACEHOLDER</code></a>: a MongoDB Search operator rendered at runtime from the bound string; the value is the <a href="../../../../model/search/MatchMode.html" title="enum class in io.micronaut.data.model.search"><code>MatchMode</code></a> name.</div>
+</div>
+<div class="col-first even-row-color"><code>static final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color"><code><a href="#SEARCH_PATHS" class="member-name-link">SEARCH_PATHS</a></code></div>
+<div class="col-last even-row-color">
+<div class="block">The field paths a <a href="#SEARCH_OPERATOR_PLACEHOLDER"><code>SEARCH_OPERATOR_PLACEHOLDER</code></a> searches.</div>
+</div>
 </div>
 </section>
 </li>
@@ -204,6 +229,12 @@ implements <a href="../../../../model/query/builder/QueryBuilder.html" title="in
  <a href="../../../../model/query/builder/QueryBuilder.UpdateQueryDefinition.html" title="interface in io.micronaut.data.model.query.builder">QueryBuilder.UpdateQueryDefinition</a>&nbsp;updateQueryDefinition)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Encode the given query into the encoded query instance.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)" class="member-name-link">supportsSearchCapability</a><wbr>(<a href="../../../../model/PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="../../../../model/search/SearchCapability.html" title="enum class in io.micronaut.data.model.search">SearchCapability</a>&nbsp;capability)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The same capabilities the runtime <code>MongoSearchCapabilities</code> reports.</div>
 </div>
 </div>
 </div>
@@ -300,6 +331,74 @@ implements <a href="../../../../model/query/builder/QueryBuilder.html" title="in
 <dd>
 <ul class="tag-list">
 <li><a href="../../../../../../../constant-values.html#io.micronaut.data.document.model.query.builder.MongoQueryBuilder.MONGO_ID_FIELD">Constant Field Values</a></li>
+</ul>
+</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="SEARCH_OPERATOR_PLACEHOLDER">
+<h3>SEARCH_OPERATOR_PLACEHOLDER</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">SEARCH_OPERATOR_PLACEHOLDER</span></div>
+<div class="block">Next to the <a href="#QUERY_PARAMETER_PLACEHOLDER"><code>QUERY_PARAMETER_PLACEHOLDER</code></a>: a MongoDB Search operator rendered at runtime from the bound string; the value is the <a href="../../../../model/search/MatchMode.html" title="enum class in io.micronaut.data.model.search"><code>MatchMode</code></a> name.</div>
+<dl class="notes">
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="../../../../../../../constant-values.html#io.micronaut.data.document.model.query.builder.MongoQueryBuilder.SEARCH_OPERATOR_PLACEHOLDER">Constant Field Values</a></li>
+</ul>
+</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="SEARCH_PATHS">
+<h3>SEARCH_PATHS</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">SEARCH_PATHS</span></div>
+<div class="block">The field paths a <a href="#SEARCH_OPERATOR_PLACEHOLDER"><code>SEARCH_OPERATOR_PLACEHOLDER</code></a> searches.</div>
+<dl class="notes">
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="../../../../../../../constant-values.html#io.micronaut.data.document.model.query.builder.MongoQueryBuilder.SEARCH_PATHS">Constant Field Values</a></li>
+</ul>
+</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="SEARCH_BOOSTS">
+<h3>SEARCH_BOOSTS</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">SEARCH_BOOSTS</span></div>
+<div class="block">The boosts of the <a href="#SEARCH_PATHS"><code>SEARCH_PATHS</code></a>, by path, when they differ from 1.</div>
+<dl class="notes">
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="../../../../../../../constant-values.html#io.micronaut.data.document.model.query.builder.MongoQueryBuilder.SEARCH_BOOSTS">Constant Field Values</a></li>
+</ul>
+</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="SEARCH_FUZZINESS">
+<h3>SEARCH_FUZZINESS</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">SEARCH_FUZZINESS</span></div>
+<div class="block">The maximum edit distance of a fuzzy <a href="#SEARCH_OPERATOR_PLACEHOLDER"><code>SEARCH_OPERATOR_PLACEHOLDER</code></a>, when set.</div>
+<dl class="notes">
+<dt>See Also:</dt>
+<dd>
+<ul class="tag-list">
+<li><a href="../../../../../../../constant-values.html#io.micronaut.data.document.model.query.builder.MongoQueryBuilder.SEARCH_FUZZINESS">Constant Field Values</a></li>
 </ul>
 </dd>
 </dl>
@@ -406,6 +505,29 @@ implements <a href="../../../../model/query/builder/QueryBuilder.html" title="in
 <dd><code>queryDefinition</code> - The query definition</dd>
 <dt>Returns:</dt>
 <dd>The encoded query</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)">
+<h3>supportsSearchCapability</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">supportsSearchCapability</span><wbr><span class="parameters">(<a href="../../../../model/PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="../../../../model/search/SearchCapability.html" title="enum class in io.micronaut.data.model.search">SearchCapability</a>&nbsp;capability)</span></div>
+<div class="block">The same capabilities the runtime <code>MongoSearchCapabilities</code> reports. MongoDB <code>$text</code>
+matches whole stemmed words or a phrase over the whole text index, scores without query-time boosts
+or a score threshold, returns no highlights and has no vector or hybrid search; it takes a query-time
+language. MongoDB Search (<code>$search</code>), used for an entity with a <code>@MongoSearchIndex</code>,
+supports everything but a query-time language, as its analyzer is fixed per index.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../../../../model/query/builder/QueryBuilder.html#supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)">supportsSearchCapability</a></code>&nbsp;in interface&nbsp;<code><a href="../../../../model/query/builder/QueryBuilder.html" title="interface in io.micronaut.data.model.query.builder">QueryBuilder</a></code></dd>
+<dt>Parameters:</dt>
+<dd><code>entity</code> - The entity</dd>
+<dd><code>capability</code> - The capability</dd>
+<dt>Returns:</dt>
+<dd>Whether the search of the entity supports the capability</dd>
 </dl>
 </div>
 </section>

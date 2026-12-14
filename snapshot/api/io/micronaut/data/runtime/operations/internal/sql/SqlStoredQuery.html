@@ -60,6 +60,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#isExpandableQuery()" tabindex="0">isExpandableQuery()</a></li>
+<li><a href="#isTextSearch()" tabindex="0">isTextSearch()</a></li>
+<li><a href="#hasTextSearchBinding(java.util.List)" tabindex="0">hasTextSearchBinding(List)</a></li>
 <li><a href="#getDialect()" tabindex="0">getDialect()</a></li>
 <li><a href="#isDialectVersionAtLeast(java.lang.String)" tabindex="0">isDialectVersionAtLeast(String)</a></li>
 <li><a href="#getDialectVersion()" tabindex="0">getDialectVersion()</a></li>
@@ -135,7 +137,7 @@ extends <a href="../query/BindableParametersStoredQuery.html" title="interface i
 <section class="method-summary" id="method-summary">
 <h2>Method Summary</h2>
 <div id="method-summary-table">
-<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="method-summary-table-tab0" role="tab" aria-selected="true" aria-controls="method-summary-table.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table', 3)" class="active-table-tab">All Methods</button><button id="method-summary-table-tab2" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab2', 3)" class="table-tab">Instance Methods</button><button id="method-summary-table-tab3" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab3', 3)" class="table-tab">Abstract Methods</button><button id="method-summary-table-tab5" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab5', 3)" class="table-tab">Default Methods</button></div>
+<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="method-summary-table-tab0" role="tab" aria-selected="true" aria-controls="method-summary-table.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table', 3)" class="active-table-tab">All Methods</button><button id="method-summary-table-tab1" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab1', 3)" class="table-tab">Static Methods</button><button id="method-summary-table-tab2" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab2', 3)" class="table-tab">Instance Methods</button><button id="method-summary-table-tab3" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab3', 3)" class="table-tab">Abstract Methods</button><button id="method-summary-table-tab5" role="tab" aria-selected="false" aria-controls="method-summary-table.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('method-summary-table', 'method-summary-table-tab5', 3)" class="table-tab">Default Methods</button></div>
 <div id="method-summary-table.tabpanel" role="tabpanel" aria-labelledby="method-summary-table-tab0">
 <div class="summary-table three-column-summary">
 <div class="table-header col-first">Modifier and Type</div>
@@ -160,12 +162,21 @@ extends <a href="../query/BindableParametersStoredQuery.html" title="interface i
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>@Nullable <a href="../../../../model/runtime/QueryResultInfo.html" title="class in io.micronaut.data.model.runtime">QueryResultInfo</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getQueryResultInfo()" class="member-name-link">getQueryResultInfo</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#isDialectVersionAtLeast(java.lang.String)" class="member-name-link">isDialectVersionAtLeast</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;requiredVersion)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#isExpandableQuery()" class="member-name-link">isExpandableQuery</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab1"><code>static boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab1"><code><a href="#hasTextSearchBinding(java.util.List)" class="member-name-link">hasTextSearchBinding</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../../model/runtime/QueryParameterBinding.html" title="interface in io.micronaut.data.model.runtime">QueryParameterBinding</a>&gt;&nbsp;bindings)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab1">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#isDialectVersionAtLeast(java.lang.String)" class="member-name-link">isDialectVersionAtLeast</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;requiredVersion)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#isExpandableQuery()" class="member-name-link">isExpandableQuery</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#isTextSearch()" class="member-name-link">isTextSearch</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Whether the query is a full-text search: its compiled parameter metadata binds a parameter through a
+<a href="../../../../model/runtime/convert/TextSearchQueryConverter.html" title="interface in io.micronaut.data.model.runtime.convert"><code>TextSearchQueryConverter</code></a>, and its score is not a vector distance (see <a href="../../../../model/runtime/StoredQuery.html#isVectorScore()"><code>StoredQuery.isVectorScore()</code></a>).</div>
+</div>
 </div>
 </div>
 </div>
@@ -186,7 +197,7 @@ extends <a href="../query/BindableParametersStoredQuery.html" title="interface i
 <code><a href="../query/PersistentEntityAwareQuery.html#getPersistentEntity()" title="getPersistentEntity()">getPersistentEntity</a></code></div>
 <div class="inherited-list">
 <h3 id="methods-inherited-from-class-io.micronaut.data.model.runtime.StoredQuery">Methods inherited from interface&nbsp;<a href="../../../../model/runtime/StoredQuery.html#method-summary" title="interface in io.micronaut.data.model.runtime">StoredQuery</a></h3>
-<code><a href="../../../../model/runtime/StoredQuery.html#getExpandableQueryParts()" title="getExpandableQueryParts()">getExpandableQueryParts</a>, <a href="../../../../model/runtime/StoredQuery.html#getJoinPaths()" title="getJoinPaths()">getJoinPaths</a>, <a href="../../../../model/runtime/StoredQuery.html#getOperationType()" title="getOperationType()">getOperationType</a>, <a href="../../../../model/runtime/StoredQuery.html#getOutParameterBindings()" title="getOutParameterBindings()">getOutParameterBindings</a>, <a href="../../../../model/runtime/StoredQuery.html#getParameterExpressions()" title="getParameterExpressions()">getParameterExpressions</a>, <a href="../../../../model/runtime/StoredQuery.html#getQuery()" title="getQuery()">getQuery</a>, <a href="../../../../model/runtime/StoredQuery.html#getQueryBindings()" title="getQueryBindings()">getQueryBindings</a>, <a href="../../../../model/runtime/StoredQuery.html#getQueryHints()" title="getQueryHints()">getQueryHints</a>, <a href="../../../../model/runtime/StoredQuery.html#getQueryLimit()" title="getQueryLimit()">getQueryLimit</a>, <a href="../../../../model/runtime/StoredQuery.html#getResultArgument()" title="getResultArgument()">getResultArgument</a>, <a href="../../../../model/runtime/StoredQuery.html#getResultDataType()" title="getResultDataType()">getResultDataType</a>, <a href="../../../../model/runtime/StoredQuery.html#getResultType()" title="getResultType()">getResultType</a>, <a href="../../../../model/runtime/StoredQuery.html#getRootEntity()" title="getRootEntity()">getRootEntity</a>, <a href="../../../../model/runtime/StoredQuery.html#getSort()" title="getSort()">getSort</a>, <a href="../../../../model/runtime/StoredQuery.html#hasPageable()" title="hasPageable()">hasPageable</a>, <a href="../../../../model/runtime/StoredQuery.html#hasResultConsumer()" title="hasResultConsumer()">hasResultConsumer</a>, <a href="../../../../model/runtime/StoredQuery.html#isCount()" title="isCount()">isCount</a>, <a href="../../../../model/runtime/StoredQuery.html#isDtoProjection()" title="isDtoProjection()">isDtoProjection</a>, <a href="../../../../model/runtime/StoredQuery.html#isJsonEntity()" title="isJsonEntity()">isJsonEntity</a>, <a href="../../../../model/runtime/StoredQuery.html#isNative()" title="isNative()">isNative</a>, <a href="../../../../model/runtime/StoredQuery.html#isOptimisticLock()" title="isOptimisticLock()">isOptimisticLock</a>, <a href="../../../../model/runtime/StoredQuery.html#isOptionalEmbeddedProjection()" title="isOptionalEmbeddedProjection()">isOptionalEmbeddedProjection</a>, <a href="../../../../model/runtime/StoredQuery.html#isProcedure()" title="isProcedure()">isProcedure</a>, <a href="../../../../model/runtime/StoredQuery.html#isRawQuery()" title="isRawQuery()">isRawQuery</a></code></div>
+<code><a href="../../../../model/runtime/StoredQuery.html#getExpandableQueryParts()" title="getExpandableQueryParts()">getExpandableQueryParts</a>, <a href="../../../../model/runtime/StoredQuery.html#getJoinPaths()" title="getJoinPaths()">getJoinPaths</a>, <a href="../../../../model/runtime/StoredQuery.html#getOperationType()" title="getOperationType()">getOperationType</a>, <a href="../../../../model/runtime/StoredQuery.html#getOutParameterBindings()" title="getOutParameterBindings()">getOutParameterBindings</a>, <a href="../../../../model/runtime/StoredQuery.html#getParameterExpressions()" title="getParameterExpressions()">getParameterExpressions</a>, <a href="../../../../model/runtime/StoredQuery.html#getQuery()" title="getQuery()">getQuery</a>, <a href="../../../../model/runtime/StoredQuery.html#getQueryBindings()" title="getQueryBindings()">getQueryBindings</a>, <a href="../../../../model/runtime/StoredQuery.html#getQueryHints()" title="getQueryHints()">getQueryHints</a>, <a href="../../../../model/runtime/StoredQuery.html#getQueryLimit()" title="getQueryLimit()">getQueryLimit</a>, <a href="../../../../model/runtime/StoredQuery.html#getResultArgument()" title="getResultArgument()">getResultArgument</a>, <a href="../../../../model/runtime/StoredQuery.html#getResultDataType()" title="getResultDataType()">getResultDataType</a>, <a href="../../../../model/runtime/StoredQuery.html#getResultType()" title="getResultType()">getResultType</a>, <a href="../../../../model/runtime/StoredQuery.html#getRootEntity()" title="getRootEntity()">getRootEntity</a>, <a href="../../../../model/runtime/StoredQuery.html#getSort()" title="getSort()">getSort</a>, <a href="../../../../model/runtime/StoredQuery.html#hasPageable()" title="hasPageable()">hasPageable</a>, <a href="../../../../model/runtime/StoredQuery.html#hasResultConsumer()" title="hasResultConsumer()">hasResultConsumer</a>, <a href="../../../../model/runtime/StoredQuery.html#isCount()" title="isCount()">isCount</a>, <a href="../../../../model/runtime/StoredQuery.html#isDtoProjection()" title="isDtoProjection()">isDtoProjection</a>, <a href="../../../../model/runtime/StoredQuery.html#isJsonEntity()" title="isJsonEntity()">isJsonEntity</a>, <a href="../../../../model/runtime/StoredQuery.html#isNative()" title="isNative()">isNative</a>, <a href="../../../../model/runtime/StoredQuery.html#isOptimisticLock()" title="isOptimisticLock()">isOptimisticLock</a>, <a href="../../../../model/runtime/StoredQuery.html#isOptionalEmbeddedProjection()" title="isOptionalEmbeddedProjection()">isOptionalEmbeddedProjection</a>, <a href="../../../../model/runtime/StoredQuery.html#isProcedure()" title="isProcedure()">isProcedure</a>, <a href="../../../../model/runtime/StoredQuery.html#isRawQuery()" title="isRawQuery()">isRawQuery</a>, <a href="../../../../model/runtime/StoredQuery.html#isScoreOrderedWhenUnsorted()" title="isScoreOrderedWhenUnsorted()">isScoreOrderedWhenUnsorted</a>, <a href="../../../../model/runtime/StoredQuery.html#isVectorScore()" title="isVectorScore()">isVectorScore</a></code></div>
 </section>
 </li>
 </ul>
@@ -206,6 +217,39 @@ extends <a href="../query/BindableParametersStoredQuery.html" title="interface i
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>true if query is expandable</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isTextSearch()">
+<h3>isTextSearch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">isTextSearch</span>()</div>
+<div class="block">Whether the query is a full-text search: its compiled parameter metadata binds a parameter through a
+<a href="../../../../model/runtime/convert/TextSearchQueryConverter.html" title="interface in io.micronaut.data.model.runtime.convert"><code>TextSearchQueryConverter</code></a>, and its score is not a vector distance (see <a href="../../../../model/runtime/StoredQuery.html#isVectorScore()"><code>StoredQuery.isVectorScore()</code></a>). Its
+<code>SearchResults</code> score is then a relevance rank, not a vector distance.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>true if the query is a full-text search</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="hasTextSearchBinding(java.util.List)">
+<h3>hasTextSearchBinding</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">static</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">hasTextSearchBinding</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../../model/runtime/QueryParameterBinding.html" title="interface in io.micronaut.data.model.runtime">QueryParameterBinding</a>&gt;&nbsp;bindings)</span></div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>bindings</code> - The query parameter bindings</dd>
+<dt>Returns:</dt>
+<dd>Whether one of the bindings converts its value through a <a href="../../../../model/runtime/convert/TextSearchQueryConverter.html" title="interface in io.micronaut.data.model.runtime.convert"><code>TextSearchQueryConverter</code></a></dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

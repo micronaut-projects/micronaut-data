@@ -75,6 +75,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#getOperationType()" tabindex="0">getOperationType()</a></li>
 <li><a href="#isDtoProjection()" tabindex="0">isDtoProjection()</a></li>
 <li><a href="#isOptionalEmbeddedProjection()" tabindex="0">isOptionalEmbeddedProjection()</a></li>
+<li><a href="#isScoreOrderedWhenUnsorted()" tabindex="0">isScoreOrderedWhenUnsorted()</a></li>
+<li><a href="#isVectorScore()" tabindex="0">isVectorScore()</a></li>
 <li><a href="#isCount()" tabindex="0">isCount()</a></li>
 <li><a href="#getQueryHints()" tabindex="0">getQueryHints()</a></li>
 <li><a href="#getJoinPaths()" tabindex="0">getJoinPaths()</a></li>
@@ -111,7 +113,7 @@ loadScripts(document, 'script');</script>
 </dl>
 <dl class="notes">
 <dt>All Known Implementing Classes:</dt>
-<dd><code><a href="../../operations/internal/query/DefaultBindableParametersPreparedQuery.html" title="class in io.micronaut.data.runtime.operations.internal.query">DefaultBindableParametersPreparedQuery</a>, <a href="../../operations/internal/query/DefaultBindableParametersStoredQuery.html" title="class in io.micronaut.data.runtime.operations.internal.query">DefaultBindableParametersStoredQuery</a>, <a href="DefaultPreparedQuery.html" title="class in io.micronaut.data.runtime.query.internal">DefaultPreparedQuery</a>, <a href="../../operations/internal/sql/DefaultSqlPreparedQuery.html" title="class in io.micronaut.data.runtime.operations.internal.sql">DefaultSqlPreparedQuery</a>, <a href="../../operations/internal/sql/DefaultSqlStoredQuery.html" title="class in io.micronaut.data.runtime.operations.internal.sql">DefaultSqlStoredQuery</a>, <a href="../../operations/internal/query/DummyPreparedQuery.html" title="class in io.micronaut.data.runtime.operations.internal.query">DummyPreparedQuery</a></code></dd>
+<dd><code><a href="../../operations/internal/query/DefaultBindableParametersPreparedQuery.html" title="class in io.micronaut.data.runtime.operations.internal.query">DefaultBindableParametersPreparedQuery</a>, <a href="../../operations/internal/query/DefaultBindableParametersStoredQuery.html" title="class in io.micronaut.data.runtime.operations.internal.query">DefaultBindableParametersStoredQuery</a>, <a href="DefaultPreparedQuery.html" title="class in io.micronaut.data.runtime.query.internal">DefaultPreparedQuery</a>, <a href="../../operations/internal/sql/DefaultSqlPreparedQuery.html" title="class in io.micronaut.data.runtime.operations.internal.sql">DefaultSqlPreparedQuery</a>, <a href="../../operations/internal/sql/DefaultSqlStoredQuery.html" title="class in io.micronaut.data.runtime.operations.internal.sql">DefaultSqlStoredQuery</a>, <a href="../../../search/document/runtime/DocumentStoredQuery.html" title="class in io.micronaut.data.search.document.runtime">DocumentStoredQuery</a>, <a href="../../operations/internal/query/DummyPreparedQuery.html" title="class in io.micronaut.data.runtime.operations.internal.query">DummyPreparedQuery</a></code></dd>
 </dl>
 <hr>
 <div class="horizontal-scroll">
@@ -271,6 +273,19 @@ extends <a href="../../../model/runtime/StoredQuery.html" title="interface in io
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#isRawQuery()" class="member-name-link">isRawQuery</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
 <div class="block">Gets an indicator telling whether underlying query is raw query.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#isScoreOrderedWhenUnsorted()" class="member-name-link">isScoreOrderedWhenUnsorted</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Returns whether the query is a full-text search that orders its results by relevance score, descending,
+when its <code>Pageable</code> or <code>Sort</code> parameter is unsorted.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#isVectorScore()" class="member-name-link">isVectorScore</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Whether the score a <code>SearchResults</code> query projects is a vector distance, decided when the query is
+compiled: a vector search filtered by a text match, such as <code>searchByTitleSearchAndEmbeddingNear</code>,
+still scores by distance.</div>
 </div>
 </div>
 </div>
@@ -538,6 +553,42 @@ when none of the embedded values is set. Defaults to false.</div>
 <dd><code><a href="../../../model/runtime/StoredQuery.html#isOptionalEmbeddedProjection()">isOptionalEmbeddedProjection</a></code>&nbsp;in interface&nbsp;<code><a href="../../../model/runtime/StoredQuery.html" title="interface in io.micronaut.data.model.runtime">StoredQuery</a>&lt;<a href="#type-param-E" title="type parameter in DelegateStoredQuery">E</a>,<wbr><a href="#type-param-R" title="type parameter in DelegateStoredQuery">R</a>&gt;</code></dd>
 <dt>Returns:</dt>
 <dd>Whether the query result is an optional embedded property</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isScoreOrderedWhenUnsorted()">
+<h3>isScoreOrderedWhenUnsorted</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">isScoreOrderedWhenUnsorted</span>()</div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../../../model/runtime/StoredQuery.html#isScoreOrderedWhenUnsorted()">StoredQuery</a></code></span></div>
+<div class="block">Returns whether the query is a full-text search that orders its results by relevance score, descending,
+when its <code>Pageable</code> or <code>Sort</code> parameter is unsorted. The query itself leaves the order to that
+parameter, so a sorted parameter replaces the relevance order. Defaults to false.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../../../model/runtime/StoredQuery.html#isScoreOrderedWhenUnsorted()">isScoreOrderedWhenUnsorted</a></code>&nbsp;in interface&nbsp;<code><a href="../../../model/runtime/StoredQuery.html" title="interface in io.micronaut.data.model.runtime">StoredQuery</a>&lt;<a href="#type-param-E" title="type parameter in DelegateStoredQuery">E</a>,<wbr><a href="#type-param-R" title="type parameter in DelegateStoredQuery">R</a>&gt;</code></dd>
+<dt>Returns:</dt>
+<dd>Whether an unsorted pageable or sort orders the results by score</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isVectorScore()">
+<h3>isVectorScore</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">isVectorScore</span>()</div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../../../model/runtime/StoredQuery.html#isVectorScore()">StoredQuery</a></code></span></div>
+<div class="block">Whether the score a <code>SearchResults</code> query projects is a vector distance, decided when the query is
+compiled: a vector search filtered by a text match, such as <code>searchByTitleSearchAndEmbeddingNear</code>,
+still scores by distance. Defaults to false.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="../../../model/runtime/StoredQuery.html#isVectorScore()">isVectorScore</a></code>&nbsp;in interface&nbsp;<code><a href="../../../model/runtime/StoredQuery.html" title="interface in io.micronaut.data.model.runtime">StoredQuery</a>&lt;<a href="#type-param-E" title="type parameter in DelegateStoredQuery">E</a>,<wbr><a href="#type-param-R" title="type parameter in DelegateStoredQuery">R</a>&gt;</code></dd>
+<dt>Returns:</dt>
+<dd>Whether the projected score is a vector distance</dd>
 </dl>
 </div>
 </section>

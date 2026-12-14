@@ -87,6 +87,13 @@ loadScripts(document, 'script');</script>
 <li><a href="#geoIntersects(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" tabindex="0">geoIntersects(Expression, Expression)</a></li>
 <li><a href="#near(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" tabindex="0">near(Expression, Expression, Expression)</a></li>
 <li><a href="#arrayContains(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" tabindex="0">arrayContains(Expression, Expression)</a></li>
+<li><a href="#textMatch(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" tabindex="0">textMatch(Expression, Expression, MatchMode)</a></li>
+<li><a href="#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" tabindex="0">textMatch(List, Expression, MatchMode)</a></li>
+<li><a href="#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" tabindex="0">textMatch(List, Expression, MatchMode, TextMatchOptions)</a></li>
+<li><a href="#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" tabindex="0">searchScore(List, Expression, MatchMode)</a></li>
+<li><a href="#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" tabindex="0">searchScore(List, Expression, MatchMode, TextMatchOptions)</a></li>
+<li><a href="#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" tabindex="0">searchHighlight(Expression, Expression, MatchMode)</a></li>
+<li><a href="#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" tabindex="0">searchHighlight(Expression, Expression, MatchMode, TextMatchOptions)</a></li>
 </ol>
 </li>
 </ol>
@@ -275,6 +282,36 @@ extends jakarta.persistence.criteria.CriteriaBuilder</span></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">Create a predicate for testing whether the expression satisfies the given pattern.</div>
 </div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" class="member-name-link">searchHighlight</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">The fragment of a field with the matched terms wrapped in <code>&amp;lt;em&amp;gt;</code> tags, usable in a selection.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" class="member-name-link">searchHighlight</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">The highlighted fragment of a field, analysed with the options' language override when set.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" class="member-name-link">searchScore</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">The relevance score of a full-text match, usable in a selection or an order.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default jakarta.persistence.criteria.Expression<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" class="member-name-link">searchScore</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">The relevance score of a full-text match with boosts and fuzziness, usable in a selection or an order.</div>
+</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code>jakarta.persistence.criteria.Order</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#sort(jakarta.persistence.criteria.Expression,boolean,boolean)" class="member-name-link">sort</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;x,
  boolean&nbsp;ascending,
@@ -301,6 +338,28 @@ extends jakarta.persistence.criteria.CriteriaBuilder</span></div>
  jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;y)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">Checks if the expression x starts with the expression y ignoring case.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default jakarta.persistence.criteria.Predicate</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#textMatch(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" class="member-name-link">textMatch</a><wbr>(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Full-text match of the query against a field.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default jakarta.persistence.criteria.Predicate</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)" class="member-name-link">textMatch</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Full-text match of the query against several fields.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default jakarta.persistence.criteria.Predicate</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)" class="member-name-link">textMatch</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Full-text match of the query against several fields with boosts and fuzziness.</div>
 </div>
 </div>
 </div>
@@ -795,6 +854,175 @@ extends jakarta.persistence.criteria.CriteriaBuilder</span></div>
 <dd>a new predicate</dd>
 <dt>Since:</dt>
 <dd>3.9.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="textMatch(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">
+<h3>textMatch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Predicate</span>&nbsp;<span class="element-name">textMatch</span><wbr><span class="parameters">(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</span></div>
+<div class="block">Full-text match of the query against a field.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>field</code> - The field expression (property)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dt>Returns:</dt>
+<dd>a new predicate</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/UnsupportedOperationException.html" title="class or interface in java.lang" class="external-link">UnsupportedOperationException</a></code> - When the criteria builder does not support full-text search</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">
+<h3>textMatch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Predicate</span>&nbsp;<span class="element-name">textMatch</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</span></div>
+<div class="block">Full-text match of the query against several fields.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>fields</code> - The field expressions (properties)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dt>Returns:</dt>
+<dd>a new predicate</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/UnsupportedOperationException.html" title="class or interface in java.lang" class="external-link">UnsupportedOperationException</a></code> - When the criteria builder does not support full-text search</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="textMatch(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">
+<h3>textMatch</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Predicate</span>&nbsp;<span class="element-name">textMatch</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</span></div>
+<div class="block">Full-text match of the query against several fields with boosts and fuzziness.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>fields</code> - The field expressions (properties)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dd><code>options</code> - The boosts, keyed by the property path of a matched field, and the edit distance of a
+<a href="../../search/MatchMode.html#FUZZY"><code>MatchMode.FUZZY</code></a> match</dd>
+<dt>Returns:</dt>
+<dd>a new predicate</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - When a boost names no matched field, or an edit distance is set with another mode</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">
+<h3>searchScore</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</span>&nbsp;<span class="element-name">searchScore</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</span></div>
+<div class="block">The relevance score of a full-text match, usable in a selection or an order.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>fields</code> - The field expressions (properties)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dt>Returns:</dt>
+<dd>the score expression</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/UnsupportedOperationException.html" title="class or interface in java.lang" class="external-link">UnsupportedOperationException</a></code> - When the criteria builder does not support full-text search</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchScore(java.util.List,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">
+<h3>searchScore</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Double.html" title="class or interface in java.lang" class="external-link">Double</a>&gt;</span>&nbsp;<span class="element-name">searchScore</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;jakarta.persistence.criteria.Expression&lt;?&gt;&gt;&nbsp;fields,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</span></div>
+<div class="block">The relevance score of a full-text match with boosts and fuzziness, usable in a selection or an order.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>fields</code> - The field expressions (properties)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dd><code>options</code> - The boosts, keyed by the property path of a matched field, and the edit distance of a
+<a href="../../search/MatchMode.html#FUZZY"><code>MatchMode.FUZZY</code></a> match</dd>
+<dt>Returns:</dt>
+<dd>the score expression</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - When a boost names no matched field, or an edit distance is set with another mode</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode)">
+<h3>searchHighlight</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">searchHighlight</span><wbr><span class="parameters">(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode)</span></div>
+<div class="block">The fragment of a field with the matched terms wrapped in <code>&amp;lt;em&amp;gt;</code> tags, usable in a selection.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>field</code> - The field expression (a property)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dt>Returns:</dt>
+<dd>the highlight expression</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/UnsupportedOperationException.html" title="class or interface in java.lang" class="external-link">UnsupportedOperationException</a></code> - When the criteria builder does not support full-text search</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchHighlight(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression,io.micronaut.data.model.search.MatchMode,io.micronaut.data.model.search.TextMatchOptions)">
+<h3>searchHighlight</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">searchHighlight</span><wbr><span class="parameters">(jakarta.persistence.criteria.Expression&lt;?&gt;&nbsp;field,
+ jakarta.persistence.criteria.Expression&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;query,
+ <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search">MatchMode</a>&nbsp;mode,
+ <a href="../../search/TextMatchOptions.html" title="class in io.micronaut.data.model.search">TextMatchOptions</a>&nbsp;options)</span></div>
+<div class="block">The highlighted fragment of a field, analysed with the options' language override when set.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>field</code> - The field expression (a property)</dd>
+<dd><code>query</code> - The query string expression</dd>
+<dd><code>mode</code> - The match mode</dd>
+<dd><code>options</code> - The match options</dd>
+<dt>Returns:</dt>
+<dd>the highlight expression</dd>
+<dt>Throws:</dt>
+<dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/UnsupportedOperationException.html" title="class or interface in java.lang" class="external-link">UnsupportedOperationException</a></code> - When the criteria builder does not support full-text search</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

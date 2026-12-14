@@ -64,6 +64,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#buildUpdate(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.UpdateQueryDefinition)" tabindex="0">buildUpdate(AnnotationMetadata, QueryBuilder.UpdateQueryDefinition)</a></li>
 <li><a href="#buildDelete(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.DeleteQueryDefinition)" tabindex="0">buildDelete(AnnotationMetadata, QueryBuilder.DeleteQueryDefinition)</a></li>
 <li><a href="#buildLimitAndOffset(long,long)" tabindex="0">buildLimitAndOffset(long, long)</a></li>
+<li><a href="#supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)" tabindex="0">supportsSearchCapability(PersistentEntity, SearchCapability)</a></li>
 </ol>
 </li>
 </ol>
@@ -75,8 +76,12 @@ loadScripts(document, 'script');</script>
 </div>
 <section class="class-description" id="class-description">
 <dl class="notes">
+<dt>All Known Subinterfaces:</dt>
+<dd><code><a href="../../../graph/model/query/builder/GraphQueryBuilder.html" title="interface in io.micronaut.data.graph.model.query.builder">GraphQueryBuilder</a></code></dd>
+</dl>
+<dl class="notes">
 <dt>All Known Implementing Classes:</dt>
-<dd><code><a href="sql/AbstractSqlLikeQueryBuilder.html" title="class in io.micronaut.data.model.query.builder.sql">AbstractSqlLikeQueryBuilder</a>, <a href="../../../document/model/query/builder/CosmosSqlQueryBuilder.html" title="class in io.micronaut.data.document.model.query.builder">CosmosSqlQueryBuilder</a>, <a href="jpa/JpaQueryBuilder.html" title="class in io.micronaut.data.model.query.builder.jpa">JpaQueryBuilder</a>, <a href="../../../document/model/query/builder/MongoQueryBuilder.html" title="class in io.micronaut.data.document.model.query.builder">MongoQueryBuilder</a>, <a href="sql/SqlQueryBuilder.html" title="class in io.micronaut.data.model.query.builder.sql">SqlQueryBuilder</a></code></dd>
+<dd><code><a href="sql/AbstractSqlLikeQueryBuilder.html" title="class in io.micronaut.data.model.query.builder.sql">AbstractSqlLikeQueryBuilder</a>, <a href="../../../graph/model/query/builder/AgeCypherQueryBuilder.html" title="class in io.micronaut.data.graph.model.query.builder">AgeCypherQueryBuilder</a>, <a href="../../../document/model/query/builder/CosmosSqlQueryBuilder.html" title="class in io.micronaut.data.document.model.query.builder">CosmosSqlQueryBuilder</a>, <a href="../../../graph/model/query/builder/CypherQueryBuilder.html" title="class in io.micronaut.data.graph.model.query.builder">CypherQueryBuilder</a>, <a href="../../../search/document/query/DocumentSearchQueryBuilder.html" title="class in io.micronaut.data.search.document.query">DocumentSearchQueryBuilder</a>, <a href="jpa/JpaQueryBuilder.html" title="class in io.micronaut.data.model.query.builder.jpa">JpaQueryBuilder</a>, <a href="../../../document/model/query/builder/MongoQueryBuilder.html" title="class in io.micronaut.data.document.model.query.builder">MongoQueryBuilder</a>, <a href="../../../graph/model/query/builder/OracleGraphQueryBuilder.html" title="class in io.micronaut.data.graph.model.query.builder">OracleGraphQueryBuilder</a>, <a href="sql/SqlQueryBuilder.html" title="class in io.micronaut.data.model.query.builder.sql">SqlQueryBuilder</a></code></dd>
 </dl>
 <hr>
 <div class="horizontal-scroll">
@@ -181,6 +186,12 @@ loadScripts(document, 'script');</script>
  <a href="QueryBuilder.UpsertQueryDefinition.html" title="interface in io.micronaut.data.model.query.builder">QueryBuilder.UpsertQueryDefinition</a>&nbsp;definition)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
 <div class="block">Builds an upsert statement for the given entity.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)" class="member-name-link">supportsSearchCapability</a><wbr>(<a href="../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="../../search/SearchCapability.html" title="enum class in io.micronaut.data.model.search">SearchCapability</a>&nbsp;capability)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Whether the queries this builder renders for an entity support a full-text search capability.</div>
 </div>
 </div>
 </div>
@@ -296,6 +307,28 @@ loadScripts(document, 'script');</script>
 <dd><code>offset</code> - The offset (0 if not set)</dd>
 <dt>Returns:</dt>
 <dd>The encoded query</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)">
+<h3>supportsSearchCapability</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">supportsSearchCapability</span><wbr><span class="parameters">(<a href="../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="../../search/SearchCapability.html" title="enum class in io.micronaut.data.model.search">SearchCapability</a>&nbsp;capability)</span></div>
+<div class="block">Whether the queries this builder renders for an entity support a full-text search capability.
+The annotation processor leaves out what a query adds by default, such as the highlights of a
+derived <code>SearchResults</code> method, when the capability is not supported; a query that asks
+for it explicitly still fails to build.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>entity</code> - The entity</dd>
+<dd><code>capability</code> - The capability</dd>
+<dt>Returns:</dt>
+<dd>Whether the capability is supported, <code>false</code> by default</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

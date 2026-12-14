@@ -59,6 +59,16 @@ loadScripts(document, 'script');</script>
 <ol class="toc-list">
 <li><a href="#validateTable(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata)" tabindex="0">validateTable(SqlTableMapping, SqlTableMetadata)</a></li>
 <li><a href="#validateTable(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata,io.micronaut.data.model.query.builder.sql.SqlDialectOptions)" tabindex="0">validateTable(SqlTableMapping, SqlTableMetadata, SqlDialectOptions)</a></li>
+<li><a href="#validateTable(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)" tabindex="0">validateTable(SqlTableMapping, SqlTableMetadata, SqlDialectOptions, SchemaValidationResult)</a></li>
+<li><a href="#validateSequences(io.micronaut.data.model.schema.sql.SqlTableMapping,java.util.Set,io.micronaut.data.model.schema.sql.metadata.SqlIdentifierMatcher,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)" tabindex="0">validateSequences(SqlTableMapping, Set, SqlIdentifierMatcher, SqlDialectOptions, SchemaValidationResult)</a></li>
+<li><a href="#validateSequenceReferences(io.micronaut.data.model.schema.sql.SqlTableMapping,java.util.function.UnaryOperator,java.util.function.Predicate,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)" tabindex="0">validateSequenceReferences(SqlTableMapping, UnaryOperator, Predicate, SqlDialectOptions, SchemaValidationResult)</a></li>
+<li><a href="#getSequenceReference(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.SqlSequenceMapping,io.micronaut.data.model.query.builder.sql.Dialect)" tabindex="0">getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)</a></li>
+<li><a href="#getSequenceReferenceQuery()" tabindex="0">getSequenceReferenceQuery()</a></li>
+<li><a href="#validateUniqueConstraints(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)" tabindex="0">validateUniqueConstraints(SqlTableMapping, SqlTableMetadata, SchemaValidationResult)</a></li>
+<li><a href="#getSequenceNamesQuery()" tabindex="0">getSequenceNamesQuery()</a></li>
+<li><a href="#getColumnTypeDefinitionsQuery()" tabindex="0">getColumnTypeDefinitionsQuery()</a></li>
+<li><a href="#getPrimaryKeysQuery()" tabindex="0">getPrimaryKeysQuery()</a></li>
+<li><a href="#getIndexesQuery()" tabindex="0">getIndexesQuery()</a></li>
 <li><a href="#getSupportedDialect()" tabindex="0">getSupportedDialect()</a></li>
 </ol>
 </li>
@@ -101,10 +111,67 @@ This interface is intended for internal use within the Micronaut Data framework.
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Method</div>
 <div class="table-header col-last">Description</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#getColumnTypeDefinitionsQuery()" class="member-name-link">getColumnTypeDefinitionsQuery</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Returns the query selecting the full type definitions of the schema columns whose type arguments are not reported
+by the standard metadata (like the vector dimension).</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#getIndexesQuery()" class="member-name-link">getIndexesQuery</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Returns the query selecting the index columns of all the tables of a schema, so that they are read with a single query
+instead of a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/DatabaseMetaData.html#getIndexInfo(java.lang.String,java.lang.String,java.lang.String,boolean,boolean)" title="class or interface in java.sql" class="external-link"><code>DatabaseMetaData.getIndexInfo(String, String, String, boolean, boolean)</code></a> call per table
+(the drivers require the table name).</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#getPrimaryKeysQuery()" class="member-name-link">getPrimaryKeysQuery</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Returns the query selecting the primary key columns of all the tables of a schema, so that they are read with a single query
+instead of a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/DatabaseMetaData.html#getPrimaryKeys(java.lang.String,java.lang.String,java.lang.String)" title="class or interface in java.sql" class="external-link"><code>DatabaseMetaData.getPrimaryKeys(String, String, String)</code></a> call per table (most drivers require the table name).</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#getSequenceNamesQuery()" class="member-name-link">getSequenceNamesQuery</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Returns the query selecting the names of the sequences of a schema.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#getSequenceReference(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.SqlSequenceMapping,io.micronaut.data.model.query.builder.sql.Dialect)" class="member-name-link">getSequenceReference</a><wbr>(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;tableMapping,
+ <a href="../../../../schema/sql/SqlSequenceMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlSequenceMapping</a>&nbsp;sequence,
+ <a href="../Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Returns the reference to the sequence as written in the SQL of the inserts, rendered from the names of the table
+mapping as they are.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default @Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#getSequenceReferenceQuery()" class="member-name-link">getSequenceReferenceQuery</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Returns the query testing whether a sequence reference, see <a href="#getSequenceReference(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.SqlSequenceMapping,io.micronaut.data.model.query.builder.sql.Dialect)"><code>getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)</code></a>,
+resolves to an existing sequence the same way as the database resolves it in the inserts.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="../Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3"><code><a href="#getSupportedDialect()" class="member-name-link">getSupportedDialect</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">Returns the SQL dialect supported by this validator.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#validateSequenceReferences(io.micronaut.data.model.schema.sql.SqlTableMapping,java.util.function.UnaryOperator,java.util.function.Predicate,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)" class="member-name-link">validateSequenceReferences</a><wbr>(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;declaredTableMapping,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/UnaryOperator.html" title="class or interface in java.util.function" class="external-link">UnaryOperator</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;placeholderResolver,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Predicate.html" title="class or interface in java.util.function" class="external-link">Predicate</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;sequenceExists,
+ <a href="../SqlDialectOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlDialectOptions</a>&nbsp;dialectOptions,
+ <a href="SchemaValidationResult.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationResult</a>&nbsp;result)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Validates that the sequences used to generate identity values of the table exist in the database, resolving
+the sequence references the same way as the database does when executing the inserts.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#validateSequences(io.micronaut.data.model.schema.sql.SqlTableMapping,java.util.Set,io.micronaut.data.model.schema.sql.metadata.SqlIdentifierMatcher,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)" class="member-name-link">validateSequences</a><wbr>(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;tableMapping,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;sequenceNames,
+ <a href="../../../../schema/sql/metadata/SqlIdentifierMatcher.html" title="class in io.micronaut.data.model.schema.sql.metadata">SqlIdentifierMatcher</a>&nbsp;identifierMatcher,
+ <a href="../SqlDialectOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlDialectOptions</a>&nbsp;dialectOptions,
+ <a href="SchemaValidationResult.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationResult</a>&nbsp;result)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Validates that the sequences used to generate identity values of the table exist in the database.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default void</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#validateTable(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata)" class="member-name-link">validateTable</a><wbr>(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;tableMapping,
@@ -118,6 +185,23 @@ This interface is intended for internal use within the Micronaut Data framework.
  <a href="../SqlDialectOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlDialectOptions</a>&nbsp;dialectOptions)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab3">
 <div class="block">Validates a table definition based on <a href="../../../../PersistentEntity.html" title="interface in io.micronaut.data.model"><code>PersistentEntity</code></a> mapping against its actual corresponding metadata from the database.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#validateTable(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)" class="member-name-link">validateTable</a><wbr>(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;tableMapping,
+ <a href="../../../../schema/sql/metadata/SqlTableMetadata.html" title="class in io.micronaut.data.model.schema.sql.metadata">SqlTableMetadata</a>&nbsp;tableMetadata,
+ <a href="../SqlDialectOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlDialectOptions</a>&nbsp;dialectOptions,
+ <a href="SchemaValidationResult.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationResult</a>&nbsp;result)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Validates a table definition based on <a href="../../../../PersistentEntity.html" title="interface in io.micronaut.data.model"><code>PersistentEntity</code></a> mapping against its actual corresponding metadata from the database,
+collecting all errors and warnings into the given result instead of failing on the first one.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code>default void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5"><code><a href="#validateUniqueConstraints(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)" class="member-name-link">validateUniqueConstraints</a><wbr>(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;tableMapping,
+ <a href="../../../../schema/sql/metadata/SqlTableMetadata.html" title="class in io.micronaut.data.model.schema.sql.metadata">SqlTableMetadata</a>&nbsp;tableMetadata,
+ <a href="SchemaValidationResult.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationResult</a>&nbsp;result)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab5">
+<div class="block">Validates that the JPA unique constraints of the table (<a href="../../../../schema/sql/SqlTableMapping.html#uniqueConstraints()"><code>SqlTableMapping.uniqueConstraints()</code></a>) exist in the database
+as unique indexes or unique constraints (reported as unique indexes).</div>
 </div>
 </div>
 </div>
@@ -165,6 +249,223 @@ This interface is intended for internal use within the Micronaut Data framework.
 <dd><code>dialectOptions</code> - The dialect options</dd>
 <dt>Throws:</dt>
 <dd><code><a href="SchemaValidationException.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationException</a></code> - When expected column not found or is not matching expected type</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="validateTable(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)">
+<h3>validateTable</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">validateTable</span><wbr><span class="parameters">(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;tableMapping,
+ <a href="../../../../schema/sql/metadata/SqlTableMetadata.html" title="class in io.micronaut.data.model.schema.sql.metadata">SqlTableMetadata</a>&nbsp;tableMetadata,
+ <a href="../SqlDialectOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlDialectOptions</a>&nbsp;dialectOptions,
+ <a href="SchemaValidationResult.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationResult</a>&nbsp;result)</span></div>
+<div class="block">Validates a table definition based on <a href="../../../../PersistentEntity.html" title="interface in io.micronaut.data.model"><code>PersistentEntity</code></a> mapping against its actual corresponding metadata from the database,
+collecting all errors and warnings into the given result instead of failing on the first one.
+<p>
+The default implementation delegates to <a href="#validateTable(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata,io.micronaut.data.model.query.builder.sql.SqlDialectOptions)"><code>validateTable(SqlTableMapping, SqlTableMetadata, SqlDialectOptions)</code></a>
+and collects the thrown <a href="SchemaValidationException.html" title="class in io.micronaut.data.model.query.builder.sql.validation"><code>SchemaValidationException</code></a> as an error, so that implementations of the previous
+contract keep working.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>tableMapping</code> - The SQL table mapping from <a href="../../../../PersistentEntity.html" title="interface in io.micronaut.data.model"><code>PersistentEntity</code></a> to validate</dd>
+<dd><code>tableMetadata</code> - The SQL table metadata from the database to compare against</dd>
+<dd><code>dialectOptions</code> - The dialect options</dd>
+<dd><code>result</code> - The validation result collecting the problems found</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="validateSequences(io.micronaut.data.model.schema.sql.SqlTableMapping,java.util.Set,io.micronaut.data.model.schema.sql.metadata.SqlIdentifierMatcher,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)">
+<h3>validateSequences</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">validateSequences</span><wbr><span class="parameters">(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;tableMapping,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Set.html" title="class or interface in java.util" class="external-link">Set</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;sequenceNames,
+ <a href="../../../../schema/sql/metadata/SqlIdentifierMatcher.html" title="class in io.micronaut.data.model.schema.sql.metadata">SqlIdentifierMatcher</a>&nbsp;identifierMatcher,
+ <a href="../SqlDialectOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlDialectOptions</a>&nbsp;dialectOptions,
+ <a href="SchemaValidationResult.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationResult</a>&nbsp;result)</span></div>
+<div class="block">Validates that the sequences used to generate identity values of the table exist in the database.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>tableMapping</code> - The SQL table mapping from <a href="../../../../PersistentEntity.html" title="interface in io.micronaut.data.model"><code>PersistentEntity</code></a> to validate</dd>
+<dd><code>sequenceNames</code> - The keys of the sequence names existing in the table schema, see <a href="../../../../schema/sql/metadata/SqlIdentifierMatcher.html#tableKey(java.lang.String)"><code>SqlIdentifierMatcher.tableKey(String)</code></a></dd>
+<dd><code>identifierMatcher</code> - The matcher of the mapped names to the database names</dd>
+<dd><code>dialectOptions</code> - The dialect options</dd>
+<dd><code>result</code> - The validation result collecting the problems found</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="validateSequenceReferences(io.micronaut.data.model.schema.sql.SqlTableMapping,java.util.function.UnaryOperator,java.util.function.Predicate,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)">
+<h3>validateSequenceReferences</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">validateSequenceReferences</span><wbr><span class="parameters">(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;declaredTableMapping,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/UnaryOperator.html" title="class or interface in java.util.function" class="external-link">UnaryOperator</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;placeholderResolver,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Predicate.html" title="class or interface in java.util.function" class="external-link">Predicate</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;sequenceExists,
+ <a href="../SqlDialectOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlDialectOptions</a>&nbsp;dialectOptions,
+ <a href="SchemaValidationResult.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationResult</a>&nbsp;result)</span></div>
+<div class="block">Validates that the sequences used to generate identity values of the table exist in the database, resolving
+the sequence references the same way as the database does when executing the inserts. Used when
+<a href="#getSequenceReferenceQuery()"><code>getSequenceReferenceQuery()</code></a> is supported.
+<p>
+The generated SQL (the <code>CREATE SEQUENCE</code> statements and the inserts) renders the sequence references from the
+declared names, which can contain property placeholders, and the placeholders are only resolved in the rendered SQL.
+The references are validated the same way: rendered from the declared table mapping, see
+<a href="#getSequenceReference(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.SqlSequenceMapping,io.micronaut.data.model.query.builder.sql.Dialect)"><code>getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)</code></a>, and then resolved, so that the quoting
+and the qualification of a sequence are decided by the same rule, on the resolved names, for the schema creation, the inserts
+and the validation.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>declaredTableMapping</code> - The SQL table mapping from <a href="../../../../PersistentEntity.html" title="interface in io.micronaut.data.model"><code>PersistentEntity</code></a> to validate, with its names as declared,
+                            before the property placeholders are resolved</dd>
+<dd><code>placeholderResolver</code> - Resolves the property placeholders the same way as in the generated SQL</dd>
+<dd><code>sequenceExists</code> - Tests whether the resolved sequence reference resolves to an existing sequence</dd>
+<dd><code>dialectOptions</code> - The dialect options</dd>
+<dd><code>result</code> - The validation result collecting the problems found</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getSequenceReference(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.SqlSequenceMapping,io.micronaut.data.model.query.builder.sql.Dialect)">
+<h3>getSequenceReference</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">getSequenceReference</span><wbr><span class="parameters">(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;tableMapping,
+ <a href="../../../../schema/sql/SqlSequenceMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlSequenceMapping</a>&nbsp;sequence,
+ <a href="../Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect)</span></div>
+<div class="block">Returns the reference to the sequence as written in the SQL of the inserts, rendered from the names of the table
+mapping as they are.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>tableMapping</code> - The SQL table mapping owning the sequence</dd>
+<dd><code>sequence</code> - The sequence mapping</dd>
+<dd><code>dialect</code> - The dialect</dd>
+<dt>Returns:</dt>
+<dd>The sequence reference</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getSequenceReferenceQuery()">
+<h3>getSequenceReferenceQuery</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">getSequenceReferenceQuery</span>()</div>
+<div class="block">Returns the query testing whether a sequence reference, see <a href="#getSequenceReference(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.SqlSequenceMapping,io.micronaut.data.model.query.builder.sql.Dialect)"><code>getSequenceReference(SqlTableMapping, SqlSequenceMapping, Dialect)</code></a>,
+resolves to an existing sequence the same way as the database resolves it in the inserts. The query has a single
+parameter, the sequence reference, and selects a row when the sequence exists.
+When supported, the sequences are validated with <a href="#validateSequenceReferences(io.micronaut.data.model.schema.sql.SqlTableMapping,java.util.function.UnaryOperator,java.util.function.Predicate,io.micronaut.data.model.query.builder.sql.SqlDialectOptions,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)"><code>validateSequenceReferences(SqlTableMapping, UnaryOperator, Predicate, SqlDialectOptions, SchemaValidationResult)</code></a>
+instead of <a href="#getSequenceNamesQuery()"><code>getSequenceNamesQuery()</code></a>.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>The query or null if not supported</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="validateUniqueConstraints(io.micronaut.data.model.schema.sql.SqlTableMapping,io.micronaut.data.model.schema.sql.metadata.SqlTableMetadata,io.micronaut.data.model.query.builder.sql.validation.SchemaValidationResult)">
+<h3>validateUniqueConstraints</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">validateUniqueConstraints</span><wbr><span class="parameters">(<a href="../../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;tableMapping,
+ <a href="../../../../schema/sql/metadata/SqlTableMetadata.html" title="class in io.micronaut.data.model.schema.sql.metadata">SqlTableMetadata</a>&nbsp;tableMetadata,
+ <a href="SchemaValidationResult.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationResult</a>&nbsp;result)</span></div>
+<div class="block">Validates that the JPA unique constraints of the table (<a href="../../../../schema/sql/SqlTableMapping.html#uniqueConstraints()"><code>SqlTableMapping.uniqueConstraints()</code></a>) exist in the database
+as unique indexes or unique constraints (reported as unique indexes). Missing unique constraints are reported as warnings.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>tableMapping</code> - The SQL table mapping from <a href="../../../../PersistentEntity.html" title="interface in io.micronaut.data.model"><code>PersistentEntity</code></a> to validate</dd>
+<dd><code>tableMetadata</code> - The SQL table metadata from the database, see <a href="../../../../schema/sql/metadata/SqlTableMetadata.html#getIndexes()"><code>SqlTableMetadata.getIndexes()</code></a></dd>
+<dd><code>result</code> - The validation result collecting the problems found</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getSequenceNamesQuery()">
+<h3>getSequenceNamesQuery</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">getSequenceNamesQuery</span>()</div>
+<div class="block">Returns the query selecting the names of the sequences of a schema. The query has a single parameter, the schema name
+(the database name for MySQL).</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>The query or null if the database doesn't support sequences</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getColumnTypeDefinitionsQuery()">
+<h3>getColumnTypeDefinitionsQuery</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">getColumnTypeDefinitionsQuery</span>()</div>
+<div class="block">Returns the query selecting the full type definitions of the schema columns whose type arguments are not reported
+by the standard metadata (like the vector dimension). The query has a single parameter, the schema name
+(the database name for MySQL), and selects the table name, the column name and the type definition.
+<p>
+The definitions are used to validate the columns mapped with a definition, like <code>VECTOR(3, FLOAT32)</code>:
+a different vector dimension or storage is an error, a different element format a warning. The query is only
+executed when some mapped column of the schema has a definition.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>The query or null if not supported</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getPrimaryKeysQuery()">
+<h3>getPrimaryKeysQuery</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">getPrimaryKeysQuery</span>()</div>
+<div class="block">Returns the query selecting the primary key columns of all the tables of a schema, so that they are read with a single query
+instead of a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/DatabaseMetaData.html#getPrimaryKeys(java.lang.String,java.lang.String,java.lang.String)" title="class or interface in java.sql" class="external-link"><code>DatabaseMetaData.getPrimaryKeys(String, String, String)</code></a> call per table (most drivers require the table name).
+The query has a single parameter, the schema name (the database name for MySQL), and selects the table name,
+the column name and the column position in the primary key.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>The query or null to read the primary keys per table</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getIndexesQuery()">
+<h3>getIndexesQuery</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">default</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">getIndexesQuery</span>()</div>
+<div class="block">Returns the query selecting the index columns of all the tables of a schema, so that they are read with a single query
+instead of a <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/DatabaseMetaData.html#getIndexInfo(java.lang.String,java.lang.String,java.lang.String,boolean,boolean)" title="class or interface in java.sql" class="external-link"><code>DatabaseMetaData.getIndexInfo(String, String, String, boolean, boolean)</code></a> call per table
+(the drivers require the table name). The query has a single parameter, the schema name (the database name for MySQL),
+and selects the table name, the index name, whether the index is unique for all the rows (a non-zero number, a partial
+index with a predicate is not), the column name (null for an expression) and the column position in the index.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>The query or null to read the indexes per table</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

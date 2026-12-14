@@ -59,6 +59,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#constructor-detail" tabindex="0">Constructor Details</a>
 <ol class="toc-list">
 <li><a href="#%3Cinit%3E(java.util.List,io.micronaut.data.jdbc.operations.JdbcSchemaHandler,java.util.List,io.micronaut.context.env.Environment,java.util.List)" tabindex="0">SchemaGenerator(List, JdbcSchemaHandler, List, Environment, List)</a></li>
+<li><a href="#%3Cinit%3E(java.util.List,io.micronaut.data.jdbc.operations.JdbcSchemaHandler,java.util.List,io.micronaut.context.env.Environment,java.util.List,java.util.List)" tabindex="0">SchemaGenerator(List, JdbcSchemaHandler, List, Environment, List, List)</a></li>
 </ol>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
@@ -102,6 +103,15 @@ loadScripts(document, 'script');</script>
  io.micronaut.context.env.Environment&nbsp;environment,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../model/runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders)</code></div>
 <div class="col-last even-row-color">
+<div class="block">Constructors a schema generator for the given configurations.</div>
+</div>
+<div class="col-constructor-name odd-row-color"><code><a href="#%3Cinit%3E(java.util.List,io.micronaut.data.jdbc.operations.JdbcSchemaHandler,java.util.List,io.micronaut.context.env.Environment,java.util.List,java.util.List)" class="member-name-link">SchemaGenerator</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="DataJdbcConfiguration.html" title="class in io.micronaut.data.jdbc.config">DataJdbcConfiguration</a>&gt;&nbsp;configurations,
+ <a href="../operations/JdbcSchemaHandler.html" title="interface in io.micronaut.data.jdbc.operations">JdbcSchemaHandler</a>&nbsp;schemaHandler,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../model/query/builder/sql/validation/SqlTableMappingValidator.html" title="interface in io.micronaut.data.model.query.builder.sql.validation">SqlTableMappingValidator</a>&gt;&nbsp;sqlTableMappingValidators,
+ io.micronaut.context.env.Environment&nbsp;environment,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../model/runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="JdbcSchemaContributor.html" title="interface in io.micronaut.data.jdbc.config">JdbcSchemaContributor</a>&gt;&nbsp;schemaContributors)</code></div>
+<div class="col-last odd-row-color">
 <div class="block">Constructors a schema generator for the given configurations.</div>
 </div>
 </div>
@@ -157,6 +167,32 @@ loadScripts(document, 'script');</script>
 <dd><code>sqlTableMappingValidators</code> - The list of <a href="../../model/query/builder/sql/validation/SqlTableMappingValidator.html" title="interface in io.micronaut.data.model.query.builder.sql.validation"><code>SqlTableMappingValidator</code></a> instances</dd>
 <dd><code>environment</code> - The environment</dd>
 <dd><code>definitionProviders</code> - Providers of vendor-specific SQL definitions (columns and indexes) used during schema generation</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="&lt;init&gt;(java.util.List,io.micronaut.data.jdbc.operations.JdbcSchemaHandler,java.util.List,io.micronaut.context.env.Environment,java.util.List,java.util.List)">
+<h3>SchemaGenerator</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Inject
+</span><span class="modifiers">public</span>&nbsp;<span class="element-name">SchemaGenerator</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="DataJdbcConfiguration.html" title="class in io.micronaut.data.jdbc.config">DataJdbcConfiguration</a>&gt;&nbsp;configurations,
+ <a href="../operations/JdbcSchemaHandler.html" title="interface in io.micronaut.data.jdbc.operations">JdbcSchemaHandler</a>&nbsp;schemaHandler,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../model/query/builder/sql/validation/SqlTableMappingValidator.html" title="interface in io.micronaut.data.model.query.builder.sql.validation">SqlTableMappingValidator</a>&gt;&nbsp;sqlTableMappingValidators,
+ io.micronaut.context.env.Environment&nbsp;environment,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../model/runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="JdbcSchemaContributor.html" title="interface in io.micronaut.data.jdbc.config">JdbcSchemaContributor</a>&gt;&nbsp;schemaContributors)</span></div>
+<div class="block">Constructors a schema generator for the given configurations.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>configurations</code> - The configurations</dd>
+<dd><code>schemaHandler</code> - The schema handler</dd>
+<dd><code>sqlTableMappingValidators</code> - The list of <a href="../../model/query/builder/sql/validation/SqlTableMappingValidator.html" title="interface in io.micronaut.data.model.query.builder.sql.validation"><code>SqlTableMappingValidator</code></a> instances</dd>
+<dd><code>environment</code> - The environment</dd>
+<dd><code>definitionProviders</code> - Providers of vendor-specific SQL definitions (columns and indexes) used during schema generation</dd>
+<dd><code>schemaContributors</code> - Contributors that generate the schema of some entities, such as the tables and property graphs of graph entities</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

@@ -68,7 +68,8 @@ loadScripts(document, 'script');</script>
 <ul class="summary-list">
 <li>
 <div id="class-summary">
-<div class="caption"><span>Annotation Interfaces</span></div>
+<div class="table-tabs" role="tablist" aria-orientation="horizontal"><button id="class-summary-tab0" role="tab" aria-selected="true" aria-controls="class-summary.tabpanel" tabindex="0" onkeydown="switchTab(event)" onclick="show('class-summary', 'class-summary', 2)" class="active-table-tab">All Classes and Interfaces</button><button id="class-summary-tab3" role="tab" aria-selected="false" aria-controls="class-summary.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('class-summary', 'class-summary-tab3', 2)" class="table-tab">Enum Classes</button><button id="class-summary-tab6" role="tab" aria-selected="false" aria-controls="class-summary.tabpanel" tabindex="-1" onkeydown="switchTab(event)" onclick="show('class-summary', 'class-summary-tab6', 2)" class="table-tab">Annotation Interfaces</button></div>
+<div id="class-summary.tabpanel" role="tabpanel" aria-labelledby="class-summary-tab0">
 <div class="summary-table two-column-summary">
 <div class="table-header col-first">Class</div>
 <div class="table-header col-last">Description</div>
@@ -112,6 +113,16 @@ loadScripts(document, 'script');</script>
 <div class="col-last odd-row-color class-summary class-summary-tab6">
 <div class="block">Stereotype repository that configures a <a href="../../annotation/Repository.html" title="annotation interface in io.micronaut.data.annotation"><code>Repository</code></a> as a <a href="MongoRepository.html" title="annotation interface in io.micronaut.data.mongodb.annotation"><code>MongoRepository</code></a>.</div>
 </div>
+<div class="col-first even-row-color class-summary class-summary-tab6"><a href="MongoSearchIndex.html" title="annotation interface in io.micronaut.data.mongodb.annotation">MongoSearchIndex</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab6">
+<div class="block">Searches a <a href="../../annotation/search/Searchable.html" title="annotation interface in io.micronaut.data.annotation.search"><code>Searchable</code></a> entity with MongoDB Search
+(<code>$search</code>, available on MongoDB Atlas and the Atlas local deployment) instead of the
+<code>$text</code> operator.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab3"><a href="MongoSearchIndex.Similarity.html" title="enum class in io.micronaut.data.mongodb.annotation">MongoSearchIndex.Similarity</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab3">
+<div class="block">The similarity functions of a MongoDB vector search index.</div>
+</div>
 <div class="col-first even-row-color class-summary class-summary-tab6"><a href="MongoSort.html" title="annotation interface in io.micronaut.data.mongodb.annotation">MongoSort</a></div>
 <div class="col-last even-row-color class-summary class-summary-tab6">
 <div class="block">Defines a custom MongoDB's sort.</div>
@@ -127,6 +138,7 @@ loadScripts(document, 'script');</script>
 <div class="col-first odd-row-color class-summary class-summary-tab6"><a href="MongoUpdateReturningQuery.html" title="annotation interface in io.micronaut.data.mongodb.annotation">MongoUpdateReturningQuery</a></div>
 <div class="col-last odd-row-color class-summary class-summary-tab6">
 <div class="block">Defines a custom MongoDB single-document update query that returns a document result.</div>
+</div>
 </div>
 </div>
 </div>

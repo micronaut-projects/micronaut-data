@@ -75,6 +75,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#setSchemaGenerate(io.micronaut.data.runtime.config.SchemaGenerate)" tabindex="0">setSchemaGenerate(SchemaGenerate)</a></li>
 <li><a href="#isBatchGenerate()" tabindex="0">isBatchGenerate()</a></li>
 <li><a href="#setBatchGenerate(boolean)" tabindex="0">setBatchGenerate(boolean)</a></li>
+<li><a href="#isSchemaGenerateUniqueConstraints()" tabindex="0">isSchemaGenerateUniqueConstraints()</a></li>
+<li><a href="#setSchemaGenerateUniqueConstraints(boolean)" tabindex="0">setSchemaGenerateUniqueConstraints(boolean)</a></li>
 <li><a href="#getPackages()" tabindex="0">getPackages()</a></li>
 <li><a href="#setPackages(java.util.List)" tabindex="0">setPackages(List)</a></li>
 <li><a href="#getDialect()" tabindex="0">getDialect()</a></li>
@@ -96,6 +98,8 @@ loadScripts(document, 'script');</script>
 <li><a href="#setUniqueResultOnFindOne(boolean)" tabindex="0">setUniqueResultOnFindOne(boolean)</a></li>
 <li><a href="#getDefaultFetchSize()" tabindex="0">getDefaultFetchSize()</a></li>
 <li><a href="#setDefaultFetchSize(java.lang.Integer)" tabindex="0">setDefaultFetchSize(Integer)</a></li>
+<li><a href="#getFindAllFetchSize()" tabindex="0">getFindAllFetchSize()</a></li>
+<li><a href="#setFindAllFetchSize(java.lang.Integer)" tabindex="0">setFindAllFetchSize(Integer)</a></li>
 </ol>
 </li>
 </ol>
@@ -207,36 +211,45 @@ implements io.micronaut.core.naming.Named, io.micronaut.core.util.Toggleable</sp
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="DataJdbcConfiguration.DialectOptionsConfiguration.html" title="class in io.micronaut.data.jdbc.config">DataJdbcConfiguration.DialectOptionsConfiguration</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getDialectOptions()" class="member-name-link">getDialectOptions</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@NonNull <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getName()" class="member-name-link">getName</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getPackages()" class="member-name-link">getPackages</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../runtime/config/SchemaGenerate.html" title="enum class in io.micronaut.data.runtime.config">SchemaGenerate</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getSchemaGenerate()" class="member-name-link">getSchemaGenerate</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getSchemaGenerateName()" class="member-name-link">getSchemaGenerateName</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getSchemaGenerateNames()" class="member-name-link">getSchemaGenerateNames</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isAllowConnectionPerOperation()" class="member-name-link">isAllowConnectionPerOperation</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isBatchGenerate()" class="member-name-link">isBatchGenerate</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isEnabled()" class="member-name-link">isEnabled</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isReadOnlyConnectionPerOperation()" class="member-name-link">isReadOnlyConnectionPerOperation</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link">Integer</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getFindAllFetchSize()" class="member-name-link">getFindAllFetchSize</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Gets the fetch size for the JDBC driver used by queries that read all their results at once,
+such as a repository method returning a list or a page.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@NonNull <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getName()" class="member-name-link">getName</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getPackages()" class="member-name-link">getPackages</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../runtime/config/SchemaGenerate.html" title="enum class in io.micronaut.data.runtime.config">SchemaGenerate</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getSchemaGenerate()" class="member-name-link">getSchemaGenerate</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getSchemaGenerateName()" class="member-name-link">getSchemaGenerateName</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getSchemaGenerateNames()" class="member-name-link">getSchemaGenerateNames</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isAllowConnectionPerOperation()" class="member-name-link">isAllowConnectionPerOperation</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isBatchGenerate()" class="member-name-link">isBatchGenerate</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isEnabled()" class="member-name-link">isEnabled</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isReadOnlyConnectionPerOperation()" class="member-name-link">isReadOnlyConnectionPerOperation</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Whether a connection opened for a single read operation (outside of a transaction or a connection scope)
 is switched to read-only with <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.sql/java/sql/Connection.html#setReadOnly(boolean)" title="class or interface in java.sql" class="external-link"><code>Connection.setReadOnly(boolean)</code></a> and restored afterwards.</div>
 </div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isSchemaGenerateUniqueConstraints()" class="member-name-link">isSchemaGenerateUniqueConstraints</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isUniqueResultOnFindOne()" class="member-name-link">isUniqueResultOnFindOne</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
@@ -267,26 +280,41 @@ is switched to read-only with <a href="https://docs.oracle.com/en/java/javase/25
 <div class="block">Sets an indicator telling whether data source is enabled.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setPackages(java.util.List)" class="member-name-link">setPackages</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;packages)</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setFindAllFetchSize(java.lang.Integer)" class="member-name-link">setFindAllFetchSize</a><wbr>(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link">Integer</a>&nbsp;findAllFetchSize)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets the fetch size for the JDBC driver used by queries that read all their results at once,
+such as a repository method returning a list or a page.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setPackages(java.util.List)" class="member-name-link">setPackages</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;packages)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the packages to include use for the purposes of schema generation.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setReadOnlyConnectionPerOperation(boolean)" class="member-name-link">setReadOnlyConnectionPerOperation</a><wbr>(boolean&nbsp;readOnlyConnectionPerOperation)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setReadOnlyConnectionPerOperation(boolean)" class="member-name-link">setReadOnlyConnectionPerOperation</a><wbr>(boolean&nbsp;readOnlyConnectionPerOperation)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets whether a connection opened for a single read operation is switched to read-only.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setSchemaGenerate(io.micronaut.data.runtime.config.SchemaGenerate)" class="member-name-link">setSchemaGenerate</a><wbr>(<a href="../../runtime/config/SchemaGenerate.html" title="enum class in io.micronaut.data.runtime.config">SchemaGenerate</a>&nbsp;schemaGenerate)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setSchemaGenerate(io.micronaut.data.runtime.config.SchemaGenerate)" class="member-name-link">setSchemaGenerate</a><wbr>(<a href="../../runtime/config/SchemaGenerate.html" title="enum class in io.micronaut.data.runtime.config">SchemaGenerate</a>&nbsp;schemaGenerate)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Sets the schema generation strategy.</div>
 </div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setSchemaGenerateName(java.lang.String)" class="member-name-link">setSchemaGenerateName</a><wbr>(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;schemaGenerateName)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The schema the tables are generated in.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setSchemaGenerateName(java.lang.String)" class="member-name-link">setSchemaGenerateName</a><wbr>(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;schemaGenerateName)</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setSchemaGenerateNames(java.util.List)" class="member-name-link">setSchemaGenerateNames</a><wbr>(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;schemaGenerateNames)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setSchemaGenerateNames(java.util.List)" class="member-name-link">setSchemaGenerateNames</a><wbr>(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;schemaGenerateNames)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setSchemaGenerateUniqueConstraints(boolean)" class="member-name-link">setSchemaGenerateUniqueConstraints</a><wbr>(boolean&nbsp;schemaGenerateUniqueConstraints)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Sets whether the schema generation (<a href="../../runtime/config/SchemaGenerate.html#CREATE"><code>SchemaGenerate.CREATE</code></a> and <a href="../../runtime/config/SchemaGenerate.html#CREATE_DROP"><code>SchemaGenerate.CREATE_DROP</code></a>) creates
+unique indexes for the JPA unique constraints (<code>@Column(unique = true)</code> and <code>@Table(uniqueConstraints = ...)</code>)
+and whether the schema validation (<a href="../../runtime/config/SchemaGenerate.html#VALIDATE"><code>SchemaGenerate.VALIDATE</code></a>) reports missing unique constraints.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setUniqueResultOnFindOne(boolean)" class="member-name-link">setUniqueResultOnFindOne</a><wbr>(boolean&nbsp;uniqueResultOnFindOne)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
@@ -418,6 +446,37 @@ It requires a driver that executes several statements in one string and is ignor
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>batchGenerate</code> - Whether to generate tables in batch.</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="isSchemaGenerateUniqueConstraints()">
+<h3>isSchemaGenerateUniqueConstraints</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">isSchemaGenerateUniqueConstraints</span>()</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>Whether the schema generation creates the JPA unique constraints and whether the schema validation checks them.</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="setSchemaGenerateUniqueConstraints(boolean)">
+<h3>setSchemaGenerateUniqueConstraints</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">setSchemaGenerateUniqueConstraints</span><wbr><span class="parameters">(boolean&nbsp;schemaGenerateUniqueConstraints)</span></div>
+<div class="block">Sets whether the schema generation (<a href="../../runtime/config/SchemaGenerate.html#CREATE"><code>SchemaGenerate.CREATE</code></a> and <a href="../../runtime/config/SchemaGenerate.html#CREATE_DROP"><code>SchemaGenerate.CREATE_DROP</code></a>) creates
+unique indexes for the JPA unique constraints (<code>@Column(unique = true)</code> and <code>@Table(uniqueConstraints = ...)</code>)
+and whether the schema validation (<a href="../../runtime/config/SchemaGenerate.html#VALIDATE"><code>SchemaGenerate.VALIDATE</code></a>) reports missing unique constraints. Default value is false.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>schemaGenerateUniqueConstraints</code> - Whether to generate unique constraints</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>
@@ -582,6 +641,9 @@ for reading and toggling the read-only flag, which can dominate the cost of a si
 <h3>setSchemaGenerateName</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">setSchemaGenerateName</span><wbr><span class="parameters">(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;schemaGenerateName)</span></div>
+<div class="block">The schema the tables are generated in. Only the generation uses it: the connection is switched back to its
+schema afterwards, so the repositories use the generated tables only when the entities name the schema
+(<code>@MappedEntity(schema = ...)</code>) or the data source uses it as its default schema.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>schemaGenerateName</code> - The schema name that should be used for generating</dd>
@@ -690,6 +752,40 @@ Used in streaming operations.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>defaultFetchSize</code> - the default fetch size</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getFindAllFetchSize()">
+<h3>getFindAllFetchSize</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link">Integer</a></span>&nbsp;<span class="element-name">getFindAllFetchSize</span>()</div>
+<div class="block">Gets the fetch size for the JDBC driver used by queries that read all their results at once,
+such as a repository method returning a list or a page. If not set, the JDBC driver's default
+fetch size is used.</div>
+<dl class="notes">
+<dt>Returns:</dt>
+<dd>the fetch size, or <code>null</code> if not set</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="setFindAllFetchSize(java.lang.Integer)">
+<h3>setFindAllFetchSize</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">setFindAllFetchSize</span><wbr><span class="parameters">(@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html" title="class or interface in java.lang" class="external-link">Integer</a>&nbsp;findAllFetchSize)</span></div>
+<div class="block">Sets the fetch size for the JDBC driver used by queries that read all their results at once,
+such as a repository method returning a list or a page. If not set, the JDBC driver's default
+fetch size is used.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>findAllFetchSize</code> - the fetch size, or <code>null</code> to use the JDBC driver's default</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

@@ -65,6 +65,7 @@ loadScripts(document, 'script');</script>
 <ol class="toc-list">
 <li><a href="#capture(io.r2dbc.spi.Connection)" tabindex="0">capture(Connection)</a></li>
 <li><a href="#restore(io.r2dbc.spi.Connection,org.slf4j.Logger)" tabindex="0">restore(Connection, Logger)</a></li>
+<li><a href="#outsideTransaction(io.r2dbc.spi.Connection,java.util.function.Supplier)" tabindex="0">outsideTransaction(Connection, Supplier)</a></li>
 <li><a href="#toString()" tabindex="0">toString()</a></li>
 <li><a href="#hashCode()" tabindex="0">hashCode()</a></li>
 <li><a href="#equals(java.lang.Object)" tabindex="0">equals(Object)</a></li>
@@ -164,15 +165,22 @@ If it was already changed outside of Micronaut Data (e.g. by a raw connection us
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the value of the <a href="#param-isolationLevel"><code>isolationLevel</code></a> record component.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#restore(io.r2dbc.spi.Connection,org.slf4j.Logger)" class="member-name-link">restore</a><wbr>(io.r2dbc.spi.Connection&nbsp;connection,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code>static reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4"><code><a href="#outsideTransaction(io.r2dbc.spi.Connection,java.util.function.Supplier)" class="member-name-link">outsideTransaction</a><wbr>(io.r2dbc.spi.Connection&nbsp;connection,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;? extends org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;change)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab1 method-summary-table-tab4">
+<div class="block">Runs a change of the session of the connection, such as the switch back to its schema, outside a transaction,
+so that the end of a transaction doesn't undo it.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>reactor.core.publisher.Mono<wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#restore(io.r2dbc.spi.Connection,org.slf4j.Logger)" class="member-name-link">restore</a><wbr>(io.r2dbc.spi.Connection&nbsp;connection,
  org.slf4j.Logger&nbsp;log)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Restore the state of the connection.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#toString()" class="member-name-link">toString</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns a string representation of this record class.</div>
 </div>
 </div>
@@ -243,6 +251,27 @@ If it was already changed outside of Micronaut Data (e.g. by a raw connection us
 <dd><code>log</code> - The logger</dd>
 <dt>Returns:</dt>
 <dd>The publisher</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="outsideTransaction(io.r2dbc.spi.Connection,java.util.function.Supplier)">
+<h3>outsideTransaction</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public static</span>&nbsp;<span class="return-type">reactor.core.publisher.Mono&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">outsideTransaction</span><wbr><span class="parameters">(io.r2dbc.spi.Connection&nbsp;connection,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/Supplier.html" title="class or interface in java.util.function" class="external-link">Supplier</a>&lt;? extends org.reactivestreams.Publisher&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;&gt;&nbsp;change)</span></div>
+<div class="block">Runs a change of the session of the connection, such as the switch back to its schema, outside a transaction,
+so that the end of a transaction doesn't undo it. A transaction still open on the connection, or failed, is
+rolled back first: the connection is being released, the work that wasn't committed is discarded.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>connection</code> - The connection</dd>
+<dd><code>change</code> - The change of the session</dd>
+<dt>Returns:</dt>
+<dd>The publisher</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

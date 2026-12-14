@@ -119,17 +119,132 @@ loadScripts(document, 'script');</script>
 <div class="col-last even-row-color class-summary class-summary-tab2">
 <div class="block">Converts <a href="../../geo/Geometry.html" title="interface in io.micronaut.data.model.geo"><code>Geometry</code></a> values to and from their Well-Known Text (WKT) representation.</div>
 </div>
-<div class="col-first odd-row-color class-summary class-summary-tab1"><a href="ResultReaderAttributeConverter.html" title="interface in io.micronaut.data.model.runtime.convert">ResultReaderAttributeConverter</a>&lt;X,<wbr>Y&gt;</div>
-<div class="col-last odd-row-color class-summary class-summary-tab1">
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="MongoTextSearchConverter.html" title="class in io.micronaut.data.model.runtime.convert">MongoTextSearchConverter</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block">Converts a search string in the portable grammar into the <code>$search</code> string of a MongoDB
+<code>$text</code> query for a <a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search"><code>MatchMode</code></a>.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="MongoTextSearchConverter.All.html" title="class in io.micronaut.data.model.runtime.convert">MongoTextSearchConverter.All</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#ALL"><code>MatchMode.ALL</code></a> converter.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="MongoTextSearchConverter.Any.html" title="class in io.micronaut.data.model.runtime.convert">MongoTextSearchConverter.Any</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#ANY"><code>MatchMode.ANY</code></a> converter.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="MongoTextSearchConverter.Native.html" title="class in io.micronaut.data.model.runtime.convert">MongoTextSearchConverter.Native</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#NATIVE"><code>MatchMode.NATIVE</code></a> converter: the string is <code>$text</code> search syntax already.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="MongoTextSearchConverter.Phrase.html" title="class in io.micronaut.data.model.runtime.convert">MongoTextSearchConverter.Phrase</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#PHRASE"><code>MatchMode.PHRASE</code></a> converter.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">Converts a search string in the portable grammar into Oracle Text <code>CONTAINS</code> query syntax for a
+<a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search"><code>MatchMode</code></a>.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.All.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.All</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block">All-terms converter.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.AllPositive.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.AllPositive</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">All-terms converter, positive terms only.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.Any.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.Any</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block">Any-term converter.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.AnyPositive.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.AnyPositive</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">Any-term converter, positive terms only.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.Fuzzy.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.Fuzzy</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block">Fuzzy converter.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.FuzzyPositive.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.FuzzyPositive</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">Fuzzy converter, positive terms only.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.Native.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.Native</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#NATIVE"><code>MatchMode.NATIVE</code></a> converter: the string is <code>CONTAINS</code> query syntax already.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.Negated.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.Negated</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">The negated terms of a multi-field search, see <a href="OracleTextQueryConverter.Part.html#NEGATED"><code>OracleTextQueryConverter.Part.NEGATED</code></a>.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab3"><a href="OracleTextQueryConverter.Part.html" title="enum class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.Part</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab3">
+<div class="block">Which part of the search string a converter renders.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.Phrase.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.Phrase</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">Phrase converter.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.PhrasePositive.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.PhrasePositive</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block">Phrase converter, positive terms only.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.Prefix.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.Prefix</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">Prefix converter.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="OracleTextQueryConverter.PrefixPositive.html" title="class in io.micronaut.data.model.runtime.convert">OracleTextQueryConverter.PrefixPositive</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block">Prefix converter, positive terms only.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="PostgresTsQueryConverter.html" title="class in io.micronaut.data.model.runtime.convert">PostgresTsQueryConverter</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">Converts a search string in the portable grammar into PostgreSQL <code>tsquery</code> syntax for a
+<a href="../../search/MatchMode.html" title="enum class in io.micronaut.data.model.search"><code>MatchMode</code></a>, so the generated SQL can always use <code>to_tsquery(config, ?)</code>.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="PostgresTsQueryConverter.All.html" title="class in io.micronaut.data.model.runtime.convert">PostgresTsQueryConverter.All</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#ALL"><code>MatchMode.ALL</code></a> converter.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="PostgresTsQueryConverter.Any.html" title="class in io.micronaut.data.model.runtime.convert">PostgresTsQueryConverter.Any</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#ANY"><code>MatchMode.ANY</code></a> converter.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="PostgresTsQueryConverter.FuzzyNegated.html" title="class in io.micronaut.data.model.runtime.convert">PostgresTsQueryConverter.FuzzyNegated</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block">The negated terms of a fuzzy match.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="PostgresTsQueryConverter.FuzzyPositive.html" title="class in io.micronaut.data.model.runtime.convert">PostgresTsQueryConverter.FuzzyPositive</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block">The positive terms of a fuzzy match.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="PostgresTsQueryConverter.Native.html" title="class in io.micronaut.data.model.runtime.convert">PostgresTsQueryConverter.Native</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#NATIVE"><code>MatchMode.NATIVE</code></a> converter: the string is <code>tsquery</code> syntax already.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab2"><a href="PostgresTsQueryConverter.Phrase.html" title="class in io.micronaut.data.model.runtime.convert">PostgresTsQueryConverter.Phrase</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#PHRASE"><code>MatchMode.PHRASE</code></a> converter.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab2"><a href="PostgresTsQueryConverter.Prefix.html" title="class in io.micronaut.data.model.runtime.convert">PostgresTsQueryConverter.Prefix</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab2">
+<div class="block"><a href="../../search/MatchMode.html#PREFIX"><code>MatchMode.PREFIX</code></a> converter.</div>
+</div>
+<div class="col-first even-row-color class-summary class-summary-tab1"><a href="ResultReaderAttributeConverter.html" title="interface in io.micronaut.data.model.runtime.convert">ResultReaderAttributeConverter</a>&lt;X,<wbr>Y&gt;</div>
+<div class="col-last even-row-color class-summary class-summary-tab1">
 <div class="block">ResultReader-aware attribute converter contract for SQL-like stores (JDBC/R2DBC).</div>
 </div>
-<div class="col-first even-row-color class-summary class-summary-tab1"><a href="SqlColumnDefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">SqlColumnDefinitionProvider</a></div>
-<div class="col-last even-row-color class-summary class-summary-tab1">
+<div class="col-first odd-row-color class-summary class-summary-tab1"><a href="SqlColumnDefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">SqlColumnDefinitionProvider</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab1">
 <div class="block">Extension interface to provide vendor-specific SQL column definitions during schema generation.</div>
 </div>
-<div class="col-first odd-row-color class-summary class-summary-tab1"><a href="SqlIndexDefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">SqlIndexDefinitionProvider</a></div>
-<div class="col-last odd-row-color class-summary class-summary-tab1">
+<div class="col-first even-row-color class-summary class-summary-tab1"><a href="SqlIndexDefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">SqlIndexDefinitionProvider</a></div>
+<div class="col-last even-row-color class-summary class-summary-tab1">
 <div class="block">Extension interface to generate vendor-specific SQL index definitions for schema generation.</div>
+</div>
+<div class="col-first odd-row-color class-summary class-summary-tab1"><a href="TextSearchQueryConverter.html" title="interface in io.micronaut.data.model.runtime.convert">TextSearchQueryConverter</a></div>
+<div class="col-last odd-row-color class-summary class-summary-tab1">
+<div class="block">Marker for parameter converters that turn a full-text search string into a backend query.</div>
 </div>
 </div>
 </div>

@@ -85,15 +85,24 @@ loadScripts(document, 'script');</script>
 <li><a href="#asLiteral(java.lang.Object)" tabindex="0">asLiteral(Object)</a></li>
 <li><a href="#buildBatchCreateTableStatement(io.micronaut.data.model.PersistentEntity...)" tabindex="0">buildBatchCreateTableStatement(PersistentEntity...)</a></li>
 <li><a href="#buildBatchCreateTableStatement(java.util.List,io.micronaut.data.model.PersistentEntity...)" tabindex="0">buildBatchCreateTableStatement(List, PersistentEntity...)</a></li>
+<li><a href="#buildBatchCreateTableStatement(java.util.List,io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions,io.micronaut.data.model.PersistentEntity...)" tabindex="0">buildBatchCreateTableStatement(List, SqlSchemaCreateOptions, PersistentEntity...)</a></li>
 <li><a href="#buildBatchDropTableStatement(io.micronaut.data.model.PersistentEntity...)" tabindex="0">buildBatchDropTableStatement(PersistentEntity...)</a></li>
 <li><a href="#buildDropTableStatements(io.micronaut.data.model.PersistentEntity)" tabindex="0">buildDropTableStatements(PersistentEntity)</a></li>
 <li><a href="#buildJoinTableInsert(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.Association)" tabindex="0">buildJoinTableInsert(PersistentEntity, Association)</a></li>
 <li><a href="#isForeignKeyWithJoinTable(io.micronaut.data.model.Association)" tabindex="0">isForeignKeyWithJoinTable(Association)</a></li>
 <li><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity)" tabindex="0">buildCreateTableStatements(PersistentEntity)</a></li>
 <li><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity,java.util.List)" tabindex="0">buildCreateTableStatements(PersistentEntity, List)</a></li>
+<li><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity,java.util.List,io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions)" tabindex="0">buildCreateTableStatements(PersistentEntity, List, SqlSchemaCreateOptions)</a></li>
+<li><a href="#buildCreateTableStatements(io.micronaut.data.model.schema.sql.SqlTableMapping)" tabindex="0">buildCreateTableStatements(SqlTableMapping)</a></li>
 <li><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity...)" tabindex="0">buildCreateTableStatements(PersistentEntity...)</a></li>
 <li><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity%5B%5D,io.micronaut.data.model.query.builder.sql.Dialect)" tabindex="0">buildCreateTableStatements(PersistentEntity[], Dialect)</a></li>
 <li><a href="#buildCreateTableStatements(java.util.List,io.micronaut.data.model.PersistentEntity%5B%5D,io.micronaut.data.model.query.builder.sql.Dialect)" tabindex="0">buildCreateTableStatements(List, PersistentEntity[], Dialect)</a></li>
+<li><a href="#buildCreateTableStatements(java.util.List,io.micronaut.data.model.PersistentEntity%5B%5D,io.micronaut.data.model.query.builder.sql.Dialect,io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions)" tabindex="0">buildCreateTableStatements(List, PersistentEntity[], Dialect, SqlSchemaCreateOptions)</a></li>
+<li><a href="#supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)" tabindex="0">supportsSearchCapability(PersistentEntity, SearchCapability)</a></li>
+<li><a href="#buildCreateSearchIndexStatements(io.micronaut.data.model.PersistentEntity)" tabindex="0">buildCreateSearchIndexStatements(PersistentEntity)</a></li>
+<li><a href="#buildCreateSearchIndexStatements(io.micronaut.data.model.PersistentEntity,java.util.List)" tabindex="0">buildCreateSearchIndexStatements(PersistentEntity, List)</a></li>
+<li><a href="#searchIndexNames(io.micronaut.data.model.PersistentEntity)" tabindex="0">searchIndexNames(PersistentEntity)</a></li>
+<li><a href="#searchIndexSchema(io.micronaut.data.model.PersistentEntity)" tabindex="0">searchIndexSchema(PersistentEntity)</a></li>
 <li><a href="#getTableAsKeyword()" tabindex="0">getTableAsKeyword()</a></li>
 <li><a href="#createSelectionVisitor(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,boolean)" tabindex="0">createSelectionVisitor(AnnotationMetadata, AbstractSqlLikeQueryBuilder.QueryState, boolean)</a></li>
 <li><a href="#createReturningSelectionVisitor(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,boolean)" tabindex="0">createReturningSelectionVisitor(AnnotationMetadata, AbstractSqlLikeQueryBuilder.QueryState, boolean)</a></li>
@@ -280,36 +289,77 @@ to render the projection for SQL RETURNING clauses (INSERT/UPDATE/DELETE).</div>
 <div class="block">Builds a batch create tables statement.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildBatchDropTableStatement(io.micronaut.data.model.PersistentEntity...)" class="member-name-link">buildBatchDropTableStatement</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>...&nbsp;entities)</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildBatchCreateTableStatement(java.util.List,io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions,io.micronaut.data.model.PersistentEntity...)" class="member-name-link">buildBatchCreateTableStatement</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;columnDefinitionProviders,
+ <a href="SqlSchemaCreateOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlSchemaCreateOptions</a>&nbsp;options,
+ <a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>...&nbsp;entities)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Builds a batch create tables statement with the given options.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildBatchDropTableStatement(io.micronaut.data.model.PersistentEntity...)" class="member-name-link">buildBatchDropTableStatement</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>...&nbsp;entities)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Builds a batch drop tables statement.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity)</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateSearchIndexStatements(io.micronaut.data.model.PersistentEntity)" class="member-name-link">buildCreateSearchIndexStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The statements creating the full-text search indexes of a <a href="../../../../annotation/search/Searchable.html" title="annotation interface in io.micronaut.data.annotation.search"><code>Searchable</code></a> entity, for a runtime
+<code>create</code> after the schema exists.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateSearchIndexStatements(io.micronaut.data.model.PersistentEntity,java.util.List)" class="member-name-link">buildCreateSearchIndexStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The statements creating the full-text search indexes of a <a href="../../../../annotation/search/Searchable.html" title="annotation interface in io.micronaut.data.annotation.search"><code>Searchable</code></a> entity, with the column
+definitions of the given providers, such as the type of a vector column.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Builds a set of <code>CREATE TABLE</code> statements for the given entity.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity...)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>...&nbsp;entities)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Builds the create table statements for a collection of entities.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity...)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>...&nbsp;entities)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Builds the create table statements for a collection of entities.</div>
-</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity%5B%5D,io.micronaut.data.model.query.builder.sql.Dialect)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>[]&nbsp;entities,
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity%5B%5D,io.micronaut.data.model.query.builder.sql.Dialect)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>[]&nbsp;entities,
  <a href="Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity,java.util.List)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity,java.util.List)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Builds a set of <code>CREATE TABLE</code> statements for the given entity.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(java.util.List,io.micronaut.data.model.PersistentEntity%5B%5D,io.micronaut.data.model.query.builder.sql.Dialect)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.PersistentEntity,java.util.List,io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
+ <a href="SqlSchemaCreateOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlSchemaCreateOptions</a>&nbsp;options)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Builds a set of <code>CREATE TABLE</code> statements for the given entity with the given options.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(io.micronaut.data.model.schema.sql.SqlTableMapping)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;table)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Builds the <code>CREATE TABLE</code> statements of a table mapping, for tables that are not the table of a single
+entity, such as the edge tables of a property graph.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(java.util.List,io.micronaut.data.model.PersistentEntity%5B%5D,io.micronaut.data.model.query.builder.sql.Dialect)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
  <a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>[]&nbsp;entities,
  <a href="Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Builds the create table statements for a collection of entities.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>final <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildCreateTableStatements(java.util.List,io.micronaut.data.model.PersistentEntity%5B%5D,io.micronaut.data.model.query.builder.sql.Dialect,io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions)" class="member-name-link">buildCreateTableStatements</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
+ <a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>[]&nbsp;entities,
+ <a href="Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect,
+ <a href="SqlSchemaCreateOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlSchemaCreateOptions</a>&nbsp;options)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Builds the create table statements for a collection of entities with the given options.</div>
 </div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#buildDropTableStatements(io.micronaut.data.model.PersistentEntity)" class="member-name-link">buildDropTableStatements</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity)</code></div>
@@ -440,6 +490,17 @@ to render the projection for SQL RETURNING clauses (INSERT/UPDATE/DELETE).</div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Resolves the join type.</div>
 </div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#searchIndexNames(io.micronaut.data.model.PersistentEntity)" class="member-name-link">searchIndexNames</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The names of the full-text search indexes of a <a href="../../../../annotation/search/Searchable.html" title="annotation interface in io.micronaut.data.annotation.search"><code>Searchable</code></a> entity, escaped as the DDL creates them.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#searchIndexSchema(io.micronaut.data.model.PersistentEntity)" class="member-name-link">searchIndexSchema</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">The schema of the table of an entity, escaped as the DDL renders it, for the lookup and the drop of its
+full-text search indexes.</div>
+</div>
 <div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>protected <a href="../../../../annotation/GeneratedValue.Type.html" title="enum class in io.micronaut.data.annotation">GeneratedValue.Type</a></code></div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#selectAutoStrategy(io.micronaut.data.model.PersistentProperty)" class="member-name-link">selectAutoStrategy</a><wbr>(<a href="../../../PersistentProperty.html" title="interface in io.micronaut.data.model">PersistentProperty</a>&nbsp;property)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
@@ -456,12 +517,18 @@ to render the projection for SQL RETURNING clauses (INSERT/UPDATE/DELETE).</div>
 <div class="block">Whether the dialect understands the standard <code>NULLS FIRST</code> and <code>NULLS LAST</code> suffixes on an
 <code>ORDER BY</code> item.</div>
 </div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)" class="member-name-link">supportsSearchCapability</a><wbr>(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="../../../search/SearchCapability.html" title="enum class in io.micronaut.data.model.search">SearchCapability</a>&nbsp;capability)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Whether the queries this builder renders for an entity support a full-text search capability.</div>
+</div>
 </div>
 </div>
 </div>
 <div class="inherited-list">
 <h3 id="methods-inherited-from-class-io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder">Methods inherited from class&nbsp;<a href="AbstractSqlLikeQueryBuilder.html#method-summary" title="class in io.micronaut.data.model.query.builder.sql">AbstractSqlLikeQueryBuilder</a></h3>
-<code><a href="AbstractSqlLikeQueryBuilder.html#appendDeleteClause(java.lang.StringBuilder)" title="appendDeleteClause(StringBuilder)">appendDeleteClause</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendExpression(io.micronaut.core.annotation.AnnotationMetadata,java.lang.StringBuilder,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,jakarta.persistence.criteria.Expression,boolean)" title="appendExpression(AnnotationMetadata, StringBuilder, AbstractSqlLikeQueryBuilder.QueryState, Expression, boolean)">appendExpression</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendLimitAndOffset(io.micronaut.data.model.query.builder.sql.Dialect,long,long,int,java.lang.StringBuilder)" title="appendLimitAndOffset(Dialect, long, long, int, StringBuilder)">appendLimitAndOffset</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendLimitAndOffset(io.micronaut.data.model.query.builder.sql.Dialect,long,long,java.lang.StringBuilder)" title="appendLimitAndOffset(Dialect, long, long, StringBuilder)">appendLimitAndOffset</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendOrder(io.micronaut.core.annotation.AnnotationMetadata,java.util.List,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState)" title="appendOrder(AnnotationMetadata, List, AbstractSqlLikeQueryBuilder.QueryState)">appendOrder</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendPropertyRef(io.micronaut.core.annotation.AnnotationMetadata,java.lang.StringBuilder,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,io.micronaut.data.model.PersistentPropertyPath,boolean)" title="appendPropertyRef(AnnotationMetadata, StringBuilder, AbstractSqlLikeQueryBuilder.QueryState, PersistentPropertyPath, boolean)">appendPropertyRef</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendTransformed(java.lang.StringBuilder,java.lang.String,java.lang.Runnable)" title="appendTransformed(StringBuilder, String, Runnable)">appendTransformed</a>, <a href="AbstractSqlLikeQueryBuilder.html#asPath(java.util.List,io.micronaut.data.model.PersistentProperty)" title="asPath(List, PersistentProperty)">asPath</a>, <a href="AbstractSqlLikeQueryBuilder.html#asQueryPropertyPath(java.lang.String,io.micronaut.data.model.PersistentProperty)" title="asQueryPropertyPath(String, PersistentProperty)">asQueryPropertyPath</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildAdditionalWhereClause(io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,io.micronaut.core.annotation.AnnotationMetadata)" title="buildAdditionalWhereClause(AbstractSqlLikeQueryBuilder.QueryState, AnnotationMetadata)">buildAdditionalWhereClause</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildAdditionalWhereString(io.micronaut.data.model.query.JoinPath,io.micronaut.core.annotation.AnnotationMetadata)" title="buildAdditionalWhereString(JoinPath, AnnotationMetadata)">buildAdditionalWhereString</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildAdditionalWhereString(java.lang.String,io.micronaut.data.model.PersistentEntity,io.micronaut.core.annotation.AnnotationMetadata)" title="buildAdditionalWhereString(String, PersistentEntity, AnnotationMetadata)">buildAdditionalWhereString</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildDelete(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.DeleteQueryDefinition)" title="buildDelete(AnnotationMetadata, QueryBuilder.DeleteQueryDefinition)">buildDelete</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildLimitAndOffset(long,long)" title="buildLimitAndOffset(long, long)">buildLimitAndOffset</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildOrderBy(java.lang.String,io.micronaut.data.model.PersistentEntity,io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.Sort,boolean,java.lang.String)" title="buildOrderBy(String, PersistentEntity, AnnotationMetadata, Sort, boolean, String)">buildOrderBy</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildPropertyByName(java.lang.String,java.lang.String,io.micronaut.data.model.PersistentEntity,io.micronaut.core.annotation.AnnotationMetadata,boolean,java.lang.String)" title="buildPropertyByName(String, String, PersistentEntity, AnnotationMetadata, boolean, String)">buildPropertyByName</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildQuery(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.SelectQueryDefinition,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryBuilder,boolean,boolean,java.lang.String)" title="buildQuery(AnnotationMetadata, QueryBuilder.SelectQueryDefinition, AbstractSqlLikeQueryBuilder.QueryBuilder, boolean, boolean, String)">buildQuery</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildSelect(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.SelectQueryDefinition)" title="buildSelect(AnnotationMetadata, QueryBuilder.SelectQueryDefinition)">buildSelect</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildSelect(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,jakarta.persistence.criteria.Selection,boolean)" title="buildSelect(AnnotationMetadata, AbstractSqlLikeQueryBuilder.QueryState, Selection, boolean)">buildSelect</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildUpdate(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.UpdateQueryDefinition)" title="buildUpdate(AnnotationMetadata, QueryBuilder.UpdateQueryDefinition)">buildUpdate</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildWhereClause(io.micronaut.core.annotation.AnnotationMetadata,jakarta.persistence.criteria.Predicate,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState)" title="buildWhereClause(AnnotationMetadata, Predicate, AbstractSqlLikeQueryBuilder.QueryState)">buildWhereClause</a>, <a href="AbstractSqlLikeQueryBuilder.html#checkDialectSupportsJsonEntity(io.micronaut.data.model.PersistentEntity)" title="checkDialectSupportsJsonEntity(PersistentEntity)">checkDialectSupportsJsonEntity</a>, <a href="AbstractSqlLikeQueryBuilder.html#createPredicateVisitor(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState)" title="createPredicateVisitor(AnnotationMetadata, AbstractSqlLikeQueryBuilder.QueryState)">createPredicateVisitor</a>, <a href="AbstractSqlLikeQueryBuilder.html#getAliasName(io.micronaut.data.model.PersistentEntity)" title="getAliasName(PersistentEntity)">getAliasName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getAliasName(io.micronaut.data.model.query.JoinPath)" title="getAliasName(JoinPath)">getAliasName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getAliasName(io.micronaut.data.model.query.JoinPath,java.lang.String)" title="getAliasName(JoinPath, String)">getAliasName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getColumnAlias(io.micronaut.data.model.PersistentProperty)" title="getColumnAlias(PersistentProperty)">getColumnAlias</a>, <a href="AbstractSqlLikeQueryBuilder.html#getDataTransformerReadValue(java.lang.String,io.micronaut.data.model.PersistentProperty)" title="getDataTransformerReadValue(String, PersistentProperty)">getDataTransformerReadValue</a>, <a href="AbstractSqlLikeQueryBuilder.html#getDataTransformerWriteValue(java.lang.String,io.micronaut.data.model.PersistentProperty)" title="getDataTransformerWriteValue(String, PersistentProperty)">getDataTransformerWriteValue</a>, <a href="AbstractSqlLikeQueryBuilder.html#getMappedName(io.micronaut.data.model.naming.NamingStrategy,io.micronaut.data.model.Association)" title="getMappedName(NamingStrategy, Association)">getMappedName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getMappedName(io.micronaut.data.model.naming.NamingStrategy,io.micronaut.data.model.PersistentPropertyPath)" title="getMappedName(NamingStrategy, PersistentPropertyPath)">getMappedName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getMappedName(io.micronaut.data.model.naming.NamingStrategy,java.util.List,io.micronaut.data.model.PersistentProperty)" title="getMappedName(NamingStrategy, List, PersistentProperty)">getMappedName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getNamingStrategy(io.micronaut.data.model.PersistentEntity)" title="getNamingStrategy(PersistentEntity)">getNamingStrategy</a>, <a href="AbstractSqlLikeQueryBuilder.html#getNamingStrategy(io.micronaut.data.model.PersistentPropertyPath)" title="getNamingStrategy(PersistentPropertyPath)">getNamingStrategy</a>, <a href="AbstractSqlLikeQueryBuilder.html#getPathOnlyAliasName(io.micronaut.data.model.query.JoinPath)" title="getPathOnlyAliasName(JoinPath)">getPathOnlyAliasName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getUnescapedTableName(io.micronaut.data.model.PersistentEntity)" title="getUnescapedTableName(PersistentEntity)">getUnescapedTableName</a>, <a href="AbstractSqlLikeQueryBuilder.html#isJsonEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.PersistentEntity)" title="isJsonEntity(AnnotationMetadata, PersistentEntity)">isJsonEntity</a>, <a href="AbstractSqlLikeQueryBuilder.html#isJsonOrWktGeometry(io.micronaut.data.model.PersistentProperty)" title="isJsonOrWktGeometry(PersistentProperty)">isJsonOrWktGeometry</a>, <a href="AbstractSqlLikeQueryBuilder.html#newBindingContext(io.micronaut.data.model.PersistentPropertyPath)" title="newBindingContext(PersistentPropertyPath)">newBindingContext</a>, <a href="AbstractSqlLikeQueryBuilder.html#parameterInRoleModifiesLimit(java.util.Map)" title="parameterInRoleModifiesLimit(Map)">parameterInRoleModifiesLimit</a>, <a href="AbstractSqlLikeQueryBuilder.html#parameterInRoleModifiesOrder(java.util.Map)" title="parameterInRoleModifiesOrder(Map)">parameterInRoleModifiesOrder</a>, <a href="AbstractSqlLikeQueryBuilder.html#quote(java.lang.String)" title="quote(String)">quote</a>, <a href="AbstractSqlLikeQueryBuilder.html#resolveWhereForAnnotationMetadata(java.lang.String,io.micronaut.core.annotation.AnnotationMetadata)" title="resolveWhereForAnnotationMetadata(String, AnnotationMetadata)">resolveWhereForAnnotationMetadata</a>, <a href="AbstractSqlLikeQueryBuilder.html#shouldAppendOrder(io.micronaut.data.model.query.builder.QueryBuilder.SelectQueryDefinition)" title="shouldAppendOrder(QueryBuilder.SelectQueryDefinition)">shouldAppendOrder</a>, <a href="AbstractSqlLikeQueryBuilder.html#supportsLimitQuery()" title="supportsLimitQuery()">supportsLimitQuery</a>, <a href="AbstractSqlLikeQueryBuilder.html#traverseEmbedded()" title="traverseEmbedded()">traverseEmbedded</a></code></div>
+<code><a href="AbstractSqlLikeQueryBuilder.html#appendDeleteClause(java.lang.StringBuilder)" title="appendDeleteClause(StringBuilder)">appendDeleteClause</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendExpression(io.micronaut.core.annotation.AnnotationMetadata,java.lang.StringBuilder,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,jakarta.persistence.criteria.Expression,boolean)" title="appendExpression(AnnotationMetadata, StringBuilder, AbstractSqlLikeQueryBuilder.QueryState, Expression, boolean)">appendExpression</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendLimitAndOffset(io.micronaut.data.model.query.builder.sql.Dialect,long,long,int,java.lang.StringBuilder)" title="appendLimitAndOffset(Dialect, long, long, int, StringBuilder)">appendLimitAndOffset</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendLimitAndOffset(io.micronaut.data.model.query.builder.sql.Dialect,long,long,java.lang.StringBuilder)" title="appendLimitAndOffset(Dialect, long, long, StringBuilder)">appendLimitAndOffset</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendOrder(io.micronaut.core.annotation.AnnotationMetadata,java.util.List,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState)" title="appendOrder(AnnotationMetadata, List, AbstractSqlLikeQueryBuilder.QueryState)">appendOrder</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendPropertyRef(io.micronaut.core.annotation.AnnotationMetadata,java.lang.StringBuilder,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,io.micronaut.data.model.PersistentPropertyPath,boolean)" title="appendPropertyRef(AnnotationMetadata, StringBuilder, AbstractSqlLikeQueryBuilder.QueryState, PersistentPropertyPath, boolean)">appendPropertyRef</a>, <a href="AbstractSqlLikeQueryBuilder.html#appendTransformed(java.lang.StringBuilder,java.lang.String,java.lang.Runnable)" title="appendTransformed(StringBuilder, String, Runnable)">appendTransformed</a>, <a href="AbstractSqlLikeQueryBuilder.html#asPath(java.util.List,io.micronaut.data.model.PersistentProperty)" title="asPath(List, PersistentProperty)">asPath</a>, <a href="AbstractSqlLikeQueryBuilder.html#asQueryPropertyPath(java.lang.String,io.micronaut.data.model.PersistentProperty)" title="asQueryPropertyPath(String, PersistentProperty)">asQueryPropertyPath</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildAdditionalWhereClause(io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,io.micronaut.core.annotation.AnnotationMetadata)" title="buildAdditionalWhereClause(AbstractSqlLikeQueryBuilder.QueryState, AnnotationMetadata)">buildAdditionalWhereClause</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildAdditionalWhereString(io.micronaut.data.model.query.JoinPath,io.micronaut.core.annotation.AnnotationMetadata)" title="buildAdditionalWhereString(JoinPath, AnnotationMetadata)">buildAdditionalWhereString</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildAdditionalWhereString(java.lang.String,io.micronaut.data.model.PersistentEntity,io.micronaut.core.annotation.AnnotationMetadata)" title="buildAdditionalWhereString(String, PersistentEntity, AnnotationMetadata)">buildAdditionalWhereString</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildDelete(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.DeleteQueryDefinition)" title="buildDelete(AnnotationMetadata, QueryBuilder.DeleteQueryDefinition)">buildDelete</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildLimitAndOffset(long,long)" title="buildLimitAndOffset(long, long)">buildLimitAndOffset</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildOrderBy(java.lang.String,io.micronaut.data.model.PersistentEntity,io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.Sort,boolean,java.lang.String)" title="buildOrderBy(String, PersistentEntity, AnnotationMetadata, Sort, boolean, String)">buildOrderBy</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildPropertyByName(java.lang.String,java.lang.String,io.micronaut.data.model.PersistentEntity,io.micronaut.core.annotation.AnnotationMetadata,boolean,java.lang.String)" title="buildPropertyByName(String, String, PersistentEntity, AnnotationMetadata, boolean, String)">buildPropertyByName</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildQuery(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.SelectQueryDefinition,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryBuilder,boolean,boolean,java.lang.String)" title="buildQuery(AnnotationMetadata, QueryBuilder.SelectQueryDefinition, AbstractSqlLikeQueryBuilder.QueryBuilder, boolean, boolean, String)">buildQuery</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildSelect(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.SelectQueryDefinition)" title="buildSelect(AnnotationMetadata, QueryBuilder.SelectQueryDefinition)">buildSelect</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildSelect(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState,jakarta.persistence.criteria.Selection,boolean)" title="buildSelect(AnnotationMetadata, AbstractSqlLikeQueryBuilder.QueryState, Selection, boolean)">buildSelect</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildUpdate(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.QueryBuilder.UpdateQueryDefinition)" title="buildUpdate(AnnotationMetadata, QueryBuilder.UpdateQueryDefinition)">buildUpdate</a>, <a href="AbstractSqlLikeQueryBuilder.html#buildWhereClause(io.micronaut.core.annotation.AnnotationMetadata,jakarta.persistence.criteria.Predicate,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState)" title="buildWhereClause(AnnotationMetadata, Predicate, AbstractSqlLikeQueryBuilder.QueryState)">buildWhereClause</a>, <a href="AbstractSqlLikeQueryBuilder.html#checkDialectSupportsJsonEntity(io.micronaut.data.model.PersistentEntity)" title="checkDialectSupportsJsonEntity(PersistentEntity)">checkDialectSupportsJsonEntity</a>, <a href="AbstractSqlLikeQueryBuilder.html#createPredicateVisitor(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder.QueryState)" title="createPredicateVisitor(AnnotationMetadata, AbstractSqlLikeQueryBuilder.QueryState)">createPredicateVisitor</a>, <a href="AbstractSqlLikeQueryBuilder.html#getAliasName(io.micronaut.data.model.PersistentEntity)" title="getAliasName(PersistentEntity)">getAliasName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getAliasName(io.micronaut.data.model.query.JoinPath)" title="getAliasName(JoinPath)">getAliasName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getAliasName(io.micronaut.data.model.query.JoinPath,java.lang.String)" title="getAliasName(JoinPath, String)">getAliasName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getColumnAlias(io.micronaut.data.model.PersistentProperty)" title="getColumnAlias(PersistentProperty)">getColumnAlias</a>, <a href="AbstractSqlLikeQueryBuilder.html#getDataTransformerReadValue(java.lang.String,io.micronaut.data.model.PersistentProperty)" title="getDataTransformerReadValue(String, PersistentProperty)">getDataTransformerReadValue</a>, <a href="AbstractSqlLikeQueryBuilder.html#getDataTransformerWriteValue(java.lang.String,io.micronaut.data.model.PersistentProperty)" title="getDataTransformerWriteValue(String, PersistentProperty)">getDataTransformerWriteValue</a>, <a href="AbstractSqlLikeQueryBuilder.html#getJsonEntityColumn(io.micronaut.core.annotation.AnnotationMetadata)" title="getJsonEntityColumn(AnnotationMetadata)">getJsonEntityColumn</a>, <a href="AbstractSqlLikeQueryBuilder.html#getMappedName(io.micronaut.data.model.naming.NamingStrategy,io.micronaut.data.model.Association)" title="getMappedName(NamingStrategy, Association)">getMappedName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getMappedName(io.micronaut.data.model.naming.NamingStrategy,io.micronaut.data.model.PersistentPropertyPath)" title="getMappedName(NamingStrategy, PersistentPropertyPath)">getMappedName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getMappedName(io.micronaut.data.model.naming.NamingStrategy,java.util.List,io.micronaut.data.model.PersistentProperty)" title="getMappedName(NamingStrategy, List, PersistentProperty)">getMappedName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getNamingStrategy(io.micronaut.data.model.PersistentEntity)" title="getNamingStrategy(PersistentEntity)">getNamingStrategy</a>, <a href="AbstractSqlLikeQueryBuilder.html#getNamingStrategy(io.micronaut.data.model.PersistentPropertyPath)" title="getNamingStrategy(PersistentPropertyPath)">getNamingStrategy</a>, <a href="AbstractSqlLikeQueryBuilder.html#getPathOnlyAliasName(io.micronaut.data.model.query.JoinPath)" title="getPathOnlyAliasName(JoinPath)">getPathOnlyAliasName</a>, <a href="AbstractSqlLikeQueryBuilder.html#getUnescapedTableName(io.micronaut.data.model.PersistentEntity)" title="getUnescapedTableName(PersistentEntity)">getUnescapedTableName</a>, <a href="AbstractSqlLikeQueryBuilder.html#isJsonEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.PersistentEntity)" title="isJsonEntity(AnnotationMetadata, PersistentEntity)">isJsonEntity</a>, <a href="AbstractSqlLikeQueryBuilder.html#isJsonOrWktGeometry(io.micronaut.data.model.PersistentProperty)" title="isJsonOrWktGeometry(PersistentProperty)">isJsonOrWktGeometry</a>, <a href="AbstractSqlLikeQueryBuilder.html#newBindingContext(io.micronaut.data.model.PersistentPropertyPath)" title="newBindingContext(PersistentPropertyPath)">newBindingContext</a>, <a href="AbstractSqlLikeQueryBuilder.html#parameterInRoleModifiesLimit(java.util.Map)" title="parameterInRoleModifiesLimit(Map)">parameterInRoleModifiesLimit</a>, <a href="AbstractSqlLikeQueryBuilder.html#parameterInRoleModifiesOrder(java.util.Map)" title="parameterInRoleModifiesOrder(Map)">parameterInRoleModifiesOrder</a>, <a href="AbstractSqlLikeQueryBuilder.html#quote(java.lang.String)" title="quote(String)">quote</a>, <a href="AbstractSqlLikeQueryBuilder.html#resolveWhereForAnnotationMetadata(java.lang.String,io.micronaut.core.annotation.AnnotationMetadata)" title="resolveWhereForAnnotationMetadata(String, AnnotationMetadata)">resolveWhereForAnnotationMetadata</a>, <a href="AbstractSqlLikeQueryBuilder.html#shouldAppendOrder(io.micronaut.data.model.query.builder.QueryBuilder.SelectQueryDefinition)" title="shouldAppendOrder(QueryBuilder.SelectQueryDefinition)">shouldAppendOrder</a>, <a href="AbstractSqlLikeQueryBuilder.html#supportsLimitQuery()" title="supportsLimitQuery()">supportsLimitQuery</a>, <a href="AbstractSqlLikeQueryBuilder.html#textMatchMode(jakarta.persistence.criteria.Expression)" title="textMatchMode(Expression)">textMatchMode</a>, <a href="AbstractSqlLikeQueryBuilder.html#textSearchTarget(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.PersistentEntity,java.lang.String)" title="textSearchTarget(AnnotationMetadata, PersistentEntity, String)">textSearchTarget</a>, <a href="AbstractSqlLikeQueryBuilder.html#traverseEmbedded()" title="traverseEmbedded()">traverseEmbedded</a></code></div>
 <div class="inherited-list">
 <h3 id="methods-inherited-from-class-java.lang.Object">Methods inherited from class&nbsp;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#method-summary" title="class or interface in java.lang" class="external-link">Object</a></h3>
 <code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#clone()" title="class or interface in java.lang" class="external-link">clone</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#equals(java.lang.Object)" title="class or interface in java.lang" class="external-link">equals</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#finalize()" title="class or interface in java.lang" class="external-link">finalize</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#getClass()" title="class or interface in java.lang" class="external-link">getClass</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#hashCode()" title="class or interface in java.lang" class="external-link">hashCode</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#notify()" title="class or interface in java.lang" class="external-link">notify</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#notifyAll()" title="class or interface in java.lang" class="external-link">notifyAll</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#toString()" title="class or interface in java.lang" class="external-link">toString</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#wait()" title="class or interface in java.lang" class="external-link">wait</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#wait(long)" title="class or interface in java.lang" class="external-link">wait</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#wait(long,int)" title="class or interface in java.lang" class="external-link">wait</a></code></div>
@@ -762,6 +829,28 @@ SQL migration tool such as Flyway or Liquibase is recommended.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="buildBatchCreateTableStatement(java.util.List,io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions,io.micronaut.data.model.PersistentEntity...)">
+<h3>buildBatchCreateTableStatement</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">buildBatchCreateTableStatement</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;columnDefinitionProviders,
+ <a href="SqlSchemaCreateOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlSchemaCreateOptions</a>&nbsp;options,
+ <a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>...&nbsp;entities)</span></div>
+<div class="block">Builds a batch create tables statement with the given options. Designed for testing and not production usage. For production a
+SQL migration tool such as Flyway or Liquibase is recommended.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>columnDefinitionProviders</code> - the list of SqlColumnDefinitionProvider</dd>
+<dd><code>options</code> - the options of the created schema objects</dd>
+<dd><code>entities</code> - the entities</dd>
+<dt>Returns:</dt>
+<dd>The table</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="buildBatchDropTableStatement(io.micronaut.data.model.PersistentEntity...)">
 <h3>buildBatchDropTableStatement</h3>
 <div class="horizontal-scroll">
@@ -866,6 +955,46 @@ If you override it, ensure you preserve the following behavior expected by calle
 </section>
 </li>
 <li>
+<section class="detail" id="buildCreateTableStatements(io.micronaut.data.model.PersistentEntity,java.util.List,io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions)">
+<h3>buildCreateTableStatements</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</span>&nbsp;<span class="element-name">buildCreateTableStatements</span><wbr><span class="parameters">(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
+ <a href="SqlSchemaCreateOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlSchemaCreateOptions</a>&nbsp;options)</span></div>
+<div class="block">Builds a set of <code>CREATE TABLE</code> statements for the given entity with the given options.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>entity</code> - The entity</dd>
+<dd><code>definitionProviders</code> - The definition providers</dd>
+<dd><code>options</code> - The options of the created schema objects</dd>
+<dt>Returns:</dt>
+<dd>The <code>CREATE TABLE</code> statements</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="buildCreateTableStatements(io.micronaut.data.model.schema.sql.SqlTableMapping)">
+<h3>buildCreateTableStatements</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="annotations">@Internal
+</span><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</span>&nbsp;<span class="element-name">buildCreateTableStatements</span><wbr><span class="parameters">(<a href="../../../schema/sql/SqlTableMapping.html" title="class in io.micronaut.data.model.schema.sql">SqlTableMapping</a>&nbsp;table)</span></div>
+<div class="block">Builds the <code>CREATE TABLE</code> statements of a table mapping, for tables that are not the table of a single
+entity, such as the edge tables of a property graph.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>table</code> - The table</dd>
+<dt>Returns:</dt>
+<dd>The statements, in execution order</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="buildCreateTableStatements(io.micronaut.data.model.PersistentEntity...)">
 <h3>buildCreateTableStatements</h3>
 <div class="horizontal-scroll">
@@ -905,6 +1034,124 @@ SQL migration tool such as Flyway or Liquibase is recommended.</div>
 <dd><code>dialect</code> - The dialect</dd>
 <dt>Returns:</dt>
 <dd>The tables for the given entities</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="buildCreateTableStatements(java.util.List,io.micronaut.data.model.PersistentEntity[],io.micronaut.data.model.query.builder.sql.Dialect,io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions)">
+<h3>buildCreateTableStatements</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public final</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>[]</span>&nbsp;<span class="element-name">buildCreateTableStatements</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders,
+ <a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>[]&nbsp;entities,
+ <a href="Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a>&nbsp;dialect,
+ <a href="SqlSchemaCreateOptions.html" title="class in io.micronaut.data.model.query.builder.sql">SqlSchemaCreateOptions</a>&nbsp;options)</span></div>
+<div class="block">Builds the create table statements for a collection of entities with the given options. Designed for testing and not production usage.
+For production a SQL migration tool such as Flyway or Liquibase is recommended.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>definitionProviders</code> - The definition providers</dd>
+<dd><code>entities</code> - The collection of entities</dd>
+<dd><code>dialect</code> - The dialect</dd>
+<dd><code>options</code> - The options of the created schema objects</dd>
+<dt>Returns:</dt>
+<dd>The tables for the given entities</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)">
+<h3>supportsSearchCapability</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">boolean</span>&nbsp;<span class="element-name">supportsSearchCapability</span><wbr><span class="parameters">(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="../../../search/SearchCapability.html" title="enum class in io.micronaut.data.model.search">SearchCapability</a>&nbsp;capability)</span></div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="../QueryBuilder.html#supportsSearchCapability(io.micronaut.data.model.PersistentEntity,io.micronaut.data.model.search.SearchCapability)">QueryBuilder</a></code></span></div>
+<div class="block">Whether the queries this builder renders for an entity support a full-text search capability.
+The annotation processor leaves out what a query adds by default, such as the highlights of a
+derived <code>SearchResults</code> method, when the capability is not supported; a query that asks
+for it explicitly still fails to build.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>entity</code> - The entity</dd>
+<dd><code>capability</code> - The capability</dd>
+<dt>Returns:</dt>
+<dd>Whether the capability is supported, <code>false</code> by default</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="buildCreateSearchIndexStatements(io.micronaut.data.model.PersistentEntity)">
+<h3>buildCreateSearchIndexStatements</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">buildCreateSearchIndexStatements</span><wbr><span class="parameters">(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity)</span></div>
+<div class="block">The statements creating the full-text search indexes of a <a href="../../../../annotation/search/Searchable.html" title="annotation interface in io.micronaut.data.annotation.search"><code>Searchable</code></a> entity, for a runtime
+<code>create</code> after the schema exists.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>entity</code> - The entity</dd>
+<dt>Returns:</dt>
+<dd>The statements, empty when the entity is not searchable or the dialect needs no index</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="buildCreateSearchIndexStatements(io.micronaut.data.model.PersistentEntity,java.util.List)">
+<h3>buildCreateSearchIndexStatements</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">buildCreateSearchIndexStatements</span><wbr><span class="parameters">(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="../../../runtime/convert/DefinitionProvider.html" title="interface in io.micronaut.data.model.runtime.convert">DefinitionProvider</a>&gt;&nbsp;definitionProviders)</span></div>
+<div class="block">The statements creating the full-text search indexes of a <a href="../../../../annotation/search/Searchable.html" title="annotation interface in io.micronaut.data.annotation.search"><code>Searchable</code></a> entity, with the column
+definitions of the given providers, such as the type of a vector column.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>entity</code> - The entity</dd>
+<dd><code>definitionProviders</code> - The column definition providers</dd>
+<dt>Returns:</dt>
+<dd>The statements, empty when the entity is not searchable or the dialect needs no index</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchIndexNames(io.micronaut.data.model.PersistentEntity)">
+<h3>searchIndexNames</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;</span>&nbsp;<span class="element-name">searchIndexNames</span><wbr><span class="parameters">(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity)</span></div>
+<div class="block">The names of the full-text search indexes of a <a href="../../../../annotation/search/Searchable.html" title="annotation interface in io.micronaut.data.annotation.search"><code>Searchable</code></a> entity, escaped as the DDL creates them.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>entity</code> - The entity</dd>
+<dt>Returns:</dt>
+<dd>The index names, empty when the entity is not searchable or the dialect needs no index</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="searchIndexSchema(io.micronaut.data.model.PersistentEntity)">
+<h3>searchIndexSchema</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">@Nullable <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a></span>&nbsp;<span class="element-name">searchIndexSchema</span><wbr><span class="parameters">(<a href="../../../PersistentEntity.html" title="interface in io.micronaut.data.model">PersistentEntity</a>&nbsp;entity)</span></div>
+<div class="block">The schema of the table of an entity, escaped as the DDL renders it, for the lookup and the drop of its
+full-text search indexes.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>entity</code> - The entity</dd>
+<dt>Returns:</dt>
+<dd>The escaped schema, or <code>null</code> when the entity declares none</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>

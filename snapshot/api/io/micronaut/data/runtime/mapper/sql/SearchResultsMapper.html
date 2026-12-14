@@ -60,13 +60,16 @@ loadScripts(document, 'script');</script>
 <ol class="toc-list">
 <li><a href="#%3Cinit%3E(io.micronaut.data.runtime.mapper.sql.SqlTypeMapper,io.micronaut.data.runtime.mapper.ResultReader,java.lang.String)" tabindex="0">SearchResultsMapper(SqlTypeMapper, ResultReader, String)</a></li>
 <li><a href="#%3Cinit%3E(io.micronaut.data.runtime.mapper.sql.SqlTypeMapper,io.micronaut.data.runtime.mapper.ResultReader,java.lang.String,io.micronaut.data.model.vector.search.ScoringFunction)" tabindex="0">SearchResultsMapper(SqlTypeMapper, ResultReader, String, ScoringFunction)</a></li>
+<li><a href="#%3Cinit%3E(io.micronaut.data.runtime.mapper.sql.SqlTypeMapper,io.micronaut.data.runtime.mapper.ResultReader,java.lang.String,io.micronaut.data.model.vector.search.ScoringFunction,java.util.List)" tabindex="0">SearchResultsMapper(SqlTypeMapper, ResultReader, String, ScoringFunction, List)</a></li>
 </ol>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#mapAll(R,java.lang.Class)" tabindex="0">mapAll(R, Class)</a></li>
+<li><a href="#mapAllSearchResults(R,java.lang.Class)" tabindex="0">mapAllSearchResults(R, Class)</a></li>
 <li><a href="#hasNext(R)" tabindex="0">hasNext(R)</a></li>
 <li><a href="#mapOne(R,java.lang.Class)" tabindex="0">mapOne(R, Class)</a></li>
+<li><a href="#mapOneSearchResult(R,java.lang.Class)" tabindex="0">mapOneSearchResult(R, Class)</a></li>
 </ol>
 </li>
 </ol>
@@ -120,6 +123,12 @@ When a <a href="../../../model/vector/search/ScoringFunction.html" title="enum c
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;scoreAlias,
  @Nullable <a href="../../../model/vector/search/ScoringFunction.html" title="enum class in io.micronaut.data.model.vector.search">ScoringFunction</a>&nbsp;scoringFunction)</code></div>
 <div class="col-last odd-row-color">&nbsp;</div>
+<div class="col-constructor-name even-row-color"><code><a href="#%3Cinit%3E(io.micronaut.data.runtime.mapper.sql.SqlTypeMapper,io.micronaut.data.runtime.mapper.ResultReader,java.lang.String,io.micronaut.data.model.vector.search.ScoringFunction,java.util.List)" class="member-name-link">SearchResultsMapper</a><wbr>(<a href="SqlTypeMapper.html" title="interface in io.micronaut.data.runtime.mapper.sql">SqlTypeMapper</a>&lt;<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>,<wbr><a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;&nbsp;entityMapper,
+ <a href="../ResultReader.html" title="interface in io.micronaut.data.runtime.mapper">ResultReader</a>&lt;<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>,<wbr><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;resultReader,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;scoreAlias,
+ @Nullable <a href="../../../model/vector/search/ScoringFunction.html" title="enum class in io.micronaut.data.model.vector.search">ScoringFunction</a>&nbsp;scoringFunction,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;highlightedProperties)</code></div>
+<div class="col-last even-row-color">&nbsp;</div>
 </div>
 </section>
 </li>
@@ -143,11 +152,23 @@ When a <a href="../../../model/vector/search/ScoringFunction.html" title="enum c
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Maps all rows from the provided result set into <a href="../../../model/vector/search/SearchResults.html" title="interface in io.micronaut.data.model.vector.search"><code>SearchResults</code></a>.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="../../../model/vector/search/SearchResult.html" title="class in io.micronaut.data.model.vector.search">SearchResult</a><wbr>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#mapOne(R,java.lang.Class)" class="member-name-link">mapOne</a><wbr>(<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>&nbsp;rs,
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../../model/search/SearchResults.html" title="interface in io.micronaut.data.model.search">SearchResults</a><wbr>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#mapAllSearchResults(R,java.lang.Class)" class="member-name-link">mapAllSearchResults</a><wbr>(<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>&nbsp;rs,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;&nbsp;entityType)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Maps all rows from the provided result set into <a href="../../../model/search/SearchResults.html" title="interface in io.micronaut.data.model.search"><code>SearchResults</code></a>.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="../../../model/vector/search/SearchResult.html" title="class in io.micronaut.data.model.vector.search">SearchResult</a><wbr>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#mapOne(R,java.lang.Class)" class="member-name-link">mapOne</a><wbr>(<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>&nbsp;rs,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;&nbsp;entityType)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Maps the current row into a <a href="../../../model/vector/search/SearchResult.html" title="class in io.micronaut.data.model.vector.search"><code>SearchResult</code></a>.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="../../../model/search/SearchResult.html" title="interface in io.micronaut.data.model.search">SearchResult</a><wbr>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#mapOneSearchResult(R,java.lang.Class)" class="member-name-link">mapOneSearchResult</a><wbr>(<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>&nbsp;rs,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;&nbsp;entityType)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Maps the current row into a <a href="../../../model/search/SearchResult.html" title="interface in io.micronaut.data.model.search"><code>SearchResult</code></a>.</div>
 </div>
 </div>
 </div>
@@ -200,6 +221,27 @@ When a <a href="../../../model/vector/search/ScoringFunction.html" title="enum c
 </div>
 </section>
 </li>
+<li>
+<section class="detail" id="&lt;init&gt;(io.micronaut.data.runtime.mapper.sql.SqlTypeMapper,io.micronaut.data.runtime.mapper.ResultReader,java.lang.String,io.micronaut.data.model.vector.search.ScoringFunction,java.util.List)">
+<h3>SearchResultsMapper</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="element-name">SearchResultsMapper</span><wbr><span class="parameters">(<a href="SqlTypeMapper.html" title="interface in io.micronaut.data.runtime.mapper.sql">SqlTypeMapper</a>&lt;<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>,<wbr><a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;&nbsp;entityMapper,
+ <a href="../ResultReader.html" title="interface in io.micronaut.data.runtime.mapper">ResultReader</a>&lt;<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>,<wbr><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;resultReader,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;scoreAlias,
+ @Nullable <a href="../../../model/vector/search/ScoringFunction.html" title="enum class in io.micronaut.data.model.vector.search">ScoringFunction</a>&nbsp;scoringFunction,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&gt;&nbsp;highlightedProperties)</span></div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>entityMapper</code> - The entity mapper</dd>
+<dd><code>resultReader</code> - The result reader</dd>
+<dd><code>scoreAlias</code> - The score column alias</dd>
+<dd><code>scoringFunction</code> - The vector scoring function, or <code>null</code> for a text search</dd>
+<dd><code>highlightedProperties</code> - The properties whose highlighted fragments the query projects, see
+<a href="../../../model/search/TextSearchSupport.html#highlightAlias(java.lang.String)"><code>TextSearchSupport.highlightAlias(String)</code></a></dd>
+</dl>
+</div>
+</section>
+</li>
 </ul>
 </section>
 </li>
@@ -221,6 +263,25 @@ When a <a href="../../../model/vector/search/ScoringFunction.html" title="enum c
 <dd><code>entityType</code> - Entity type to map</dd>
 <dt>Returns:</dt>
 <dd>Mapped search results</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="mapAllSearchResults(R,java.lang.Class)">
+<h3 id="mapAllSearchResults(java.lang.Object,java.lang.Class)">mapAllSearchResults</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="../../../model/search/SearchResults.html" title="interface in io.micronaut.data.model.search">SearchResults</a>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;</span>&nbsp;<span class="element-name">mapAllSearchResults</span><wbr><span class="parameters">(<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>&nbsp;rs,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;&nbsp;entityType)</span></div>
+<div class="block">Maps all rows from the provided result set into <a href="../../../model/search/SearchResults.html" title="interface in io.micronaut.data.model.search"><code>SearchResults</code></a>.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>rs</code> - Result set/row stream handle</dd>
+<dd><code>entityType</code> - Entity type to map</dd>
+<dt>Returns:</dt>
+<dd>Mapped search results</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>
@@ -252,6 +313,25 @@ When a <a href="../../../model/vector/search/ScoringFunction.html" title="enum c
 <dd><code>entityType</code> - Entity type to map</dd>
 <dt>Returns:</dt>
 <dd>mapped result or <code>null</code> when entity mapping yields no row data</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="mapOneSearchResult(R,java.lang.Class)">
+<h3 id="mapOneSearchResult(java.lang.Object,java.lang.Class)">mapOneSearchResult</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">@Nullable <a href="../../../model/search/SearchResult.html" title="interface in io.micronaut.data.model.search">SearchResult</a>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;</span>&nbsp;<span class="element-name">mapOneSearchResult</span><wbr><span class="parameters">(<a href="#type-param-R" title="type parameter in SearchResultsMapper">R</a>&nbsp;rs,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Class.html" title="class or interface in java.lang" class="external-link">Class</a>&lt;<a href="#type-param-E" title="type parameter in SearchResultsMapper">E</a>&gt;&nbsp;entityType)</span></div>
+<div class="block">Maps the current row into a <a href="../../../model/search/SearchResult.html" title="interface in io.micronaut.data.model.search"><code>SearchResult</code></a>.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>rs</code> - Result set/row stream handle</dd>
+<dd><code>entityType</code> - Entity type to map</dd>
+<dt>Returns:</dt>
+<dd>mapped result or <code>null</code> when entity mapping yields no row data</dd>
+<dt>Since:</dt>
+<dd>5.3.0</dd>
 </dl>
 </div>
 </section>
