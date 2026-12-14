@@ -2,6 +2,7 @@ dist/
 .DS_Store
 target/
 .gradle/
+/.kotlin/
 # Gradle user homes that tools point at the checkout, such as .gradle-review/ and .gradle-test/
 /.gradle-*/
 .idea/
