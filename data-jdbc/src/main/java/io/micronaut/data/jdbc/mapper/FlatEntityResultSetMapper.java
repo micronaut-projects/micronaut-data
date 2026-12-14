@@ -320,8 +320,9 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
 
     /**
      * Applies the stored identity or version to the entity, as the general mapper does: through the setter, or for
-     * a read-only property through {@code withValue} (a wither or a copy), which yields a new instance; the copy is
-     * made only when the constructor did not keep the value, which is the case the general mapper's copy changes.
+     * a read-only property through {@code withValue} (a wither or a copy), which yields a new instance; the bean
+     * property decides whether the instance can be reused, so a constructor normalizing the value to an equal but
+     * distinct one still yields the stored one.
      *
      * @param rs        The result set
      * @param entity    The entity
@@ -343,7 +344,7 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
             property.set(entity, value);
             return entity;
         }
-        return value.equals(property.get(entity)) ? entity : property.withValue(entity, value);
+        return property.withValue(entity, value);
     }
 
     @SuppressWarnings("unchecked")
