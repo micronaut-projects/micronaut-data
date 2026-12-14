@@ -414,6 +414,23 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
         return result;
     }
 
+    /**
+     * Converts a failure of the work of a transaction of this manager that represents an Oracle priority rollback,
+     * using the vendor-aware detection of {@link #isOracleTransactionPriorityRollback(InternalTransaction, Throwable)}.
+     * Oracle requires the transaction to be rolled back after such a failure, whatever the rollback rules of its definition.
+     *
+     * @param status    The status of a transaction of this manager
+     * @param throwable The failure
+     * @return The priority rollback failure, or {@code null} if the failure isn't an Oracle priority rollback
+     * @since 5.3.0
+     */
+    @Internal
+    @Nullable
+    public final OracleTransactionPriorityException findOracleTransactionPriorityRollback(@NonNull TransactionStatus<C> status,
+                                                                                         @NonNull Throwable throwable) {
+        return toOracleTransactionPriorityException((T) status, throwable);
+    }
+
     @Nullable
     private OracleTransactionPriorityException toOracleTransactionPriorityException(T transaction, Throwable exception) {
         if (exception instanceof OracleTransactionPriorityException priorityException) {

@@ -1,4 +1,4 @@
-Micronaut Data supports GraalVM native images for both the JPA and JDBC implementations.
+Micronaut Data supports GraalVM native images for JPA, JDBC and Graph (Neo4j) implementations.
 
 The currently supported databases are:
 
@@ -8,5 +8,6 @@ The currently supported databases are:
 * MariaDB
 * MySQL
 * MS SQLServer
+* Neo4j (see `doc-examples/neo4j-native-example-java`)
 
 Micronaut Data will automatically detect the driver and configure the driver correctly for each database as appropriate.

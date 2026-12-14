@@ -1,0 +1,12 @@
+Micronaut Data Elasticsearch and Micronaut Data OpenSearch use a search engine as the store of an entity. Entities are indexed as documents, and repositories compile to search requests at build time, as the other Micronaut Data modules compile to SQL or MongoDB queries. They support:
+
+- <<searchDocumentQuickStart, Repositories>> with CRUD operations, derived finders, <<pagination, pagination>>, <<cursored-pagination, cursored pagination>> and <<ordering, ordering>>
+- Full-text search through api:data.repository.SearchRepository[] and the `Search` keywords, with the portable search grammar described in the <<sqlTextSearch, SQL full-text search section>>
+- <<searchDocumentQueries, Native queries>> written in the store's query DSL
+- Vector and hybrid search
+- <<searchDocumentQueries, Optimistic locking>> through external document versions
+- Reactive, async and Kotlin coroutine repositories
+
+Both stores share one implementation in `micronaut-data-search-document`; the Elasticsearch and OpenSearch modules differ only in the transport. Elasticsearch and OpenSearch have no transactions and no joins, see the <<searchDocumentQueries, limitations>>.
+
+NOTE: Elasticsearch and OpenSearch support is experimental.

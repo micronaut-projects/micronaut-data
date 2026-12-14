@@ -7,6 +7,7 @@ dependencies {
 	api mnSerde.micronaut.serde.processor
 	api mnSerde.micronaut.serde.api
 	api projects.micronautDataDocumentModel
+	api projects.micronautDataSerdeProcessor
 
 	compileOnly mn.micronaut.inject.java
 
@@ -14,6 +15,8 @@ dependencies {
 
 	testImplementation mn.micronaut.inject.groovy
 	testImplementation mn.micronaut.inject.java.test
+	testImplementation mn.micronaut.inject.python.test
 	testImplementation projects.micronautDataDocumentTck
 	testImplementation projects.micronautDataMongodb
+	testImplementation projects.micronautDataAzureCosmos
 }

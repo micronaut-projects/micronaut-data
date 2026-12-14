@@ -17,10 +17,11 @@ package io.micronaut.data.r2dbc.config;
 
 import io.micronaut.context.BeanLocator;
 import io.micronaut.context.annotation.Context;
+import io.micronaut.context.env.Environment;
+import io.micronaut.context.env.PropertyPlaceholderResolver;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanIntrospector;
-import io.micronaut.core.util.ArrayUtils;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.data.annotation.JsonSubView;
 import io.micronaut.data.annotation.JsonView;
@@ -28,6 +29,7 @@ import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
+import io.micronaut.data.model.query.builder.sql.SqlSchemaCreateOptions;
 import io.micronaut.data.model.query.builder.sql.SqlSchemaUtils;
 import io.micronaut.data.model.runtime.convert.DefinitionProvider;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
@@ -35,6 +37,9 @@ import io.micronaut.data.r2dbc.operations.R2dbcSchemaHandler;
 import io.micronaut.data.runtime.config.DataSettings;
 import io.micronaut.data.runtime.config.SchemaGenerate;
 import io.micronaut.data.runtime.config.SqlDialectOptionsConfiguration;
+import io.micronaut.data.runtime.multitenancy.internal.SchemaNameUtils;
+import io.micronaut.data.runtime.schema.SchemaContext;
+import io.micronaut.data.runtime.schema.SchemaContributions;
 import io.r2dbc.spi.Connection;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -43,12 +48,16 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import jakarta.annotation.PostConstruct;
+import jakarta.inject.Inject;
 
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 /**
@@ -65,6 +74,7 @@ public class R2dbcSchemaGenerator {
     private final List<DataR2dbcConfiguration> configurations;
     private final R2dbcSchemaHandler schemaHandler;
     private final List<DefinitionProvider> definitionProviders;
+    private final List<R2dbcSchemaContributor> schemaContributors;
 
     /**
      * Default constructor.
@@ -76,6 +86,24 @@ public class R2dbcSchemaGenerator {
     public R2dbcSchemaGenerator(List<DataR2dbcConfiguration> configurations,
                                 R2dbcSchemaHandler schemaHandler,
                                 List<DefinitionProvider> definitionProviders) {
+        this(configurations, schemaHandler, definitionProviders, List.of());
+    }
+
+    /**
+     * Constructor with schema contributors.
+     *
+     * @param configurations      The configurations.
+     * @param schemaHandler       The schema handler
+     * @param definitionProviders Providers of vendor-specific SQL definitions
+     * @param schemaContributors  Contributors that generate the schema of some entities, such as the tables and property graphs of graph entities
+     * @since 5.3.0
+     */
+    @Inject
+    public R2dbcSchemaGenerator(List<DataR2dbcConfiguration> configurations,
+                                R2dbcSchemaHandler schemaHandler,
+                                List<DefinitionProvider> definitionProviders,
+                                List<R2dbcSchemaContributor> schemaContributors) {
+        this.schemaContributors = schemaContributors == null ? java.util.Collections.emptyList() : schemaContributors;
         this.configurations = configurations;
         this.schemaHandler = schemaHandler;
         this.definitionProviders = definitionProviders == null ? java.util.Collections.emptyList() : definitionProviders;
@@ -89,6 +117,7 @@ public class R2dbcSchemaGenerator {
     @PostConstruct
     protected void createSchema(BeanLocator beanLocator) {
         RuntimeEntityRegistry runtimeEntityRegistry = beanLocator.getBean(RuntimeEntityRegistry.class);
+        PropertyPlaceholderResolver placeholderResolver = beanLocator.getBean(Environment.class).getPlaceholderResolver();
         for (DataR2dbcConfiguration configuration : configurations) {
 
             SchemaGenerate schemaGenerate = configuration.getSchemaGenerate();
@@ -111,31 +140,86 @@ public class R2dbcSchemaGenerator {
                         .filter(i -> !i.hasAnnotation(JsonSubView.class))
                         .sorted(Comparator.comparing(i -> i.hasAnnotation(JsonView.class)))
                         .map(e -> runtimeEntityRegistry.getEntity(e.getBeanType())).toArray(PersistentEntity[]::new);
-                if (ArrayUtils.isNotEmpty(entities)) {
-                    Mono.from(configuration.getConnectionFactory().create()).flatMap(connection -> {
-                        Dialect dialect = configuration.getDialect();
-                        String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, configuration.getName()));
-                        SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
-                        if (configuration.getSchemaGenerateNames() != null && !configuration.getSchemaGenerateNames().isEmpty()) {
-                            Mono<Void> result = Mono.empty();
-                            for (String schemaName : configuration.getSchemaGenerateNames()) {
-                                result = result.then(Mono.from(schemaHandler.createSchema(connection, dialect, schemaName)))
-                                    .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaName)))
-                                    .then(generate(connection, configuration, entities, builder));
-                            }
-                            return restoringOracleSchema(connection, dialect, result).then(Mono.from(connection.close()));
-                        }
-                        Mono<Void> result = Mono.empty();
-                        if (configuration.getSchemaGenerateName() != null) {
-                            result = Mono.from(schemaHandler.createSchema(connection, dialect, configuration.getSchemaGenerateName()))
-                                .then(Mono.from(schemaHandler.useSchema(connection, dialect, configuration.getSchemaGenerateName())));
-                        }
-                        return restoringOracleSchema(connection, dialect, result.then(generate(connection, configuration, entities, builder)))
-                            .then(Mono.from(connection.close()));
-                    }).block();
+                String configuredVersion = configuration.getDialectOptions().getVersion();
+                SchemaContributions configuredContributions = contributions(placeholderResolver, configuration, configuredVersion, entities);
+                if (!configuredContributions.isEmpty()) {
+                    // Every exit, cancellation included, closes the connection after the schema setting is restored:
+                    // it may go back to a pool. The restore and the close run in one cleanup, in that order
+                    AtomicReference<Mono<Void>> restore = new AtomicReference<>(Mono.empty());
+                    Mono.usingWhen(
+                        configuration.getConnectionFactory().create(),
+                        connection -> Mono.defer(() -> generate(placeholderResolver, configuration, configuredVersion, configuredContributions, entities, connection, restore)),
+                        connection -> restoreAndClose(connection, restore),
+                        (connection, error) -> restoreAndClose(connection, restore),
+                        connection -> restoreAndClose(connection, restore)
+                    ).block();
                 }
             }
         }
+    }
+
+    private Mono<Void> generate(PropertyPlaceholderResolver placeholderResolver,
+                                DataR2dbcConfiguration configuration,
+                                @Nullable String configuredVersion,
+                                SchemaContributions configuredContributions,
+                                PersistentEntity[] entities,
+                                Connection connection,
+                                AtomicReference<Mono<Void>> restore) {
+        Dialect dialect = configuration.getDialect();
+        String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, configuration.getName()));
+        // The contributors see the version that was detected, as the tables do
+        SchemaContributions contributions = Objects.equals(dialectVersion, configuredVersion)
+            ? configuredContributions
+            : contributions(placeholderResolver, configuration, dialectVersion, entities);
+        PersistentEntity[] tableEntities = contributions.tableEntities();
+        SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
+        List<String> schemaNames = configuration.getSchemaGenerateNames();
+        if (schemaNames != null && !schemaNames.isEmpty()) {
+            return restoringSchemaSetting(connection, dialect, restore, Mono.defer(() -> {
+                Mono<Void> result = Mono.empty();
+                for (String schemaName : schemaNames) {
+                    result = result.then(Mono.from(schemaHandler.createSchema(connection, dialect, schemaName)))
+                        .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaName)))
+                        .then(generate(connection, configuration, tableEntities, builder, contributions, placeholderResolver));
+                }
+                return result;
+            }));
+        }
+        String schemaGenerateName = configuration.getSchemaGenerateName();
+        if (schemaGenerateName != null) {
+            return restoringSchemaSetting(connection, dialect, restore, Mono.defer(() ->
+                Mono.from(schemaHandler.createSchema(connection, dialect, schemaGenerateName))
+                    .then(Mono.from(schemaHandler.useSchema(connection, dialect, schemaGenerateName)))
+                    .then(generate(connection, configuration, tableEntities, builder, contributions, placeholderResolver))
+            ));
+        }
+        return restoringSchemaSetting(connection, dialect, restore, generate(connection, configuration, tableEntities, builder, contributions, placeholderResolver), false);
+    }
+
+    private SchemaContributions contributions(PropertyPlaceholderResolver placeholderResolver,
+                                              DataR2dbcConfiguration configuration,
+                                              @Nullable String dialectVersion,
+                                              PersistentEntity[] entities) {
+        return resolvePlaceholders(placeholderResolver, SchemaContributions.of(schemaContributors, new SchemaContext(configuration.getName(),
+            configuration.getDialect(), dialectVersion, configuration.getSchemaGenerate(), Arrays.asList(entities))));
+    }
+
+    /**
+     * Resolves the placeholders of the contributed statements like JDBC schema generation, before a connection is
+     * opened, so that a missing property fails the generation without a connection to close.
+     */
+    private static SchemaContributions resolvePlaceholders(PropertyPlaceholderResolver placeholderResolver, SchemaContributions contributions) {
+        return new SchemaContributions(contributions.tableEntities(),
+            resolvePlaceholders(placeholderResolver, contributions.dropStatements()),
+            resolvePlaceholders(placeholderResolver, contributions.beforeTablesDropStatements()),
+            resolvePlaceholders(placeholderResolver, contributions.beforeTablesStatements()),
+            resolvePlaceholders(placeholderResolver, contributions.createStatements()));
+    }
+
+    private static List<String> resolvePlaceholders(PropertyPlaceholderResolver placeholderResolver, List<String> statements) {
+        return statements.stream()
+            .map(sql -> sql.contains(placeholderResolver.getPrefix()) ? placeholderResolver.resolveRequiredPlaceholders(sql) : sql)
+            .toList();
     }
 
     static @Nullable String detectVersion(Connection connection, String dataSourceName) {
@@ -160,11 +244,71 @@ public class R2dbcSchemaGenerator {
     private Mono<Void> generate(Connection connection,
                                 DataR2dbcConfiguration configuration,
                                 PersistentEntity[] entities,
-                                SqlQueryBuilder builder) {
-        SchemaGenerate schemaGenerate = configuration.getSchemaGenerate();
-        List<String> createStatements = Arrays.asList(
-            builder.buildCreateTableStatements(definitionProviders, entities, builder.getDialect())
-        );
+                                SqlQueryBuilder builder,
+                                SchemaContributions contributions,
+                                PropertyPlaceholderResolver placeholderResolver) {
+        // Contributed objects over the tables, such as property graphs, are dropped before the tables, and objects the
+        // tables use, such as domains, after them, so that both can be created again
+        // The tables are dropped one by one even with batch generation, ignoring the failures: in a batch, a table that
+        // doesn't exist yet would prevent the next tables from being dropped, and the creation would keep their old data
+        Mono<Void> dropTables = entities.length > 0 && configuration.getSchemaGenerate() == SchemaGenerate.CREATE_DROP
+            ? dropTablesOneByOne(connection, entities, builder, placeholderResolver)
+            : Mono.empty();
+        Mono<Void> createTables = entities.length > 0 ? createTables(connection, configuration, entities, builder, placeholderResolver) : Mono.empty();
+        return executeDropStatements(connection, contributions.dropStatements())
+            .then(dropTables)
+            .thenMany(executeDropStatements(connection, contributions.beforeTablesDropStatements()))
+            .thenMany(executeCreateStatements(connection, contributions.beforeTablesStatements()))
+            .then(createTables)
+            .thenMany(executeCreateStatements(connection, contributions.createStatements()))
+            .then();
+    }
+
+    private Flux<Void> executeDropStatements(Connection connection, List<String> statements) {
+        return Flux.fromIterable(statements)
+            .concatMap(sql -> {
+                if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                    DataSettings.QUERY_LOG.debug("Executing DROP statement: \n{}", sql);
+                }
+                return execute(connection, sql)
+                    .onErrorResume(throwable -> {
+                        // Contributed DROP statements tolerate missing objects, so a failure, such as a foreign key from another table, is a warning
+                        if (LOG.isWarnEnabled()) {
+                            LOG.warn("DROP Statement Unsuccessful: {}, {}", throwable.getMessage(), sql);
+                        }
+                        return Mono.empty();
+                    });
+            });
+    }
+
+    private Flux<Void> executeCreateStatements(Connection connection, List<String> statements) {
+        return Flux.fromIterable(statements)
+            .concatMap(sql -> {
+                if (DataSettings.QUERY_LOG.isDebugEnabled()) {
+                    DataSettings.QUERY_LOG.debug("Executing CREATE statement: \n{}", sql);
+                }
+                return execute(connection, sql)
+                    .onErrorResume(throwable -> {
+                        if (LOG.isWarnEnabled()) {
+                            LOG.warn("CREATE Statement Unsuccessful: {}, {}", throwable.getMessage(), sql);
+                        }
+                        return Mono.empty();
+                    });
+            });
+    }
+
+    private Mono<Void> createTables(Connection connection,
+                                    DataR2dbcConfiguration configuration,
+                                    PersistentEntity[] entities,
+                                    SqlQueryBuilder builder,
+                                    PropertyPlaceholderResolver placeholderResolver) {
+        SqlSchemaCreateOptions createOptions = SqlSchemaCreateOptions.DEFAULT
+            .withUniqueConstraints(configuration.isSchemaGenerateUniqueConstraints());
+        // The placeholders of the generated statements (names, sequence references) are resolved like JDBC schema generation,
+        // before choosing between the batch and the single statements
+        List<String> createStatements = resolvePlaceholders(placeholderResolver, Arrays.asList(
+            builder.buildCreateTableStatements(definitionProviders, entities, builder.getDialect(), createOptions)
+        ));
         Flux<Void> createTablesFlow = Flux.fromIterable(createStatements)
                 .concatMap(sql -> {
                     if (DataSettings.QUERY_LOG.isDebugEnabled()) {
@@ -173,31 +317,30 @@ public class R2dbcSchemaGenerator {
                     // Only the executed statement is wrapped, so the logs show the DDL as it is
                     String statement = builder.getDialect() == Dialect.ORACLE ? executeImmediateDualityView(sql) : sql;
                     return execute(connection, statement)
-                            .onErrorResume((throwable -> {
+                            .onErrorResume(throwable -> {
                                 if (LOG.isWarnEnabled()) {
                                     LOG.warn("Unable to create table :{}, {}", throwable.getMessage(), sql);
+                                    if (sql.contains("CTX_DDL.CREATE_POLICY")) {
+                                        LOG.warn("The Oracle Text policy the search highlights use was not created: the datasource user needs the CTXAPP role or EXECUTE on CTXSYS.CTX_DDL");
+                                    }
                                 }
                                 return Mono.empty();
-                            }));
+                            });
                 });
         // Oracle R2DBC doesn't execute several statements in one string
         if (configuration.getDialect().allowBatch() && configuration.getDialect() != Dialect.ORACLE && configuration.isBatchGenerate()) {
-            return generateBatch(connection, schemaGenerate, entities, builder, createStatements, createTablesFlow.then());
+            return createTablesInBatch(connection, createStatements, createTablesFlow.then());
         }
-        return switch (schemaGenerate) {
-            case CREATE_DROP -> dropTablesOneByOne(connection, entities, builder)
-                    .thenMany(createTablesFlow)
-                    .then();
-            default -> createTablesFlow
-                    .then();
-        };
+        return createTablesFlow.then();
     }
 
     private Mono<Void> dropTablesOneByOne(Connection connection,
                                           PersistentEntity[] entities,
-                                          SqlQueryBuilder builder) {
-        List<String> dropStatements = Arrays.stream(SqlSchemaUtils.orderForDrop(entities)).flatMap(entity -> Arrays.stream(builder.buildDropTableStatements(entity)))
-                .toList();
+                                          SqlQueryBuilder builder,
+                                          PropertyPlaceholderResolver placeholderResolver) {
+        List<String> dropStatements = resolvePlaceholders(placeholderResolver, Arrays.stream(SqlSchemaUtils.orderForDrop(entities))
+                .flatMap(entity -> Arrays.stream(builder.buildDropTableStatements(entity)))
+                .toList());
         return Flux.fromIterable(dropStatements)
                 .concatMap(sql -> {
                     if (DataSettings.QUERY_LOG.isDebugEnabled()) {
@@ -209,13 +352,10 @@ public class R2dbcSchemaGenerator {
                 .then();
     }
 
-    private Mono<Void> generateBatch(Connection connection,
-                                     SchemaGenerate schemaGenerate,
-                                     PersistentEntity[] entities,
-                                     SqlQueryBuilder builder,
-                                     List<String> createStatements,
-                                     Mono<Void> createTablesOneByOne) {
-        Mono<Void> createTables = Mono.defer(() -> {
+    private Mono<Void> createTablesInBatch(Connection connection,
+                                           List<String> createStatements,
+                                           Mono<Void> createTablesOneByOne) {
+        return Mono.defer(() -> {
             // The same statements as without batch generation, which don't repeat a schema or a join table
             // shared by several entities. They are executed together: each one needs to be terminated
             String sql = createStatements.stream()
@@ -233,14 +373,6 @@ public class R2dbcSchemaGenerator {
             }
             return createTablesOneByOne;
         });
-        return switch (schemaGenerate) {
-            // The tables are dropped one by one, ignoring the failures: in a batch, a table that doesn't exist yet
-            // would prevent the next tables from being dropped, and the creation would keep their old data
-            case CREATE_DROP -> dropTablesOneByOne(connection, entities, builder)
-                .then(createTables);
-            case CREATE -> createTables;
-            default -> Mono.empty();
-        };
     }
 
     /**
@@ -274,33 +406,68 @@ public class R2dbcSchemaGenerator {
     }
 
     /**
-     * Generation switches the session schema on Oracle, and the connection may go back to a pool, so the
-     * schema in use before the generation is restored afterwards.
+     * Runs a generation that switches the connection to the generated schemas, after it holds the restore of the schema
+     * the connection used before, for the cleanup of the connection.
+     *
+     * @param connection The connection
+     * @param dialect    The dialect
+     * @param restore    The holder of the restore that the cleanup of the connection runs before it closes it
+     * @param generation The generation
+     * @return The publisher
      */
-    private Mono<Void> restoringOracleSchema(Connection connection, Dialect dialect, Mono<Void> generation) {
-        if (dialect != Dialect.ORACLE) {
-            return generation;
-        }
-        Mono<String> currentSchema = Flux.from(connection.createStatement("SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL").execute())
-            .flatMap(result -> result.map((row, metadata) -> row.get(0, String.class)))
-            .next();
-        return Mono.usingWhen(
-            currentSchema,
-            schema -> generation,
-            schema -> restoreOracleSchema(connection, schema),
-            (schema, error) -> restoreOracleSchema(connection, schema),
-            schema -> restoreOracleSchema(connection, schema)
-        );
+    private Mono<Void> restoringSchemaSetting(Connection connection, Dialect dialect, AtomicReference<Mono<Void>> restore, Mono<Void> generation) {
+        return restoringSchemaSetting(connection, dialect, restore, generation, true);
     }
 
-    private Mono<Void> restoreOracleSchema(Connection connection, String schema) {
-        // The exact name reported by the database, bound and quoted by the database so that its case is kept
-        return Flux.from(connection.createStatement(
-                "BEGIN EXECUTE IMMEDIATE 'ALTER SESSION SET CURRENT_SCHEMA = ' || DBMS_ASSERT.ENQUOTE_NAME(?, FALSE); END;")
-                .bind(0, schema)
-                .execute())
-            .flatMap(result -> Flux.from(result.getRowsUpdated()))
-            .then();
+    /**
+     * Runs a generation, after it holds the restore of the schema the connection used before, for the cleanup of the
+     * connection, which runs it on every exit before it closes the connection: the connection may go back to a pool.
+     * The schema handler restores the schema setting it read; if it doesn't read it, the generator switches an Oracle
+     * session back to its schema itself, as it did before the schema handlers restored it.
+     *
+     * @param connection     The connection
+     * @param dialect        The dialect
+     * @param restoreHolder  The holder of the restore that the cleanup of the connection runs before it closes it
+     * @param generation     The generation
+     * @param switchesSchema Whether the generation switches the connection to the generated schemas
+     * @return The publisher
+     */
+    private Mono<Void> restoringSchemaSetting(Connection connection, Dialect dialect, AtomicReference<Mono<Void>> restoreHolder,
+                                              Mono<Void> generation, boolean switchesSchema) {
+        Mono<Mono<Void>> handlerRestore = switchesSchema
+            ? Mono.defer(() -> Mono.from(schemaHandler.readSchemaSetting(connection, dialect)))
+                .map(setting -> Mono.defer(() -> Mono.from(schemaHandler.restoreSchemaSetting(connection, dialect, setting))))
+            : Mono.empty();
+        Mono<Mono<Void>> restore = handlerRestore
+            .switchIfEmpty(dialect == Dialect.ORACLE ? oracleSchemaRestore(connection) : Mono.empty())
+            .defaultIfEmpty(Mono.empty());
+        return restore.doOnNext(restoreHolder::set).then(generation);
+    }
+
+    /**
+     * Restores the schema setting of a connection, then closes it, also when the restore fails.
+     *
+     * @param connection The connection
+     * @param restore    The holder of the restore
+     * @return The publisher
+     */
+    private static Mono<Void> restoreAndClose(Connection connection, AtomicReference<Mono<Void>> restore) {
+        Mono<Void> close = Mono.defer(() -> Mono.from(connection.close()));
+        return Mono.defer(() -> restore.getAndSet(Mono.empty()))
+            .onErrorResume(error -> close.then(Mono.error(error)))
+            .then(close);
+    }
+
+    private static Mono<Mono<Void>> oracleSchemaRestore(Connection connection) {
+        return Mono.defer(() -> Flux.from(connection.createStatement("SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL").execute())
+                .flatMap(result -> result.map((row, metadata) -> Optional.ofNullable(row.get(0, String.class))))
+                .collectList())
+            .flatMap(values -> values.isEmpty() ? Mono.empty() : Mono.justOrEmpty(values.get(0)))
+            .map(schema -> Mono.defer(() -> Flux.from(connection.createStatement(SchemaNameUtils.ORACLE_RESTORE_CURRENT_SCHEMA)
+                    .bind(0, schema)
+                    .execute())
+                .flatMap(result -> Flux.from(result.getRowsUpdated()))
+                .then()));
     }
 
     private Mono<Void> execute(Connection connection, String sql) {

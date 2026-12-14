@@ -33,6 +33,7 @@ import io.micronaut.serde.Deserializer;
 import io.micronaut.serde.LimitingStream;
 import io.micronaut.serde.bson.BsonReaderDecoder;
 import io.micronaut.serde.bson.custom.CodecBsonDecoder;
+import io.micronaut.serde.config.DeserializationConfiguration;
 import io.micronaut.serde.config.naming.PropertyNamingStrategy;
 import io.micronaut.serde.exceptions.SerdeException;
 import io.micronaut.serde.reference.PropertyReference;
@@ -46,6 +47,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Optional;
 
 /**
  * The Micronaut Data's Serde's {@link Deserializer.DecoderContext}.
@@ -182,7 +184,8 @@ final class DataDecoderContext implements Deserializer.DecoderContext {
                             .orElseThrow(IllegalStateException::new);
                     Argument<Object> convertedType = Argument.of(converterPersistedType);
                     AttributeConverter<Object, Object> converter = attributeConverterRegistry.getConverter(converterClass);
-                    Deserializer<?> deserializer = findDeserializer(convertedType);
+                    // specialize for the persisted type, which may be Object when the converter declares none
+                    Deserializer<?> deserializer = findDeserializer(convertedType).createSpecific(decoderContext, convertedType);
                     return new Deserializer<>() {
                         @Override
                         public Object deserialize(Decoder decoder, DecoderContext decoderContext, Argument<? super Object> type) throws IOException {
@@ -282,6 +285,11 @@ final class DataDecoderContext implements Deserializer.DecoderContext {
     @Override
     public void popManagedRef() {
         parent.popManagedRef();
+    }
+
+    @Override
+    public Optional<DeserializationConfiguration> getDeserializationConfiguration() {
+        return parent.getDeserializationConfiguration();
     }
 
     @Override

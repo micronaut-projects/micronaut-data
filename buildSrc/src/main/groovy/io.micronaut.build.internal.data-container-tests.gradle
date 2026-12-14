@@ -1,0 +1,49 @@
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+
+// The build runs in parallel (org.gradle.parallel), so modules compile side by side. Test tasks that start database
+// or search containers (through Test Resources or Testcontainers) would then start them side by side too, which
+// overloads the CI runner: a second Oracle container times out while another one starts. This service lets only
+// a limited number of those test tasks run at once, 1 unless the containerTestsMaxParallel property says otherwise.
+// Test tasks without containers, compilation and the other checks are not limited.
+def containerTests = gradle.sharedServices.registerIfAbsent("containerTests", ContainerTestsLimiter) {
+    maxParallelUsages.set(providers.gradleProperty("containerTestsMaxParallel").map { it as Integer }.orElse(1))
+}
+
+def limitContainerTests = {
+    def testRuntimeClasspath = configurations.findByName("testRuntimeClasspath")
+    boolean usesContainers = plugins.hasPlugin("io.micronaut.test-resources") ||
+            (testRuntimeClasspath != null && testRuntimeClasspath.allDependencies.any {
+                it.group == "org.testcontainers" || it.name.contains("testcontainers")
+            })
+    if (usesContainers) {
+        tasks.withType(Test).configureEach {
+            usesService(containerTests)
+        }
+    }
+    // A Test Resources server starts before its test task takes the service and stops after the task releases it, so
+    // the service alone would let the servers of modules waiting for their tests pile up. On CI each test task is
+    // finalized by stopTestResourcesService (see data-base): a module starts its server only once the server of every
+    // module before it (by project path) has stopped, so at most one server runs at a time. Locally no stop task is
+    // scheduled and the ordering has no effect.
+    if (plugins.hasPlugin("io.micronaut.test-resources")) {
+        def projectPath = path
+        tasks.matching { it.name == "internalStartTestResourcesService" }.configureEach {
+            mustRunAfter {
+                rootProject.subprojects
+                        .findAll { it.path < projectPath && it.plugins.hasPlugin("io.micronaut.test-resources") }
+                        .collect { it.tasks.findByName("stopTestResourcesService") }
+                        .findAll { it != null }
+            }
+        }
+    }
+}
+// The root project applies this plugin to every subproject, and the root's own plugins evaluate some of them first
+if (state.executed) {
+    limitContainerTests()
+} else {
+    afterEvaluate { limitContainerTests() }
+}
+
+abstract class ContainerTestsLimiter implements BuildService<BuildServiceParameters.None> {
+}

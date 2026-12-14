@@ -66,6 +66,8 @@ import io.micronaut.data.runtime.operations.internal.AbstractReactiveEntityOpera
 import io.micronaut.data.runtime.operations.internal.OperationContext;
 import io.micronaut.data.runtime.operations.internal.ReactiveCascadeOperations;
 import io.micronaut.inject.qualifiers.Qualifiers;
+import io.micronaut.data.model.vector.search.SearchResults;
+import org.bson.codecs.Codec;
 import org.bson.BsonDocument;
 import org.bson.BsonDocumentWrapper;
 import org.bson.BsonValue;
@@ -168,7 +170,7 @@ public final class DefaultReactiveMongoRepositoryOperations extends AbstractMong
         return withClientSession(clientSession -> {
             MongoPreparedQuery<T, Boolean> mongoPreparedQuery = getMongoPreparedQuery(preparedQuery);
             if (mongoPreparedQuery.isAggregate()) {
-                return Flux.from(aggregate(clientSession, mongoPreparedQuery, BsonDocument.class)).hasElements();
+                return aggregateFlux(clientSession, mongoPreparedQuery, BsonDocument.class).hasElements();
             } else {
                 return Flux.from(find(clientSession, mongoPreparedQuery, BsonDocument.class).limit(1)).hasElements();
             }
@@ -401,7 +403,7 @@ public final class DefaultReactiveMongoRepositoryOperations extends AbstractMong
             if (QUERY_LOG.isDebugEnabled()) {
                 QUERY_LOG.debug("Executing Mongo 'aggregate' with pipeline: {}", aggregation.getPipeline().stream().map(e -> e.toBsonDocument().toJson()).toList());
             }
-            return Mono.from(aggregate(clientSession, preparedQuery, BsonDocument.class).first())
+            return aggregateFirst(clientSession, preparedQuery, BsonDocument.class)
                 .map(bsonDocument -> convertResult(preparedQuery, database.getCodecRegistry(), resultType, bsonDocument, false))
                 .switchIfEmpty(Mono.defer(() -> Mono.just(conversionService.convertRequired(0, resultType))));
         } else {
@@ -433,12 +435,33 @@ public final class DefaultReactiveMongoRepositoryOperations extends AbstractMong
     private <T, R> Mono<R> findOneAggregated(ClientSession clientSession, MongoPreparedQuery<T, R> preparedQuery) {
         Class<R> resultType = preparedQuery.getResultType();
         Class<T> type = preparedQuery.getRootEntity();
+        if (resultType == io.micronaut.data.model.search.SearchResults.class) {
+            MongoDatabase database = getDatabase(preparedQuery);
+            RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
+            Codec<T> codec = getCollection(database, persistentEntity, type).getCodecRegistry().get(type);
+            return aggregateFlux(clientSession, preparedQuery, BsonDocument.class)
+                .map(document -> toSearchResult(document, codec, preparedQuery.getAnnotationMetadata(), persistentEntity))
+                .collectList()
+                .map(results -> (R) io.micronaut.data.model.search.SearchResults.of(results));
+        }
+        if (resultType == SearchResults.class) {
+            MongoDatabase database = getDatabase(preparedQuery);
+            RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
+            Codec<T> codec = getCollection(database, persistentEntity, type).getCodecRegistry().get(type);
+            return aggregateFlux(clientSession, preparedQuery, BsonDocument.class)
+                .map(document -> {
+                    var hit = toSearchResult(document, codec, preparedQuery.getAnnotationMetadata(), persistentEntity);
+                    return new io.micronaut.data.model.vector.search.SearchResult<>(hit.entity(), hit.score(), hit.similarity());
+                })
+                .collectList()
+                .map(results -> (R) SearchResults.of(results));
+        }
         if (!resultType.isAssignableFrom(type)) {
             MongoDatabase database = getDatabase(preparedQuery);
-            return Mono.from(aggregate(clientSession, preparedQuery, BsonDocument.class).first())
+            return aggregateFirst(clientSession, preparedQuery, BsonDocument.class)
                 .mapNotNull(bsonDocument -> convertResult(preparedQuery, database.getCodecRegistry(), resultType, bsonDocument, preparedQuery.isDtoProjection()));
         }
-        return Mono.from(aggregate(clientSession, preparedQuery).first())
+        return aggregateFirst(clientSession, preparedQuery, preparedQuery.getResultType())
             .map(r -> {
                 RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
                 if (type.isInstance(r)) {
@@ -454,10 +477,10 @@ public final class DefaultReactiveMongoRepositoryOperations extends AbstractMong
         Flux<R> aggregate;
         if (!resultType.isAssignableFrom(type)) {
             MongoDatabase database = getDatabase(preparedQuery);
-            aggregate = Flux.from(aggregate(clientSession, preparedQuery, BsonDocument.class))
+            aggregate = aggregateFlux(clientSession, preparedQuery, BsonDocument.class)
                 .mapNotNull(result -> convertResult(preparedQuery, database.getCodecRegistry(), resultType, result, isDtoProjection));
         } else {
-            aggregate = Flux.from(aggregate(clientSession, preparedQuery));
+            aggregate = aggregateFlux(clientSession, preparedQuery, preparedQuery.getResultType());
         }
         return aggregate;
     }
@@ -568,11 +591,26 @@ public final class DefaultReactiveMongoRepositoryOperations extends AbstractMong
         MongoDatabase database = getDatabase(preparedQuery);
         MongoCollection<MR> collection = getCollection(database, preparedQuery.getPersistentEntity(), resultType);
         MongoAggregation aggregation = preparedQuery.getAggregation();
+        checkSearchTransaction(clientSession.hasActiveTransaction(), aggregation.getPipeline());
         if (QUERY_LOG.isDebugEnabled()) {
             logAggregate(aggregation);
         }
         AggregatePublisher<MR> aggregateIterable = collection.aggregate(clientSession, aggregation.getPipeline(), resultType);
         return applyAggregateOptions(aggregation.getOptions(), aggregateIterable);
+    }
+
+    private <T, R, MR> Flux<MR> aggregateFlux(ClientSession clientSession,
+                                              MongoPreparedQuery<T, R> preparedQuery,
+                                              Class<MR> resultType) {
+        return Flux.defer(() -> Flux.from(aggregate(clientSession, preparedQuery, resultType)))
+            .onErrorMap(AbstractMongoRepositoryOperations::wrapSearchException);
+    }
+
+    private <T, R, MR> Mono<MR> aggregateFirst(ClientSession clientSession,
+                                               MongoPreparedQuery<T, R> preparedQuery,
+                                               Class<MR> resultType) {
+        return Mono.defer(() -> Mono.from(aggregate(clientSession, preparedQuery, resultType).first()))
+            .onErrorMap(AbstractMongoRepositoryOperations::wrapSearchException);
     }
 
     private <T, R> AggregatePublisher<R> aggregate(ClientSession clientSession,
