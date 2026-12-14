@@ -7,6 +7,10 @@ repositories {
     mavenCentral()
 }
 
+subprojects {
+    apply plugin: "io.micronaut.build.internal.data-container-tests"
+}
+
 if (System.getenv("SONAR_TOKEN") != null) {
     sonarqube {
         properties {

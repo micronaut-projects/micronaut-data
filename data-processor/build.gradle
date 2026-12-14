@@ -52,3 +52,8 @@ tasks.named("generateGrammarSource") {
     outputDirectory = file("$outputDirectory/io/micronaut/data/jq")
     arguments += ["-package", "io.micronaut.data.jq"]
 }
+
+tasks.named("test", Test) {
+    // The specs only compile sources in memory and start no containers, so they split across JVMs
+    maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(2))
+}

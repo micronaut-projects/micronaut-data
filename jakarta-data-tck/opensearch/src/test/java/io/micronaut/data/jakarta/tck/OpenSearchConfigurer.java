@@ -23,6 +23,9 @@ public final class OpenSearchConfigurer implements ApplicationContextConfigurer 
             "micronaut.opensearch.httpclient5.http-hosts", OPENSEARCH.getHttpHostAddress(),
             // each deployment starts from empty indexes
             "micronaut.data.search.schema-generate", "CREATE_DROP",
+            // refresh the shard on every write: the default WAIT_FOR blocks each write until the next periodic
+            // refresh (1 second), and the TCK inserts its test data one entity at a time
+            "micronaut.data.search.refresh", "TRUE",
             // Jakarta Data expects NonUniqueResultException from a single-result query that matches several entities
             "micronaut.data.search.unique-result-on-find-one", "true"
         ));
