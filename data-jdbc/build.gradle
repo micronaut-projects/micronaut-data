@@ -110,6 +110,27 @@ tasks.withType(Test).configureEach {
     timeout = java.time.Duration.ofMinutes(90)
 }
 
+// Java CI splits the suite across jobs by database (see .github/java-ci-shards.json): -PjdbcTestShard=oracle runs
+// the Oracle tests, servers the Postgres, MySQL, MariaDB and SQL Server tests, and other everything else (H2 mostly)
+def jdbcTestShards = [
+        oracle : ["oraclexe", "oracle", "notification.oracle", "schemavalidation.oracle"],
+        servers: ["postgres", "mysql", "mariadb", "sqlserver",
+                  "notification.postgres", "schemavalidation.postgres", "schemavalidation.mysql", "schemavalidation.sqlserver"],
+].collectEntries { shard, packages -> [shard, packages.collect { "io.micronaut.data.jdbc.${it}.*".toString() }] }
+def jdbcTestShard = providers.gradleProperty("jdbcTestShard")
+tasks.named("test", Test) {
+    if (jdbcTestShard.present) {
+        def shard = jdbcTestShard.get()
+        if (shard == "other") {
+            jdbcTestShards.values().flatten().each { filter.excludeTestsMatching(it) }
+        } else if (jdbcTestShards.containsKey(shard)) {
+            jdbcTestShards[shard].each { filter.includeTestsMatching(it) }
+        } else {
+            throw new GradleException("Unknown jdbcTestShard '${shard}', expected one of ${jdbcTestShards.keySet() + 'other'}")
+        }
+    }
+}
+
 micronautBuild {
     resolutionStrategy {
         componentSelection {
