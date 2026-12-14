@@ -19,6 +19,7 @@ import io.micronaut.context.ApplicationContext
 import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.core.convert.ConversionContext
 import io.micronaut.core.convert.TypeConverter
+import io.micronaut.data.jdbc.mapper.generated.AbstractOwner
 import io.micronaut.data.jdbc.mapper.generated.Country
 import io.micronaut.data.jdbc.mapper.generated.FieldAccessed
 import io.micronaut.data.jdbc.mapper.generated.Guarded
@@ -29,6 +30,8 @@ import io.micronaut.data.jdbc.mapper.generated.Leveled
 import io.micronaut.data.jdbc.mapper.generated.Ranged
 import io.micronaut.data.jdbc.mapper.generated.ThrowingCreator
 import io.micronaut.data.jdbc.mapper.generated.ThrowingSetter
+import io.micronaut.data.jdbc.mapper.generated.TwoKeyed
+import io.micronaut.data.jdbc.mapper.generated.TwoKeyedOwner
 import io.micronaut.data.jdbc.mapper.generated.hidden.Hidden
 import io.micronaut.data.jdbc.mapper.generated.GeneratedTypes
 import io.micronaut.data.jdbc.mapper.generated.GeoPoint
@@ -38,6 +41,7 @@ import io.micronaut.data.jdbc.mapper.generated.Note
 import io.micronaut.data.jdbc.mapper.generated.Money
 import io.micronaut.data.jdbc.mapper.generated.Place
 import io.micronaut.data.jdbc.mapper.generated.Priced
+import io.micronaut.data.jdbc.mapper.generated.PrivateEnumHolder
 import io.micronaut.data.jdbc.mapper.generated.Probe
 import io.micronaut.data.jdbc.mapper.generated.Tag
 import io.micronaut.data.jdbc.mapper.generated.Tagged
@@ -119,6 +123,14 @@ class GeneratedRowMapperSpec extends Specification {
         and: "not for an owner whose association target has no constructor the owner's package can call, while the target itself has a mapper"
         GeneratedRowMappers.find(HiddenOwner) == null
         GeneratedRowMappers.find(Hidden) != null
+
+        and: "not for an owner whose association target is abstract or has a composite identity"
+        GeneratedRowMappers.find(AbstractOwner) == null
+        GeneratedRowMappers.find(TwoKeyedOwner) == null
+        GeneratedRowMappers.find(TwoKeyed) == null
+
+        and: "not for an entity whose property type is a private nested enum, which the mapper could not name (the fixture compiling shows no such mapper was written)"
+        GeneratedRowMappers.find(PrivateEnumHolder) == null
 
         and: "the columns are the ones a query of the entity selects, embedded leaves (unprefixed unless the embedded property names a prefix) and foreign keys included"
         GeneratedRowMappers.find(Place).columnNames().toList() == ["id", "name", "name", "number", "other_name", "other_number", "lat", "lon", "country_id", "owner_id"]
@@ -284,6 +296,31 @@ class GeneratedRowMapperSpec extends Specification {
         generated[2].street.number == 4
         generated[2].otherStreet.name == "Only name"
         generated[2].otherStreet.number == null
+
+        cleanup:
+        execute("DROP TABLE generated_place")
+    }
+
+    void "a nullable embedded value with one primitive argument NULL fails as the general mapper fails"() {
+        given:
+        def entity = entity(Place)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_place", ["id BIGINT", "name VARCHAR(255)", "number INT", "other_name VARCHAR(255)", "other_number INT", "lat DOUBLE", "lon DOUBLE", "country_id BIGINT", "owner_id BIGINT"])
+        execute("INSERT INTO generated_place VALUES (1, 'half', 1, NULL, NULL, NULL, 2.5, NULL, NULL)")
+
+        when:
+        mapGeneral(entity, "SELECT * FROM generated_place")
+
+        then: "the introspection rejects the NULL latitude once the longitude is present"
+        DataAccessException general = thrown()
+        general.message.startsWith("Error instantiating entity [${GeoPoint.name}]: Null argument specified for [lat]")
+
+        when:
+        mapGenerated(plan, "SELECT * FROM generated_place")
+
+        then:
+        DataAccessException generated = thrown()
+        generated.message == general.message
 
         cleanup:
         execute("DROP TABLE generated_place")

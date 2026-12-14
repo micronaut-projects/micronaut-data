@@ -40,6 +40,7 @@ import io.micronaut.inject.ast.MemberElement;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.ParameterElement;
 import io.micronaut.inject.ast.PropertyElement;
+import io.micronaut.annotation.processing.visitor.JavaNativeElement;
 import io.micronaut.inject.processing.ProcessingException;
 import io.micronaut.inject.visitor.TypeElementVisitor;
 import io.micronaut.inject.visitor.VisitorContext;
@@ -55,6 +56,7 @@ import io.micronaut.sourcegen.model.VariableDef;
 import org.jspecify.annotations.Nullable;
 
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.AnnotationMirror;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -109,8 +111,9 @@ import java.util.function.Function;
  * conversion service converts), an attribute converter that reads the result set itself or persists such a type,
  * a JSON column with an attribute converter, a join column override, an identity or version that cannot be set,
  * a constructor argument that is not a persistent property, a property written through its field, a type, creator
- * or setter the generated class cannot reach from the entity's package, or a creator or setter declaring a checked
- * exception. Such entities keep the flat or the general mapper at runtime.</p>
+ * or setter the generated class cannot reach from the entity's package, an abstract type to instantiate, an
+ * association target with a composite identity, or a creator or setter declaring a checked exception. Such entities
+ * keep the flat or the general mapper at runtime, as do Kotlin entities compiled through KAPT.</p>
  *
  * @since 5.3.0
  */
@@ -137,6 +140,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
     private static final ClassTypeDef CONVERSION_SERVICE = ClassTypeDef.of(ConversionService.class);
     private static final ClassTypeDef CONTEXT_TYPE = ClassTypeDef.of("io.micronaut.data.jdbc.mapper.GeneratedRowMapperContext");
     private static final String NO_MAPPER = "No JDBC row mapper generated for ";
+    private static final String KOTLIN_METADATA = "kotlin.Metadata";
     private static final String GET_TIMESTAMP = "getTimestamp";
     private static final String RESULT_READER_CONVERTER = "io.micronaut.data.model.runtime.convert.ResultReaderAttributeConverter";
     private static final ClassTypeDef BIG_DECIMAL = ClassTypeDef.of(BigDecimal.class);
@@ -174,8 +178,9 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
         if (element.isAbstract() || element.isInterface() || element.isEnum() || !element.hasAnnotation(MappedEntity.class)) {
             return;
         }
-        if (context.getLanguage() != VisitorContext.Language.JAVA) {
-            // Only the Java generator's rendering of the model is tested; Kotlin needs a KSP test before it is enabled
+        if (context.getLanguage() != VisitorContext.Language.JAVA || isKotlin(element)) {
+            // Only the Java generator's rendering of the model is tested; Kotlin needs a KSP test before it is
+            // enabled, and KAPT compiles a Kotlin entity's Java stub with the Java processors
             return;
         }
         Map<String, String> options = context.getOptions();
@@ -498,6 +503,42 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
         return ((SourcePersistentProperty) association).getPropertyElement();
     }
 
+    /**
+     * @return Whether the class was written in Kotlin: KAPT runs the Java processors against Java stubs, which
+     * keep the {@code kotlin.Metadata} annotation of the class
+     */
+    private static boolean isKotlin(ClassElement element) {
+        if (element.hasDeclaredAnnotation(KOTLIN_METADATA)) {
+            return true;
+        }
+        if (element.getNativeType() instanceof JavaNativeElement nativeElement && nativeElement.element() != null) {
+            for (AnnotationMirror mirror : nativeElement.element().getAnnotationMirrors()) {
+                if (KOTLIN_METADATA.equals(mirror.getAnnotationType().asElement().toString())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return Whether a type can be named by the generated class: it and every type enclosing it accessible from
+     * the generated class's package
+     */
+    private static boolean isTypeAccessible(ClassElement type, String packageName) {
+        ClassElement current = type.isArray() ? type.fromArray() : type;
+        if (current.isPrimitive()) {
+            return true;
+        }
+        while (current != null) {
+            if (!isAccessible(current, packageName)) {
+                return false;
+            }
+            current = current.getEnclosingType().orElse(null);
+        }
+        return true;
+    }
+
     private static boolean isIdentityOrVersion(SourcePersistentEntity entity, SourcePersistentProperty property) {
         return (entity.hasIdentity() && entity.getIdentity().equals(property))
             || (entity.hasVersion() && entity.getVersion().equals(property));
@@ -760,6 +801,10 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                 }
                 SourcePersistentProperty source = (SourcePersistentProperty) property;
                 String path = path(associations, property);
+                if (!isTypeAccessible(source.getType(), packageName)) {
+                    // The generated class names the type in a cast and a local
+                    throw new UnsupportedEntityException("the type " + source.getType().getName() + " of the property " + path + " is not accessible from the package " + packageName, source.getPropertyElement());
+                }
                 Read read = readOf(source, path, context);
                 String alias = source.getAlias();
                 if (alias != null && !alias.isEmpty() && !associations.isEmpty()) {
@@ -827,6 +872,10 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
          * dropped, unless it is the identity or the version.
          */
         private void resolveConstructors(Node node) {
+            if (node.isAssociationTarget() && node.entity.hasCompositeIdentity()) {
+                // The general mapper builds no target from a composite identity
+                throw new UnsupportedEntityException("the target of the association " + node.requireAssociation().getName() + " has a composite identity", element(node.requireAssociation()));
+            }
             MethodElement constructor = constructorOf(node.entity);
             checkAccessible(node, constructor);
             node.constructor = constructor;
@@ -850,6 +899,9 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                 throw new UnsupportedEntityException("the type " + type.getName() + " is not accessible from the package " + packageName, type);
             }
             MethodElement creator = constructor != null ? constructor : type.getDefaultConstructor().filter(c -> !c.isStatic()).orElse(null);
+            if ((creator == null || !creator.isStatic()) && (type.isAbstract() || type.isInterface())) {
+                throw new UnsupportedEntityException("the type " + type.getName() + " is abstract", type);
+            }
             if (creator == null) {
                 return;
             }
@@ -1010,6 +1062,15 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             VariableDef local = object.variable();
             ExpressionDef.ConditionExpressionDef exists = exists(node, constructor, members.present);
             List<StatementDef> creation = new ArrayList<>();
+            if (node.isEmbedded() && node.requireAssociation().isOptional()) {
+                // The general mapper hands the arguments to the introspection, which rejects a NULL for one not
+                // declared nullable once another argument is present
+                for (String argument : requiredArguments(node, constructor)) {
+                    creation.add(condition(members.isNull, argument).doIf(DATA_ACCESS_EXCEPTION.instantiate(
+                        ExpressionDef.constant("Error instantiating entity [" + node.type().getName() + "]: Null argument specified for [" + argument + "]. If this argument is allowed to be null annotate it with @Nullable")
+                    ).doThrow()));
+                }
+            }
             creation.add(local.assign(instance));
             creation.addAll(setters(node, local, members.built, members.present, consumed));
             statements.add(exists == null ? StatementDef.multi(creation) : exists.doIf(StatementDef.multi(creation)));
