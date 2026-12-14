@@ -16,15 +16,10 @@
 package io.micronaut.data.document.mongodb
 
 import io.micronaut.context.ApplicationContext
-import io.micronaut.data.annotation.GeneratedValue
-import io.micronaut.data.annotation.Id
-import io.micronaut.data.annotation.MappedEntity
-import io.micronaut.data.annotation.MappedProperty
-import io.micronaut.data.annotation.Version
+import io.micronaut.data.document.mongodb.entities.RenamedVersionDoc
+import io.micronaut.data.document.mongodb.repositories.RenamedVersionReactiveRepository
+import io.micronaut.data.document.mongodb.repositories.RenamedVersionRepository
 import io.micronaut.data.exceptions.OptimisticLockException
-import io.micronaut.data.mongodb.annotation.MongoRepository
-import io.micronaut.data.repository.CrudRepository
-import io.micronaut.data.repository.reactive.ReactorCrudRepository
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
@@ -124,25 +119,4 @@ class MongoRenamedVersionSpec extends Specification implements MongoTestProperty
             thrown(OptimisticLockException)
             repository.findById(doc.id).present
     }
-}
-
-@MongoRepository
-interface RenamedVersionRepository extends CrudRepository<RenamedVersionDoc, String> {
-}
-
-@MongoRepository
-interface RenamedVersionReactiveRepository extends ReactorCrudRepository<RenamedVersionDoc, String> {
-}
-
-@MappedEntity
-class RenamedVersionDoc {
-    @Id
-    @GeneratedValue
-    String id
-
-    String name
-
-    @Version
-    @MappedProperty("rev")
-    Integer version
 }
