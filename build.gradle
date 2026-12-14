@@ -3,12 +3,22 @@ plugins {
     id "io.micronaut.build.internal.data-dependencies"
 }
 
+subprojects {
+    apply plugin: "io.micronaut.build.internal.data-container-tests"
+}
+
 if (System.getenv("SONAR_TOKEN") != null) {
     sonarqube {
         properties {
             property "sonar.exclusions", "**/example/**, **/data/tck/**, **/graph/tck/**, **/jakarta/tck/**, **/data/search/tck/**"
         }
     }
+}
+
+tasks.named('javadoc', Javadoc) {
+    // jakarta-data-support-tck puts the Jakarta Data TCK sources jar on its api classpath for test discovery.
+    // Javadoc would parse those sources (they need CDI and JPA APIs that are not on the classpath) and fail.
+    classpath = classpath.filter { !it.name.endsWith('-sources.jar') }
 }
 
 tasks.register('cleanBuildArtifacts', Delete) {

@@ -51,6 +51,7 @@ public class DataJdbcConfiguration implements Named, Toggleable {
 
     private SchemaGenerate schemaGenerate = SchemaGenerate.NONE;
     private boolean batchGenerate = false;
+    private boolean schemaGenerateUniqueConstraints = false;
     private Dialect dialect = Dialect.ANSI;
     @ConfigurationBuilder(prefixes = "set", configurationPrefix = "dialect-options")
     private DialectOptionsConfiguration dialectOptions = new DialectOptionsConfiguration();
@@ -79,6 +80,9 @@ public class DataJdbcConfiguration implements Named, Toggleable {
 
     @NonNull
     private Integer defaultFetchSize = Fetch.DEFAULT_FETCH_SIZE;
+
+    @Nullable
+    private Integer findAllFetchSize;
 
     /**
      * The configuration.
@@ -120,6 +124,26 @@ public class DataJdbcConfiguration implements Named, Toggleable {
      */
     public void setBatchGenerate(boolean batchGenerate) {
         this.batchGenerate = batchGenerate;
+    }
+
+    /**
+     * @return Whether the schema generation creates the JPA unique constraints and whether the schema validation checks them.
+     * @since 5.3.0
+     */
+    public boolean isSchemaGenerateUniqueConstraints() {
+        return schemaGenerateUniqueConstraints;
+    }
+
+    /**
+     * Sets whether the schema generation ({@link SchemaGenerate#CREATE} and {@link SchemaGenerate#CREATE_DROP}) creates
+     * unique indexes for the JPA unique constraints ({@code @Column(unique = true)} and {@code @Table(uniqueConstraints = ...)})
+     * and whether the schema validation ({@link SchemaGenerate#VALIDATE}) reports missing unique constraints. Default value is false.
+     *
+     * @param schemaGenerateUniqueConstraints Whether to generate unique constraints
+     * @since 5.3.0
+     */
+    public void setSchemaGenerateUniqueConstraints(boolean schemaGenerateUniqueConstraints) {
+        this.schemaGenerateUniqueConstraints = schemaGenerateUniqueConstraints;
     }
 
     /**
@@ -223,6 +247,10 @@ public class DataJdbcConfiguration implements Named, Toggleable {
     }
 
     /**
+     * The schema the tables are generated in. Only the generation uses it: the connection is switched back to its
+     * schema afterwards, so the repositories use the generated tables only when the entities name the schema
+     * ({@code @MappedEntity(schema = ...)}) or the data source uses it as its default schema.
+     *
      * @param schemaGenerateName The schema name that should be used for generating
      */
     public void setSchemaGenerateName(@Nullable String schemaGenerateName) {
@@ -293,6 +321,30 @@ public class DataJdbcConfiguration implements Named, Toggleable {
      */
     public void setDefaultFetchSize(@NonNull Integer defaultFetchSize) {
         this.defaultFetchSize = defaultFetchSize;
+    }
+
+    /**
+     * Gets the fetch size for the JDBC driver used by queries that read all their results at once,
+     * such as a repository method returning a list or a page. If not set, the JDBC driver's default
+     * fetch size is used.
+     *
+     * @return the fetch size, or {@code null} if not set
+     * @since 5.3.0
+     */
+    public @Nullable Integer getFindAllFetchSize() {
+        return findAllFetchSize;
+    }
+
+    /**
+     * Sets the fetch size for the JDBC driver used by queries that read all their results at once,
+     * such as a repository method returning a list or a page. If not set, the JDBC driver's default
+     * fetch size is used.
+     *
+     * @param findAllFetchSize the fetch size, or {@code null} to use the JDBC driver's default
+     * @since 5.3.0
+     */
+    public void setFindAllFetchSize(@Nullable Integer findAllFetchSize) {
+        this.findAllFetchSize = findAllFetchSize;
     }
 
     /**

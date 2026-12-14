@@ -503,6 +503,8 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
     }
 
     private <T> Expression<?> findOrderProperty(PersistentEntityRoot<T> root, String propertyName) {
+        String originalPropertyName = propertyName;
+        propertyName = resolveNativePropertyName(propertyName);
         if (By.ID.equals(propertyName)) {
             return root.id();
         }
@@ -510,7 +512,7 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
             return root.get(propertyName);
         }
         // Look at association paths
-        io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> property = findProperty(root, propertyName);
+        io.micronaut.data.model.jpa.criteria.PersistentPropertyPath<?> property = findProperty(root, originalPropertyName);
         if (property != null) {
             return property;
         }
