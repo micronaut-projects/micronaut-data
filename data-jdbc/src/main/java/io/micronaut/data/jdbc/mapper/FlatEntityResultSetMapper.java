@@ -274,46 +274,23 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
      * invokes the post load listener on each entity when the result is asked for, like the general mapper's
      */
     public PushingMapper<ResultSet, List<R>> readManyMapper() {
-        return new PushingMapper<>() {
-            @Nullable
-            private PushingMapper<ResultSet, List<R>> delegate;
-            private final List<R> entities = new ArrayList<>(20);
-            private boolean read;
+        return new ManyMapper();
+    }
 
-            @Override
-            public void processRow(ResultSet row) {
-                if (delegate == null && !read && !resolve(row)) {
-                    delegate = getGeneralMapper().readManyMapper();
-                }
-                read = true;
-                if (delegate != null) {
-                    delegate.processRow(row);
-                    return;
-                }
-                R entity = readRow(row);
-                if (entity != null) {
-                    entities.add(entity);
-                }
+    /**
+     * Invokes the post load listener on each entity read, in place.
+     */
+    private void postLoadAll(List<R> entities) {
+        if (loadListener == null) {
+            return;
+        }
+        for (ListIterator<R> iterator = entities.listIterator(); iterator.hasNext(); ) {
+            R entity = iterator.next();
+            R loaded = postLoad(entity);
+            if (loaded != entity) {
+                iterator.set(loaded);
             }
-
-            @Override
-            public List<R> getResult() {
-                if (delegate != null) {
-                    List<R> result = delegate.getResult();
-                    return result == null ? List.of() : result;
-                }
-                if (loadListener != null) {
-                    for (ListIterator<R> iterator = entities.listIterator(); iterator.hasNext(); ) {
-                        R entity = iterator.next();
-                        R loaded = postLoad(entity);
-                        if (loaded != entity) {
-                            iterator.set(loaded);
-                        }
-                    }
-                }
-                return entities;
-            }
-        };
+        }
     }
 
     /**
@@ -601,5 +578,42 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
             resolvedGeneralMapper = generalMapper.get();
         }
         return resolvedGeneralMapper;
+    }
+
+    /**
+     * The mapper {@link #readManyMapper()} returns: it resolves the ordinals on the first row and hands every row
+     * to the general mapper when the entity cannot be read from the result set.
+     */
+    private final class ManyMapper implements PushingMapper<ResultSet, List<R>> {
+        @Nullable
+        private PushingMapper<ResultSet, List<R>> delegate;
+        private final List<R> entities = new ArrayList<>(20);
+        private boolean read;
+
+        @Override
+        public void processRow(ResultSet row) {
+            if (delegate == null && !read && !resolve(row)) {
+                delegate = getGeneralMapper().readManyMapper();
+            }
+            read = true;
+            if (delegate != null) {
+                delegate.processRow(row);
+                return;
+            }
+            R entity = readRow(row);
+            if (entity != null) {
+                entities.add(entity);
+            }
+        }
+
+        @Override
+        public List<R> getResult() {
+            if (delegate != null) {
+                List<R> result = delegate.getResult();
+                return result == null ? List.of() : result;
+            }
+            postLoadAll(entities);
+            return entities;
+        }
     }
 }
