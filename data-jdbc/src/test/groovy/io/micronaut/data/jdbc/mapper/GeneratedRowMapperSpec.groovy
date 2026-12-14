@@ -21,6 +21,7 @@ import io.micronaut.core.convert.ConversionContext
 import io.micronaut.core.convert.TypeConverter
 import io.micronaut.data.jdbc.mapper.generated.AbstractOwner
 import io.micronaut.data.jdbc.mapper.generated.Billed
+import io.micronaut.data.jdbc.mapper.generated.Charged
 import io.micronaut.data.jdbc.mapper.generated.Country
 import io.micronaut.data.jdbc.mapper.generated.FieldAccessed
 import io.micronaut.data.jdbc.mapper.generated.Guarded
@@ -29,6 +30,7 @@ import io.micronaut.data.jdbc.mapper.generated.Lenient
 import io.micronaut.data.jdbc.mapper.generated.Level
 import io.micronaut.data.jdbc.mapper.generated.Leveled
 import io.micronaut.data.jdbc.mapper.generated.Ranged
+import io.micronaut.data.jdbc.mapper.generated.RequiredLabeled
 import io.micronaut.data.jdbc.mapper.generated.Rooted
 import io.micronaut.data.jdbc.mapper.generated.ThrowingCreator
 import io.micronaut.data.jdbc.mapper.generated.ThrowingSetter
@@ -541,6 +543,63 @@ class GeneratedRowMapperSpec extends Specification {
 
         cleanup:
         execute("DROP TABLE generated_rooted")
+    }
+
+    void "an attribute converter receives null for a SQL NULL in a primitive column, as the index reader hands it"() {
+        given: "a converter that tells NULL from zero"
+        RuntimePersistentEntity<Charged> entity = entityRegistry.getEntity(Charged)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_charged", ["id BIGINT", "amount BIGINT"])
+        execute("INSERT INTO generated_charged VALUES (1, 0), (2, NULL)")
+
+        expect:
+        plan.generatedMapper != null
+
+        when:
+        List<Charged> generated = mapGenerated(plan, "SELECT * FROM generated_charged ORDER BY id")
+        List<Charged> general = mapGeneral(entity, "SELECT * FROM generated_charged ORDER BY id")
+
+        then:
+        generated*.amount == [new Money(0L), null]
+        generated*.amount == general*.amount
+
+        cleanup:
+        execute("DROP TABLE generated_charged")
+    }
+
+    void "a required embedded value is rejected by its creator parameters' nullability too"() {
+        given:
+        def entity = entity(RequiredLabeled)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_required_labeled", ["id BIGINT", "text VARCHAR(255)", "size INT"])
+        execute("INSERT INTO generated_required_labeled VALUES (1, NULL, 3)")
+
+        when: "a non-nullable property is NULL: the general mapper leaves a required embeddable null before the creator is reached"
+        List<RequiredLabeled> generated = mapGenerated(plan, "SELECT * FROM generated_required_labeled")
+        List<RequiredLabeled> general = mapGeneral(entity, "SELECT * FROM generated_required_labeled")
+
+        then:
+        general[0].label == null
+        generated[0].label == null
+
+        when: "the parameter not declared nullable rejects the NULL its nullable property admits"
+        execute("DELETE FROM generated_required_labeled")
+        execute("INSERT INTO generated_required_labeled VALUES (2, 'named', NULL)")
+        mapGeneral(entity, "SELECT * FROM generated_required_labeled")
+
+        then:
+        DataAccessException generalFailure = thrown()
+        generalFailure.message.contains("Null argument specified for [size]")
+
+        when:
+        mapGenerated(plan, "SELECT * FROM generated_required_labeled")
+
+        then:
+        DataAccessException generatedFailure = thrown()
+        generatedFailure.message == generalFailure.message
+
+        cleanup:
+        execute("DROP TABLE generated_required_labeled")
     }
 
     void "a JSON column is read through the query's JSON column reader"() {

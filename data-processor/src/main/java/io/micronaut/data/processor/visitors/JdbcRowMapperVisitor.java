@@ -323,9 +323,10 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
     }
 
     /**
-     * What the general mapper hands an attribute converter: the result reader's dynamic read for the data type,
-     * which the persisted type plays no part in. A primitive getter is boxed, so a NULL arrives as the primitive's
-     * zero, as the general mapper hands it; a query with a join falls back to that mapper, so the two must agree.
+     * What the general mapper hands an attribute converter: the index reader's dynamic read for the data type,
+     * which the persisted type plays no part in, and which is {@code null} for a SQL NULL whatever the type (the
+     * reader checks {@code wasNull} after a primitive getter). A query with a join falls back to that mapper, so
+     * the two must agree.
      *
      * @return The read, or {@code null} for a data type the general mapper reads through a conversion
      */
@@ -333,13 +334,15 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
     private static Read persistedRead(DataType dataType) {
         return switch (dataType) {
             case STRING -> getter("getString", TypeDef.STRING);
-            case LONG -> getter("getLong", TypeDef.Primitive.LONG);
-            case INTEGER -> getter("getInt", TypeDef.Primitive.INT);
-            case SHORT -> getter("getShort", TypeDef.Primitive.SHORT);
-            case BYTE -> getter("getByte", TypeDef.Primitive.BYTE);
-            case DOUBLE -> getter("getDouble", TypeDef.Primitive.DOUBLE);
-            case FLOAT -> getter("getFloat", TypeDef.Primitive.FLOAT);
-            case BOOLEAN -> getter("getBoolean", TypeDef.Primitive.BOOLEAN);
+            case LONG -> support("readLong", Long.class);
+            case INTEGER -> support("readInteger", Integer.class);
+            case SHORT -> support("readShort", Short.class);
+            case BYTE -> support("readByte", Byte.class);
+            case DOUBLE -> support("readDouble", Double.class);
+            case FLOAT -> support("readFloat", Float.class);
+            case BOOLEAN -> support("readBoolean", Boolean.class);
+            case CHARACTER -> support("readCharacter", Character.class);
+            case UUID -> new Read(ClassTypeDef.of(UUID.class), (rs, c, ctx, i) -> SUPPORT_TYPE.invokeStatic("readUuid", ClassTypeDef.of(UUID.class), rs, c, conversionService(ctx)));
             case TIMESTAMP -> getter(GET_TIMESTAMP, TIMESTAMP);
             case TIME -> getter("getTime", TIME);
             case DATE -> getter("getDate", DATE);
@@ -1108,9 +1111,9 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             VariableDef local = object.variable();
             ExpressionDef.ConditionExpressionDef exists = exists(node, constructor, members.present);
             List<StatementDef> creation = new ArrayList<>();
-            if (node.isEmbedded() && node.requireAssociation().isOptional()) {
+            if (node.isEmbedded()) {
                 // The general mapper hands the arguments to the introspection, which rejects a NULL for one not
-                // declared nullable once another argument is present
+                // declared nullable (for an optional value, once another argument is present)
                 for (String argument : nonNullableParameters(constructor)) {
                     creation.add(condition(members.isNull, argument).doIf(DATA_ACCESS_EXCEPTION.instantiate(
                         ExpressionDef.constant("Error instantiating entity [" + node.type().getName() + "]: Null argument specified for [" + argument + "]. If this argument is allowed to be null annotate it with @Nullable")
