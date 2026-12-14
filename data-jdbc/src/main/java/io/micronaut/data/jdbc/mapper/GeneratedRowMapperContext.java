@@ -19,8 +19,10 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.convert.ConversionService;
 import io.micronaut.core.type.Argument;
+import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.JsonDataType;
 import io.micronaut.data.model.runtime.convert.AttributeConverter;
+import io.micronaut.data.runtime.convert.DatabaseConversionContextFactory;
 import io.micronaut.data.runtime.mapper.ResultReader;
 import io.micronaut.data.runtime.mapper.sql.SqlJsonColumnReader;
 import org.jspecify.annotations.Nullable;
@@ -41,6 +43,8 @@ import java.sql.SQLException;
 public final class GeneratedRowMapperContext {
 
     private final ConversionService conversionService;
+    @Nullable
+    private final DatabaseConversionContextFactory conversionContextFactory;
     private final FlatEntityMappingPlan.Columns columns;
     @Nullable
     private final SqlJsonColumnReader<ResultSet> jsonColumnReader;
@@ -48,10 +52,12 @@ public final class GeneratedRowMapperContext {
     private final ResultReader<ResultSet, String> resultReader;
 
     GeneratedRowMapperContext(ConversionService conversionService,
+                              @Nullable DatabaseConversionContextFactory conversionContextFactory,
                               FlatEntityMappingPlan.Columns columns,
                               @Nullable SqlJsonColumnReader<ResultSet> jsonColumnReader,
                               @Nullable ResultReader<ResultSet, String> resultReader) {
         this.conversionService = conversionService;
+        this.conversionContextFactory = conversionContextFactory;
         this.columns = columns;
         this.jsonColumnReader = jsonColumnReader;
         this.resultReader = resultReader;
@@ -65,8 +71,30 @@ public final class GeneratedRowMapperContext {
     }
 
     /**
+     * Converts the value a typed getter returned to the property type through the conversion service, with the
+     * property's argument (its annotations included), as the general mapper does.
+     *
+     * @param column The index of the column in {@link GeneratedRowMapper#columnNames()}
+     * @param value  The value read, or {@code null} for SQL NULL
+     * @return The value in the property type, {@code null} for {@code null}
+     */
+    @Nullable
+    public Object convert(int column, @Nullable Object value) {
+        if (value == null) {
+            return null;
+        }
+        Argument<?> argument = argument(column);
+        Object converted = conversionService.convert(value, argument).orElse(null);
+        if (converted == null) {
+            throw new DataAccessException("Cannot convert type [" + value.getClass() + "] with value [" + value + "] to target type: " + argument.getType().getName() + ". Consider defining a TypeConverter bean to handle this case.");
+        }
+        return converted;
+    }
+
+    /**
      * Applies the attribute converter of a column to the value read, as the general mapper does, {@code null}
-     * included.
+     * included, with a conversion context of its own for every value (the context collects the errors of one
+     * conversion).
      *
      * @param column         The index of the column in {@link GeneratedRowMapper#columnNames()}
      * @param persistedValue The value read with the typed getter of the persisted type
@@ -75,11 +103,20 @@ public final class GeneratedRowMapperContext {
     @Nullable
     public Object convertToEntityValue(int column, @Nullable Object persistedValue) {
         AttributeConverter<Object, Object> converter = columns.converters[column];
-        ConversionContext context = columns.conversionContexts[column];
-        if (converter == null || context == null) {
+        if (converter == null) {
             throw new IllegalStateException("No attribute converter was resolved for column " + column);
         }
+        Argument<?> argument = argument(column);
+        ConversionContext context = conversionContextFactory != null ? conversionContextFactory.forArgument(argument) : ConversionContext.of(argument);
         return converter.convertToEntityValue(persistedValue, context);
+    }
+
+    private Argument<?> argument(int column) {
+        Argument<?> argument = columns.arguments[column];
+        if (argument == null) {
+            throw new IllegalStateException("No property was resolved for column " + column);
+        }
+        return argument;
     }
 
     /**
@@ -103,6 +140,6 @@ public final class GeneratedRowMapperContext {
         if (jsonColumnReader != null && resultReader != null) {
             return jsonColumnReader.readJsonColumn(resultReader, rs, columns.names[column], jsonDataType, argument);
         }
-        return GeneratedRowMapperSupport.convert(rs.getString(ordinal), argument.getType(), conversionService);
+        return convert(column, rs.getString(ordinal));
     }
 }

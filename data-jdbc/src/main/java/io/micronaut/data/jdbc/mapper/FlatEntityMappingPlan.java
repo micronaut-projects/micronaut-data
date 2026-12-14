@@ -18,7 +18,6 @@ package io.micronaut.data.jdbc.mapper;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanProperty;
-import io.micronaut.core.convert.ConversionContext;
 import io.micronaut.core.convert.ConversionService;
 import io.micronaut.data.annotation.Embeddable;
 import io.micronaut.data.annotation.EmbeddedId;
@@ -375,14 +374,14 @@ public final class FlatEntityMappingPlan<R> {
         }
         Columns columns = generatedColumns.get();
         if (columns == null) {
-            columns = resolveColumns(generatedMapper, conversionContextFactory);
+            columns = resolveColumns(generatedMapper);
             generatedColumns.set(columns);
         }
-        return new GeneratedRowMapperContext(conversionService, columns, jsonColumnReader, resultReader);
+        return new GeneratedRowMapperContext(conversionService, conversionContextFactory, columns, jsonColumnReader, resultReader);
     }
 
     @SuppressWarnings("unchecked")
-    private Columns resolveColumns(GeneratedRowMapper<R> mapper, @Nullable DatabaseConversionContextFactory conversionContextFactory) {
+    private Columns resolveColumns(GeneratedRowMapper<R> mapper) {
         String[] paths = mapper.propertyPaths();
         Columns columns = new Columns(mapper.columnNames(), paths.length);
         for (int i = 0; i < paths.length; i++) {
@@ -392,13 +391,7 @@ public final class FlatEntityMappingPlan<R> {
             }
             columns.arguments[i] = property.getArgument();
             columns.jsonDataTypes[i] = property.getJsonDataType();
-            AttributeConverter<Object, Object> converter = property.getConverter();
-            if (converter != null) {
-                columns.converters[i] = converter;
-                columns.conversionContexts[i] = conversionContextFactory != null
-                    ? conversionContextFactory.forArgument(property.getArgument())
-                    : ConversionContext.of(property.getArgument());
-            }
+            columns.converters[i] = property.getConverter();
         }
         return columns;
     }
@@ -470,14 +463,12 @@ public final class FlatEntityMappingPlan<R> {
     static final class Columns {
         final String[] names;
         final AttributeConverter<Object, Object>[] converters;
-        final ConversionContext[] conversionContexts;
         final JsonDataType[] jsonDataTypes;
         final Argument<?>[] arguments;
 
         Columns(String[] names, int size) {
             this.names = names;
             this.converters = new AttributeConverter[size];
-            this.conversionContexts = new ConversionContext[size];
             this.jsonDataTypes = new JsonDataType[size];
             this.arguments = new Argument[size];
         }

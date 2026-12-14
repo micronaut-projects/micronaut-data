@@ -18,6 +18,7 @@ package io.micronaut.data.processor.visitors;
 import io.micronaut.core.annotation.Creator;
 import io.micronaut.core.convert.ConversionService;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.naming.NameUtils;
 import io.micronaut.data.annotation.InstantiateWithDefaultConstructor;
 import io.micronaut.data.annotation.MappedEntity;
 import io.micronaut.data.annotation.MappedProperty;
@@ -34,6 +35,8 @@ import io.micronaut.data.processor.model.SourcePersistentProperty;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.ElementQuery;
 import io.micronaut.inject.ast.Element;
+import io.micronaut.inject.ast.FieldElement;
+import io.micronaut.inject.ast.MemberElement;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.ParameterElement;
 import io.micronaut.inject.ast.PropertyElement;
@@ -105,8 +108,9 @@ import java.util.function.Function;
  * way: a composite identity, a property type without a typed read (which includes arrays and custom types the
  * conversion service converts), an attribute converter that reads the result set itself or persists such a type,
  * a JSON column with an attribute converter, a join column override, an identity or version that cannot be set,
- * or a constructor argument that is not a persistent property. Such entities keep the flat or the general mapper
- * at runtime.</p>
+ * a constructor argument that is not a persistent property, a property written through its field, a type, creator
+ * or setter the generated class cannot reach from the entity's package, or a creator or setter declaring a checked
+ * exception. Such entities keep the flat or the general mapper at runtime.</p>
  *
  * @since 5.3.0
  */
@@ -287,7 +291,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                 .addParameter("columns", TypeDef.Primitive.INT.array())
                 .addParameter("context", CONTEXT_TYPE)
                 .addThrows(SQL_EXCEPTION)
-                .build((aThis, params) -> new Body(params.get(0), params.get(1), params.get(2)).build(model.root)))
+                .build((aThis, params) -> new Body(params.get(0), params.get(1), params.get(2), model.packageName).build(model.root)))
             .build();
     }
 
@@ -310,7 +314,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
      * conversion service; a single read of the column.
      */
     private static Read converted(String getter, TypeDef getterType, ClassTypeDef type) {
-        return new Read(type, (rs, c, ctx, i) -> SUPPORT_TYPE.invokeStatic("convert", type, rs.invoke(getter, getterType, c), ExpressionDef.constant(type), conversionService(ctx)));
+        return new Read(type, (rs, c, ctx, i) -> ctx.invoke("convert", TypeDef.OBJECT, ExpressionDef.constant(i), rs.invoke(getter, getterType, c)).cast(type));
     }
 
     /**
@@ -499,10 +503,83 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             || (entity.hasVersion() && entity.getVersion().equals(property));
     }
 
+    /**
+     * @return Whether the type declares {@code withName(value)}, which {@code BeanProperty.withValue} calls for a
+     * read-only property
+     */
+    private static boolean hasWither(ClassElement type, SourcePersistentProperty property) {
+        String name = "with" + NameUtils.capitalize(property.getName());
+        return type.getEnclosedElement(ElementQuery.ALL_METHODS.named(name).filter(m -> m.getParameters().length == 1 && !m.isStatic())).isPresent();
+    }
+
+    /**
+     * @return The names of the entity's identity and version, in the order the general mapper sets them
+     */
+    private static List<String> keyed(SourcePersistentEntity entity) {
+        List<String> names = new ArrayList<>(2);
+        if (entity.hasIdentity()) {
+            names.add(entity.getIdentity().getName());
+        }
+        if (entity.hasVersion()) {
+            names.add(entity.getVersion().getName());
+        }
+        return names;
+    }
+
+    /**
+     * The setter a property that is not a constructor argument is written through. A property without one, or
+     * with a private one, is read-only and skipped as the general mapper skips it. One the introspection writes
+     * through its field (see {@code @Introspected(accessKind = FIELD)}) makes the entity unsupported, as the Java
+     * source generator renders no field access on another object; so does a setter the generated class cannot
+     * call.
+     *
+     * @param property    The property
+     * @param packageName The package of the generated class
+     * @return The setter, or {@code null} for a read-only property
+     */
     @Nullable
-    private static MethodElement writeMethod(SourcePersistentProperty property) {
+    private static MethodElement writeMethod(SourcePersistentProperty property, String packageName) {
         PropertyElement element = property.getPropertyElement();
-        return element.getWriteMethod().filter(m -> !m.isPrivate()).orElse(null);
+        MemberElement member = element.getWriteMember().orElse(null);
+        if (member == null || member.isPrivate() || (member instanceof FieldElement field && field.isFinal())) {
+            return null;
+        }
+        String what = "the property " + property.getName() + " of " + member.getDeclaringType().getName();
+        if (!(member instanceof MethodElement setter)) {
+            throw new UnsupportedEntityException(what + " is written through its field", element);
+        }
+        if (!isAccessible(setter, packageName)) {
+            throw new UnsupportedEntityException("the setter of " + what + " is not accessible from the package " + packageName, element);
+        }
+        checkThrows(setter, "the setter of " + what);
+        return setter;
+    }
+
+    /**
+     * @return Whether a class or a member is accessible from the generated class: public, or neither private nor
+     * in another package
+     */
+    private static boolean isAccessible(Element element, String packageName) {
+        if (element.isPublic()) {
+            return true;
+        }
+        if (element.isPrivate()) {
+            return false;
+        }
+        String declaringPackage = element instanceof MemberElement member ? member.getDeclaringType().getPackageName() : ((ClassElement) element).getPackageName();
+        return packageName.equals(declaringPackage);
+    }
+
+    /**
+     * {@code map} throws {@link SQLException} alone, so a creator or a setter declaring another checked exception
+     * makes the entity unsupported.
+     */
+    private static void checkThrows(MethodElement method, String what) {
+        for (ClassElement thrown : method.getThrownTypes()) {
+            if (!thrown.isAssignable(RuntimeException.class) && !thrown.isAssignable(Error.class) && !thrown.isAssignable(SQLException.class)) {
+                throw new UnsupportedEntityException(what + " declares the checked exception " + thrown.getName(), method);
+            }
+        }
     }
 
     private static String path(List<Association> associations, PersistentProperty property) {
@@ -640,9 +717,14 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
     private static final class Model {
         final Node root;
         final List<Leaf> leaves = new ArrayList<>();
+        /**
+         * The package of the generated class, which is the entity's.
+         */
+        final String packageName;
 
         private Model(Node root) {
             this.root = root;
+            this.packageName = root.type().getPackageName();
         }
 
         /**
@@ -746,6 +828,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
          */
         private void resolveConstructors(Node node) {
             MethodElement constructor = constructorOf(node.entity);
+            checkAccessible(node, constructor);
             node.constructor = constructor;
             Set<String> arguments = constructor == null ? Set.of() : arguments(node, constructor);
             node.members.keySet().removeAll(unsettable(node, arguments));
@@ -754,6 +837,26 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                     resolveConstructors(child);
                 }
             }
+        }
+
+        /**
+         * The generated class instantiates every object of the model, so each type and the creator it is built
+         * with (the no-argument constructor when there is no other) must be accessible from its package, and the
+         * creator must not declare a checked exception.
+         */
+        private void checkAccessible(Node node, @Nullable MethodElement constructor) {
+            ClassElement type = node.type();
+            if (!isAccessible(type, packageName)) {
+                throw new UnsupportedEntityException("the type " + type.getName() + " is not accessible from the package " + packageName, type);
+            }
+            MethodElement creator = constructor != null ? constructor : type.getDefaultConstructor().filter(c -> !c.isStatic()).orElse(null);
+            if (creator == null) {
+                return;
+            }
+            if (!isAccessible(creator, packageName)) {
+                throw new UnsupportedEntityException("the creator of " + type.getName() + " is not accessible from the package " + packageName, creator);
+            }
+            checkThrows(creator, "the creator of " + type.getName());
         }
 
         /**
@@ -778,14 +881,18 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
          * @return The members that are neither creator arguments nor have a setter, which neither mapper sets;
          * the identity or the version among them makes the entity unsupported
          */
-        private static List<String> unsettable(Node node, Set<String> arguments) {
+        private List<String> unsettable(Node node, Set<String> arguments) {
             List<String> dropped = new ArrayList<>();
             for (Map.Entry<String, Member> entry : node.members.entrySet()) {
+                SourcePersistentProperty property = property(entry.getValue());
                 if (arguments.contains(entry.getKey())) {
+                    if (node.isRoot() && isIdentityOrVersion(node.entity, property) && writeMethod(property, packageName) == null && hasWither(node.type(), property)) {
+                        // The general mapper applies the stored value through the wither, which the generated class does not
+                        throw new UnsupportedEntityException("the property " + property.getName() + " of " + node.type().getName() + " has a wither", property.getPropertyElement());
+                    }
                     continue;
                 }
-                SourcePersistentProperty property = property(entry.getValue());
-                if (writeMethod(property) == null) {
+                if (writeMethod(property, packageName) == null) {
                     if (isIdentityOrVersion(node.entity, property)) {
                         throw new UnsupportedEntityException("the property " + property.getName() + " of " + node.type().getName() + " cannot be set", property.getPropertyElement());
                     }
@@ -814,12 +921,14 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
          */
         private final Map<Leaf, ExpressionDef.ConditionExpressionDef> nulls = new HashMap<>();
         private final Map<Leaf, ExpressionDef.ConditionExpressionDef> presents = new HashMap<>();
+        private final String packageName;
         private int locals;
 
-        Body(VariableDef rs, VariableDef columns, VariableDef context) {
+        Body(VariableDef rs, VariableDef columns, VariableDef context, String packageName) {
             this.rs = rs;
             this.columns = columns;
             this.context = context;
+            this.packageName = packageName;
         }
 
         StatementDef build(Node root) {
@@ -955,8 +1064,10 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
 
         /**
          * The condition under which an embedded value or an association target exists: the target when its identity
-         * is not null, a nullable embedded value when any of its columns has a value, a required embedded value when
-         * none of its required constructor arguments is null ({@code null} for always).
+         * is not null; a nullable embedded value when any of its constructor arguments is not null, or, built with a
+         * no-argument constructor, when any of its members is (the general mapper's all-null arguments and no-value
+         * rules); a required embedded value when none of its required constructor arguments is null ({@code null}
+         * for always).
          */
         private static ExpressionDef.@Nullable ConditionExpressionDef exists(Node node,
                                                                    @Nullable MethodElement constructor,
@@ -966,7 +1077,16 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             }
             ExpressionDef.ConditionExpressionDef exists = null;
             if (node.requireAssociation().isOptional()) {
-                for (ExpressionDef.ConditionExpressionDef p : present.values()) {
+                List<String> names = new ArrayList<>();
+                if (constructor != null && constructor.getParameters().length > 0) {
+                    for (ParameterElement parameter : constructor.getParameters()) {
+                        names.add(parameter.getName());
+                    }
+                } else {
+                    names.addAll(present.keySet());
+                }
+                for (String name : names) {
+                    ExpressionDef.ConditionExpressionDef p = condition(present, name);
                     exists = exists == null ? p : exists.or(p);
                 }
                 return exists;
@@ -983,8 +1103,12 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
         }
 
         /**
-         * The statements setting the members that are not constructor arguments: a column when it is not NULL, a
-         * nested object always.
+         * The statements setting the members after construction, in the general mapper's order: the entity's
+         * identity, then its version, through their setters when they have one even as constructor arguments (a
+         * constructor that does not keep them still yields the stored values), then the members that are not
+         * constructor arguments. A column is set when it is not NULL, an association target when its identity is
+         * not NULL (the general mapper leaves the setter uncalled, as the association is unjoined), an embedded
+         * value always, null included.
          */
         private List<StatementDef> setters(Node node,
                                            VariableDef local,
@@ -992,20 +1116,34 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                                            Map<String, ExpressionDef.ConditionExpressionDef> present,
                                            Set<String> consumed) {
             List<StatementDef> setters = new ArrayList<>();
-            for (Map.Entry<String, Member> entry : node.members.entrySet()) {
-                if (consumed.contains(entry.getKey())) {
-                    continue;
-                }
-                SourcePersistentProperty property = property(entry.getValue());
-                ExpressionDef value = Objects.requireNonNull(built.get(entry.getKey()));
-                StatementDef set = local.invoke(Objects.requireNonNull(writeMethod(property)), value);
-                if (entry.getValue() instanceof Leaf) {
-                    setters.add(condition(present, entry.getKey()).doIf(set));
-                } else {
-                    setters.add(set);
+            List<String> keyed = node.isRoot() ? keyed(node.entity) : List.of();
+            for (String name : keyed) {
+                Member member = node.members.get(name);
+                if (member != null && (!consumed.contains(name) || writeMethod(property(member), packageName) != null)) {
+                    setters.add(setter(local, name, member, built, present));
                 }
             }
+            for (Map.Entry<String, Member> entry : node.members.entrySet()) {
+                if (consumed.contains(entry.getKey()) || keyed.contains(entry.getKey())) {
+                    continue;
+                }
+                setters.add(setter(local, entry.getKey(), entry.getValue(), built, present));
+            }
             return setters;
+        }
+
+        private StatementDef setter(VariableDef local,
+                                    String name,
+                                    Member member,
+                                    Map<String, ExpressionDef> built,
+                                    Map<String, ExpressionDef.ConditionExpressionDef> present) {
+            SourcePersistentProperty property = property(member);
+            ExpressionDef value = Objects.requireNonNull(built.get(name));
+            StatementDef set = local.invoke(Objects.requireNonNull(writeMethod(property, packageName)), value);
+            if (member instanceof Leaf || ((Node) member).isAssociationTarget()) {
+                return condition(present, name).doIf(set);
+            }
+            return set;
         }
 
         /**

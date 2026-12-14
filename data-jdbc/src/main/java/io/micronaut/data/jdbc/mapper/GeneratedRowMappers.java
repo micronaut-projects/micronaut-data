@@ -20,8 +20,6 @@ import io.micronaut.core.io.service.ServiceDefinition;
 import io.micronaut.core.io.service.SoftServiceLoader;
 import org.jspecify.annotations.Nullable;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -62,32 +60,25 @@ public final class GeneratedRowMappers {
         return (GeneratedRowMapper<T>) MAPPERS.get(entityType).orElse(null);
     }
 
-    @SuppressWarnings("rawtypes")
-    private static Optional<GeneratedRowMapper<?>> load(Class<?> entityType) {
-        ServiceDefinition<GeneratedRowMapper> definition = Definitions.BY_NAME.get(entityType.getName() + GeneratedRowMapper.CLASS_NAME_SUFFIX);
-        if (definition == null || !definition.isPresent()) {
-            return Optional.empty();
-        }
-        GeneratedRowMapper<?> mapper = definition.load();
-        return mapper.entityType() == entityType ? Optional.of(mapper) : Optional.empty();
-    }
-
     /**
-     * The service entries by class name, read when first needed.
+     * The mapper is a service of the entity's class loader, where the entity's compilation wrote it; the loader of
+     * this class may be a parent that does not see it.
      */
     @SuppressWarnings("rawtypes")
-    private static final class Definitions {
-        static final Map<String, ServiceDefinition<GeneratedRowMapper>> BY_NAME = load();
-
-        private Definitions() {
+    private static Optional<GeneratedRowMapper<?>> load(Class<?> entityType) {
+        ClassLoader classLoader = entityType.getClassLoader();
+        if (classLoader == null) {
+            classLoader = GeneratedRowMappers.class.getClassLoader();
         }
-
-        private static Map<String, ServiceDefinition<GeneratedRowMapper>> load() {
-            Map<String, ServiceDefinition<GeneratedRowMapper>> byName = new HashMap<>();
-            for (ServiceDefinition<GeneratedRowMapper> definition : SoftServiceLoader.load(GeneratedRowMapper.class)) {
-                byName.put(definition.getName(), definition);
+        String name = entityType.getName() + GeneratedRowMapper.CLASS_NAME_SUFFIX;
+        for (ServiceDefinition<GeneratedRowMapper> definition : SoftServiceLoader.load(GeneratedRowMapper.class, classLoader)) {
+            if (definition.getName().equals(name) && definition.isPresent()) {
+                GeneratedRowMapper<?> mapper = definition.load();
+                if (mapper.entityType() == entityType) {
+                    return Optional.of(mapper);
+                }
             }
-            return byName;
         }
+        return Optional.empty();
     }
 }

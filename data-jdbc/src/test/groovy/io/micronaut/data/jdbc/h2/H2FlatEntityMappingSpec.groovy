@@ -74,8 +74,8 @@ class H2FlatEntityMappingSpec extends Specification {
         byName.income == 1500.5d
         streamed*.name == ["Barney", "Fred"]
 
-        and: "the operations resolved a plan for the flat entity"
-        plans().containsKey(operations.getEntity(Person))
+        and: "the plan of the flat entity holds the mapper the annotation processor generated"
+        plans()[operations.getEntity(Person)].get().generatedMapper != null
     }
 
     void "entities with associations are read by the generated mapper"() {
@@ -93,7 +93,6 @@ class H2FlatEntityMappingSpec extends Specification {
 
         and: "the plan of the entity with associations holds the mapper the annotation processor generated"
         plans()[operations.getEntity(Book)].get().generatedMapper != null
-        plans()[operations.getEntity(Person)].get().generatedMapper != null
 
         cleanup:
         bookRepository.deleteAll()

@@ -17,7 +17,19 @@ package io.micronaut.data.jdbc.mapper
 
 import io.micronaut.context.ApplicationContext
 import io.micronaut.data.exceptions.DataAccessException
+import io.micronaut.core.convert.ConversionContext
+import io.micronaut.core.convert.TypeConverter
 import io.micronaut.data.jdbc.mapper.generated.Country
+import io.micronaut.data.jdbc.mapper.generated.FieldAccessed
+import io.micronaut.data.jdbc.mapper.generated.Guarded
+import io.micronaut.data.jdbc.mapper.generated.HiddenOwner
+import io.micronaut.data.jdbc.mapper.generated.Lenient
+import io.micronaut.data.jdbc.mapper.generated.Level
+import io.micronaut.data.jdbc.mapper.generated.Leveled
+import io.micronaut.data.jdbc.mapper.generated.Ranged
+import io.micronaut.data.jdbc.mapper.generated.ThrowingCreator
+import io.micronaut.data.jdbc.mapper.generated.ThrowingSetter
+import io.micronaut.data.jdbc.mapper.generated.hidden.Hidden
 import io.micronaut.data.jdbc.mapper.generated.GeneratedTypes
 import io.micronaut.data.jdbc.mapper.generated.GeoPoint
 import io.micronaut.data.jdbc.mapper.generated.JsonCreatorTag
@@ -99,6 +111,14 @@ class GeneratedRowMapperSpec extends Specification {
         and: "not for an entity with an array property, nor for one whose identity has no setter"
         GeneratedRowMappers.find(Unsupported) == null
         GeneratedRowMappers.find(Order) == null
+
+        and: "not for a creator or a setter declaring a checked exception, which map cannot throw"
+        GeneratedRowMappers.find(ThrowingSetter) == null
+        GeneratedRowMappers.find(ThrowingCreator) == null
+
+        and: "not for an owner whose association target has no constructor the owner's package can call, while the target itself has a mapper"
+        GeneratedRowMappers.find(HiddenOwner) == null
+        GeneratedRowMappers.find(Hidden) != null
 
         and: "the columns are the ones a query of the entity selects, embedded leaves (unprefixed unless the embedded property names a prefix) and foreign keys included"
         GeneratedRowMappers.find(Place).columnNames().toList() == ["id", "name", "name", "number", "other_name", "other_number", "lat", "lon", "country_id", "owner_id"]
@@ -405,6 +425,133 @@ class GeneratedRowMapperSpec extends Specification {
         execute("DROP TABLE generated_tagged")
     }
 
+    void "an entity the introspection writes through its fields has no mapper and is read by the flat mapper"() {
+        given:
+        def entity = entity(FieldAccessed)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_field_accessed", ["id BIGINT", "name VARCHAR(255)", "count INT"])
+        execute("INSERT INTO generated_field_accessed VALUES (1, 'fields', 3)")
+        execute("INSERT INTO generated_field_accessed VALUES (2, NULL, NULL)")
+
+        expect: "no mapper, rather than one dropping the fields"
+        GeneratedRowMappers.find(FieldAccessed) == null
+        plan.generatedMapper == null
+
+        when:
+        List<FieldAccessed> flat = mapFlat(plan, "SELECT * FROM generated_field_accessed ORDER BY id")
+        List<FieldAccessed> general = mapGeneral(entity, "SELECT * FROM generated_field_accessed ORDER BY id")
+
+        then:
+        (0..1).every { sameProperties(entity, flat[it], general[it]) }
+        flat[0].name == "fields"
+        flat[0].count == 3
+        flat[1].name == null
+
+        cleanup:
+        execute("DROP TABLE generated_field_accessed")
+    }
+
+    void "a NULL foreign key leaves the association setter uncalled"() {
+        given:
+        def entity = entity(Guarded)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_guarded", ["id BIGINT", "country_id BIGINT"])
+        execute("INSERT INTO generated_guarded VALUES (1, 7)")
+        execute("INSERT INTO generated_guarded VALUES (2, NULL)")
+
+        when:
+        List<Guarded> generated = mapGenerated(plan, "SELECT * FROM generated_guarded ORDER BY id")
+        List<Guarded> general = mapGeneral(entity, "SELECT * FROM generated_guarded ORDER BY id")
+
+        then: "the setter, which rejects null, was not called for the NULL key, as with the general mapper"
+        generated[0].country == new Country(7L)
+        generated[1].country == null
+        (0..1).every { generated[it].country == general[it].country }
+
+        cleanup:
+        execute("DROP TABLE generated_guarded")
+    }
+
+    void "a nullable embedded value built through a constructor is null when its arguments are, whatever its setter columns hold"() {
+        given:
+        def entity = entity(Ranged)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_ranged", ["id BIGINT", "low INT", "high INT"])
+        execute("INSERT INTO generated_ranged VALUES (1, 1, 5)")
+        execute("INSERT INTO generated_ranged VALUES (2, NULL, 5)")
+        execute("INSERT INTO generated_ranged VALUES (3, 2, NULL)")
+
+        when:
+        List<Ranged> generated = mapGenerated(plan, "SELECT * FROM generated_ranged ORDER BY id")
+        List<Ranged> general = mapGeneral(entity, "SELECT * FROM generated_ranged ORDER BY id")
+
+        then:
+        generated[0].range.low == 1
+        generated[0].range.high == 5
+        generated[1].range == null
+        generated[2].range.low == 2
+        generated[2].range.high == null
+
+        and: "which is what the general mapper reads"
+        (0..2).every { generated[it].range?.low == general[it].range?.low && generated[it].range?.high == general[it].range?.high && (generated[it].range == null) == (general[it].range == null) }
+
+        cleanup:
+        execute("DROP TABLE generated_ranged")
+    }
+
+    void "a value the conversion service converts is converted with the property's argument, annotations included"() {
+        given: "a converter that accepts the stored value in any case only for a property annotated @Lenient"
+        conversionService.addConverter(String, Level, { String value, Class<Level> target, ConversionContext ctx ->
+            ctx.annotationMetadata.hasAnnotation(Lenient) ? Optional.of(Level.valueOf(value.toUpperCase())) : Optional.empty()
+        } as TypeConverter<String, Level>)
+        def entity = entity(Leveled)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_leveled", ["id BIGINT", "level VARCHAR(10)"])
+        execute("INSERT INTO generated_leveled VALUES (1, 'high')")
+
+        when:
+        List<Leveled> generated = mapGenerated(plan, "SELECT * FROM generated_leveled")
+        List<Leveled> general = mapGeneral(entity, "SELECT * FROM generated_leveled")
+
+        then:
+        generated[0].level == Level.HIGH
+        general[0].level == Level.HIGH
+
+        cleanup:
+        execute("DROP TABLE generated_leveled")
+    }
+
+    void "the mapper of an entity is found through the entity's class loader"() {
+        given: "a class loader defining the entity and its mapper anew, a child of the one that loaded data-jdbc"
+        URL[] classes = [Probe.protectionDomain.codeSource.location].toArray(new URL[0])
+        URLClassLoader child = new URLClassLoader(classes, Probe.classLoader) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (name.startsWith("io.micronaut.data.jdbc.mapper.generated.")) {
+                    synchronized (getClassLoadingLock(name)) {
+                        Class<?> c = findLoadedClass(name) ?: findClass(name)
+                        if (resolve) {
+                            resolveClass(c)
+                        }
+                        return c
+                    }
+                }
+                return super.loadClass(name, resolve)
+            }
+        }
+        Class<?> probe = child.loadClass(Probe.name)
+
+        expect:
+        probe != Probe
+        GeneratedRowMappers.find(Probe).entityType() == Probe
+        GeneratedRowMappers.find(probe) != null
+        GeneratedRowMappers.find(probe).entityType() == probe
+        GeneratedRowMappers.find(probe).getClass().classLoader == child
+
+        cleanup:
+        child.close()
+    }
+
     void "the generated mapper is used directly with resolved ordinals"() {
         given:
         def mapper = GeneratedRowMappers.find(Country)
@@ -444,6 +591,10 @@ class GeneratedRowMapperSpec extends Specification {
 
     private <T> List<T> mapGenerated(FlatEntityMappingPlan<T> plan, String sql) {
         assert plan.generatedMapper != null
+        return mapFlat(plan, sql)
+    }
+
+    private <T> List<T> mapFlat(FlatEntityMappingPlan<T> plan, String sql) {
         Statement statement = connection.createStatement()
         ResultSet rs = statement.executeQuery(sql)
         try {
