@@ -15,6 +15,12 @@ if (System.getenv("SONAR_TOKEN") != null) {
     }
 }
 
+tasks.named('javadoc', Javadoc) {
+    // jakarta-data-support-tck puts the Jakarta Data TCK sources jar on its api classpath for test discovery.
+    // Javadoc would parse those sources (they need CDI and JPA APIs that are not on the classpath) and fail.
+    classpath = classpath.filter { !it.name.endsWith('-sources.jar') }
+}
+
 tasks.register('cleanBuildArtifacts', Delete) {
     group = 'cleanup'
     description = 'Removes Eclipse artifacts from project and all submodules'
