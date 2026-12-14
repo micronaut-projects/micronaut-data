@@ -440,6 +440,49 @@ final class DevApplication {
     }
 
     /**
+     * The schema contributor of {@link #firstWithSchemaContributor} edited: it still builds the table of the book,
+     * and drops the table only if it exists.
+     *
+     * @param harness The harness
+     */
+    static void editSchemaContributor(ReloadHarness harness) {
+        harness.source("example.BookSchema", """
+            package example;
+
+            import io.micronaut.data.jdbc.config.JdbcSchemaContributor;
+            import io.micronaut.data.model.PersistentEntity;
+            import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
+            import io.micronaut.data.runtime.schema.SchemaContext;
+            import jakarta.inject.Singleton;
+
+            import java.util.ArrayList;
+            import java.util.List;
+
+            @Singleton
+            public class BookSchema implements JdbcSchemaContributor {
+                private static final String BOOK = "example.Book";
+
+                @Override
+                public List<PersistentEntity> selectEntities(SchemaContext context, List<PersistentEntity> entities) {
+                    return entities.stream().filter(entity -> entity.getName().equals(BOOK)).toList();
+                }
+
+                @Override
+                public List<String> buildCreateStatements(SchemaContext context, List<PersistentEntity> entities) {
+                    SqlQueryBuilder builder = new SqlQueryBuilder(context.dialect());
+                    List<String> statements = new ArrayList<>();
+                    for (PersistentEntity entity : entities) {
+                        String table = builder.getTableName(entity);
+                        statements.add("DROP TABLE IF EXISTS " + table);
+                        statements.addAll(List.of(builder.buildCreateTableStatements(entity)));
+                    }
+                    return statements;
+                }
+            }
+            """);
+    }
+
+    /**
      * Saves a book and reads it back through the first version.
      *
      * @param harness The harness, on generation one

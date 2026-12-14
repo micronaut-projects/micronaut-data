@@ -227,6 +227,18 @@ class JdbcRestartReloadTest {
     }
 
     @Test
+    void createModeNamesAnEditedSchemaContributorThatMayStillBuildTheTable() {
+        List<String> warnings = createModeWarnings(DevApplication::firstWithSchemaContributor, harness -> {
+            DevApplication.editSchemaContributor(harness);
+            DevApplication.second(harness);
+        });
+        assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
+        assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("example.BookSchema"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("if the contributor still builds the table, it is up to date"), warnings.get(0));
+    }
+
+    @Test
     void createModeWarnsAboutATableThatARemovedSchemaContributorBuiltAndTheEntityChanges() {
         List<String> warnings = createModeWarnings(DevApplication::firstWithSchemaContributor, harness -> {
             // the schema generator builds the table of the book again, and create mode keeps the one the contributor built
@@ -235,6 +247,7 @@ class JdbcRestartReloadTest {
         });
         assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
         assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
+        assertFalse(warnings.get(0).contains("example.BookSchema"), warnings.get(0));
     }
 
     /**

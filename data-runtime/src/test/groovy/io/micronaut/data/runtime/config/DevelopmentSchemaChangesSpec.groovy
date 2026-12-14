@@ -143,6 +143,39 @@ class DevelopmentSchemaChangesSpec extends Specification {
         DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [none, books])).empty
     }
 
+    void "a changed table that a changed schema contributor built is reported with the contributor, if it is edited"() {
+        given:
+        def builder = new SqlQueryBuilder(Dialect.H2)
+        def previous = [new RuntimePersistentEntity(DevSchemaLowerBook)]
+        def current = [new RuntimePersistentEntity(DevSchemaLowerBookWithPages)]
+        SchemaContributor books = new SchemaContributor() {
+            @Override
+            List<PersistentEntity> selectEntities(SchemaContext context, List<PersistentEntity> entities) {
+                entities.findAll { it.persistedName == 'book' }
+            }
+        }
+        Map<String, String> builtByBooks = [(DevSchemaLowerBook.name): books.getClass().name]
+
+        expect: 'a contributor that carries over keeps the table'
+        DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books]),
+            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }).empty
+
+        and: 'an edited contributor that built the table is compared as an ordinary table, and named, since it may still build it'
+        DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books], null, builtByBooks),
+            { DevelopmentSchemaChanges.ContributorFate.CHANGED }) ==
+            [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK', books.getClass().name)]
+
+        and: 'an edited contributor that did not build the table is not named'
+        DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books]),
+            { DevelopmentSchemaChanges.ContributorFate.CHANGED }) ==
+            [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK')]
+
+        and: 'a removed contributor builds nothing'
+        DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books], null, builtByBooks),
+            { DevelopmentSchemaChanges.ContributorFate.REMOVED }) ==
+            [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK')]
+    }
+
     void "an entity that a schema contributor no longer selects is compared with its previous version"() {
         given:
         def builder = new SqlQueryBuilder(Dialect.H2)
@@ -188,8 +221,9 @@ class DevelopmentSchemaChangesSpec extends Specification {
 
     private static DevelopmentSchemaChanges.DataSourceSchema schema(SqlQueryBuilder builder,
                                                                     List<SchemaContributor> contributors = [],
-                                                                    PropertyPlaceholderResolver placeholderResolver = null) {
-        new DevelopmentSchemaChanges.DataSourceSchema('default', builder, null, [], contributors, placeholderResolver)
+                                                                    PropertyPlaceholderResolver placeholderResolver = null,
+                                                                    Map<String, String> entityContributors = [:]) {
+        new DevelopmentSchemaChanges.DataSourceSchema('default', builder, null, [], contributors, placeholderResolver, entityContributors)
     }
 
     private static PropertyPlaceholderResolver placeholders(Map<String, Object> properties) {

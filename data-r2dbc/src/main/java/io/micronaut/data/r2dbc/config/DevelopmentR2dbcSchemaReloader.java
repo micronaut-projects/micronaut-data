@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Keeps the schema that {@link R2dbcSchemaGenerator} generates in step with the entities in development mode, as far
@@ -115,7 +116,19 @@ final class DevelopmentR2dbcSchemaReloader {
             SqlQueryBuilder builder = new SqlQueryBuilder(configuration.getDialect(), dialectVersion);
             for (DevelopmentSchemaChanges.ChangedTable changed : DevelopmentSchemaChanges.changedTables(change, beanContext.getClassLoader(), configuration.getPackages(),
                 new DevelopmentSchemaChanges.DataSourceSchema(configuration.getName(), builder, dialectVersion,
-                    definitionProviders, contributors, placeholderResolver))) {
+                    definitionProviders, contributors, placeholderResolver,
+                    generator != null ? generator.generatedEntityContributors(configuration) : Map.of()))) {
+                if (changed.changedContributor() != null) {
+                    LOG.warn("""
+                        The table [{}] of entity {} changed, and so did schema contributor {}, which built it: if the \
+                        contributor still builds the table, it is up to date. If it no longer does, R2DBC data source [{}] \
+                        generates its schema in CREATE mode, which only creates missing tables, so a database that outlives \
+                        the application keeps the previous table: set r2dbc.datasources.{}.schema-generate=CREATE_DROP in \
+                        application-dev.properties (this drops and recreates the tables, and their rows, on each restart), \
+                        or drop the table yourself.""",
+                        changed.table(), changed.entity(), changed.changedContributor(), configuration.getName(), configuration.getName());
+                    continue;
+                }
                 LOG.warn("""
                     The table [{}] of entity {} changed, but R2DBC data source [{}] generates its schema in CREATE mode, \
                     which only creates missing tables: a database that outlives the application, such as one the retained \

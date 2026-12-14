@@ -49,6 +49,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -115,31 +116,30 @@ public final class DevelopmentSchemaChanges {
         return changedTables(
             persistentEntities(entities(previousIntrospector), packages, previousIntrospector),
             persistentEntities(entities(currentIntrospector), packages, currentIntrospector),
-            dataSource.withContributors(incomingContributors(dataSource.contributors(), change))
+            dataSource,
+            contributor -> fate(contributor, change)
         );
     }
 
     /**
-     * The schema contributors of the running generation that the new generation has as they are: those whose class,
-     * and every superclass of it, is not in the change set. How the new generation selects entities is not known
-     * before it starts, so a contributor that the change removes or edits, or that only the new generation has, is
-     * left out, and the entities it selects are compared as ordinary tables: a change can then be reported that the
-     * contributor handles, but none is missed.
-     *
-     * @param contributors The contributors of the running generation
-     * @param change The change
-     * @return The contributors the new generation keeps as they are
+     * What becomes of a schema contributor of the running generation in the new one.
      */
-    private static List<SchemaContributor> incomingContributors(List<? extends SchemaContributor> contributors, ClassChangeEvent change) {
-        List<SchemaContributor> incoming = new ArrayList<>(contributors.size());
-        for (SchemaContributor contributor : contributors) {
-            if (changed(contributor.getClass(), change)) {
-                LOG.debug("Schema contributor {} changes, its entities are compared as ordinary tables", contributor.getClass().getName());
-            } else {
-                incoming.add(contributor);
-            }
+    private static ContributorFate fate(SchemaContributor contributor, ClassChangeEvent change) {
+        Class<?> type = contributor.getClass();
+        // an instance of the new generation, as a reload applied in place recreates the beans before the reloader
+        // runs, selects entities as the new generation does
+        if (!changed(type, change) || !change.isStaleInstance(contributor)) {
+            return ContributorFate.CARRIES_OVER;
         }
-        return incoming;
+        if (type.isHidden()) {
+            return ContributorFate.CHANGED;
+        }
+        try {
+            Class.forName(type.getName(), false, change.newLoader());
+            return ContributorFate.CHANGED;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return ContributorFate.REMOVED;
+        }
     }
 
     /**
@@ -188,12 +188,49 @@ public final class DevelopmentSchemaChanges {
     static List<ChangedTable> changedTables(Collection<? extends RuntimePersistentEntity<?>> previous,
                                             Collection<? extends RuntimePersistentEntity<?>> current,
                                             DataSourceSchema dataSource) {
-        Map<List<String>, TableDefinition> currentTables = tables(tableEntities(current, dataSource), dataSource);
+        return changedTables(previous, current, dataSource, contributor -> ContributorFate.CARRIES_OVER);
+    }
+
+    /**
+     * The tables whose {@code CREATE TABLE} statements differ between two versions of the entities, when some schema
+     * contributors of the running generation may change. How a changed contributor selects entities in the new
+     * generation is not known before that generation starts, so the new version's entities are selected by the
+     * contributors that carry over only, and an entity a changed contributor selects is compared as an ordinary
+     * table: no change is missed. A changed table that a contributor the new generation edits built, as the schema
+     * of the running generation was generated, is reported with that contributor, which may still build it, and so
+     * keep it up to date.
+     *
+     * @param previous The entities of the running generation
+     * @param current The entities of the new generation
+     * @param dataSource How the schema generator of the running generation builds the tables of the data source
+     * @param fates What becomes of each schema contributor of the running generation in the new one
+     * @return The changed tables
+     */
+    static List<ChangedTable> changedTables(Collection<? extends RuntimePersistentEntity<?>> previous,
+                                            Collection<? extends RuntimePersistentEntity<?>> current,
+                                            DataSourceSchema dataSource,
+                                            Function<SchemaContributor, ContributorFate> fates) {
+        Set<String> editedContributors = new HashSet<>();
+        List<SchemaContributor> incoming = new ArrayList<>(dataSource.contributors().size());
+        for (SchemaContributor contributor : dataSource.contributors()) {
+            ContributorFate fate = fates.apply(contributor);
+            if (fate == ContributorFate.CHANGED) {
+                editedContributors.add(contributor.getClass().getName());
+            }
+            if (fate == ContributorFate.CARRIES_OVER) {
+                incoming.add(contributor);
+            } else {
+                LOG.debug("Schema contributor {} changes, its entities are compared as ordinary tables", contributor.getClass().getName());
+            }
+        }
+        Map<List<String>, TableDefinition> currentTables = tables(select(current, dataSource, incoming), dataSource);
         List<ChangedTable> changed = new ArrayList<>();
         for (Map.Entry<List<String>, TableDefinition> previousTable : tables(new ArrayList<>(previous), dataSource).entrySet()) {
             TableDefinition currentTable = currentTables.get(previousTable.getKey());
             if (currentTable != null && !currentTable.statement().equals(previousTable.getValue().statement())) {
-                changed.add(new ChangedTable(currentTable.entity(), currentTable.table()));
+                String owner = dataSource.entityContributors().get(previousTable.getValue().entity());
+                String changedContributor = owner != null && editedContributors.contains(owner) ? owner : null;
+                changed.add(new ChangedTable(currentTable.entity(), currentTable.table(), changedContributor));
             }
         }
         return changed;
@@ -286,18 +323,20 @@ public final class DevelopmentSchemaChanges {
     }
 
     /**
-     * The entities the schema generator creates tables for: those that no schema contributor selects, asked in order
-     * as the schema generator asks them, each with the entities the contributors before it left.
+     * The entities the schema generator creates tables for, selected as it selects them: the contributors are asked
+     * in order, each with the entities the contributors before it left, and the schema generator creates the tables
+     * of the entities none selects.
      */
-    private static List<PersistentEntity> tableEntities(Collection<? extends RuntimePersistentEntity<?>> entities,
-                                                        DataSourceSchema dataSource) {
+    private static List<PersistentEntity> select(Collection<? extends RuntimePersistentEntity<?>> entities,
+                                                 DataSourceSchema dataSource,
+                                                 List<? extends SchemaContributor> contributors) {
         List<PersistentEntity> remaining = new ArrayList<>(entities);
-        if (dataSource.contributors().isEmpty()) {
+        if (contributors.isEmpty()) {
             return remaining;
         }
         SchemaContext context = new SchemaContext(dataSource.name(), dataSource.builder().getDialect(), dataSource.dialectVersion(),
             SchemaGenerate.CREATE, remaining);
-        for (SchemaContributor contributor : dataSource.contributors()) {
+        for (SchemaContributor contributor : contributors) {
             try {
                 remaining.removeAll(contributor.selectEntities(context, List.copyOf(remaining)));
             } catch (RuntimeException | LinkageError e) {
@@ -310,7 +349,7 @@ public final class DevelopmentSchemaChanges {
     /**
      * The table a name written by the query builder refers to, by the rules of {@link SqlIdentifierMatcher} for the
      * dialect, with the identifier case its database has by default: so {@code book} and {@code "BOOK"} are the same
-     * table on Oracle, unlike {@code "book"}, {@code `book`} and {@code `BOOK`} on H2, which converts backtick quoted names like unquoted
+     * table on Oracle (unlike {@code "book"}), {@code `book`} and {@code `BOOK`} on H2, which converts backtick quoted names like unquoted
      * ones, and {@code book} and {@code "book"} on PostgreSQL. SQLite compares names without case. Whether MySQL and
      * SQL Server do depends on the server's configuration, so their names are compared as written: a table renamed in
      * case only is not reported, since it may be a new table, and the warning would recommend dropping it.
@@ -406,9 +445,42 @@ public final class DevelopmentSchemaChanges {
      *
      * @param entity The entity class name
      * @param table The table, its schema and name separated by a dot, as the database stores them
+     * @param changedContributor The schema contributor that built the table in the running generation and that the new
+     * generation edits, which may still build it, if any
      */
-    public record ChangedTable(String entity, String table) {
+    public record ChangedTable(String entity, String table, @Nullable String changedContributor) {
+
+        /**
+         * A changed table that the schema generator builds.
+         *
+         * @param entity The entity class name
+         * @param table The table, its schema and name separated by a dot, as the database stores them
+         */
+        public ChangedTable(String entity, String table) {
+            this(entity, table, null);
+        }
     }
+
+    /**
+     * What becomes of a schema contributor of the running generation in the new one.
+     */
+    enum ContributorFate {
+        /**
+         * It selects entities as the new generation does: neither its class nor a type its behavior comes from
+         * changes, or it is an instance of the new generation.
+         */
+        CARRIES_OVER,
+        /**
+         * An instance of the running generation whose class, or a type its behavior comes from, the new generation
+         * changes.
+         */
+        CHANGED,
+        /**
+         * The new generation does not have its class.
+         */
+        REMOVED
+    }
+
 
     /**
      * How the schema generator of a data source builds its tables.
@@ -419,21 +491,16 @@ public final class DevelopmentSchemaChanges {
      * @param definitionProviders The providers of vendor-specific definitions
      * @param contributors The schema contributors of the data source's schema generator, in order
      * @param placeholderResolver The resolver of the property placeholders in names, none to keep them as written
+     * @param entityContributors The class name of the schema contributor that selected each entity, by entity name, as
+     * the schema of the running generation was generated
      */
     public record DataSourceSchema(String name,
                                    SqlQueryBuilder builder,
                                    @Nullable String dialectVersion,
                                    List<DefinitionProvider> definitionProviders,
                                    List<? extends SchemaContributor> contributors,
-                                   @Nullable PropertyPlaceholderResolver placeholderResolver) {
-
-        /**
-         * @param contributors The schema contributors
-         * @return This data source, with the given schema contributors
-         */
-        DataSourceSchema withContributors(List<? extends SchemaContributor> contributors) {
-            return new DataSourceSchema(name, builder, dialectVersion, definitionProviders, contributors, placeholderResolver);
-        }
+                                   @Nullable PropertyPlaceholderResolver placeholderResolver,
+                                   Map<String, String> entityContributors) {
 
         /**
          * Resolves the property placeholders of a statement or a name, as the schema generator does.

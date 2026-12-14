@@ -22,7 +22,10 @@ import io.micronaut.data.runtime.config.SchemaGenerate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The contributions of the {@link SchemaContributor} beans to the schema generation of one data source.
@@ -32,6 +35,7 @@ import java.util.List;
  * @param beforeTablesDropStatements The drop statements run with {@code CREATE_DROP} after the tables are dropped
  * @param beforeTablesStatements     The statements run before the tables are created
  * @param createStatements           The statements run after the tables are created
+ * @param entityContributors         The class name of the contributor that selected each entity, by entity name
  * @author graemerocher
  * @since 5.3.0
  */
@@ -40,7 +44,23 @@ public record SchemaContributions(PersistentEntity[] tableEntities,
                                   List<String> dropStatements,
                                   List<String> beforeTablesDropStatements,
                                   List<String> beforeTablesStatements,
-                                  List<String> createStatements) {
+                                  List<String> createStatements,
+                                  Map<String, String> entityContributors) {
+
+    /**
+     * @param tableEntities The entities whose tables the schema generator builds
+     * @param dropStatements The contributed drop statements
+     * @param beforeTablesDropStatements The contributed drop statements of the objects the tables depend on
+     * @param beforeTablesStatements The contributed statements run before the tables are created
+     * @param createStatements The contributed statements run after the tables are created
+     */
+    public SchemaContributions(PersistentEntity[] tableEntities,
+                               List<String> dropStatements,
+                               List<String> beforeTablesDropStatements,
+                               List<String> beforeTablesStatements,
+                               List<String> createStatements) {
+        this(tableEntities, dropStatements, beforeTablesDropStatements, beforeTablesStatements, createStatements, Map.of());
+    }
 
     /**
      * Collects the contributions for a data source.
@@ -55,10 +75,14 @@ public record SchemaContributions(PersistentEntity[] tableEntities,
         List<String> beforeTablesDrop = new ArrayList<>();
         List<String> beforeTables = new ArrayList<>();
         List<String> create = new ArrayList<>();
+        Map<String, String> entityContributors = new LinkedHashMap<>();
         boolean generates = context.schemaGenerate() == SchemaGenerate.CREATE || context.schemaGenerate() == SchemaGenerate.CREATE_DROP;
         for (SchemaContributor contributor : contributors) {
             List<PersistentEntity> selected = List.copyOf(contributor.selectEntities(context, List.copyOf(remaining)));
             remaining.removeAll(selected);
+            for (PersistentEntity entity : selected) {
+                entityContributors.putIfAbsent(entity.getName(), contributor.getClass().getName());
+            }
             if (!generates) {
                 continue;
             }
@@ -72,7 +96,7 @@ public record SchemaContributions(PersistentEntity[] tableEntities,
             create.addAll(contributor.buildCreateStatements(context, selected));
         }
         return new SchemaContributions(remaining.toArray(PersistentEntity[]::new), List.copyOf(drop), List.copyOf(beforeTablesDrop),
-            List.copyOf(beforeTables), List.copyOf(create));
+            List.copyOf(beforeTables), List.copyOf(create), Collections.unmodifiableMap(entityContributors));
     }
 
     /**
@@ -86,18 +110,19 @@ public record SchemaContributions(PersistentEntity[] tableEntities,
     @Override
     public boolean equals(Object o) {
         return o instanceof SchemaContributions(PersistentEntity[] otherTables, List<String> otherDrop, List<String> otherBeforeTablesDrop,
-                                                List<String> otherBeforeTables, List<String> otherCreate)
+                                                List<String> otherBeforeTables, List<String> otherCreate, Map<String, String> otherEntityContributors)
             && Arrays.equals(tableEntities, otherTables)
             && dropStatements.equals(otherDrop)
             && beforeTablesDropStatements.equals(otherBeforeTablesDrop)
             && beforeTablesStatements.equals(otherBeforeTables)
-            && createStatements.equals(otherCreate);
+            && createStatements.equals(otherCreate)
+            && entityContributors.equals(otherEntityContributors);
     }
 
     @Override
     public int hashCode() {
         return 31 * Arrays.hashCode(tableEntities) + dropStatements.hashCode() + beforeTablesDropStatements.hashCode() * 3
-            + beforeTablesStatements.hashCode() * 7 + createStatements.hashCode() * 17;
+            + beforeTablesStatements.hashCode() * 7 + createStatements.hashCode() * 17 + entityContributors.hashCode() * 31;
     }
 
     @Override

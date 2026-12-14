@@ -85,6 +85,12 @@ public class R2dbcSchemaGenerator {
     private final Map<String, String> generatedDialectVersions = new ConcurrentHashMap<>();
 
     /**
+     * The schema contributor that selected each entity, by entity name, as the schema of each data source was
+     * generated, by data source name: the development schema reloader names a changed contributor that built a table.
+     */
+    private final Map<String, Map<String, String>> generatedEntityContributors = new ConcurrentHashMap<>();
+
+    /**
      * Default constructor.
      *
      * @param configurations     The configurations.
@@ -182,6 +188,7 @@ public class R2dbcSchemaGenerator {
         SchemaContributions contributions = Objects.equals(dialectVersion, configuredVersion)
             ? configuredContributions
             : contributions(placeholderResolver, configuration, dialectVersion, entities);
+        generatedEntityContributors.put(configuration.getName(), contributions.entityContributors());
         PersistentEntity[] tableEntities = contributions.tableEntities();
         SqlQueryBuilder builder = new SqlQueryBuilder(dialect, dialectVersion);
         List<String> schemaNames = configuration.getSchemaGenerateNames();
@@ -219,6 +226,16 @@ public class R2dbcSchemaGenerator {
         return generated != null ? generated : configuration.getDialectOptions().getVersion();
     }
 
+    /**
+     * The schema contributor that selected each entity as the schema of a data source was generated.
+     *
+     * @param configuration The configuration of the data source
+     * @return The class name of the contributor, by entity name, empty if the schema was not generated
+     */
+    Map<String, String> generatedEntityContributors(DataR2dbcConfiguration configuration) {
+        return generatedEntityContributors.getOrDefault(configuration.getName(), Map.of());
+    }
+
     private SchemaContributions contributions(PropertyPlaceholderResolver placeholderResolver,
                                               DataR2dbcConfiguration configuration,
                                               @Nullable String dialectVersion,
@@ -236,7 +253,8 @@ public class R2dbcSchemaGenerator {
             resolvePlaceholders(placeholderResolver, contributions.dropStatements()),
             resolvePlaceholders(placeholderResolver, contributions.beforeTablesDropStatements()),
             resolvePlaceholders(placeholderResolver, contributions.beforeTablesStatements()),
-            resolvePlaceholders(placeholderResolver, contributions.createStatements()));
+            resolvePlaceholders(placeholderResolver, contributions.createStatements()),
+            contributions.entityContributors());
     }
 
     private static List<String> resolvePlaceholders(PropertyPlaceholderResolver placeholderResolver, List<String> statements) {
