@@ -92,32 +92,12 @@ public final class GeneratedRowMapperContext {
     }
 
     /**
-     * Converts the value a typed getter returned to the persisted type of an attribute converter, before the
-     * converter is applied.
-     *
-     * @param value The value read, or {@code null} for SQL NULL
-     * @param type  The persisted type
-     * @return The value in the persisted type, {@code null} for {@code null}
-     */
-    @Nullable
-    public Object convertTo(@Nullable Object value, Class<?> type) {
-        if (value == null) {
-            return null;
-        }
-        Object converted = conversionService.convert(value, type).orElse(null);
-        if (converted == null) {
-            throw new DataAccessException("Cannot convert type [" + value.getClass() + "] with value [" + value + "] to target type: " + type.getName() + ". Consider defining a TypeConverter bean to handle this case.");
-        }
-        return converted;
-    }
-
-    /**
      * Applies the attribute converter of a column to the value read, as the general mapper does, {@code null}
      * included, with a conversion context of its own for every value (the context collects the errors of one
      * conversion).
      *
      * @param column         The index of the column in {@link GeneratedRowMapper#columnNames()}
-     * @param persistedValue The value read with the typed getter of the persisted type
+     * @param persistedValue The value read for the column's data type, as the general mapper reads it
      * @return The entity value
      */
     @Nullable

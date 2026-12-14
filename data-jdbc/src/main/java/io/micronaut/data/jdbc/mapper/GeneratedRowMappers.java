@@ -16,10 +16,12 @@
 package io.micronaut.data.jdbc.mapper;
 
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.io.service.MicronautMetaServiceLoaderUtils;
 import io.micronaut.core.io.service.ServiceDefinition;
 import io.micronaut.core.io.service.SoftServiceLoader;
 import org.jspecify.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
@@ -84,24 +86,49 @@ public final class GeneratedRowMappers {
         if (!NAMES.computeIfAbsent(classLoader, GeneratedRowMappers::names).contains(name)) {
             return Optional.empty();
         }
-        try {
-            // What ServiceDefinition.load does, for the one service wanted
-            Class<?> mapperClass = Class.forName(name, true, classLoader);
-            GeneratedRowMapper<?> mapper = (GeneratedRowMapper<?>) mapperClass.getDeclaredConstructor().newInstance();
-            return mapper.entityType() == entityType ? Optional.of(mapper) : Optional.empty();
-        } catch (ClassNotFoundException | LinkageError _) {
-            return Optional.empty();
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Cannot instantiate the generated row mapper " + name, e);
-        }
+        GeneratedRowMapper<?> mapper = instantiate(name, classLoader);
+        return mapper != null && mapper.entityType() == entityType ? Optional.of(mapper) : Optional.empty();
     }
 
+    /**
+     * The names of the entries a class loader sees, read from the service directories without loading a class;
+     * where there are no such resources (a native image, whose services are static) from the service definitions.
+     */
     @SuppressWarnings("rawtypes")
     private static Set<String> names(ClassLoader classLoader) {
-        Set<String> names = new HashSet<>();
-        for (ServiceDefinition<GeneratedRowMapper> definition : SoftServiceLoader.load(GeneratedRowMapper.class, classLoader)) {
-            names.add(definition.getName());
+        Set<String> names;
+        try {
+            names = new HashSet<>(MicronautMetaServiceLoaderUtils.findMicronautMetaServiceEntries(classLoader, GeneratedRowMapper.class.getName()));
+        } catch (IOException e) {
+            names = new HashSet<>();
+        }
+        if (names.isEmpty()) {
+            for (ServiceDefinition<GeneratedRowMapper> definition : SoftServiceLoader.load(GeneratedRowMapper.class, classLoader)) {
+                names.add(definition.getName());
+            }
         }
         return names;
+    }
+
+    /**
+     * The one mapper wanted, as the service loader would instantiate it; where its constructor is not open to
+     * reflection (a native image registers none) through the service definitions, which instantiate statically.
+     */
+    @Nullable
+    @SuppressWarnings("rawtypes")
+    private static GeneratedRowMapper<?> instantiate(String name, ClassLoader classLoader) {
+        try {
+            Class<?> mapperClass = Class.forName(name, true, classLoader);
+            return (GeneratedRowMapper<?>) mapperClass.getDeclaredConstructor().newInstance();
+        } catch (ClassNotFoundException | LinkageError e) {
+            return null;
+        } catch (ReflectiveOperationException e) {
+            for (ServiceDefinition<GeneratedRowMapper> definition : SoftServiceLoader.load(GeneratedRowMapper.class, classLoader)) {
+                if (definition.getName().equals(name) && definition.isPresent()) {
+                    return definition.load();
+                }
+            }
+            return null;
+        }
     }
 }

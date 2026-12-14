@@ -318,18 +318,41 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
      * getter does not return in the property type, converted as the general mapper converts it, through the
      * conversion service; a single read of the column.
      */
-    private static Read converted(String getter, TypeDef getterType, ClassTypeDef type, boolean persisted) {
-        if (persisted) {
-            // The persisted type of an attribute converter, not the property's argument
-            return new Read(type, (rs, c, ctx, i) -> ctx.invoke("convertTo", TypeDef.OBJECT, rs.invoke(getter, getterType, c), ExpressionDef.constant(type)).cast(type));
-        }
+    private static Read converted(String getter, TypeDef getterType, ClassTypeDef type) {
         return new Read(type, (rs, c, ctx, i) -> ctx.invoke("convert", TypeDef.OBJECT, ExpressionDef.constant(i), rs.invoke(getter, getterType, c)).cast(type));
     }
 
     /**
-     * {@code (Type) context.convertToEntityValue(i, <read of the persisted type>)}: a property with an attribute
-     * converter, read with the typed getter of the persisted type and converted by the property's converter with
-     * its conversion context, as the general mapper does, {@code null} included. A primitive property is read in
+     * What the general mapper hands an attribute converter: the result reader's dynamic read for the data type,
+     * which the persisted type plays no part in. A primitive getter is boxed, so a NULL arrives as the primitive's
+     * zero, as the general mapper hands it; a query with a join falls back to that mapper, so the two must agree.
+     *
+     * @return The read, or {@code null} for a data type the general mapper reads through a conversion
+     */
+    @Nullable
+    private static Read persistedRead(DataType dataType) {
+        return switch (dataType) {
+            case STRING -> getter("getString", TypeDef.STRING);
+            case LONG -> getter("getLong", TypeDef.Primitive.LONG);
+            case INTEGER -> getter("getInt", TypeDef.Primitive.INT);
+            case SHORT -> getter("getShort", TypeDef.Primitive.SHORT);
+            case BYTE -> getter("getByte", TypeDef.Primitive.BYTE);
+            case DOUBLE -> getter("getDouble", TypeDef.Primitive.DOUBLE);
+            case FLOAT -> getter("getFloat", TypeDef.Primitive.FLOAT);
+            case BOOLEAN -> getter("getBoolean", TypeDef.Primitive.BOOLEAN);
+            case TIMESTAMP -> getter(GET_TIMESTAMP, TIMESTAMP);
+            case TIME -> getter("getTime", TIME);
+            case DATE -> getter("getDate", DATE);
+            case BIGDECIMAL -> getter("getBigDecimal", BIG_DECIMAL);
+            case BYTE_ARRAY -> getter("getBytes", TypeDef.of(byte[].class));
+            default -> null;
+        };
+    }
+
+    /**
+     * {@code (Type) context.convertToEntityValue(i, <dynamic read of the data type>)}: a property with an
+     * attribute converter, read as the general mapper reads the column for its data type and converted by the
+     * property's converter with its conversion context, {@code null} included. A primitive property is read in
      * its wrapper and unboxed by the body.
      */
     private static Read attributeConverted(Read persisted, ClassElement propertyType) {
@@ -351,12 +374,12 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
      * @return How a property of the type is read for the data type, or {@code null} when there is no typed read
      */
     @Nullable
-    private static Read readFor(ClassElement type, DataType dataType, boolean persisted) {
+    private static Read readFor(ClassElement type, DataType dataType) {
         if (type.isEnum()) {
             if (dataType != DataType.STRING) {
                 return null;
             }
-            return converted("getString", TypeDef.STRING, ClassTypeDef.of(type), persisted);
+            return converted("getString", TypeDef.STRING, ClassTypeDef.of(type));
         }
         String name = type.isArray() ? type.getName() + "[]" : type.getName();
         return switch (dataType) {
@@ -403,27 +426,27 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             };
             case BIGDECIMAL -> switch (name) {
                 case "java.math.BigDecimal" -> getter("getBigDecimal", BIG_DECIMAL);
-                case "java.math.BigInteger" -> converted("getBigDecimal", BIG_DECIMAL, ClassTypeDef.of(BigInteger.class), persisted);
+                case "java.math.BigInteger" -> converted("getBigDecimal", BIG_DECIMAL, ClassTypeDef.of(BigInteger.class));
                 default -> null;
             };
             case BYTE_ARRAY -> "byte[]".equals(name) ? getter("getBytes", TypeDef.of(byte[].class)) : null;
             case TIMESTAMP -> switch (name) {
                 case "java.sql.Timestamp" -> getter(GET_TIMESTAMP, TIMESTAMP);
-                case "java.time.LocalDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(LocalDateTime.class), persisted);
-                case "java.time.Instant" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(Instant.class), persisted);
-                case "java.time.OffsetDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(OffsetDateTime.class), persisted);
-                case "java.time.ZonedDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(ZonedDateTime.class), persisted);
-                case "java.time.LocalTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(LocalTime.class), persisted);
+                case "java.time.LocalDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(LocalDateTime.class));
+                case "java.time.Instant" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(Instant.class));
+                case "java.time.OffsetDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(OffsetDateTime.class));
+                case "java.time.ZonedDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(ZonedDateTime.class));
+                case "java.time.LocalTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(LocalTime.class));
                 default -> null;
             };
             case DATE -> switch (name) {
                 case "java.util.Date", "java.sql.Date" -> getter("getDate", DATE);
-                case "java.time.LocalDate" -> converted("getDate", DATE, ClassTypeDef.of(LocalDate.class), persisted);
+                case "java.time.LocalDate" -> converted("getDate", DATE, ClassTypeDef.of(LocalDate.class));
                 default -> null;
             };
             case TIME -> switch (name) {
                 case "java.sql.Time" -> getter("getTime", TIME);
-                case "java.time.LocalTime" -> converted("getTime", TIME, ClassTypeDef.of(LocalTime.class), persisted);
+                case "java.time.LocalTime" -> converted("getTime", TIME, ClassTypeDef.of(LocalTime.class));
                 default -> null;
             };
             case UUID -> "java.util.UUID".equals(name)
@@ -844,7 +867,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                 return json(source.getType());
             }
             if (converter == null) {
-                Read read = readFor(source.getType(), dataType, false);
+                Read read = readFor(source.getType(), dataType);
                 if (read == null) {
                     throw new UnsupportedEntityException("the property " + path + " of type " + source.getType().getName() + " has no typed read for data type " + dataType, element);
                 }
@@ -853,10 +876,9 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             if (context.getClassElement(converter).filter(c -> c.isAssignable(RESULT_READER_CONVERTER)).isPresent()) {
                 throw new UnsupportedEntityException("the attribute converter of the property " + path + " reads the result set itself", element);
             }
-            ClassElement persistedType = element.stringValue(MappedProperty.class, "converterPersistedType").flatMap(context::getClassElement).orElse(null);
-            Read persisted = persistedType == null ? null : readFor(persistedType, dataType, true);
+            Read persisted = persistedRead(dataType);
             if (persisted == null) {
-                throw new UnsupportedEntityException("the attribute converter of the property " + path + " persists a type without a typed read for data type " + dataType, element);
+                throw new UnsupportedEntityException("the attribute converter of the property " + path + " persists data type " + dataType + ", which the general mapper reads through a conversion", element);
             }
             return attributeConverted(persisted, source.getType());
         }
@@ -907,6 +929,10 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             ClassElement type = node.type();
             if (!isAccessible(type, packageName)) {
                 throw new UnsupportedEntityException("the type " + type.getName() + " is not accessible from the package " + packageName, type);
+            }
+            if (!type.getTypeArguments().isEmpty()) {
+                // The persistent entity of a generic embeddable is shared by its owners, bound to the first one's arguments
+                throw new UnsupportedEntityException("the type " + type.getName() + " is generic", type);
             }
             MethodElement creator = constructor != null ? constructor : type.getDefaultConstructor().filter(c -> !c.isStatic()).orElse(null);
             if ((creator == null || !creator.isStatic()) && (type.isAbstract() || type.isInterface())) {

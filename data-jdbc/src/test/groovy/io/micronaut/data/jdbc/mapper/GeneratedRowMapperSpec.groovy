@@ -47,6 +47,7 @@ import io.micronaut.data.jdbc.mapper.generated.Priced
 import io.micronaut.data.jdbc.mapper.generated.PrivateEnumHolder
 import io.micronaut.data.jdbc.mapper.generated.PrivateEnumListHolder
 import io.micronaut.data.jdbc.mapper.generated.PrivateNoArg
+import io.micronaut.data.jdbc.mapper.generated.Slotted
 import io.micronaut.data.jdbc.mapper.generated.Probe
 import io.micronaut.data.jdbc.mapper.generated.Tag
 import io.micronaut.data.jdbc.mapper.generated.Tagged
@@ -143,6 +144,9 @@ class GeneratedRowMapperSpec extends Specification {
 
         and: "not for an entity with a private constructor alone, which the mapper could not call"
         GeneratedRowMappers.find(PrivateNoArg) == null
+
+        and: "not for an entity embedding a generic value, whose persistent entity is bound to the arguments of whichever owner came first"
+        GeneratedRowMappers.find(Slotted) == null
 
         and: "the columns are the ones a query of the entity selects, embedded leaves (unprefixed unless the embedded property names a prefix) and foreign keys included"
         GeneratedRowMappers.find(Place).columnNames().toList() == ["id", "name", "name", "number", "other_name", "other_number", "lat", "lon", "country_id", "owner_id"]
@@ -447,21 +451,28 @@ class GeneratedRowMapperSpec extends Specification {
         execute("DROP TABLE generated_priced")
     }
 
-    void "the persisted value of an attribute converter is converted to the converter's persisted type first"() {
-        given:
+    void "an attribute converter receives the value the general mapper reads for the data type, so a query that falls back to it agrees"() {
+        given: "a converter persisting BigInteger, which the DECIMAL column is not read as by either mapper"
         RuntimePersistentEntity<Billed> entity = entityRegistry.getEntity(Billed)
         def plan = FlatEntityMappingPlan.of(entity)
         createTable("generated_billed", ["id BIGINT", "amount DECIMAL(20)"])
-        execute("INSERT INTO generated_billed VALUES (1, 1250), (2, NULL)")
+        execute("INSERT INTO generated_billed VALUES (1, 1250)")
 
         expect:
         plan.generatedMapper != null
 
         when:
-        List<Billed> generated = mapGenerated(plan, "SELECT * FROM generated_billed ORDER BY id")
+        mapGeneral(entity, "SELECT * FROM generated_billed")
 
-        then: "the BigDecimal read becomes the BigInteger the converter takes, not the Money of the property (the general mapper hands the converter the BigDecimal as read, which this converter rejects)"
-        generated*.amount == [new Money(1250L), new Money(0L)]
+        then: "the general mapper hands the converter the BigDecimal it read for the data type"
+        ClassCastException generalFailure = thrown()
+
+        when:
+        mapGenerated(plan, "SELECT * FROM generated_billed")
+
+        then: "so does the generated mapper, instead of converting first and disagreeing with a joined query"
+        ClassCastException generatedFailure = thrown()
+        generatedFailure.message == generalFailure.message
 
         cleanup:
         execute("DROP TABLE generated_billed")

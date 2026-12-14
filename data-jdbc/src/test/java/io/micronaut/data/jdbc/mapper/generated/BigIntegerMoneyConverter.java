@@ -23,8 +23,8 @@ import org.jspecify.annotations.Nullable;
 import java.math.BigInteger;
 
 /**
- * A converter persisting a value type as a {@code BigInteger}, which no JDBC getter returns: the persisted value
- * is converted from the {@code BigDecimal} read before the converter sees it.
+ * A converter persisting a value type as a {@code BigInteger}, which no JDBC getter returns: both mappers hand it
+ * the {@code BigDecimal} read for the column's data type, which it rejects.
  */
 @Singleton
 public class BigIntegerMoneyConverter implements AttributeConverter<Money, BigInteger> {
