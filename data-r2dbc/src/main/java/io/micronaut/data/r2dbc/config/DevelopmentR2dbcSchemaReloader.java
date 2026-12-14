@@ -16,13 +16,17 @@
 package io.micronaut.data.r2dbc.config;
 
 import io.micronaut.context.BeanContext;
+import io.micronaut.context.BeanRegistration;
 import io.micronaut.context.WatchableBeanContext;
 import io.micronaut.context.annotation.Context;
 import io.micronaut.context.env.DevelopmentActive;
+import io.micronaut.context.env.Environment;
+import io.micronaut.context.env.PropertyPlaceholderResolver;
 import io.micronaut.context.reload.ClassChangeEvent;
 import io.micronaut.context.reload.ReloadStrategy;
 import io.micronaut.context.watch.ClassChangeWatcher;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.order.OrderUtil;
 import io.micronaut.core.order.Ordered;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
 import io.micronaut.data.model.runtime.convert.DefinitionProvider;
@@ -95,9 +99,23 @@ final class DevelopmentR2dbcSchemaReloader {
 
     private void warnChangedTables(List<DataR2dbcConfiguration> configurations, ClassLoader oldLoader, ClassLoader newLoader) {
         List<DefinitionProvider> definitionProviders = new ArrayList<>(beanContext.getBeansOfType(DefinitionProvider.class));
+        List<R2dbcSchemaContributor> contributors = new ArrayList<>(beanContext.getBeansOfType(R2dbcSchemaContributor.class));
+        OrderUtil.sort(contributors);
+        PropertyPlaceholderResolver placeholderResolver = beanContext.findBean(Environment.class)
+            .map(Environment::getPlaceholderResolver)
+            .orElse(null);
+        // the generator of the running generation, which knows the version it detected: not created here
+        R2dbcSchemaGenerator generator = null;
+        for (BeanRegistration<R2dbcSchemaGenerator> registration : beanContext.getActiveBeanRegistrations(R2dbcSchemaGenerator.class)) {
+            generator = registration.bean();
+        }
         for (DataR2dbcConfiguration configuration : configurations) {
-            SqlQueryBuilder builder = new SqlQueryBuilder(configuration.getDialect(), configuration.getDialectOptions().getVersion());
-            for (DevelopmentSchemaChanges.ChangedTable changed : DevelopmentSchemaChanges.changedTables(oldLoader, newLoader, configuration.getPackages(), builder, definitionProviders)) {
+            // the version the schema was generated with, which the contributors saw and the tables were built for
+            String dialectVersion = generator != null ? generator.generatedDialectVersion(configuration) : configuration.getDialectOptions().getVersion();
+            SqlQueryBuilder builder = new SqlQueryBuilder(configuration.getDialect(), dialectVersion);
+            for (DevelopmentSchemaChanges.ChangedTable changed : DevelopmentSchemaChanges.changedTables(oldLoader, newLoader, configuration.getPackages(),
+                new DevelopmentSchemaChanges.DataSourceSchema(configuration.getName(), builder, dialectVersion,
+                    definitionProviders, contributors, placeholderResolver))) {
                 LOG.warn("""
                     The table [{}] of entity {} changed, but R2DBC data source [{}] generates its schema in CREATE mode, \
                     which only creates missing tables: a database that outlives the application, such as one the retained \

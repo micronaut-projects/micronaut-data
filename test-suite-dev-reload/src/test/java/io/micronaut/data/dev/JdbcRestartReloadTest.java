@@ -147,7 +147,7 @@ class JdbcRestartReloadTest {
                 .map(ILoggingEvent::getFormattedMessage)
                 .toList();
             assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
-            assertTrue(warnings.get(0).contains("[book]"), warnings.get(0));
+            assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
             assertTrue(warnings.get(0).contains("datasources.default.schema-generate=CREATE_DROP"), warnings.get(0));
             assertTrue(warnings.get(0).contains("application-dev.properties"), warnings.get(0));
 
@@ -194,7 +194,7 @@ class JdbcRestartReloadTest {
     void createModeWarnsAboutATableThatARenamedEntityKeepsAndChanges() {
         List<String> warnings = createModeWarnings(DevApplication::renamedWithAColumn);
         assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
-        assertTrue(warnings.get(0).contains("[book]"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
         assertTrue(warnings.get(0).contains("example.Publication"), warnings.get(0));
     }
 
@@ -210,17 +210,40 @@ class JdbcRestartReloadTest {
         assertEquals(List.of(), warnings);
     }
 
+    @Test
+    void createModeWarnsAboutATableNamedByAPlaceholderThatTheNewVersionNamesAsTheResolvedName() {
+        List<String> warnings = createModeWarnings(harness -> {
+            harness.property("app.table", "book");
+            DevApplication.firstWithPlaceholderTable(harness);
+        }, DevApplication::second);
+        assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
+        assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
+    }
+
+    @Test
+    void createModeWarnsAboutNothingForATableThatASchemaContributorBuilds() {
+        List<String> warnings = createModeWarnings(DevApplication::firstWithSchemaContributor, DevApplication::second);
+        assertEquals(List.of(), warnings);
+    }
+
     /**
      * @return The warnings of the schema reloader as the first version changes, on a database that outlives the pool
      */
     private List<String> createModeWarnings(Consumer<ReloadHarness> change) {
+        return createModeWarnings(DevApplication::first, change);
+    }
+
+    /**
+     * @return The warnings of the schema reloader as a first version changes, on a database that outlives the pool
+     */
+    private List<String> createModeWarnings(Consumer<ReloadHarness> first, Consumer<ReloadHarness> change) {
         Logger logger = (Logger) LoggerFactory.getLogger(SCHEMA_RELOADER);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
         try (ReloadHarness harness = ReloadHarness.inDirectory(project)) {
             database(harness, "CREATE", true);
-            DevApplication.first(harness);
+            first.accept(harness);
             harness.start();
             DevApplication.useFirstGeneration(harness);
 

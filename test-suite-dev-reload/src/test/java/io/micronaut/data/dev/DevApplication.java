@@ -370,6 +370,76 @@ final class DevApplication {
     }
 
     /**
+     * The first version, with the table of the book named by the property {@code app.table}.
+     *
+     * @param harness The harness
+     */
+    static void firstWithPlaceholderTable(ReloadHarness harness) {
+        first(harness);
+        harness.source(BOOK, """
+            package example;
+
+            import io.micronaut.data.annotation.GeneratedValue;
+            import io.micronaut.data.annotation.Id;
+            import io.micronaut.data.annotation.MappedEntity;
+
+            @MappedEntity("${app.table}")
+            public class Book {
+                @Id
+                @GeneratedValue
+                private Long id;
+                private String title;
+
+                public Long getId() { return id; }
+                public void setId(Long id) { this.id = id; }
+                public String getTitle() { return title; }
+                public void setTitle(String title) { this.title = title; }
+            }
+            """);
+    }
+
+    /**
+     * The first version, with a schema contributor that builds the table of the book itself: it drops and creates the
+     * table on each start, so the table follows a change of the book.
+     *
+     * @param harness The harness
+     */
+    static void firstWithSchemaContributor(ReloadHarness harness) {
+        first(harness);
+        harness.source("example.BookSchema", """
+            package example;
+
+            import io.micronaut.data.jdbc.config.JdbcSchemaContributor;
+            import io.micronaut.data.model.PersistentEntity;
+            import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
+            import io.micronaut.data.runtime.schema.SchemaContext;
+            import jakarta.inject.Singleton;
+
+            import java.util.ArrayList;
+            import java.util.List;
+
+            @Singleton
+            public class BookSchema implements JdbcSchemaContributor {
+                @Override
+                public List<PersistentEntity> selectEntities(SchemaContext context, List<PersistentEntity> entities) {
+                    return entities.stream().filter(entity -> entity.getName().equals("example.Book")).toList();
+                }
+
+                @Override
+                public List<String> buildCreateStatements(SchemaContext context, List<PersistentEntity> entities) {
+                    SqlQueryBuilder builder = new SqlQueryBuilder(context.dialect());
+                    List<String> statements = new ArrayList<>();
+                    for (PersistentEntity entity : entities) {
+                        statements.add("DROP TABLE IF EXISTS " + builder.getTableName(entity));
+                        statements.addAll(List.of(builder.buildCreateTableStatements(entity)));
+                    }
+                    return statements;
+                }
+            }
+            """);
+    }
+
+    /**
      * Saves a book and reads it back through the first version.
      *
      * @param harness The harness, on generation one

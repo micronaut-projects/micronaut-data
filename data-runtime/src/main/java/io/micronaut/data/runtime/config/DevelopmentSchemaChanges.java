@@ -18,16 +18,23 @@ package io.micronaut.data.runtime.config;
 import io.micronaut.context.BeanContext;
 import io.micronaut.context.BeanRegistration;
 import io.micronaut.context.WatchableBeanContext;
+import io.micronaut.context.env.PropertyPlaceholderResolver;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanIntrospector;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.data.annotation.JsonSubView;
 import io.micronaut.data.annotation.MappedEntity;
+import io.micronaut.data.model.PersistentEntity;
 import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.query.builder.sql.IdentifierNamingStrategy;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.runtime.convert.DefinitionProvider;
+import io.micronaut.data.model.schema.sql.metadata.SqlIdentifierMatcher;
+import io.micronaut.data.runtime.schema.SchemaContext;
+import io.micronaut.data.runtime.schema.SchemaContributor;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,7 +43,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -87,16 +93,14 @@ public final class DevelopmentSchemaChanges {
      * @param oldLoader The loader of the running generation
      * @param newLoader The loader of the new generation
      * @param packages The packages of the data source, none for every package
-     * @param builder The query builder of the data source
-     * @param definitionProviders The providers of vendor-specific definitions
+     * @param dataSource How the schema generator of the data source builds its tables
      * @return The changed tables, empty when the loaders are the same
      */
     @SuppressWarnings("ReferenceEquality") // a generation is its loader
     public static List<ChangedTable> changedTables(ClassLoader oldLoader,
                                                    ClassLoader newLoader,
                                                    List<String> packages,
-                                                   SqlQueryBuilder builder,
-                                                   List<DefinitionProvider> definitionProviders) {
+                                                   DataSourceSchema dataSource) {
         if (oldLoader == newLoader) {
             return List.of();
         }
@@ -105,8 +109,7 @@ public final class DevelopmentSchemaChanges {
         return changedTables(
             persistentEntities(entities(previousIntrospector), packages, previousIntrospector),
             persistentEntities(entities(currentIntrospector), packages, currentIntrospector),
-            builder,
-            definitionProviders
+            dataSource
         );
     }
 
@@ -114,25 +117,27 @@ public final class DevelopmentSchemaChanges {
      * The tables whose {@code CREATE TABLE} statements differ between two versions of the entities. Each physical
      * table is compared on its own, the table of an entity and each join table it creates: a table that only the
      * current version creates, such as the join table of a new association, is one that create mode creates, and is
-     * not reported. Tables are matched by the name the query builder writes, with the identifier rules of its
-     * dialect, so an entity whose table name changes only in a way the database does not see keeps its table.
+     * not reported. Tables are matched by the name the query builder writes, with its property placeholders
+     * resolved and the identifier rules of {@link SqlIdentifierMatcher} for the dialect, so an entity whose table
+     * name changes only in a way the database does not see keeps its table. The entities of the current version that
+     * a schema contributor selects are left out, as the schema generator leaves them to the contributor; those of the
+     * previous version are not, so that an entity the contributors no longer select, whose existing table create
+     * mode keeps, is compared with the table its previous version has.
      *
      * @param previous The entities of the running generation
      * @param current The entities of the new generation
-     * @param builder The query builder of the data source
-     * @param definitionProviders The providers of vendor-specific definitions
+     * @param dataSource How the schema generator of the data source builds its tables
      * @return The changed tables
      */
     static List<ChangedTable> changedTables(Collection<? extends RuntimePersistentEntity<?>> previous,
                                             Collection<? extends RuntimePersistentEntity<?>> current,
-                                            SqlQueryBuilder builder,
-                                            List<DefinitionProvider> definitionProviders) {
-        Map<List<String>, TableDefinition> currentTables = tables(current, builder, definitionProviders);
+                                            DataSourceSchema dataSource) {
+        Map<List<String>, TableDefinition> currentTables = tables(tableEntities(current, dataSource), dataSource);
         List<ChangedTable> changed = new ArrayList<>();
-        for (Map.Entry<List<String>, TableDefinition> previousTable : tables(previous, builder, definitionProviders).entrySet()) {
+        for (Map.Entry<List<String>, TableDefinition> previousTable : tables(new ArrayList<>(previous), dataSource).entrySet()) {
             TableDefinition currentTable = currentTables.get(previousTable.getKey());
             if (currentTable != null && !currentTable.statement().equals(previousTable.getValue().statement())) {
-                changed.add(new ChangedTable(currentTable.entity(), String.join(".", previousTable.getKey())));
+                changed.add(new ChangedTable(currentTable.entity(), currentTable.table()));
             }
         }
         return changed;
@@ -187,27 +192,30 @@ public final class DevelopmentSchemaChanges {
 
     /**
      * The {@code CREATE TABLE} statements of the entities, without those of their indexes, sequences and views, which
-     * create mode applies, by the table each creates, with the name of the table as the database stores it. The
-     * table of an entity is kept over a join table of the same name, as the schema generator does, and of entities
-     * that create the same table, the first is kept.
+     * create mode applies, by the key of the table each creates, with property placeholders resolved and the name of
+     * the table as the database stores it. The table of an entity is kept over a join table of the same name, as the
+     * schema generator does, and of entities that create the same table, the first is kept.
      */
-    private static Map<List<String>, TableDefinition> tables(Collection<? extends RuntimePersistentEntity<?>> entities,
-                                                             SqlQueryBuilder builder,
-                                                             List<DefinitionProvider> definitionProviders) {
+    private static Map<List<String>, TableDefinition> tables(List<PersistentEntity> entities,
+                                                             DataSourceSchema dataSource) {
+        SqlQueryBuilder builder = dataSource.builder();
+        SqlIdentifierMatcher identifiers = identifierMatcher(builder.getDialect());
         Map<List<String>, TableDefinition> entityTables = new LinkedHashMap<>();
         Map<List<String>, TableDefinition> otherTables = new LinkedHashMap<>();
-        for (RuntimePersistentEntity<?> entity : entities) {
+        for (PersistentEntity entity : entities) {
             try {
-                List<String> entityTable = tableKey(builder.getTableName(entity), builder.getDialect());
-                for (String statement : builder.buildCreateTableStatements(entity, definitionProviders)) {
+                List<String> entityTable = tableKey(dataSource.resolve(builder.getTableName(entity)), identifiers);
+                for (String created : builder.buildCreateTableStatements(entity, dataSource.definitionProviders())) {
+                    String statement = dataSource.resolve(created);
                     Matcher matcher = CREATE_TABLE_NAME.matcher(statement);
                     if (matcher.find()) {
-                        List<String> table = tableKey(matcher.group(1), builder.getDialect());
-                        // the statement with the table as the database stores it, which a change of the name that
-                        // keeps the table does not change
+                        List<String> table = tableKey(matcher.group(1), identifiers);
+                        String storedName = storedName(matcher.group(1), identifiers);
+                        // the statement with the key of the table, which a change of the name that keeps the table
+                        // does not change
                         String definition = statement.substring(0, matcher.start(1)) + table + statement.substring(matcher.end(1));
                         (table.equals(entityTable) ? entityTables : otherTables)
-                            .putIfAbsent(table, new TableDefinition(entity.getName(), definition));
+                            .putIfAbsent(table, new TableDefinition(entity.getName(), storedName, definition));
                     } else if (CREATE_TABLE.matcher(statement).find()) {
                         LOG.debug("Cannot read the table name of statement {}", statement);
                     }
@@ -222,32 +230,87 @@ public final class DevelopmentSchemaChanges {
     }
 
     /**
-     * The table a name written by the query builder refers to: a quoted identifier as it is, an unquoted one folded
-     * to the case the database stores it in, so that {@code book} and {@code "BOOK"} are the same table on Oracle,
-     * and {@code book} and {@code "book"} on PostgreSQL. SQLite compares names without case, quoted or not. A name on
-     * MySQL or SQL Server is kept as it is written: whether they compare table names with case depends on the
-     * server's configuration, and names that differ in case only can be two tables.
+     * The entities the schema generator creates tables for: those that no schema contributor selects, asked in order
+     * as the schema generator asks them, each with the entities the contributors before it left.
+     */
+    private static List<PersistentEntity> tableEntities(Collection<? extends RuntimePersistentEntity<?>> entities,
+                                                        DataSourceSchema dataSource) {
+        List<PersistentEntity> remaining = new ArrayList<>(entities);
+        if (dataSource.contributors().isEmpty()) {
+            return remaining;
+        }
+        SchemaContext context = new SchemaContext(dataSource.name(), dataSource.builder().getDialect(), dataSource.dialectVersion(),
+            SchemaGenerate.CREATE, remaining);
+        for (SchemaContributor contributor : dataSource.contributors()) {
+            try {
+                remaining.removeAll(contributor.selectEntities(context, List.copyOf(remaining)));
+            } catch (RuntimeException | LinkageError e) {
+                LOG.debug("Cannot read the entities schema contributor {} selects", contributor, e);
+            }
+        }
+        return remaining;
+    }
+
+    /**
+     * The table a name written by the query builder refers to, by the rules of {@link SqlIdentifierMatcher} for the
+     * dialect, with the identifier case its database has by default: so {@code book} and {@code "BOOK"} are the same
+     * table on Oracle, unlike {@code "book"}, {@code `book`} and {@code `BOOK`} on H2, which converts backtick quoted names like unquoted
+     * ones, and {@code book} and {@code "book"} on PostgreSQL. SQLite compares names without case. Whether MySQL and
+     * SQL Server do depends on the server's configuration, so their names are compared without case too: on a server
+     * that compares them with case, a table renamed in case only that also changes is reported though the server
+     * creates it anew, a warning that costs less than one missed on a server that compares them without case.
      *
      * @param name The name, possibly qualified with a schema
      * @param dialect The dialect
-     * @return The identifiers of the table, its schema first if it has one
+     * @return The keys of the identifiers of the table, its schema first if it has one
      */
     static List<String> tableKey(String name, Dialect dialect) {
+        return tableKey(name, identifierMatcher(dialect));
+    }
+
+    private static List<String> tableKey(String name, SqlIdentifierMatcher identifiers) {
         List<String> key = new ArrayList<>(2);
         Matcher part = IDENTIFIER_PART.matcher(name);
         while (part.find()) {
-            String identifier = part.group();
-            char first = identifier.charAt(0);
-            boolean quoted = first == '"' || first == '`' || first == '[';
-            String unquoted = quoted ? identifier.substring(1, identifier.length() - 1) : identifier;
-            key.add(switch (dialect) {
-                case MYSQL, SQL_SERVER -> unquoted;
-                case SQLITE -> unquoted.toLowerCase(Locale.ROOT);
-                case POSTGRES -> quoted ? unquoted : unquoted.toLowerCase(Locale.ROOT);
-                default -> quoted ? unquoted : unquoted.toUpperCase(Locale.ROOT);
-            });
+            key.add(identifiers.tableKey(storedIdentifier(part.group(), identifiers)));
         }
         return List.copyOf(key);
+    }
+
+    /**
+     * @return The name, possibly qualified with a schema, as the database stores it, its identifiers separated by dots
+     */
+    private static String storedName(String name, SqlIdentifierMatcher identifiers) {
+        List<String> stored = new ArrayList<>(2);
+        Matcher part = IDENTIFIER_PART.matcher(name);
+        while (part.find()) {
+            stored.add(storedIdentifier(part.group(), identifiers));
+        }
+        return String.join(".", stored);
+    }
+
+    /**
+     * An identifier of a statement as the database stores it. The rules of {@link SqlIdentifierMatcher} are those of
+     * a mapped name, which the query builder writes in upper case when it quotes it for Oracle; a quoted name in a
+     * statement, such as one a property placeholder resolved to after it was quoted, is stored by Oracle as it is.
+     */
+    private static String storedIdentifier(String identifier, SqlIdentifierMatcher identifiers) {
+        char first = identifier.charAt(0);
+        boolean quoted = first == '"' || first == '`' || first == '[';
+        String name = quoted ? identifier.substring(1, identifier.length() - 1) : identifier;
+        return quoted && identifiers.dialect() == Dialect.ORACLE ? name : identifiers.resolve(name, quoted);
+    }
+
+    /**
+     * The identifier rules of a database of the dialect without its connection, with the case its unquoted names
+     * have by default, and table names compared without case where the server's configuration decides it.
+     */
+    private static SqlIdentifierMatcher identifierMatcher(Dialect dialect) {
+        return switch (dialect) {
+            case POSTGRES -> SqlIdentifierMatcher.of(dialect, IdentifierNamingStrategy.LOWER, false);
+            case MYSQL, SQL_SERVER, SQLITE -> SqlIdentifierMatcher.of(dialect, IdentifierNamingStrategy.MIXED, false);
+            default -> SqlIdentifierMatcher.of(dialect, IdentifierNamingStrategy.UPPER, false);
+        };
     }
 
     private static boolean inPackages(List<String> packages, String className) {
@@ -292,12 +355,44 @@ public final class DevelopmentSchemaChanges {
     }
 
     /**
+     * How the schema generator of a data source builds its tables.
+     *
+     * @param name The name of the data source
+     * @param builder The query builder of the data source
+     * @param dialectVersion The configured version of the dialect, if any
+     * @param definitionProviders The providers of vendor-specific definitions
+     * @param contributors The schema contributors of the data source's schema generator, in order
+     * @param placeholderResolver The resolver of the property placeholders in names, none to keep them as written
+     */
+    public record DataSourceSchema(String name,
+                                   SqlQueryBuilder builder,
+                                   @Nullable String dialectVersion,
+                                   List<DefinitionProvider> definitionProviders,
+                                   List<? extends SchemaContributor> contributors,
+                                   @Nullable PropertyPlaceholderResolver placeholderResolver) {
+
+        /**
+         * Resolves the property placeholders of a statement or a name, as the schema generator does.
+         *
+         * @param sql The statement or name
+         * @return It with its placeholders resolved
+         */
+        String resolve(String sql) {
+            if (placeholderResolver != null && sql.contains(placeholderResolver.getPrefix())) {
+                return placeholderResolver.resolveRequiredPlaceholders(sql);
+            }
+            return sql;
+        }
+    }
+
+    /**
      * The statement that creates a table, and the entity it was built for.
      *
      * @param entity The entity class name
-     * @param statement The {@code CREATE TABLE} statement, with the name of the table as the database stores it
+     * @param table The table, its schema and name separated by a dot, as the database stores them
+     * @param statement The {@code CREATE TABLE} statement, with the key of the table
      */
-    private record TableDefinition(String entity, String statement) {
+    private record TableDefinition(String entity, String table, String statement) {
     }
 
     /**

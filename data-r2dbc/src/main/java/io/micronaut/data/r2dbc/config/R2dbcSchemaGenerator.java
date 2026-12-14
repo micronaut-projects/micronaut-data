@@ -55,8 +55,10 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
@@ -75,6 +77,12 @@ public class R2dbcSchemaGenerator {
     private final R2dbcSchemaHandler schemaHandler;
     private final List<DefinitionProvider> definitionProviders;
     private final List<R2dbcSchemaContributor> schemaContributors;
+
+    /**
+     * The dialect version the schema of each data source was generated with, by data source name, when one was
+     * configured or detected: the development schema reloader builds the tables it compares with it.
+     */
+    private final Map<String, String> generatedDialectVersions = new ConcurrentHashMap<>();
 
     /**
      * Default constructor.
@@ -167,6 +175,9 @@ public class R2dbcSchemaGenerator {
                                 AtomicReference<Mono<Void>> restore) {
         Dialect dialect = configuration.getDialect();
         String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, configuration.getName()));
+        if (dialectVersion != null) {
+            generatedDialectVersions.put(configuration.getName(), dialectVersion);
+        }
         // The contributors see the version that was detected, as the tables do
         SchemaContributions contributions = Objects.equals(dialectVersion, configuredVersion)
             ? configuredContributions
@@ -194,6 +205,18 @@ public class R2dbcSchemaGenerator {
             ));
         }
         return restoringSchemaSetting(connection, dialect, restore, generate(connection, configuration, tableEntities, builder, contributions, placeholderResolver), false);
+    }
+
+    /**
+     * The dialect version the schema of a data source was generated with: the detected one, when the generation
+     * detected it, the configured one otherwise.
+     *
+     * @param configuration The configuration of the data source
+     * @return The version, if any
+     */
+    @Nullable String generatedDialectVersion(DataR2dbcConfiguration configuration) {
+        String generated = generatedDialectVersions.get(configuration.getName());
+        return generated != null ? generated : configuration.getDialectOptions().getVersion();
     }
 
     private SchemaContributions contributions(PropertyPlaceholderResolver placeholderResolver,
