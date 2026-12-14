@@ -20,6 +20,7 @@ import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.core.convert.ConversionContext
 import io.micronaut.core.convert.TypeConverter
 import io.micronaut.data.jdbc.mapper.generated.AbstractOwner
+import io.micronaut.data.jdbc.mapper.generated.Billed
 import io.micronaut.data.jdbc.mapper.generated.Country
 import io.micronaut.data.jdbc.mapper.generated.FieldAccessed
 import io.micronaut.data.jdbc.mapper.generated.Guarded
@@ -30,18 +31,22 @@ import io.micronaut.data.jdbc.mapper.generated.Leveled
 import io.micronaut.data.jdbc.mapper.generated.Ranged
 import io.micronaut.data.jdbc.mapper.generated.ThrowingCreator
 import io.micronaut.data.jdbc.mapper.generated.ThrowingSetter
+import io.micronaut.data.jdbc.mapper.generated.TintedOwner
 import io.micronaut.data.jdbc.mapper.generated.TwoKeyed
 import io.micronaut.data.jdbc.mapper.generated.TwoKeyedOwner
 import io.micronaut.data.jdbc.mapper.generated.hidden.Hidden
 import io.micronaut.data.jdbc.mapper.generated.GeneratedTypes
 import io.micronaut.data.jdbc.mapper.generated.GeoPoint
 import io.micronaut.data.jdbc.mapper.generated.JsonCreatorTag
+import io.micronaut.data.jdbc.mapper.generated.Labeled
 import io.micronaut.data.jdbc.mapper.generated.NoArgCreatorProbe
 import io.micronaut.data.jdbc.mapper.generated.Note
 import io.micronaut.data.jdbc.mapper.generated.Money
 import io.micronaut.data.jdbc.mapper.generated.Place
 import io.micronaut.data.jdbc.mapper.generated.Priced
 import io.micronaut.data.jdbc.mapper.generated.PrivateEnumHolder
+import io.micronaut.data.jdbc.mapper.generated.PrivateEnumListHolder
+import io.micronaut.data.jdbc.mapper.generated.PrivateNoArg
 import io.micronaut.data.jdbc.mapper.generated.Probe
 import io.micronaut.data.jdbc.mapper.generated.Tag
 import io.micronaut.data.jdbc.mapper.generated.Tagged
@@ -131,6 +136,13 @@ class GeneratedRowMapperSpec extends Specification {
 
         and: "not for an entity whose property type is a private nested enum, which the mapper could not name (the fixture compiling shows no such mapper was written)"
         GeneratedRowMappers.find(PrivateEnumHolder) == null
+
+        and: "nor when the type is hidden in a type argument, or in an embeddable of another package"
+        GeneratedRowMappers.find(PrivateEnumListHolder) == null
+        GeneratedRowMappers.find(TintedOwner) == null
+
+        and: "not for an entity with a private constructor alone, which the mapper could not call"
+        GeneratedRowMappers.find(PrivateNoArg) == null
 
         and: "the columns are the ones a query of the entity selects, embedded leaves (unprefixed unless the embedded property names a prefix) and foreign keys included"
         GeneratedRowMappers.find(Place).columnNames().toList() == ["id", "name", "name", "number", "other_name", "other_number", "lat", "lon", "country_id", "owner_id"]
@@ -433,6 +445,62 @@ class GeneratedRowMapperSpec extends Specification {
 
         cleanup:
         execute("DROP TABLE generated_priced")
+    }
+
+    void "the persisted value of an attribute converter is converted to the converter's persisted type first"() {
+        given:
+        RuntimePersistentEntity<Billed> entity = entityRegistry.getEntity(Billed)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_billed", ["id BIGINT", "amount DECIMAL(20)"])
+        execute("INSERT INTO generated_billed VALUES (1, 1250), (2, NULL)")
+
+        expect:
+        plan.generatedMapper != null
+
+        when:
+        List<Billed> generated = mapGenerated(plan, "SELECT * FROM generated_billed ORDER BY id")
+
+        then: "the BigDecimal read becomes the BigInteger the converter takes, not the Money of the property (the general mapper hands the converter the BigDecimal as read, which this converter rejects)"
+        generated*.amount == [new Money(1250L), new Money(0L)]
+
+        cleanup:
+        execute("DROP TABLE generated_billed")
+    }
+
+    void "a nullable embedded value is rejected by its creator parameters' nullability, as the introspection rejects it"() {
+        given:
+        def entity = entity(Labeled)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_labeled", ["id BIGINT", "text VARCHAR(255)", "size INT"])
+        execute("INSERT INTO generated_labeled VALUES (1, NULL, 3)")
+
+        when: "the text parameter accepts null although the property never is"
+        List<Labeled> generated = mapGenerated(plan, "SELECT * FROM generated_labeled")
+        List<Labeled> general = mapGeneral(entity, "SELECT * FROM generated_labeled")
+
+        then:
+        generated[0].label.text == "untitled"
+        generated[0].label.size == 3
+        general[0].label.text == "untitled"
+
+        when: "the size parameter rejects null although the property may be"
+        execute("DELETE FROM generated_labeled")
+        execute("INSERT INTO generated_labeled VALUES (2, 'named', NULL)")
+        mapGeneral(entity, "SELECT * FROM generated_labeled")
+
+        then:
+        DataAccessException generalFailure = thrown()
+        generalFailure.message.contains("Null argument specified for [size]")
+
+        when:
+        mapGenerated(plan, "SELECT * FROM generated_labeled")
+
+        then:
+        DataAccessException generatedFailure = thrown()
+        generatedFailure.message == generalFailure.message
+
+        cleanup:
+        execute("DROP TABLE generated_labeled")
     }
 
     void "a JSON column is read through the query's JSON column reader"() {

@@ -389,7 +389,8 @@ class FlatEntityResultSetMapperSpec extends Specification {
     void "the identity and the version a constructor does not keep are set again, as the general mapper sets them"() {
         given:
         def entity = entity(FlatVersioned)
-        def plan = FlatEntityMappingPlan.of(entity)
+        // The hand-written plan: the generated mapper of the entity sets the keys the same way, this covers the flat read
+        def plan = FlatEntityMappingPlan.of(entity, false)
         createTable("flat_versioned", ["id BIGINT", "version BIGINT", "name VARCHAR(255)"])
         execute("INSERT INTO flat_versioned VALUES (7, 3, 'kept')")
 
@@ -453,7 +454,8 @@ class FlatEntityResultSetMapperSpec extends Specification {
     void "the identity is applied before the version when only the version is a constructor argument"() {
         given:
         def entity = entity(FlatMixed)
-        def plan = FlatEntityMappingPlan.of(entity)
+        // The hand-written plan: the generated mapper of the entity sets the keys the same way, this covers the flat read
+        def plan = FlatEntityMappingPlan.of(entity, false)
         createTable("flat_mixed", ["id BIGINT", "version BIGINT", "name VARCHAR(255)"])
         execute("INSERT INTO flat_mixed VALUES (7, 3, 'mixed')")
 

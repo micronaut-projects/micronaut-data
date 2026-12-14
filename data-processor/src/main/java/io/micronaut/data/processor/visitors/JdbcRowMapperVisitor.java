@@ -318,7 +318,11 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
      * getter does not return in the property type, converted as the general mapper converts it, through the
      * conversion service; a single read of the column.
      */
-    private static Read converted(String getter, TypeDef getterType, ClassTypeDef type) {
+    private static Read converted(String getter, TypeDef getterType, ClassTypeDef type, boolean persisted) {
+        if (persisted) {
+            // The persisted type of an attribute converter, not the property's argument
+            return new Read(type, (rs, c, ctx, i) -> ctx.invoke("convertTo", TypeDef.OBJECT, rs.invoke(getter, getterType, c), ExpressionDef.constant(type)).cast(type));
+        }
         return new Read(type, (rs, c, ctx, i) -> ctx.invoke("convert", TypeDef.OBJECT, ExpressionDef.constant(i), rs.invoke(getter, getterType, c)).cast(type));
     }
 
@@ -347,12 +351,12 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
      * @return How a property of the type is read for the data type, or {@code null} when there is no typed read
      */
     @Nullable
-    private static Read readFor(ClassElement type, DataType dataType) {
+    private static Read readFor(ClassElement type, DataType dataType, boolean persisted) {
         if (type.isEnum()) {
             if (dataType != DataType.STRING) {
                 return null;
             }
-            return converted("getString", TypeDef.STRING, ClassTypeDef.of(type));
+            return converted("getString", TypeDef.STRING, ClassTypeDef.of(type), persisted);
         }
         String name = type.isArray() ? type.getName() + "[]" : type.getName();
         return switch (dataType) {
@@ -399,27 +403,27 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             };
             case BIGDECIMAL -> switch (name) {
                 case "java.math.BigDecimal" -> getter("getBigDecimal", BIG_DECIMAL);
-                case "java.math.BigInteger" -> converted("getBigDecimal", BIG_DECIMAL, ClassTypeDef.of(BigInteger.class));
+                case "java.math.BigInteger" -> converted("getBigDecimal", BIG_DECIMAL, ClassTypeDef.of(BigInteger.class), persisted);
                 default -> null;
             };
             case BYTE_ARRAY -> "byte[]".equals(name) ? getter("getBytes", TypeDef.of(byte[].class)) : null;
             case TIMESTAMP -> switch (name) {
                 case "java.sql.Timestamp" -> getter(GET_TIMESTAMP, TIMESTAMP);
-                case "java.time.LocalDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(LocalDateTime.class));
-                case "java.time.Instant" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(Instant.class));
-                case "java.time.OffsetDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(OffsetDateTime.class));
-                case "java.time.ZonedDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(ZonedDateTime.class));
-                case "java.time.LocalTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(LocalTime.class));
+                case "java.time.LocalDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(LocalDateTime.class), persisted);
+                case "java.time.Instant" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(Instant.class), persisted);
+                case "java.time.OffsetDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(OffsetDateTime.class), persisted);
+                case "java.time.ZonedDateTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(ZonedDateTime.class), persisted);
+                case "java.time.LocalTime" -> converted(GET_TIMESTAMP, TIMESTAMP, ClassTypeDef.of(LocalTime.class), persisted);
                 default -> null;
             };
             case DATE -> switch (name) {
                 case "java.util.Date", "java.sql.Date" -> getter("getDate", DATE);
-                case "java.time.LocalDate" -> converted("getDate", DATE, ClassTypeDef.of(LocalDate.class));
+                case "java.time.LocalDate" -> converted("getDate", DATE, ClassTypeDef.of(LocalDate.class), persisted);
                 default -> null;
             };
             case TIME -> switch (name) {
                 case "java.sql.Time" -> getter("getTime", TIME);
-                case "java.time.LocalTime" -> converted("getTime", TIME, ClassTypeDef.of(LocalTime.class));
+                case "java.time.LocalTime" -> converted("getTime", TIME, ClassTypeDef.of(LocalTime.class), persisted);
                 default -> null;
             };
             case UUID -> "java.util.UUID".equals(name)
@@ -535,6 +539,12 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                 return false;
             }
             current = current.getEnclosingType().orElse(null);
+        }
+        for (ClassElement argument : type.getTypeArguments().values()) {
+            // The generated cast and local name the type arguments as well
+            if (!isTypeAccessible(argument, packageName)) {
+                return false;
+            }
         }
         return true;
     }
@@ -834,7 +844,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                 return json(source.getType());
             }
             if (converter == null) {
-                Read read = readFor(source.getType(), dataType);
+                Read read = readFor(source.getType(), dataType, false);
                 if (read == null) {
                     throw new UnsupportedEntityException("the property " + path + " of type " + source.getType().getName() + " has no typed read for data type " + dataType, element);
                 }
@@ -844,7 +854,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                 throw new UnsupportedEntityException("the attribute converter of the property " + path + " reads the result set itself", element);
             }
             ClassElement persistedType = element.stringValue(MappedProperty.class, "converterPersistedType").flatMap(context::getClassElement).orElse(null);
-            Read persisted = persistedType == null ? null : readFor(persistedType, dataType);
+            Read persisted = persistedType == null ? null : readFor(persistedType, dataType, true);
             if (persisted == null) {
                 throw new UnsupportedEntityException("the attribute converter of the property " + path + " persists a type without a typed read for data type " + dataType, element);
             }
@@ -903,7 +913,8 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                 throw new UnsupportedEntityException("the type " + type.getName() + " is abstract", type);
             }
             if (creator == null) {
-                return;
+                // The generated class would emit new T() without a constructor to call
+                throw new UnsupportedEntityException("the type " + type.getName() + " has no accessible no-argument constructor", type);
             }
             if (!isAccessible(creator, packageName)) {
                 throw new UnsupportedEntityException("the creator of " + type.getName() + " is not accessible from the package " + packageName, creator);
@@ -1065,7 +1076,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             if (node.isEmbedded() && node.requireAssociation().isOptional()) {
                 // The general mapper hands the arguments to the introspection, which rejects a NULL for one not
                 // declared nullable once another argument is present
-                for (String argument : requiredArguments(node, constructor)) {
+                for (String argument : nonNullableParameters(constructor)) {
                     creation.add(condition(members.isNull, argument).doIf(DATA_ACCESS_EXCEPTION.instantiate(
                         ExpressionDef.constant("Error instantiating entity [" + node.type().getName() + "]: Null argument specified for [" + argument + "]. If this argument is allowed to be null annotate it with @Nullable")
                     ).doThrow()));
@@ -1109,7 +1120,23 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
         }
 
         /**
-         * @return The names of the creator's arguments that may not be null
+         * @return The names of the creator's parameters not declared nullable, which the introspection rejects a
+         * null for (the property's own nullability is what the general mapper checks before instantiation)
+         */
+        private static List<String> nonNullableParameters(@Nullable MethodElement constructor) {
+            List<String> names = new ArrayList<>();
+            if (constructor != null) {
+                for (ParameterElement parameter : constructor.getParameters()) {
+                    if (!parameter.isNullable()) {
+                        names.add(parameter.getName());
+                    }
+                }
+            }
+            return names;
+        }
+
+        /**
+         * @return The names of the creator's arguments whose property may not be null
          */
         private static List<String> requiredArguments(Node node, @Nullable MethodElement constructor) {
             List<String> required = new ArrayList<>();
