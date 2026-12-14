@@ -95,7 +95,7 @@ final class DevelopmentSchemaReloader {
             }
         }
         if (!configurations.isEmpty() && !change.changes().isEmpty()) {
-            warnChangedTables(configurations, beanContext.getClassLoader(), change.newLoader());
+            warnChangedTables(configurations, change);
         }
         if (!restart) {
             DevelopmentSchemaChanges.regenerate(beanContext, SchemaGenerator.class);
@@ -107,10 +107,9 @@ final class DevelopmentSchemaReloader {
      * generation in create mode keeps as they were.
      *
      * @param configurations The configurations that generate their schema in create mode
-     * @param oldLoader The loader of the running generation
-     * @param newLoader The loader of the new generation
+     * @param change The change, with the loader of the new generation
      */
-    private void warnChangedTables(List<DataJdbcConfiguration> configurations, ClassLoader oldLoader, ClassLoader newLoader) {
+    private void warnChangedTables(List<DataJdbcConfiguration> configurations, ClassChangeEvent change) {
         List<DefinitionProvider> definitionProviders = new ArrayList<>(beanContext.getBeansOfType(DefinitionProvider.class));
         List<JdbcSchemaContributor> contributors = new ArrayList<>(beanContext.getBeansOfType(JdbcSchemaContributor.class));
         OrderUtil.sort(contributors);
@@ -126,7 +125,7 @@ final class DevelopmentSchemaReloader {
             // the version the schema was generated with, which the contributors saw and the tables were built for
             String dialectVersion = generator != null ? generator.generatedDialectVersion(configuration) : configuration.getDialectOptions().getVersion();
             SqlQueryBuilder builder = new SqlQueryBuilder(configuration.getDialect(), dialectVersion);
-            for (DevelopmentSchemaChanges.ChangedTable changed : DevelopmentSchemaChanges.changedTables(oldLoader, newLoader, configuration.getPackages(),
+            for (DevelopmentSchemaChanges.ChangedTable changed : DevelopmentSchemaChanges.changedTables(change, beanContext.getClassLoader(), configuration.getPackages(),
                 new DevelopmentSchemaChanges.DataSourceSchema(configuration.getName(), builder, dialectVersion,
                     definitionProviders, contributors, placeholderResolver))) {
                 LOG.warn("""

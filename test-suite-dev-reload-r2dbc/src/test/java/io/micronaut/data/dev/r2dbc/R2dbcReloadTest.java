@@ -125,7 +125,7 @@ class R2dbcReloadTest {
                 .map(ILoggingEvent::getFormattedMessage)
                 .toList();
             assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
-            assertTrue(warnings.get(0).contains("[book]"), warnings.get(0));
+            assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
             assertTrue(warnings.get(0).contains("r2dbc.datasources.default.schema-generate=CREATE_DROP"), warnings.get(0));
 
             // nothing was dropped: the table keeps its row, and its previous columns

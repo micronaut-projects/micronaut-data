@@ -179,9 +179,9 @@ class DevelopmentSchemaChangesSpec extends Specification {
         Dialect.POSTGRES   | '"app"."book"'          | ['app', 'book']
         Dialect.POSTGRES   | '"app.book"'            | ['app.book']
         Dialect.POSTGRES   | '"${schema.name}".book' | ['${schema.name}', 'book']
-        Dialect.MYSQL      | '`Book`'                | ['book']
+        Dialect.MYSQL      | '`Book`'                | ['Book']
         Dialect.MYSQL      | 'book'                  | ['book']
-        Dialect.SQL_SERVER | '[dbo].[Book]'          | ['dbo', 'book']
+        Dialect.SQL_SERVER | '[dbo].[Book]'          | ['dbo', 'Book']
         Dialect.SQLITE     | '"Book"'                | ['book']
         Dialect.SQLITE     | 'BOOK'                  | ['book']
     }

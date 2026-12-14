@@ -226,6 +226,17 @@ class JdbcRestartReloadTest {
         assertEquals(List.of(), warnings);
     }
 
+    @Test
+    void createModeWarnsAboutATableThatARemovedSchemaContributorBuiltAndTheEntityChanges() {
+        List<String> warnings = createModeWarnings(DevApplication::firstWithSchemaContributor, harness -> {
+            // the schema generator builds the table of the book again, and create mode keeps the one the contributor built
+            harness.deleteSource("example.BookSchema");
+            DevApplication.second(harness);
+        });
+        assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
+        assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
+    }
+
     /**
      * @return The warnings of the schema reloader as the first version changes, on a database that outlives the pool
      */

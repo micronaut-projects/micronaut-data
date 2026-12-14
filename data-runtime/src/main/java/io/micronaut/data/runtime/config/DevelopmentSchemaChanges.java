@@ -19,6 +19,7 @@ import io.micronaut.context.BeanContext;
 import io.micronaut.context.BeanRegistration;
 import io.micronaut.context.WatchableBeanContext;
 import io.micronaut.context.env.PropertyPlaceholderResolver;
+import io.micronaut.context.reload.ClassChangeEvent;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanIntrospector;
@@ -39,11 +40,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -90,17 +95,18 @@ public final class DevelopmentSchemaChanges {
      * as the schema generation of an application that starts does, and is not reported. The entities are read with the introspector of their own generation: the shared
      * introspector would remember a retired generation's introspections, and keep its classes reachable.
      *
+     * @param change The change, with the loader of the new generation
      * @param oldLoader The loader of the running generation
-     * @param newLoader The loader of the new generation
      * @param packages The packages of the data source, none for every package
-     * @param dataSource How the schema generator of the data source builds its tables
+     * @param dataSource How the schema generator of the running generation builds the tables of the data source
      * @return The changed tables, empty when the loaders are the same
      */
     @SuppressWarnings("ReferenceEquality") // a generation is its loader
-    public static List<ChangedTable> changedTables(ClassLoader oldLoader,
-                                                   ClassLoader newLoader,
+    public static List<ChangedTable> changedTables(ClassChangeEvent change,
+                                                   ClassLoader oldLoader,
                                                    List<String> packages,
                                                    DataSourceSchema dataSource) {
+        ClassLoader newLoader = change.newLoader();
         if (oldLoader == newLoader) {
             return List.of();
         }
@@ -109,8 +115,58 @@ public final class DevelopmentSchemaChanges {
         return changedTables(
             persistentEntities(entities(previousIntrospector), packages, previousIntrospector),
             persistentEntities(entities(currentIntrospector), packages, currentIntrospector),
-            dataSource
+            dataSource.withContributors(incomingContributors(dataSource.contributors(), change))
         );
+    }
+
+    /**
+     * The schema contributors of the running generation that the new generation has as they are: those whose class,
+     * and every superclass of it, is not in the change set. How the new generation selects entities is not known
+     * before it starts, so a contributor that the change removes or edits, or that only the new generation has, is
+     * left out, and the entities it selects are compared as ordinary tables: a change can then be reported that the
+     * contributor handles, but none is missed.
+     *
+     * @param contributors The contributors of the running generation
+     * @param change The change
+     * @return The contributors the new generation keeps as they are
+     */
+    private static List<SchemaContributor> incomingContributors(List<? extends SchemaContributor> contributors, ClassChangeEvent change) {
+        List<SchemaContributor> incoming = new ArrayList<>(contributors.size());
+        for (SchemaContributor contributor : contributors) {
+            if (changed(contributor.getClass(), change)) {
+                LOG.debug("Schema contributor {} changes, its entities are compared as ordinary tables", contributor.getClass().getName());
+            } else {
+                incoming.add(contributor);
+            }
+        }
+        return incoming;
+    }
+
+    /**
+     * @return Whether the class (a generated subclass such as a proxy included), or a type its behavior comes from, is
+     * in the change set: a superclass, an interface whose default methods it inherits, or a class enclosing one of them
+     */
+    private static boolean changed(Class<?> type, ClassChangeEvent change) {
+        Deque<Class<?>> pending = new ArrayDeque<>();
+        Set<Class<?>> seen = new HashSet<>();
+        pending.add(type);
+        while (!pending.isEmpty()) {
+            Class<?> c = pending.poll();
+            if (c == Object.class || !seen.add(c)) {
+                continue;
+            }
+            if (change.affects(c.getName())) {
+                return true;
+            }
+            if (c.getSuperclass() != null) {
+                pending.add(c.getSuperclass());
+            }
+            pending.addAll(List.of(c.getInterfaces()));
+            if (c.getEnclosingClass() != null) {
+                pending.add(c.getEnclosingClass());
+            }
+        }
+        return false;
     }
 
     /**
@@ -256,9 +312,8 @@ public final class DevelopmentSchemaChanges {
      * dialect, with the identifier case its database has by default: so {@code book} and {@code "BOOK"} are the same
      * table on Oracle, unlike {@code "book"}, {@code `book`} and {@code `BOOK`} on H2, which converts backtick quoted names like unquoted
      * ones, and {@code book} and {@code "book"} on PostgreSQL. SQLite compares names without case. Whether MySQL and
-     * SQL Server do depends on the server's configuration, so their names are compared without case too: on a server
-     * that compares them with case, a table renamed in case only that also changes is reported though the server
-     * creates it anew, a warning that costs less than one missed on a server that compares them without case.
+     * SQL Server do depends on the server's configuration, so their names are compared as written: a table renamed in
+     * case only is not reported, since it may be a new table, and the warning would recommend dropping it.
      *
      * @param name The name, possibly qualified with a schema
      * @param dialect The dialect
@@ -303,12 +358,13 @@ public final class DevelopmentSchemaChanges {
 
     /**
      * The identifier rules of a database of the dialect without its connection, with the case its unquoted names
-     * have by default, and table names compared without case where the server's configuration decides it.
+     * have by default, and table names compared as written where the server's configuration decides their case.
      */
     private static SqlIdentifierMatcher identifierMatcher(Dialect dialect) {
         return switch (dialect) {
             case POSTGRES -> SqlIdentifierMatcher.of(dialect, IdentifierNamingStrategy.LOWER, false);
-            case MYSQL, SQL_SERVER, SQLITE -> SqlIdentifierMatcher.of(dialect, IdentifierNamingStrategy.MIXED, false);
+            case MYSQL, SQL_SERVER -> new SqlIdentifierMatcher(dialect, IdentifierNamingStrategy.MIXED, true, true);
+            case SQLITE -> SqlIdentifierMatcher.of(dialect, IdentifierNamingStrategy.MIXED, false);
             default -> SqlIdentifierMatcher.of(dialect, IdentifierNamingStrategy.UPPER, false);
         };
     }
@@ -370,6 +426,14 @@ public final class DevelopmentSchemaChanges {
                                    List<DefinitionProvider> definitionProviders,
                                    List<? extends SchemaContributor> contributors,
                                    @Nullable PropertyPlaceholderResolver placeholderResolver) {
+
+        /**
+         * @param contributors The schema contributors
+         * @return This data source, with the given schema contributors
+         */
+        DataSourceSchema withContributors(List<? extends SchemaContributor> contributors) {
+            return new DataSourceSchema(name, builder, dialectVersion, definitionProviders, contributors, placeholderResolver);
+        }
 
         /**
          * Resolves the property placeholders of a statement or a name, as the schema generator does.

@@ -90,14 +90,14 @@ final class DevelopmentR2dbcSchemaReloader {
             }
         }
         if (!configurations.isEmpty() && !change.changes().isEmpty()) {
-            warnChangedTables(configurations, beanContext.getClassLoader(), change.newLoader());
+            warnChangedTables(configurations, change);
         }
         if (!restart) {
             DevelopmentSchemaChanges.regenerate(beanContext, R2dbcSchemaGenerator.class);
         }
     }
 
-    private void warnChangedTables(List<DataR2dbcConfiguration> configurations, ClassLoader oldLoader, ClassLoader newLoader) {
+    private void warnChangedTables(List<DataR2dbcConfiguration> configurations, ClassChangeEvent change) {
         List<DefinitionProvider> definitionProviders = new ArrayList<>(beanContext.getBeansOfType(DefinitionProvider.class));
         List<R2dbcSchemaContributor> contributors = new ArrayList<>(beanContext.getBeansOfType(R2dbcSchemaContributor.class));
         OrderUtil.sort(contributors);
@@ -113,7 +113,7 @@ final class DevelopmentR2dbcSchemaReloader {
             // the version the schema was generated with, which the contributors saw and the tables were built for
             String dialectVersion = generator != null ? generator.generatedDialectVersion(configuration) : configuration.getDialectOptions().getVersion();
             SqlQueryBuilder builder = new SqlQueryBuilder(configuration.getDialect(), dialectVersion);
-            for (DevelopmentSchemaChanges.ChangedTable changed : DevelopmentSchemaChanges.changedTables(oldLoader, newLoader, configuration.getPackages(),
+            for (DevelopmentSchemaChanges.ChangedTable changed : DevelopmentSchemaChanges.changedTables(change, beanContext.getClassLoader(), configuration.getPackages(),
                 new DevelopmentSchemaChanges.DataSourceSchema(configuration.getName(), builder, dialectVersion,
                     definitionProviders, contributors, placeholderResolver))) {
                 LOG.warn("""
