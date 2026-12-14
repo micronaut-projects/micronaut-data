@@ -18,6 +18,7 @@ dependencies {
     implementation projects.micronautDataJdbc
     implementation projects.micronautDataSpringJdbc
     implementation mnValidation.micronaut.validation
+    implementation(mn.kotlinx.coroutines.core)
 
     runtimeOnly mnSql.micronaut.jdbc.tomcat
     runtimeOnly mnLogging.logback.classic
