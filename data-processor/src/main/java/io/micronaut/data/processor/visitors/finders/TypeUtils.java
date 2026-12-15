@@ -75,28 +75,28 @@ public class TypeUtils {
      * The data types of the primitive types, which are fixed.
      */
     static final Map<String, DataType> PRIMITIVE_DATA_TYPES = Map.of(
-        "boolean", DataType.BOOLEAN,
-        "byte", DataType.BYTE,
-        "char", DataType.CHARACTER,
-        "short", DataType.SHORT,
-        "int", DataType.INTEGER,
-        "long", DataType.LONG,
-        "float", DataType.FLOAT,
-        "double", DataType.DOUBLE
+        boolean.class.getName(), DataType.BOOLEAN,
+        byte.class.getName(), DataType.BYTE,
+        char.class.getName(), DataType.CHARACTER,
+        short.class.getName(), DataType.SHORT,
+        int.class.getName(), DataType.INTEGER,
+        long.class.getName(), DataType.LONG,
+        float.class.getName(), DataType.FLOAT,
+        double.class.getName(), DataType.DOUBLE
     );
 
     /**
      * The data types of the primitive array types, which are fixed.
      */
     static final Map<String, DataType> PRIMITIVE_ARRAY_DATA_TYPES = Map.of(
-        "boolean", DataType.BOOLEAN_ARRAY,
-        "byte", DataType.BYTE_ARRAY,
-        "char", DataType.CHARACTER_ARRAY,
-        "short", DataType.SHORT_ARRAY,
-        "int", DataType.INTEGER_ARRAY,
-        "long", DataType.LONG_ARRAY,
-        "float", DataType.FLOAT_ARRAY,
-        "double", DataType.DOUBLE_ARRAY
+        boolean.class.getName(), DataType.BOOLEAN_ARRAY,
+        byte.class.getName(), DataType.BYTE_ARRAY,
+        char.class.getName(), DataType.CHARACTER_ARRAY,
+        short.class.getName(), DataType.SHORT_ARRAY,
+        int.class.getName(), DataType.INTEGER_ARRAY,
+        long.class.getName(), DataType.LONG_ARRAY,
+        float.class.getName(), DataType.FLOAT_ARRAY,
+        double.class.getName(), DataType.DOUBLE_ARRAY
     );
 
     /**
@@ -732,13 +732,7 @@ public class TypeUtils {
     }
 
     @Nullable
-    private static DataType resolveAssignableDataType(ClassElement type) {
-        if (type.isAssignable(CharSequence.class)) {
-            return DataType.STRING;
-        }
-        if (type.isAssignable(BigDecimal.class) || type.isAssignable(BigInteger.class)) {
-            return DataType.BIGDECIMAL;
-        }
+    private static DataType resolveDateTimeDataType(ClassElement type) {
         if (type.isAssignable(Temporal.class)) {
             if (type.isAssignable(ChronoLocalDate.class) || type.isAssignable(Year.class) || type.isAssignable(YearMonth.class)) {
                 return DataType.DATE;
@@ -753,6 +747,21 @@ public class TypeUtils {
                 return DataType.TIMESTAMP;
             }
             return DataType.DATE;
+        }
+        return null;
+    }
+
+    @Nullable
+    private static DataType resolveAssignableDataType(ClassElement type) {
+        if (type.isAssignable(CharSequence.class)) {
+            return DataType.STRING;
+        }
+        if (type.isAssignable(BigDecimal.class) || type.isAssignable(BigInteger.class)) {
+            return DataType.BIGDECIMAL;
+        }
+        DataType dateTimeDataType = resolveDateTimeDataType(type);
+        if (dateTimeDataType != null) {
+            return dateTimeDataType;
         }
         if (type.isAssignable(UUID.class)) {
             return DataType.UUID;
