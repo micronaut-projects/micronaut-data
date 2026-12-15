@@ -120,6 +120,31 @@ class AbstractConnectionOperationsTest {
             "close"), events);
     }
 
+    @Test
+    void connectionIsClosedWhenACustomizerFailsWithAnError() {
+        var events = new ArrayList<String>();
+        var operations = new RecordingConnectionOperations(events);
+        var failure = new AssertionError("customizer");
+        operations.addConnectionCustomizer(new ConnectionCustomizer<>() {
+            @Override
+            public void connectionOpened(ConnectionStatus<Object> connectionStatus) {
+                throw failure;
+            }
+
+            @Override
+            public <R> Function<ConnectionStatus<Object>, R> intercept(Function<ConnectionStatus<Object>, R> operation) {
+                return operation;
+            }
+        });
+
+        AssertionError e = assertThrows(AssertionError.class, () ->
+            operations.execute(ConnectionDefinition.DEFAULT, status -> "value")
+        );
+
+        assertSame(failure, e);
+        assertEquals(List.of("open", "close"), events);
+    }
+
     private static final class RecordingConnectionOperations extends AbstractConnectionOperations<Object> {
 
         private final List<String> events;
