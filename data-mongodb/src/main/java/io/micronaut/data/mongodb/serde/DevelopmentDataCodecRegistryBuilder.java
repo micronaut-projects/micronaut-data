@@ -27,6 +27,7 @@ import io.micronaut.context.env.DevelopmentActive;
 import io.micronaut.context.env.Environment;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.reflect.ClassUtils;
+import io.micronaut.core.util.SupplierUtil;
 import io.micronaut.data.model.runtime.RuntimeEntityRegistry;
 import org.bson.codecs.Codec;
 import org.bson.codecs.configuration.CodecRegistry;
@@ -90,25 +91,14 @@ final class DevelopmentDataCodecRegistryBuilder implements CodecRegistryBuilder 
      */
     private static final class DeferredCodecRegistry implements CodecRegistry {
 
-        private final Supplier<CodecRegistry> supplier;
-        private volatile @Nullable CodecRegistry delegate;
+        private final Supplier<CodecRegistry> delegate;
 
         DeferredCodecRegistry(Supplier<CodecRegistry> supplier) {
-            this.supplier = supplier;
+            this.delegate = SupplierUtil.memoized(supplier);
         }
 
         private CodecRegistry delegate() {
-            CodecRegistry registry = delegate;
-            if (registry == null) {
-                synchronized (this) {
-                    registry = delegate;
-                    if (registry == null) {
-                        registry = supplier.get();
-                        delegate = registry;
-                    }
-                }
-            }
-            return registry;
+            return delegate.get();
         }
 
         @Override

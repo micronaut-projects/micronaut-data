@@ -1,9 +1,14 @@
 package io.micronaut.data.runtime.config
 
+import io.micronaut.context.BeanContext
+import io.micronaut.context.ApplicationContext
 import io.micronaut.context.env.DefaultPropertyPlaceholderResolver
 import io.micronaut.context.env.PropertySource
 import io.micronaut.context.env.PropertySourcePropertyResolver
 import io.micronaut.context.env.PropertyPlaceholderResolver
+import io.micronaut.context.reload.ClassChange
+import io.micronaut.context.reload.ClassChangeEvent
+import io.micronaut.context.reload.ReloadStrategy
 import io.micronaut.core.convert.ConversionService
 import io.micronaut.data.model.PersistentEntity
 import io.micronaut.data.model.query.builder.sql.Dialect
@@ -217,6 +222,103 @@ class DevelopmentSchemaChangesSpec extends Specification {
         Dialect.SQL_SERVER | '[dbo].[Book]'          | ['dbo', 'Book']
         Dialect.SQLITE     | '"Book"'                | ['book']
         Dialect.SQLITE     | 'BOOK'                  | ['book']
+    }
+
+    void "the entities of two generations are read with the loader of each, from the packages of the data source"() {
+        given:
+        def builder = new SqlQueryBuilder(Dialect.H2)
+        ClassLoader running = getClass().classLoader
+        ClassLoader next = new URLClassLoader(new URL[0], running)
+        def books = new BooksContributor()
+        def change = new ClassChangeEvent(this, Set.of(running), next,
+            [new ClassChange(BooksContributor.name, ClassChange.Kind.MODIFIED)], ReloadStrategy.RESTART)
+        def packages = [DevelopmentSchemaChanges.package.name]
+
+        expect: 'the same generation has no changes'
+        DevelopmentSchemaChanges.changedTables(new ClassChangeEvent(this, Set.of(), running, [], ReloadStrategy.RESTART),
+            running, packages, schema(builder)).empty
+
+        and: 'generations with the same entities have none, whichever contributors changed'
+        DevelopmentSchemaChanges.changedTables(change, running, packages, schema(builder, [books], null,
+            [(DevSchemaLowerBook.name): BooksContributor.name])).empty
+
+        and: 'nor do generations with no entity in the packages'
+        DevelopmentSchemaChanges.changedTables(change, running, ['io.example.none'], schema(builder)).empty
+    }
+
+    void "a contributor carries over unless it is an instance of the running generation that the change set affects"() {
+        given:
+        ClassLoader running = getClass().classLoader
+        def contributor = new BooksContributor()
+        def affecting = { String className, ClassLoader next, Set<ClassLoader> retired ->
+            new ClassChangeEvent(this, retired, next, [new ClassChange(className, ClassChange.Kind.MODIFIED)], ReloadStrategy.RELOAD)
+        }
+        ClassLoader next = new URLClassLoader(new URL[0], running)
+        ClassLoader withoutTests = new URLClassLoader(new URL[0], ClassLoader.platformClassLoader)
+
+        expect: 'a change set without its types leaves it'
+        DevelopmentSchemaChanges.fate(contributor, affecting('io.example.Other', next, Set.of(running))) ==
+            DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER
+
+        and: 'an instance of the new generation selects as the new generation does'
+        DevelopmentSchemaChanges.fate(contributor, affecting(BooksContributor.name, next, Set.of())) ==
+            DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER
+
+        and: 'its class, an interface it implements or the class enclosing it changes it, while the new generation has its class'
+        [BooksContributor.name, SchemaContributor.name, DevelopmentSchemaChangesSpec.name].every {
+            DevelopmentSchemaChanges.fate(contributor, affecting(it, next, Set.of(running))) == DevelopmentSchemaChanges.ContributorFate.CHANGED
+        }
+
+        and: 'a new generation without its class removes it'
+        DevelopmentSchemaChanges.fate(contributor, affecting(BooksContributor.name, withoutTests, Set.of(running))) ==
+            DevelopmentSchemaChanges.ContributorFate.REMOVED
+    }
+
+    void "the schema is generated again only by a context that recreates its generator"() {
+        given:
+        BeanContext plain = Mock()
+        def context = ApplicationContext.run()
+        def generator = new Generator()
+        context.registerSingleton(Generator, generator)
+
+        when: 'a context that does not track dependencies keeps the schema'
+        DevelopmentSchemaChanges.regenerate(plain, Generator)
+
+        then:
+        0 * plain._
+
+        when: 'a context without a dependency graph cannot recreate the generator, which it keeps'
+        DevelopmentSchemaChanges.regenerate(context, Generator)
+
+        then:
+        context.getBean(Generator).is(generator)
+
+        when: 'a generator that does not exist is not created'
+        DevelopmentSchemaChanges.regenerate(context, BooksContributor)
+
+        then:
+        !context.findBean(BooksContributor).present
+
+        cleanup:
+        context.close()
+    }
+
+    void "an unquoted name of any length is read"() {
+        given:
+        String name = 'b' * 100_000
+
+        expect:
+        DevelopmentSchemaChanges.tableKey(name, Dialect.H2) == [name.toUpperCase()]
+    }
+
+    static class Generator {
+    }
+
+    static class BooksContributor implements SchemaContributor {
+        @Override
+        List<PersistentEntity> selectEntities(SchemaContext context, List<PersistentEntity> entities) {
+            entities.findAll { it.persistedName == 'book' }
+        }
     }
 
     private static DevelopmentSchemaChanges.DataSourceSchema schema(SqlQueryBuilder builder,

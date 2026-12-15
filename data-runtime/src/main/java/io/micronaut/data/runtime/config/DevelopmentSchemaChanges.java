@@ -73,9 +73,10 @@ public final class DevelopmentSchemaChanges {
 
     /**
      * An identifier as the query builder writes it: quoted with double quotes, backticks or brackets, or unquoted,
-     * where a property placeholder can contain dots.
+     * where a property placeholder can contain dots. The repetition is possessive: what follows an identifier never
+     * needs part of it back, and a possessive loop does not grow the stack with the length of the name.
      */
-    private static final String IDENTIFIER = "\"[^\"]*\"|`[^`]*`|\\[[^\\]]*\\]|(?:\\$\\{[^}]*\\}|[^\\s.(\"`\\[])+";
+    private static final String IDENTIFIER = "\"[^\"]*\"|`[^`]*`|\\[[^\\]]*\\]|(?:\\$\\{[^}]*\\}|[^\\s.(\"`\\[])++";
 
     /**
      * The name, possibly qualified with a schema, of the table a {@code CREATE TABLE} statement creates.
@@ -124,7 +125,7 @@ public final class DevelopmentSchemaChanges {
     /**
      * What becomes of a schema contributor of the running generation in the new one.
      */
-    private static ContributorFate fate(SchemaContributor contributor, ClassChangeEvent change) {
+    static ContributorFate fate(SchemaContributor contributor, ClassChangeEvent change) {
         Class<?> type = contributor.getClass();
         // an instance of the new generation, as a reload applied in place recreates the beans before the reloader
         // runs, selects entities as the new generation does
