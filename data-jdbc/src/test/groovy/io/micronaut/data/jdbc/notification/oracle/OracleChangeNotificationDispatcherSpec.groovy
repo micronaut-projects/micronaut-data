@@ -20,6 +20,7 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import io.micronaut.context.BeanContext
+import io.micronaut.data.jdbc.notification.TestListenerExecutor
 import io.micronaut.data.jdbc.notification.ChangeListenerException
 import io.micronaut.data.jdbc.notification.ChangeListenerExceptionHandler
 import io.micronaut.context.ApplicationContext
@@ -46,7 +47,6 @@ import spock.mock.MockMakers
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -925,7 +925,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         def taskTracker = new OracleChangeNotificationTaskTracker()
         def callbacksStarted = new CountDownLatch(1)
         def releaseCallbacks = new CountDownLatch(1)
-        def executor = new ChangeNotificationQueue('oracle-serial-shutdown', 2, Executors.newCachedThreadPool())
+        def executor = new ChangeNotificationQueue('oracle-serial-shutdown', 2, TestListenerExecutor.INSTANCE)
         def shutdownRequests = new AtomicInteger()
         def method = Stub(ExecutableMethod) {
             invoke(_, _) >> {

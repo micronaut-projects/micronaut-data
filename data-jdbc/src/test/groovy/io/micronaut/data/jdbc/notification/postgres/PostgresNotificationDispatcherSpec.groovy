@@ -21,6 +21,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import io.micronaut.context.ExecutionHandleLocator
 import io.micronaut.data.exceptions.DataAccessException
+import io.micronaut.data.jdbc.notification.TestListenerExecutor
 import io.micronaut.data.jdbc.notification.ChangeListenerException
 import io.micronaut.data.jdbc.notification.ChangeListenerExceptionHandler
 import io.micronaut.data.jdbc.notification.ChangeNotificationQueue
@@ -38,7 +39,6 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -667,7 +667,7 @@ class PostgresNotificationDispatcherSpec extends Specification {
         def executionHandleLocator = Stub(ExecutionHandleLocator) {
             createExecutionHandle(definition.beanDefinition(), listenerMethod) >> executionHandle
         }
-        def queue = new ChangeNotificationQueue('postgres-notification-listener-default-' + listenerMethod.getDescription(true), capacity, Executors.newCachedThreadPool())
+        def queue = new ChangeNotificationQueue('postgres-notification-listener-default-' + listenerMethod.getDescription(true), capacity, TestListenerExecutor.INSTANCE)
         new PostgresChangeNotificationDispatcher('default', definition, executionHandleLocator, queue,
             handler ?: Stub(ChangeListenerExceptionHandler))
     }

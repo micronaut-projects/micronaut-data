@@ -228,7 +228,7 @@ final class OracleChangeNotificationSubscription {
 
     /**
      * Validates and enqueues data or reconciliation atomically with registration transitions that discard queued data.
-     * The action only submits to the queue; listener execution takes place on its worker thread.
+     * The action only submits to the queue; listener execution takes place when the queue is drained.
      */
     void enqueueDataNotification(long registrationId, Runnable enqueue) {
         synchronized (lifecycleLock) {
