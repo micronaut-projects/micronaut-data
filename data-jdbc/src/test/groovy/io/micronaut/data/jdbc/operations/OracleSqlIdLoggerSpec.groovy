@@ -1,5 +1,9 @@
 package io.micronaut.data.jdbc.operations
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.runtime.config.DataSettings
 import oracle.jdbc.OracleStatement
 import spock.lang.Specification
 
@@ -52,6 +56,31 @@ class OracleSqlIdLoggerSpec extends Specification {
         expect:
         OracleSqlIdLogger.sqlId(statement) == null
         OracleSqlIdLogger.sqlIdSupported
+    }
+
+    void "only the statement of the Oracle dialect is probed for its SQL ID"() {
+        given:
+        Logger logger = (Logger) DataSettings.QUERY_LOG
+        Level level = logger.level
+        logger.level = Level.DEBUG
+        AtomicInteger calls = new AtomicInteger()
+        Statement statement = statement({ '6973n8gn5dwvt' }, calls)
+
+        when:
+        def logged = DefaultJdbcRepositoryOperations.logSqlId(statement, dialect)
+
+        then:
+        logged.is(statement)
+        calls.get() == expectedCalls
+
+        cleanup:
+        logger.level = level
+
+        where:
+        dialect          | expectedCalls
+        Dialect.ORACLE   | 1
+        Dialect.POSTGRES | 0
+        Dialect.H2       | 0
     }
 
     private Statement statement(Closure<String> sqlId, AtomicInteger calls) {
