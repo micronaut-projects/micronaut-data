@@ -427,6 +427,48 @@ class PostgresNotificationSubscriptionSpec extends Specification {
         maxRetries << [0, 2]
     }
 
+    void "a poll timeout changed while running applies to the next poll"() {
+        given:
+        def timeouts = new LinkedBlockingQueue<Integer>()
+        def postgres = Stub(PGConnection) {
+            getNotifications(_ as int) >> { int timeout ->
+                timeouts.add(timeout)
+                Thread.sleep(1)
+                null
+            }
+        }
+        def connection = Stub(Connection) {
+            unwrap(PGConnection) >> postgres
+            isValid(_ as int) >> true
+        }
+        def source = Stub(PGSimpleDataSource) {
+            getConnection() >> connection
+        }
+        def configuration = new PostgresNotificationConfiguration(
+            pollTimeout: Duration.ofMillis(10), validationInterval: Duration.ofMinutes(1))
+        def subscription = newSubscription(source, configuration)
+
+        when:
+        subscription.start()
+
+        then:
+        timeouts.poll(10, TimeUnit.SECONDS) == 10
+
+        when:
+        configuration.pollTimeout = Duration.ofMillis(25)
+        def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        Integer observed = null
+        while (observed != 25 && System.nanoTime() < deadline) {
+            observed = timeouts.poll(1, TimeUnit.SECONDS)
+        }
+
+        then:
+        observed == 25
+
+        cleanup:
+        subscription?.stop()?.get(10, TimeUnit.SECONDS)
+    }
+
     void "successful validation resets the retry limit and delay for a later failure"() {
         given:
         def logger = LoggerFactory.getLogger(PostgresNotificationSubscription) as Logger

@@ -73,7 +73,6 @@ final class PostgresNotificationSubscription {
     private final long initialDelay;
     private final long validationIntervalNanos;
     private final int validationTimeoutSeconds;
-    private final int pollTimeoutMillis;
     private long lastValidation;
     private final Map<PostgresChangeListenerDefinition, PostgresChangeNotificationDispatcher> dispatchers = new LinkedHashMap<>();
     private final Map<String, List<Map.Entry<PostgresChangeListenerDefinition, PostgresChangeNotificationDispatcher>>> listenersByChannel;
@@ -100,7 +99,6 @@ final class PostgresNotificationSubscription {
         this.configuration = configuration;
         validationIntervalNanos = configuration.getValidationInterval().toNanos();
         validationTimeoutSeconds = (int) ((configuration.getValidationTimeout().toMillis() + 999) / 1000);
-        pollTimeoutMillis = (int) configuration.getPollTimeout().toMillis();
         initialDelay = Math.min(configuration.getConnectionRecovery().getRetryDelay().toMillis(), configuration.getConnectionRecovery().getMaxRetryDelay().toMillis());
         this.connectionFactory = connectionFactory;
         PostgresChangeListenerDefinitionFactory definitionFactory = new PostgresChangeListenerDefinitionFactory(operations, context.getBean(Environment.class));
@@ -339,6 +337,9 @@ final class PostgresNotificationSubscription {
                 }
                 receiveNotifications(postgresConnection);
             } catch (SQLException e) {
+                // Do not keep the failed connection reachable through the cache during backoff.
+                unwrapped = null;
+                postgresConnection = null;
                 closeConnection(true);
                 if (!running) {
                     break;
@@ -399,7 +400,8 @@ final class PostgresNotificationSubscription {
         if (!running) {
             return;
         }
-        PGNotification[] notifications = active.getNotifications(pollTimeoutMillis);
+        // Read on every poll: the configured timeout can change while the subscription runs.
+        PGNotification[] notifications = active.getNotifications((int) configuration.getPollTimeout().toMillis());
         if (notifications == null) {
             return;
         }
