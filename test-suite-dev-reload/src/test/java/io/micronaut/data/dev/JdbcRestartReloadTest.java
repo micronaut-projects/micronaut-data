@@ -235,7 +235,19 @@ class JdbcRestartReloadTest {
         assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
         assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
         assertTrue(warnings.get(0).contains("example.BookSchema"), warnings.get(0));
-        assertTrue(warnings.get(0).contains("if the contributor still builds the table, it is up to date"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("if one does, the table is up to date"), warnings.get(0));
+    }
+
+    @Test
+    void createModeNamesAnAddedSchemaContributorThatMayTakeOverTheTable() {
+        List<String> warnings = createModeWarnings(DevApplication::first, harness -> {
+            DevApplication.schemaContributor(harness);
+            DevApplication.second(harness);
+        });
+        assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
+        assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("example.BookSchema"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("if one does, the table is up to date"), warnings.get(0));
     }
 
     @Test

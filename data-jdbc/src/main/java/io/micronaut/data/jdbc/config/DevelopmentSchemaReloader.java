@@ -32,12 +32,15 @@ import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
 import io.micronaut.data.model.runtime.convert.DefinitionProvider;
 import io.micronaut.data.runtime.config.DevelopmentSchemaChanges;
 import io.micronaut.data.runtime.config.SchemaGenerate;
+import io.micronaut.data.runtime.schema.SchemaContributor;
+import io.micronaut.inject.BeanDefinition;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.function.Function;
 
 
 /**
@@ -114,6 +117,9 @@ final class DevelopmentSchemaReloader {
         List<DefinitionProvider> definitionProviders = new ArrayList<>(beanContext.getBeansOfType(DefinitionProvider.class));
         List<JdbcSchemaContributor> contributors = new ArrayList<>(beanContext.getBeansOfType(JdbcSchemaContributor.class));
         OrderUtil.sort(contributors);
+        // the bean definition of each contributor: a factory that changed produces a contributor whose class does not
+        List<BeanRegistration<JdbcSchemaContributor>> registrations = new ArrayList<>(beanContext.getActiveBeanRegistrations(JdbcSchemaContributor.class));
+        Function<SchemaContributor, @Nullable BeanDefinition<?>> contributorDefinitions = contributor -> definition(registrations, contributor);
         PropertyPlaceholderResolver placeholderResolver = beanContext.findBean(Environment.class)
             .map(Environment::getPlaceholderResolver)
             .orElse(null);
@@ -128,17 +134,16 @@ final class DevelopmentSchemaReloader {
             SqlQueryBuilder builder = new SqlQueryBuilder(configuration.getDialect(), dialectVersion);
             for (DevelopmentSchemaChanges.ChangedTable changed : DevelopmentSchemaChanges.changedTables(change, beanContext.getClassLoader(), configuration.getPackages(),
                 new DevelopmentSchemaChanges.DataSourceSchema(configuration.getName(), builder, dialectVersion,
-                    definitionProviders, contributors, placeholderResolver,
-                    generator != null ? generator.generatedEntityContributors(configuration) : Map.of()))) {
-                if (changed.changedContributor() != null) {
+                    definitionProviders, contributors, placeholderResolver, JdbcSchemaContributor.class, contributorDefinitions))) {
+                if (!changed.contributors().isEmpty()) {
                     LOG.warn("""
-                        The table [{}] of entity {} changed, and so did schema contributor {}, which built it: if the \
-                        contributor still builds the table, it is up to date. If it no longer does, data source [{}] \
+                        The table [{}] of entity {} changed, and so did schema contributors {}, which may build it in the \
+                        new generation: if one does, the table is up to date. If none does, data source [{}] \
                         generates its schema in CREATE mode, which only creates missing tables, so a database that outlives \
                         the application keeps the previous table: set datasources.{}.schema-generate=CREATE_DROP in \
                         application-dev.properties (this drops and recreates the tables, and their rows, on each restart), \
                         or drop the table yourself.""",
-                        changed.table(), changed.entity(), changed.changedContributor(), configuration.getName(), configuration.getName());
+                        changed.table(), changed.entity(), changed.contributors(), configuration.getName(), configuration.getName());
                     continue;
                 }
                 LOG.warn("""
@@ -150,6 +155,19 @@ final class DevelopmentSchemaReloader {
                     changed.table(), changed.entity(), configuration.getName(), configuration.getName());
             }
         }
+    }
+
+    /**
+     * @return The bean definition of the contributor instance, if it is registered
+     */
+    @SuppressWarnings("ReferenceEquality") // the registration of this instance
+    private static @Nullable BeanDefinition<?> definition(List<BeanRegistration<JdbcSchemaContributor>> registrations, SchemaContributor contributor) {
+        for (BeanRegistration<JdbcSchemaContributor> registration : registrations) {
+            if (registration.bean() == contributor) {
+                return registration.getBeanDefinition();
+            }
+        }
+        return null;
     }
 
     /**

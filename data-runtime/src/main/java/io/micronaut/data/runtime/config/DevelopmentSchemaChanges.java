@@ -23,6 +23,7 @@ import io.micronaut.context.reload.ClassChangeEvent;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.beans.BeanIntrospection;
 import io.micronaut.core.beans.BeanIntrospector;
+import io.micronaut.core.io.service.SoftServiceLoader;
 import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.data.annotation.JsonSubView;
 import io.micronaut.data.annotation.MappedEntity;
@@ -35,6 +36,8 @@ import io.micronaut.data.model.runtime.convert.DefinitionProvider;
 import io.micronaut.data.model.schema.sql.metadata.SqlIdentifierMatcher;
 import io.micronaut.data.runtime.schema.SchemaContext;
 import io.micronaut.data.runtime.schema.SchemaContributor;
+import io.micronaut.inject.BeanDefinition;
+import io.micronaut.inject.BeanDefinitionReference;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,6 +52,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -112,25 +116,90 @@ public final class DevelopmentSchemaChanges {
         if (oldLoader == newLoader) {
             return List.of();
         }
+        NewContributors newContributors = newContributors(change, dataSource.contributorType());
         BeanIntrospector previousIntrospector = BeanIntrospector.forClassLoader(oldLoader);
         BeanIntrospector currentIntrospector = BeanIntrospector.forClassLoader(newLoader);
         return changedTables(
             persistentEntities(entities(previousIntrospector), packages, previousIntrospector),
             persistentEntities(entities(currentIntrospector), packages, currentIntrospector),
             dataSource,
-            contributor -> fate(contributor, change)
+            contributor -> fate(contributor, change, dataSource.contributorDefinitions().apply(contributor), newContributors.all()),
+            newContributors.changed()
         );
     }
 
     /**
-     * What becomes of a schema contributor of the running generation in the new one.
+     * @param change The change
+     * @param contributorType The type of the contributors the schema generator of the data source is given
+     * @return The schema contributor beans of the new generation, by {@link #identity(BeanDefinition) identity}, and
+     * those of them that the change set adds or changes, whose selection of entities is not known before that
+     * generation starts, nor whether their requirements are met
      */
-    static ContributorFate fate(SchemaContributor contributor, ClassChangeEvent change) {
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    static NewContributors newContributors(ClassChangeEvent change, Class<? extends SchemaContributor> contributorType) {
+        Set<String> all = new HashSet<>();
+        Set<String> changed = new HashSet<>();
+        List<BeanDefinitionReference> references = SoftServiceLoader.load(BeanDefinitionReference.class, change.newLoader()).collectAll();
+        for (BeanDefinitionReference<?> reference : (List<BeanDefinitionReference<?>>) (List) references) {
+            try {
+                if (!reference.isPresent() || !contributorType.isAssignableFrom(reference.getBeanType())) {
+                    continue;
+                }
+                BeanDefinition<?> definition = reference.load();
+                all.add(identity(definition));
+                if (change.affectsDefinition(definition)) {
+                    changed.add(identity(definition));
+                }
+            } catch (RuntimeException | LinkageError e) {
+                LOG.debug("Cannot read whether bean {} is a changed schema contributor", reference.getBeanDefinitionName(), e);
+            }
+        }
+        return new NewContributors(all, changed);
+    }
+
+    /**
+     * @return How a contributor bean is named and matched across generations: by the class that declares it, a
+     * factory's for a factory product
+     */
+    private static String identity(BeanDefinition<?> definition) {
+        Class<?> beanType = definition.getBeanType();
+        return definition.getDeclaringType().filter(type -> !type.equals(beanType)).orElse(beanType).getName();
+    }
+
+    /**
+     * @return The {@link #identity(BeanDefinition) identity} of a contributor of the running generation, its class
+     * when its bean definition is not known
+     */
+    static String identity(SchemaContributor contributor, @Nullable BeanDefinition<?> definition) {
+        return definition != null ? identity(definition) : contributor.getClass().getName();
+    }
+
+    /**
+     * What becomes of a schema contributor of the running generation in the new one.
+     *
+     * @param contributor The contributor
+     * @param change The change
+     * @param definition The bean definition of the contributor, if known: a factory that changed produces a
+     * contributor whose own class does not
+     * @param newContributors The contributors of the new generation, by identity
+     * @return Its fate
+     */
+    static ContributorFate fate(SchemaContributor contributor,
+                                ClassChangeEvent change,
+                                @Nullable BeanDefinition<?> definition,
+                                Set<String> newContributors) {
         Class<?> type = contributor.getClass();
         // an instance of the new generation, as a reload applied in place recreates the beans before the reloader
-        // runs, selects entities as the new generation does
-        if (!changed(type, change) || !change.isStaleInstance(contributor)) {
+        // runs, selects entities as the new generation does; a factory product of a library class is stale with the
+        // definition its factory generated
+        boolean stale = definition != null ? change.isStaleDefinition(definition) : change.isStaleInstance(contributor);
+        if (!(changed(type, change) || change.affectsDefinition(definition)) || !stale) {
             return ContributorFate.CARRIES_OVER;
+        }
+        if (definition != null) {
+            // a bean, which the new generation has if it has a bean of the same identity: a removed factory method
+            // leaves its product's class
+            return newContributors.contains(identity(definition)) ? ContributorFate.CHANGED : ContributorFate.REMOVED;
         }
         if (type.isHidden()) {
             return ContributorFate.CHANGED;
@@ -189,7 +258,7 @@ public final class DevelopmentSchemaChanges {
     static List<ChangedTable> changedTables(Collection<? extends RuntimePersistentEntity<?>> previous,
                                             Collection<? extends RuntimePersistentEntity<?>> current,
                                             DataSourceSchema dataSource) {
-        return changedTables(previous, current, dataSource, contributor -> ContributorFate.CARRIES_OVER);
+        return changedTables(previous, current, dataSource, contributor -> ContributorFate.CARRIES_OVER, Set.of());
     }
 
     /**
@@ -197,26 +266,30 @@ public final class DevelopmentSchemaChanges {
      * contributors of the running generation may change. How a changed contributor selects entities in the new
      * generation is not known before that generation starts, so the new version's entities are selected by the
      * contributors that carry over only, and an entity a changed contributor selects is compared as an ordinary
-     * table: no change is missed. A changed table that a contributor the new generation edits built, as the schema
-     * of the running generation was generated, is reported with that contributor, which may still build it, and so
-     * keep it up to date.
+     * table: no change is missed. Any contributor whose selection is not known, a changed one or one the new
+     * generation adds, may build a changed table in the new generation, and keep it up to date: each changed table
+     * is then reported with those contributors.
      *
      * @param previous The entities of the running generation
      * @param current The entities of the new generation
      * @param dataSource How the schema generator of the running generation builds the tables of the data source
      * @param fates What becomes of each schema contributor of the running generation in the new one
+     * @param changedContributorClasses The schema contributors of the new generation that are added or changed, by identity
      * @return The changed tables
      */
     static List<ChangedTable> changedTables(Collection<? extends RuntimePersistentEntity<?>> previous,
                                             Collection<? extends RuntimePersistentEntity<?>> current,
                                             DataSourceSchema dataSource,
-                                            Function<SchemaContributor, ContributorFate> fates) {
-        Set<String> editedContributors = new HashSet<>();
+                                            Function<SchemaContributor, ContributorFate> fates,
+                                            Set<String> changedContributorClasses) {
+        // the contributors whose selection in the new generation is not known: changed or added ones, unless the
+        // context already has an instance of the new generation, which selects as the new generation does
+        Set<String> unknownContributors = new TreeSet<>(changedContributorClasses);
         List<SchemaContributor> incoming = new ArrayList<>(dataSource.contributors().size());
         for (SchemaContributor contributor : dataSource.contributors()) {
             ContributorFate fate = fates.apply(contributor);
             if (fate == ContributorFate.CHANGED) {
-                editedContributors.add(contributor.getClass().getName());
+                unknownContributors.add(identity(contributor, dataSource.contributorDefinitions().apply(contributor)));
             }
             if (fate == ContributorFate.CARRIES_OVER) {
                 incoming.add(contributor);
@@ -224,14 +297,16 @@ public final class DevelopmentSchemaChanges {
                 LOG.debug("Schema contributor {} changes, its entities are compared as ordinary tables", contributor.getClass().getName());
             }
         }
+        for (SchemaContributor contributor : incoming) {
+            unknownContributors.remove(identity(contributor, dataSource.contributorDefinitions().apply(contributor)));
+        }
+        List<String> mayBuild = List.copyOf(unknownContributors);
         Map<List<String>, TableDefinition> currentTables = tables(select(current, dataSource, incoming), dataSource);
         List<ChangedTable> changed = new ArrayList<>();
         for (Map.Entry<List<String>, TableDefinition> previousTable : tables(new ArrayList<>(previous), dataSource).entrySet()) {
             TableDefinition currentTable = currentTables.get(previousTable.getKey());
             if (currentTable != null && !currentTable.statement().equals(previousTable.getValue().statement())) {
-                String owner = dataSource.entityContributors().get(previousTable.getValue().entity());
-                String changedContributor = owner != null && editedContributors.contains(owner) ? owner : null;
-                changed.add(new ChangedTable(currentTable.entity(), currentTable.table(), changedContributor));
+                changed.add(new ChangedTable(currentTable.entity(), currentTable.table(), mayBuild));
             }
         }
         return changed;
@@ -442,14 +517,23 @@ public final class DevelopmentSchemaChanges {
     }
 
     /**
+     * The schema contributor beans of the new generation, by identity.
+     *
+     * @param all All of them
+     * @param changed Those the change set adds or changes
+     */
+    record NewContributors(Set<String> all, Set<String> changed) {
+    }
+
+    /**
      * A table whose definition changed.
      *
      * @param entity The entity class name
      * @param table The table, its schema and name separated by a dot, as the database stores them
-     * @param changedContributor The schema contributor that built the table in the running generation and that the new
-     * generation edits, which may still build it, if any
+     * @param contributors The schema contributors, changed or added, whose selection of entities in the new generation
+     * is not known, any of which may build the table, and keep it up to date
      */
-    public record ChangedTable(String entity, String table, @Nullable String changedContributor) {
+    public record ChangedTable(String entity, String table, List<String> contributors) {
 
         /**
          * A changed table that the schema generator builds.
@@ -458,7 +542,7 @@ public final class DevelopmentSchemaChanges {
          * @param table The table, its schema and name separated by a dot, as the database stores them
          */
         public ChangedTable(String entity, String table) {
-            this(entity, table, null);
+            this(entity, table, List.of());
         }
     }
 
@@ -492,8 +576,9 @@ public final class DevelopmentSchemaChanges {
      * @param definitionProviders The providers of vendor-specific definitions
      * @param contributors The schema contributors of the data source's schema generator, in order
      * @param placeholderResolver The resolver of the property placeholders in names, none to keep them as written
-     * @param entityContributors The class name of the schema contributor that selected each entity, by entity name, as
-     * the schema of the running generation was generated
+     * @param contributorType The type of the contributors the schema generator is given, such as the contributors of
+     * one driver
+     * @param contributorDefinitions The bean definition of each contributor, null if not known
      */
     public record DataSourceSchema(String name,
                                    SqlQueryBuilder builder,
@@ -501,7 +586,8 @@ public final class DevelopmentSchemaChanges {
                                    List<DefinitionProvider> definitionProviders,
                                    List<? extends SchemaContributor> contributors,
                                    @Nullable PropertyPlaceholderResolver placeholderResolver,
-                                   Map<String, String> entityContributors) {
+                                   Class<? extends SchemaContributor> contributorType,
+                                   Function<SchemaContributor, @Nullable BeanDefinition<?>> contributorDefinitions) {
 
         /**
          * Resolves the property placeholders of a statement or a name, as the schema generator does.

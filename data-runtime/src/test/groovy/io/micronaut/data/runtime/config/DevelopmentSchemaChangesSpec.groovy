@@ -16,6 +16,8 @@ import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder
 import io.micronaut.data.model.runtime.RuntimePersistentEntity
 import io.micronaut.data.runtime.schema.SchemaContext
 import io.micronaut.data.runtime.schema.SchemaContributor
+import io.micronaut.context.annotation.Factory
+import jakarta.inject.Singleton
 import spock.lang.Specification
 import spock.lang.Unroll
 
@@ -148,7 +150,7 @@ class DevelopmentSchemaChangesSpec extends Specification {
         DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [none, books])).empty
     }
 
-    void "a changed table that a changed schema contributor built is reported with the contributor, if it is edited"() {
+    void "a changed table is reported with the contributors whose selection the new generation does not know"() {
         given:
         def builder = new SqlQueryBuilder(Dialect.H2)
         def previous = [new RuntimePersistentEntity(DevSchemaLowerBook)]
@@ -159,26 +161,59 @@ class DevelopmentSchemaChangesSpec extends Specification {
                 entities.findAll { it.persistedName == 'book' }
             }
         }
-        Map<String, String> builtByBooks = [(DevSchemaLowerBook.name): books.getClass().name]
+        SchemaContributor none = new SchemaContributor() {
+        }
 
         expect: 'a contributor that carries over keeps the table'
         DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books]),
-            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }).empty
+            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }, Set.of()).empty
 
-        and: 'an edited contributor that built the table is compared as an ordinary table, and named, since it may still build it'
-        DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books], null, builtByBooks),
-            { DevelopmentSchemaChanges.ContributorFate.CHANGED }) ==
-            [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK', books.getClass().name)]
-
-        and: 'an edited contributor that did not build the table is not named'
+        and: 'an edited contributor is compared as an ordinary table, and named, since it may still build it'
         DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books]),
-            { DevelopmentSchemaChanges.ContributorFate.CHANGED }) ==
-            [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK')]
+            { DevelopmentSchemaChanges.ContributorFate.CHANGED }, Set.of()) ==
+            [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK', [books.getClass().name])]
 
         and: 'a removed contributor builds nothing'
-        DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books], null, builtByBooks),
-            { DevelopmentSchemaChanges.ContributorFate.REMOVED }) ==
+        DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books]),
+            { DevelopmentSchemaChanges.ContributorFate.REMOVED }, Set.of()) ==
             [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK')]
+
+        and: 'an added contributor may take over a table the schema generator built'
+        DevelopmentSchemaChanges.changedTables(previous, current, schema(builder),
+            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }, Set.of('example.BookSchema')) ==
+            [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK', ['example.BookSchema'])]
+
+        and: 'an added contributor the context already has an instance of selects as the new generation does'
+        DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [none]),
+            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }, Set.of(none.getClass().name)) ==
+            [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK')]
+    }
+
+    void "the schema contributor classes a change set adds or changes are the beans of the new generation"() {
+        given:
+        ClassLoader next = new URLClassLoader(new URL[0], getClass().classLoader)
+        def change = new ClassChangeEvent(this, Set.of(), next, [
+            new ClassChange(BeanContributor.name, ClassChange.Kind.ADDED),
+            new ClassChange(BooksContributor.name, ClassChange.Kind.MODIFIED),
+            new ClassChange(DevSchemaLowerBook.name, ClassChange.Kind.ADDED),
+            new ClassChange('io.example.Missing', ClassChange.Kind.ADDED),
+            new ClassChange(Generator.name, ClassChange.Kind.REMOVED)
+        ], ReloadStrategy.RESTART)
+
+        expect: 'a bean, not a class without a bean definition'
+        DevelopmentSchemaChanges.newContributors(change, SchemaContributor).changed() == [BeanContributor.name] as Set
+
+        and: 'only the contributors of the type the schema generator is given'
+        DevelopmentSchemaChanges.newContributors(change, OtherDriverContributor).all().empty
+
+        and: 'a factory product, by its factory'
+        DevelopmentSchemaChanges.newContributors(new ClassChangeEvent(this, Set.of(), next,
+            [new ClassChange(ContributorFactory.name, ClassChange.Kind.MODIFIED)], ReloadStrategy.RESTART), SchemaContributor).changed() ==
+            [ContributorFactory.name] as Set
+
+        and: 'no contributor when the change set has none'
+        DevelopmentSchemaChanges.newContributors(new ClassChangeEvent(this, Set.of(), next,
+            [new ClassChange(DevSchemaLowerBook.name, ClassChange.Kind.MODIFIED)], ReloadStrategy.RESTART), SchemaContributor).changed().empty
     }
 
     void "an entity that a schema contributor no longer selects is compared with its previous version"() {
@@ -233,45 +268,75 @@ class DevelopmentSchemaChangesSpec extends Specification {
         def change = new ClassChangeEvent(this, Set.of(running), next,
             [new ClassChange(BooksContributor.name, ClassChange.Kind.MODIFIED)], ReloadStrategy.RESTART)
         def packages = [DevelopmentSchemaChanges.package.name]
+        def recording = new RecordingContributor()
 
         expect: 'the same generation has no changes'
         DevelopmentSchemaChanges.changedTables(new ClassChangeEvent(this, Set.of(), running, [], ReloadStrategy.RESTART),
             running, packages, schema(builder)).empty
 
         and: 'generations with the same entities have none, whichever contributors changed'
-        DevelopmentSchemaChanges.changedTables(change, running, packages, schema(builder, [books], null,
-            [(DevSchemaLowerBook.name): BooksContributor.name])).empty
+        DevelopmentSchemaChanges.changedTables(change, running, packages, schema(builder, [books, recording])).empty
 
-        and: 'nor do generations with no entity in the packages'
-        DevelopmentSchemaChanges.changedTables(change, running, ['io.example.none'], schema(builder)).empty
+        and: 'the entities of the packages are read'
+        recording.seen.contains(DevSchemaLowerBook.name)
+
+        when:
+        recording.seen.clear()
+
+        then: 'those of other packages are not'
+        DevelopmentSchemaChanges.changedTables(change, running, ['io.example.none'], schema(builder, [recording])).empty
+        recording.seen.empty
     }
 
     void "a contributor carries over unless it is an instance of the running generation that the change set affects"() {
         given:
         ClassLoader running = getClass().classLoader
         def contributor = new BooksContributor()
-        def affecting = { String className, ClassLoader next, Set<ClassLoader> retired ->
-            new ClassChangeEvent(this, retired, next, [new ClassChange(className, ClassChange.Kind.MODIFIED)], ReloadStrategy.RELOAD)
+        def affecting = { String className, ClassLoader newLoader, Set<ClassLoader> retired ->
+            new ClassChangeEvent(this, retired, newLoader, [new ClassChange(className, ClassChange.Kind.MODIFIED)], ReloadStrategy.RELOAD)
         }
         ClassLoader next = new URLClassLoader(new URL[0], running)
         ClassLoader withoutTests = new URLClassLoader(new URL[0], ClassLoader.platformClassLoader)
+        def definitions = ApplicationContext.run()
 
         expect: 'a change set without its types leaves it'
-        DevelopmentSchemaChanges.fate(contributor, affecting('io.example.Other', next, Set.of(running))) ==
+        DevelopmentSchemaChanges.fate(contributor, affecting('io.example.Other', next, Set.of(running)), null, Set.of()) ==
             DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER
 
         and: 'an instance of the new generation selects as the new generation does'
-        DevelopmentSchemaChanges.fate(contributor, affecting(BooksContributor.name, next, Set.of())) ==
+        DevelopmentSchemaChanges.fate(contributor, affecting(BooksContributor.name, next, Set.of()), null, Set.of()) ==
             DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER
 
         and: 'its class, an interface it implements or the class enclosing it changes it, while the new generation has its class'
         [BooksContributor.name, SchemaContributor.name, DevelopmentSchemaChangesSpec.name].every {
-            DevelopmentSchemaChanges.fate(contributor, affecting(it, next, Set.of(running))) == DevelopmentSchemaChanges.ContributorFate.CHANGED
+            DevelopmentSchemaChanges.fate(contributor, affecting(it, next, Set.of(running)), null, Set.of()) == DevelopmentSchemaChanges.ContributorFate.CHANGED
         }
 
+        and: 'a changed factory changes its product, whose class does not change, and no other contributor'
+        DevelopmentSchemaChanges.fate(new FactoryContributor(), affecting(ContributorFactory.name, next, Set.of(running)),
+            definitions.getBeanDefinition(FactoryContributor), [ContributorFactory.name] as Set) == DevelopmentSchemaChanges.ContributorFate.CHANGED
+        DevelopmentSchemaChanges.fate(contributor, affecting(ContributorFactory.name, next, Set.of(running)),
+            definitions.getBeanDefinition(BeanContributor), [ContributorFactory.name] as Set) == DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER
+
+        and: 'a factory product of a class the generations share is stale with its definition'
+        DevelopmentSchemaChanges.fate(new SchemaContributor() {}, affecting(ContributorFactory.name, next, Set.of(running)),
+            definitions.getBeanDefinition(FactoryContributor), [ContributorFactory.name] as Set) == DevelopmentSchemaChanges.ContributorFate.CHANGED
+
+        and: 'a factory the new generation no longer has removes its product, whose class it keeps'
+        DevelopmentSchemaChanges.fate(new FactoryContributor(), affecting(ContributorFactory.name, next, Set.of(running)),
+            definitions.getBeanDefinition(FactoryContributor), Set.of()) == DevelopmentSchemaChanges.ContributorFate.REMOVED
+
+        and: 'a factory product is known by its factory'
+        DevelopmentSchemaChanges.identity(new FactoryContributor(), definitions.getBeanDefinition(FactoryContributor)) == ContributorFactory.name
+        DevelopmentSchemaChanges.identity(contributor, definitions.getBeanDefinition(BeanContributor)) == BeanContributor.name
+        DevelopmentSchemaChanges.identity(contributor, null) == BooksContributor.name
+
         and: 'a new generation without its class removes it'
-        DevelopmentSchemaChanges.fate(contributor, affecting(BooksContributor.name, withoutTests, Set.of(running))) ==
+        DevelopmentSchemaChanges.fate(contributor, affecting(BooksContributor.name, withoutTests, Set.of(running)), null, Set.of()) ==
             DevelopmentSchemaChanges.ContributorFate.REMOVED
+
+        cleanup:
+        definitions.close()
     }
 
     void "the schema is generated again only by a context that recreates its generator"() {
@@ -314,6 +379,49 @@ class DevelopmentSchemaChangesSpec extends Specification {
     static class Generator {
     }
 
+    /**
+     * A schema contributor bean, which the new generation of a change set that adds it may be given.
+     */
+    @Singleton
+    static class BeanContributor implements SchemaContributor {
+    }
+
+    /**
+     * Produces a schema contributor.
+     */
+    @Factory
+    static class ContributorFactory {
+        @Singleton
+        FactoryContributor contributor() {
+            new FactoryContributor()
+        }
+    }
+
+    /**
+     * A schema contributor that a factory produces.
+     */
+    static class FactoryContributor implements SchemaContributor {
+    }
+
+    /**
+     * The contributors of a driver other than that of {@link BooksContributor}.
+     */
+    static interface OtherDriverContributor extends SchemaContributor {
+    }
+
+    /**
+     * Selects nothing, and records the entities it is asked to select from.
+     */
+    static class RecordingContributor implements SchemaContributor {
+        final Set<String> seen = []
+
+        @Override
+        List<PersistentEntity> selectEntities(SchemaContext context, List<PersistentEntity> entities) {
+            seen.addAll(entities*.name)
+            []
+        }
+    }
+
     static class BooksContributor implements SchemaContributor {
         @Override
         List<PersistentEntity> selectEntities(SchemaContext context, List<PersistentEntity> entities) {
@@ -323,9 +431,8 @@ class DevelopmentSchemaChangesSpec extends Specification {
 
     private static DevelopmentSchemaChanges.DataSourceSchema schema(SqlQueryBuilder builder,
                                                                     List<SchemaContributor> contributors = [],
-                                                                    PropertyPlaceholderResolver placeholderResolver = null,
-                                                                    Map<String, String> entityContributors = [:]) {
-        new DevelopmentSchemaChanges.DataSourceSchema('default', builder, null, [], contributors, placeholderResolver, entityContributors)
+                                                                    PropertyPlaceholderResolver placeholderResolver = null) {
+        new DevelopmentSchemaChanges.DataSourceSchema('default', builder, null, [], contributors, placeholderResolver, SchemaContributor, { null })
     }
 
     private static PropertyPlaceholderResolver placeholders(Map<String, Object> properties) {

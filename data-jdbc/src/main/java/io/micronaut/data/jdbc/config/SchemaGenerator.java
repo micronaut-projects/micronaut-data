@@ -112,12 +112,6 @@ public class SchemaGenerator {
     private final Map<String, String> generatedDialectVersions = new ConcurrentHashMap<>();
 
     /**
-     * The schema contributor that selected each entity, by entity name, as the schema of each data source was
-     * generated, by data source name: the development schema reloader names a changed contributor that built a table.
-     */
-    private final Map<String, Map<String, String>> generatedEntityContributors = new ConcurrentHashMap<>();
-
-    /**
      * Constructors a schema generator for the given configurations.
      *
      * @param configurations              The configurations
@@ -222,16 +216,6 @@ public class SchemaGenerator {
         return generated != null ? generated : configuration.getDialectOptions().getVersion();
     }
 
-    /**
-     * The schema contributor that selected each entity as the schema of a data source was generated.
-     *
-     * @param configuration The configuration of the data source
-     * @return The class name of the contributor, by entity name, empty if the schema was not generated
-     */
-    Map<String, String> generatedEntityContributors(DataJdbcConfiguration configuration) {
-        return generatedEntityContributors.getOrDefault(configuration.getName(), Map.of());
-    }
-
     private SchemaContributions contributions(DataJdbcConfiguration configuration, @Nullable String dialectVersion, PersistentEntity[] entities) {
         return SchemaContributions.of(schemaContributors, new SchemaContext(configuration.getName(), configuration.getDialect(),
             dialectVersion, configuration.getSchemaGenerate(), Arrays.asList(entities)));
@@ -253,7 +237,6 @@ public class SchemaGenerator {
                 SchemaContributions contributions = Objects.equals(dialectVersion, configuration.getDialectOptions().getVersion())
                     ? configuredContributions
                     : contributions(configuration, dialectVersion, allEntities);
-                generatedEntityContributors.put(name, contributions.entityContributors());
                 PersistentEntity[] entities = contributions.tableEntities();
                 createOrValidateSchemas(beanLocator, connection, configuration, dialectVersion, entities, contributions);
             } catch (SQLException e) {

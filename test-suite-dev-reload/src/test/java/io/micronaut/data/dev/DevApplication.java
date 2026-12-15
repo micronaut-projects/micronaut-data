@@ -406,6 +406,15 @@ final class DevApplication {
      */
     static void firstWithSchemaContributor(ReloadHarness harness) {
         first(harness);
+        schemaContributor(harness);
+    }
+
+    /**
+     * A schema contributor that builds the table of the book: it drops and creates it.
+     *
+     * @param harness The harness
+     */
+    static void schemaContributor(ReloadHarness harness) {
         harness.source("example.BookSchema", """
             package example;
 
