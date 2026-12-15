@@ -273,6 +273,101 @@ class ExistingConnectionTransactionTest {
     }
 
     @Test
+    void failedConnectionOfARequiresNewTransactionResumesTheSuspendedTransaction() {
+        AssertionError connectionFailure = new AssertionError("connection failure");
+
+        TransactionDefinition requiresNew = TransactionDefinition.of(TransactionDefinition.Propagation.REQUIRES_NEW);
+        txManager.executeWrite(outer -> {
+            connectionManager.connectionFailure = connectionFailure;
+            AssertionError exception = assertThrows(AssertionError.class, () ->
+                txManager.execute(requiresNew, inner -> null)
+            );
+            connectionManager.connectionFailure = null;
+            assertSame(connectionFailure, exception);
+            return null;
+        });
+
+        assertEquals(List.of("doBegin", "suspend", "resume", "doCommit", "restore"), txManager.calls);
+        assertEquals(List.of("complete"), connectionManager.completed);
+    }
+
+    @Test
+    void failedBeginWithoutSynchronousConnectionManagerRollsBack() {
+        RecordingTransactionManager txManager = new RecordingTransactionManager(connectionManager, null);
+        IllegalStateException beginFailure = new IllegalStateException("begin failure");
+        txManager.beginFailure = beginFailure;
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> txManager.executeWrite(tx -> null));
+
+        // The partially started transaction is rolled back before the connection state is restored
+        assertSame(beginFailure, exception);
+        assertEquals(List.of("doBegin", "doRollback", "restore"), txManager.calls);
+    }
+
+    @Test
+    void failedConnectionOfARequiresNewTransactionWithoutSynchronousConnectionManagerResumes() {
+        RecordingTransactionManager txManager = new RecordingTransactionManager(connectionManager, null);
+        IllegalStateException connectionFailure = new IllegalStateException("connection failure");
+
+        TransactionDefinition requiresNew = TransactionDefinition.of(TransactionDefinition.Propagation.REQUIRES_NEW);
+        txManager.executeWrite(outer -> {
+            connectionManager.connectionFailure = connectionFailure;
+            IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+                txManager.execute(requiresNew, inner -> null)
+            );
+            connectionManager.connectionFailure = null;
+            assertSame(connectionFailure, exception);
+            return null;
+        });
+
+        assertEquals(List.of("doBegin", "suspend", "resume", "doCommit", "restore"), txManager.calls);
+    }
+
+    @Test
+    void failedBeginOfARequiresNewTransactionWithoutSynchronousConnectionManagerResumes() {
+        RecordingTransactionManager txManager = new RecordingTransactionManager(connectionManager, null);
+        IllegalStateException beginFailure = new IllegalStateException("begin failure");
+
+        TransactionDefinition requiresNew = TransactionDefinition.of(TransactionDefinition.Propagation.REQUIRES_NEW);
+        txManager.executeWrite(outer -> {
+            txManager.beginFailure = beginFailure;
+            IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+                txManager.execute(requiresNew, inner -> null)
+            );
+            txManager.beginFailure = null;
+            assertSame(beginFailure, exception);
+            return null;
+        });
+
+        assertEquals(
+            List.of("doBegin", "suspend", "doBegin", "doRollback", "restore", "resume", "doCommit", "restore"),
+            txManager.calls
+        );
+    }
+
+    @Test
+    void requiresNewTransactionWithoutSynchronousConnectionManagerResumesOnce() {
+        RecordingTransactionManager txManager = new RecordingTransactionManager(connectionManager, null);
+        IllegalStateException failure = new IllegalStateException("work failure");
+
+        TransactionDefinition requiresNew = TransactionDefinition.of(TransactionDefinition.Propagation.REQUIRES_NEW);
+        txManager.executeWrite(outer -> {
+            IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+                txManager.execute(requiresNew, inner -> {
+                    throw failure;
+                })
+            );
+            assertSame(failure, exception);
+            return null;
+        });
+
+        assertEquals(
+            List.of("doBegin", "suspend", "doBegin", "doRollback", "resume", "restore", "doCommit", "restore"),
+            txManager.calls
+        );
+    }
+
+    @Test
     void internalTransactionDefaultsUseTheConnectionStatus() {
         StubConnectionStatus connectionStatus = new StubConnectionStatus(new ArrayList<>());
         InvocationHandler handler = (proxy, method, args) -> {
@@ -304,7 +399,12 @@ class ExistingConnectionTransactionTest {
         RuntimeException rollbackFailure;
 
         RecordingTransactionManager(RecordingConnectionManager connectionManager) {
-            super(connectionManager, connectionManager);
+            this(connectionManager, connectionManager);
+        }
+
+        RecordingTransactionManager(RecordingConnectionManager connectionManager,
+                                    SynchronousConnectionManager<String> synchronousConnectionManager) {
+            super(connectionManager, synchronousConnectionManager);
         }
 
         @NonNull
@@ -377,6 +477,7 @@ class ExistingConnectionTransactionTest {
         final List<ConnectionSynchronization> outerSynchronizations = new ArrayList<>();
         final List<String> completed = new ArrayList<>();
         RuntimeException completeFailure;
+        Throwable connectionFailure;
 
         @Override
         public Optional<ConnectionStatus<String>> findConnectionStatus() {
@@ -386,7 +487,9 @@ class ExistingConnectionTransactionTest {
         @Override
         public <R> R execute(@NonNull ConnectionDefinition definition,
                              @NonNull Function<ConnectionStatus<String>, R> callback) {
-            StubConnectionStatus status = new StubConnectionStatus(outerSynchronizations);
+            failConnectionIfRequested();
+            // The synchronizations of the outermost connection are recorded
+            StubConnectionStatus status = new StubConnectionStatus(stack.isEmpty() ? outerSynchronizations : new ArrayList<>());
             stack.push(status);
             try {
                 return callback.apply(status);
@@ -403,7 +506,17 @@ class ExistingConnectionTransactionTest {
 
         @Override
         public ConnectionStatus<String> getConnection(@NonNull ConnectionDefinition definition) {
+            failConnectionIfRequested();
             return new StubConnectionStatus(new ArrayList<>());
+        }
+
+        private void failConnectionIfRequested() {
+            if (connectionFailure instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            if (connectionFailure instanceof Error error) {
+                throw error;
+            }
         }
 
         @Override
