@@ -58,7 +58,7 @@ class OracleSqlIdLoggerSpec extends Specification {
         OracleSqlIdLogger.sqlIdSupported
     }
 
-    void "only the statement of the Oracle dialect is probed for its SQL ID"() {
+    void "only the statement of the Oracle or the default dialect is probed for its SQL ID"() {
         given:
         Logger logger = (Logger) DataSettings.QUERY_LOG
         Level level = logger.level
@@ -79,6 +79,7 @@ class OracleSqlIdLoggerSpec extends Specification {
         where:
         dialect          | expectedCalls
         Dialect.ORACLE   | 1
+        Dialect.ANSI     | 1
         Dialect.POSTGRES | 0
         Dialect.H2       | 0
     }

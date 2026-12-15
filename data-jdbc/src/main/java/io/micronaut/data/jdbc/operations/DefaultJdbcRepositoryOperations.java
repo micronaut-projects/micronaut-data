@@ -685,13 +685,13 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                                                         boolean isUpdate,
                                                         boolean isSingleResult) throws SQLException {
         PreparedStatement statement = super.prepareStatement(statementFunction, preparedQuery, isUpdate, isSingleResult);
-        Dialect dialect = preparedQuery instanceof SqlPreparedQuery<T, R> sqlPreparedQuery ? sqlPreparedQuery.getDialect() : jdbcConfiguration.getDialect();
-        return logSqlId(statement, dialect);
+        return logSqlId(statement, getSqlPreparedQuery(preparedQuery).getDialect());
     }
 
     /**
      * Logs the SQL ID of an Oracle statement, see {@link OracleSqlIdLogger}. The statement of another dialect isn't
-     * probed for an Oracle statement.
+     * probed for an Oracle statement. The default {@link Dialect#ANSI} dialect of a data source without a configured
+     * dialect can be an Oracle data source, its statements are probed.
      *
      * @param statement The statement
      * @param dialect   The dialect of the statement
@@ -699,7 +699,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
      * @return The statement
      */
     static <S extends Statement> S logSqlId(S statement, Dialect dialect) {
-        if (dialect == Dialect.ORACLE) {
+        if (dialect == Dialect.ORACLE || dialect == Dialect.ANSI) {
             OracleSqlIdLogger.log(statement);
         }
         return statement;
