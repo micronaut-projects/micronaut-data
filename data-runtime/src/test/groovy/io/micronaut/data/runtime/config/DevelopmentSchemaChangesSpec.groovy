@@ -371,6 +371,16 @@ class DevelopmentSchemaChangesSpec extends Specification {
         context.close()
     }
 
+    void "a table name qualified with any number of parts is read"() {
+        given:
+        String name = 'a.' * 50_000 + 'book'
+        def matcher = DevelopmentSchemaChanges.CREATE_TABLE_NAME.matcher("CREATE TABLE ${name} (id INT)")
+
+        expect:
+        matcher.find()
+        matcher.group(1) == name
+    }
+
     void "an unquoted name of any length is read"() {
         given:
         String name = 'b' * 100_000

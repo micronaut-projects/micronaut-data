@@ -85,10 +85,11 @@ public final class DevelopmentSchemaChanges {
     private static final String IDENTIFIER = "\"[^\"]*\"|`[^`]*`|\\[[^\\]]*\\]|(?:\\$\\{[^}]*\\}|[^\\s.(\"`\\[])++";
 
     /**
-     * The name, possibly qualified with a schema, of the table a {@code CREATE TABLE} statement creates.
+     * The name, possibly qualified with a schema, of the table a {@code CREATE TABLE} statement creates. The loop over
+     * the parts of a qualified name is possessive, as that of an identifier is: nothing after the name needs part of it.
      */
-    private static final Pattern CREATE_TABLE_NAME = Pattern.compile(
-        "\\bCREATE\\s+(?:SHARDED\\s+|DUPLICATED\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?((?:" + IDENTIFIER + ")(?:\\s*\\.\\s*(?:" + IDENTIFIER + "))*)",
+    static final Pattern CREATE_TABLE_NAME = Pattern.compile(
+        "\\bCREATE\\s+(?:SHARDED\\s+|DUPLICATED\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?((?:" + IDENTIFIER + ")(?:\\s*\\.\\s*(?:" + IDENTIFIER + "))*+)",
         Pattern.CASE_INSENSITIVE);
 
     private static final Pattern IDENTIFIER_PART = Pattern.compile(IDENTIFIER);
