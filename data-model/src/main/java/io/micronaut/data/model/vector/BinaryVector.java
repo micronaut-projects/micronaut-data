@@ -45,6 +45,8 @@ import java.util.Objects;
 @TypeDef(type = DataType.OBJECT, converter = BinaryVectorAttributeConverter.class)
 public record BinaryVector(byte[] data) implements Vector {
 
+    private static final int MAX_PACKED_LENGTH = Integer.MAX_VALUE / Byte.SIZE;
+
     /**
      * Creates a binary vector from packed bits.
      *
@@ -52,6 +54,10 @@ public record BinaryVector(byte[] data) implements Vector {
      */
     public BinaryVector {
         Objects.requireNonNull(data, "BinaryVector data must not be null");
+        if (data.length > MAX_PACKED_LENGTH) {
+            throw new IllegalArgumentException("A binary vector can hold at most " + MAX_PACKED_LENGTH
+                + " packed bytes, so that its number of dimensions fits in an int, but was " + data.length);
+        }
         data = Arrays.copyOf(data, data.length);
     }
 
