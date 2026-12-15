@@ -39,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -93,7 +94,8 @@ final class PostgresNotificationSubscription {
                                      JsonMapper mapper,
                                      PostgresNotificationConfiguration configuration,
                                      PostgresNotificationConnectionFactory connectionFactory,
-                                     ChangeListenerExceptionHandler exceptionHandler) {
+                                     ChangeListenerExceptionHandler exceptionHandler,
+                                     Executor listenerExecutor) {
         this.name = name;
         this.mapper = mapper;
         this.configuration = configuration;
@@ -106,7 +108,8 @@ final class PostgresNotificationSubscription {
             PostgresChangeListenerDefinition definition = definitionFactory.create(method);
             ChangeNotificationQueue notificationQueue = new ChangeNotificationQueue(
                 "postgres-notification-listener-" + name + "-" + definition.method().getDescription(true),
-                configuration.getQueueCapacity());
+                configuration.getQueueCapacity(),
+                listenerExecutor);
             PostgresChangeNotificationDispatcher dispatcher = new PostgresChangeNotificationDispatcher(
                 name,
                 definition,

@@ -48,7 +48,8 @@ class PostgresChangeNotificationProviderSpec extends Specification {
         def operations = Mock(JdbcRepositoryOperations)
         def provider = new PostgresChangeNotificationProvider(Stub(BeanContext), mapperProvider,
             new PostgresNotificationConfiguration(), connectionFactory,
-            false, Duration.ofSeconds(15), Stub(ChangeListenerExceptionHandler))
+            false, Duration.ofSeconds(15), Stub(ChangeListenerExceptionHandler),
+            Executors.newCachedThreadPool())
 
         when:
         provider.register('inventory', operations, [])
@@ -109,7 +110,8 @@ class PostgresChangeNotificationProviderSpec extends Specification {
         }
         def provider = new PostgresChangeNotificationProvider(context, mapperProvider,
             new PostgresNotificationConfiguration(pollTimeout: Duration.ofMillis(10)), factory,
-            false, Duration.ofSeconds(15), Stub(ChangeListenerExceptionHandler))
+            false, Duration.ofSeconds(15), Stub(ChangeListenerExceptionHandler),
+            Executors.newCachedThreadPool())
         def operations = Stub(JdbcRepositoryOperations)
         def executor = Executors.newFixedThreadPool(3)
         CompletableFuture<?> shutdown = null
@@ -184,7 +186,8 @@ class PostgresChangeNotificationProviderSpec extends Specification {
         }
         def provider = new PostgresChangeNotificationProvider(context, mapperProvider,
             new PostgresNotificationConfiguration(pollTimeout: Duration.ofMillis(10)), factory,
-            false, Duration.ofSeconds(15), Stub(ChangeListenerExceptionHandler))
+            false, Duration.ofSeconds(15), Stub(ChangeListenerExceptionHandler),
+            Executors.newCachedThreadPool())
         def operations = Stub(JdbcRepositoryOperations)
 
         when:
@@ -359,6 +362,6 @@ class PostgresChangeNotificationProviderSpec extends Specification {
         new PostgresChangeNotificationProvider(Stub(BeanContext), Stub(BeanProvider<JsonMapper>),
             new PostgresNotificationConfiguration(),
             Stub(PostgresNotificationConnectionFactory), gracefulShutdownEnabled, gracePeriod,
-            Stub(ChangeListenerExceptionHandler))
+            Stub(ChangeListenerExceptionHandler), Executors.newCachedThreadPool())
     }
 }

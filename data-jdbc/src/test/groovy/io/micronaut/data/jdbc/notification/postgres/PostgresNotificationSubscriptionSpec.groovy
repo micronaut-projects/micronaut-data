@@ -53,6 +53,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.time.Duration
@@ -160,7 +161,8 @@ class PostgresNotificationSubscriptionSpec extends Specification {
 
         when:
         def subscription = new PostgresNotificationSubscription('test', operations, listeners, context,
-            mapper, configuration, factory, Stub(ChangeListenerExceptionHandler))
+            mapper, configuration, factory, Stub(ChangeListenerExceptionHandler),
+            Executors.newCachedThreadPool())
 
         then:
         creations.get() == 0
@@ -393,7 +395,8 @@ class PostgresNotificationSubscriptionSpec extends Specification {
         configuration.connectionRecovery.retryDelay = Duration.ofMillis(1)
         configuration.connectionRecovery.maxRetryDelay = Duration.ofMillis(4)
         def subscription = new PostgresNotificationSubscription('flapping', operations, [listener], context,
-            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler))
+            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler),
+            Executors.newCachedThreadPool())
 
         when:
         subscription.start()
@@ -982,7 +985,8 @@ class PostgresNotificationSubscriptionSpec extends Specification {
             openConnection('test') >> { source.connection }
         }
         new PostgresNotificationSubscription('test', operations, listeners, context,
-            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler))
+            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler),
+            Executors.newCachedThreadPool())
     }
 
     private PostgresNotificationSubscription newSubscription(PGSimpleDataSource source,
@@ -994,7 +998,8 @@ class PostgresNotificationSubscriptionSpec extends Specification {
             getBean(Environment) >> Stub(Environment)
         }
         new PostgresNotificationSubscription('test', Stub(JdbcRepositoryOperations), [], context,
-            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler))
+            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler),
+            Executors.newCachedThreadPool())
     }
 
 }

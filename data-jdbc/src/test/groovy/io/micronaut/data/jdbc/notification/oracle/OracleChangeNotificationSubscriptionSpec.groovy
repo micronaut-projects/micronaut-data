@@ -50,6 +50,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -1443,7 +1444,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
         def original = Mock(DatabaseChangeRegistration)
         def replacement = Mock(DatabaseChangeRegistration)
         def fixture = registrarFixture([original, replacement])
-        def notifications = new ChangeNotificationQueue('oracle-recovery-listener', 4)
+        def notifications = new ChangeNotificationQueue('oracle-recovery-listener', 4, Executors.newCachedThreadPool())
         List<Runnable> recoveryTasks = []
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
         def threads = new CopyOnWriteArrayList<Thread>()
@@ -1486,7 +1487,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
     void "a full queue handles #reason termination and stops its worker"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-terminal-listener', 1)
+        def notifications = new ChangeNotificationQueue('oracle-terminal-listener', 1, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
@@ -1546,7 +1547,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
         def submissions = new AtomicInteger()
         def failure = new AtomicReference<Throwable>()
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
-        def notifications = new ChangeNotificationQueue('oracle-recovery-admission', 2) {
+        def notifications = new ChangeNotificationQueue('oracle-recovery-admission', 2, Executors.newCachedThreadPool()) {
             @Override
             void enqueueInvalidation(Runnable reconcile) {
                 if (submissions.incrementAndGet() == 1) {
@@ -1629,7 +1630,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
         def reconciled = new CountDownLatch(1)
         def failure = new AtomicReference<Throwable>()
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
-        def notifications = new ChangeNotificationQueue('oracle-admission-race', 1) {
+        def notifications = new ChangeNotificationQueue('oracle-admission-race', 1, Executors.newCachedThreadPool()) {
             @Override
             void enqueue(Runnable command, Runnable reconcile) {
                 if (blockAdmission.compareAndSet(true, false)) {
@@ -1705,7 +1706,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
     void "stale lifecycle callbacks leave the current listener backlog intact"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-stale-lifecycle', 4)
+        def notifications = new ChangeNotificationQueue('oracle-stale-lifecycle', 4, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def delivered = new CountDownLatch(2)
@@ -1743,7 +1744,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
     void "combines data lost to a full listener queue into one reconciliation"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-overflow-listener', 1)
+        def notifications = new ChangeNotificationQueue('oracle-overflow-listener', 1, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def reconciled = new CountDownLatch(2)
@@ -1788,7 +1789,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
     void "one-shot data survives deregistration before its queued callback starts"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-queued-one-shot', 1)
+        def notifications = new ChangeNotificationQueue('oracle-queued-one-shot', 1, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
@@ -1823,7 +1824,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
     void "stops the worker after delivering a one-shot notification"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-one-shot-listener', 1)
+        def notifications = new ChangeNotificationQueue('oracle-one-shot-listener', 1, Executors.newCachedThreadPool())
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
         def subscription = subscription(fixture.registrar, Mock(TaskScheduler), new OracleChangeNotificationTaskTracker(),
             { Runnable task -> task.run() } as Executor, { ChangeEvent<?> event -> delivered.add(event.operation()) },

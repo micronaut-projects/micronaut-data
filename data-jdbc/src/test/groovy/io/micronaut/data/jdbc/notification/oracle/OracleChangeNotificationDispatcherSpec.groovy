@@ -46,6 +46,7 @@ import spock.mock.MockMakers
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -924,7 +925,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         def taskTracker = new OracleChangeNotificationTaskTracker()
         def callbacksStarted = new CountDownLatch(1)
         def releaseCallbacks = new CountDownLatch(1)
-        def executor = new ChangeNotificationQueue('oracle-serial-shutdown', 2)
+        def executor = new ChangeNotificationQueue('oracle-serial-shutdown', 2, Executors.newCachedThreadPool())
         def shutdownRequests = new AtomicInteger()
         def method = Stub(ExecutableMethod) {
             invoke(_, _) >> {
