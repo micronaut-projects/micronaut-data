@@ -126,6 +126,24 @@ class HibernateTransactionSpec extends AbstractTransactionSpec implements TestRe
             transactionOperations.executeRead { bookRepository.findById(bookId).get().title } == "Updated after read-only"
     }
 
+    def "write transaction restores the MANUAL flush mode of an existing session"() {
+        given:
+            def connectionOperations = getConnectionOperations()
+            def transactionOperations = getTransactionOperations()
+        when:
+            def state = connectionOperations.executeWrite { status ->
+                Session session = status.connection
+                session.hibernateFlushMode = FlushMode.MANUAL
+                def inTx = transactionOperations.executeWrite { txStatus ->
+                    txStatus.connection.hibernateFlushMode
+                }
+                [inTx, session.hibernateFlushMode]
+            }
+        then:
+            // AUTO for the write transaction, then the MANUAL mode of the session is restored, not COMMIT
+            state == [FlushMode.AUTO, FlushMode.MANUAL]
+    }
+
     def "read-only transaction on a new session"() {
         given:
             def transactionOperations = getTransactionOperations()

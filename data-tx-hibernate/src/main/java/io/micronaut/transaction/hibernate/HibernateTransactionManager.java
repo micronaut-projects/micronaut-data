@@ -167,11 +167,12 @@ public final class HibernateTransactionManager extends AbstractDefaultTransactio
             // We need AUTO or COMMIT for a non-read-only transaction.
             FlushMode flushMode = session.getHibernateFlushMode();
             if (FlushMode.MANUAL.equals(flushMode)) {
-                session.setFlushMode(FlushMode.AUTO.toJpaFlushMode());
+                session.setHibernateFlushMode(FlushMode.AUTO);
                 txStatus.registerInvocationSynchronization(new TransactionSynchronization() {
                     @Override
                     public void beforeCompletion() {
-                        session.setFlushMode(flushMode.toJpaFlushMode());
+                        // JPA has no MANUAL flush mode, FlushMode.MANUAL.toJpaFlushMode() would restore COMMIT
+                        session.setHibernateFlushMode(flushMode);
                     }
                 });
             }
