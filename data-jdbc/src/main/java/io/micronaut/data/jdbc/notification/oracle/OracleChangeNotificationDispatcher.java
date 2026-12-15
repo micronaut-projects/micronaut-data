@@ -116,7 +116,12 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
      */
     @SuppressWarnings("java:S3077")
     private volatile @Nullable RegistrationOptions registrationOptions;
-    /** Reused overflow reconciliation for the most recent data registration; replaced when the registration changes. */
+    /**
+     * Reused overflow reconciliation for the most recent data registration; replaced when the registration changes.
+     * Sonar rule S3077 is suppressed because the referenced object is immutable (a final registration id).
+     * Volatile publishes it safely; a racing replacement only allocates another equivalent instance.
+     */
+    @SuppressWarnings("java:S3077")
     private volatile @Nullable OverflowReconciliation overflowReconciliation;
 
     @SuppressWarnings("unchecked")
@@ -336,30 +341,6 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
             overflowReconciliation = reconciliation;
         }
         return reconciliation;
-    }
-
-    /**
-     * Traces and dispatches an accepted data notification as table or query changes on the listener
-     * worker. The caller tracks the callback and checks registration acceptance.
-     *
-     * @param event   the database notification
-     * @param options the effective registration options captured on receipt
-     */
-    private void dispatchDataNotification(DatabaseChangeEvent event, RegistrationOptions options) {
-        long registrationId = event.getRegId();
-        if (LOG.isTraceEnabled()) {
-            LOG.trace("Accepted DCN event of type [{}] for datasource [{}], registration [{}], listener method [{}], " +
-                    "database [{}], transaction XID (raw hex) [{}], and table changes [{}]",
-                event.getEventType(), dataSourceName, registrationId, methodDescription,
-                event.getDatabaseName(), describeTransactionId(event),
-                describeTableChanges(event.getTableChangeDescription()));
-        }
-        TableChangeDescription[] tables = event.getTableChangeDescription();
-        if (tables != null) {
-            dispatchTableChanges(tables, options.queryChangeNotificationEnabled(), registrationId);
-        } else {
-            dispatchQueryChanges(event.getQueryChangeDescription(), registrationId);
-        }
     }
 
     /**
@@ -706,6 +687,27 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
             this.recheckAcceptance = recheckAcceptance;
         }
 
+        /**
+         * Traces and dispatches an accepted data notification as table or query changes on the listener
+         * worker. The caller tracks the callback and checks registration acceptance.
+         */
+        private void dispatch() {
+            long registrationId = event.getRegId();
+            if (LOG.isTraceEnabled()) {
+                LOG.trace("Accepted DCN event of type [{}] for datasource [{}], registration [{}], listener method [{}], " +
+                        "database [{}], transaction XID (raw hex) [{}], and table changes [{}]",
+                    event.getEventType(), dataSourceName, registrationId, methodDescription,
+                    event.getDatabaseName(), describeTransactionId(event),
+                    describeTableChanges(event.getTableChangeDescription()));
+            }
+            TableChangeDescription[] tables = event.getTableChangeDescription();
+            if (tables != null) {
+                dispatchTableChanges(tables, options.queryChangeNotificationEnabled(), registrationId);
+            } else {
+                dispatchQueryChanges(event.getQueryChangeDescription(), registrationId);
+            }
+        }
+
         @Override
         public void run() {
             long registrationId = event.getRegId();
@@ -716,7 +718,7 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
                 return;
             }
             try {
-                dispatchDataNotification(event, options);
+                dispatch();
             } catch (RuntimeException e) {
                 logUnexpectedFailure(registrationId, e);
             } finally {
