@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AbstractConnectionOperationsTest {
 
@@ -161,6 +162,36 @@ class AbstractConnectionOperationsTest {
         public void afterClosed() {
             events.add(name + " afterClosed");
         }
+    }
+
+    @Test
+    void suppliedConnectionIsActiveOnlyWhileItsWorkRuns() {
+        var operations = new StubConnectionOperations();
+        var connection = new Object();
+
+        assertFalse(operations.hasActiveSuppliedConnections());
+        operations.execute(ConnectionDefinition.DEFAULT, _ -> {
+            // A connection opened by the operations is not supplied
+            assertFalse(operations.hasActiveSuppliedConnections());
+            return null;
+        });
+        operations.executeWithConnection(connection, ConnectionDefinition.DEFAULT, outer -> {
+            assertTrue(operations.hasActiveSuppliedConnections());
+            operations.executeWithConnection(connection, ConnectionDefinition.DEFAULT, inner -> {
+                assertTrue(operations.hasActiveSuppliedConnections());
+                return null;
+            });
+            assertTrue(operations.hasActiveSuppliedConnections());
+            return null;
+        });
+        assertFalse(operations.hasActiveSuppliedConnections());
+
+        var failure = new IllegalStateException("work");
+        assertSame(failure, assertThrows(IllegalStateException.class, () ->
+            operations.executeWithConnection(connection, ConnectionDefinition.DEFAULT, _ -> {
+                throw failure;
+            })));
+        assertFalse(operations.hasActiveSuppliedConnections());
     }
 
     private static final class StubConnectionOperations extends AbstractConnectionOperations<Object> {
