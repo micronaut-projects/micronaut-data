@@ -23,6 +23,7 @@ import io.micronaut.context.BeanContext
 import io.micronaut.core.convert.ConversionService
 import io.micronaut.data.jdbc.mapper.SqlResultConsumer
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations
+import io.micronaut.data.jdbc.runtime.ConnectionCallback
 import io.micronaut.data.connection.ConnectionDefinition
 import io.micronaut.data.connection.ConnectionOperations
 import io.micronaut.data.model.runtime.PreparedQuery
@@ -66,6 +67,7 @@ import java.util.function.Supplier
 class OracleChangeNotificationDispatcherSpec extends Specification {
     ConnectionOperations connectionOperations = Mock()
     List<ConnectionDefinition> connectionDefinitions = []
+    boolean joinedOperationsScope
 
 
     void "reuses a lazily resolved listener execution handle across notifications"() {
@@ -1335,12 +1337,13 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
     }
 
     private List<Map> recordStatements(JdbcRepositoryOperations operations, Map<String, ?> database) {
-        openConnections()
+        openConnections(operations)
         def statements = []
         operations.findStream(_ as PreparedQuery) >> { PreparedQuery query ->
             def bound = []
             query.bindParameters([bindOne: { binding, value -> bound << value }] as BindableParametersStoredQuery.Binder)
             assert query.hasResultConsumer()
+            assert joinedOperationsScope
             SqlResultConsumer consumer = query.getParameterInRole(SqlResultConsumer.ROLE, SqlResultConsumer).orElseThrow()
             def found = bound.findAll { database.containsKey(it) }
             statements << [sql: query.query, boundRowIds: bound]
@@ -1353,10 +1356,19 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         statements
     }
 
-    private void openConnections() {
+    private void openConnections(JdbcRepositoryOperations operations) {
         connectionOperations.execute(_ as ConnectionDefinition, _ as Function) >> { ConnectionDefinition definition, Function callback ->
             connectionDefinitions << definition
             callback.apply(null)
+        }
+        // The batch joins the scope through the repository operations, which apply the tenant schema.
+        operations.execute(_ as ConnectionCallback) >> { ConnectionCallback callback ->
+            joinedOperationsScope = true
+            try {
+                return callback.call(null)
+            } finally {
+                joinedOperationsScope = false
+            }
         }
     }
 

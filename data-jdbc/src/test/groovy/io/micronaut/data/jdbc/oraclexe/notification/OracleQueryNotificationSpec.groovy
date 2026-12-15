@@ -166,19 +166,21 @@ class OracleQueryNotificationSpec extends Specification implements OracleTestPro
         }
     }
 
-    private static ListAppender<ILoggingEvent> captureQueryLog() {
+    private static Map captureQueryLog() {
         def logger = (Logger) LoggerFactory.getLogger(DataSettings.QUERY_LOG.name)
         def appender = new ListAppender<ILoggingEvent>()
         appender.start()
+        def previousLevel = logger.level
         logger.addAppender(appender)
         logger.level = Level.DEBUG
-        return appender
+        return [appender: appender, previousLevel: previousLevel]
     }
 
-    private static List<String> stopQueryLog(ListAppender<ILoggingEvent> appender) {
+    private static List<String> stopQueryLog(Map capture) {
         def logger = (Logger) LoggerFactory.getLogger(DataSettings.QUERY_LOG.name)
+        ListAppender<ILoggingEvent> appender = capture.appender as ListAppender<ILoggingEvent>
         logger.detachAppender(appender)
-        logger.level = null
+        logger.level = capture.previousLevel as Level
         appender.stop()
         return appender.list*.formattedMessage.findAll { it.startsWith('Executing Query') }
     }

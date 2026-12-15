@@ -187,7 +187,8 @@ final class OracleChangeListenerEntityLoader<E> {
      * Loads the current state of the given rows with {@code ROWID IN (...)} queries.
      *
      * <p>Each chunk opens a connection scope with the same definition as a repository read,
-     * including the configured read-only flag, then streams the rows through the repository
+     * including the configured read-only flag, joins it through the repository operations, which
+     * apply the tenant schema as for a single-row read, then streams the rows through the repository
      * operations, so entities are mapped exactly as by {@code findOne}, including {@code @PostLoad}
      * callbacks. A result consumer reads the synthetic first column to associate each mapped entity
      * with its ROWID and records it in {@code entities} immediately, so rows loaded before a failure
@@ -205,14 +206,16 @@ final class OracleChangeListenerEntityLoader<E> {
         for (int from = 0; from < rowIds.size(); from += MAX_BATCH_SIZE) {
             List<String> chunk = rowIds.subList(from, Math.min(rowIds.size(), from + MAX_BATCH_SIZE));
             RowIdBatchPreparedQuery query = new RowIdBatchPreparedQuery(chunk, entities);
-            connectionOperations.execute(connection.definition(), status -> {
+            // The outer scope opens the connection like a repository read, including its read-only flag;
+            // the joined operations scope applies the tenant schema like findOne before streaming the rows.
+            connectionOperations.execute(connection.definition(), status -> operations.execute(joined -> {
                 try (Stream<E> stream = operations.findStream(query)) {
                     stream.forEach(ignored -> {
                         // The result consumer records each entity with its ROWID.
                     });
                 }
                 return Boolean.TRUE;
-            });
+            }));
         }
     }
 

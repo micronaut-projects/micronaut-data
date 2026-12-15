@@ -20,6 +20,7 @@ import io.micronaut.data.annotation.Id
 import io.micronaut.data.annotation.MappedEntity
 import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations
+import io.micronaut.data.jdbc.runtime.ConnectionCallback
 import io.micronaut.data.model.runtime.RuntimePersistentEntity
 import io.micronaut.data.jdbc.mapper.SqlResultConsumer
 import io.micronaut.data.connection.ConnectionDefinition
@@ -35,6 +36,7 @@ import java.util.function.Function
 class OracleChangeListenerEntityLoaderSpec extends Specification {
     ConnectionOperations connectionOperations = Mock()
     List<ConnectionDefinition> connectionDefinitions = []
+    boolean joinedOperationsScope
 
     private static final String QUERY = 'SELECT book_."ID",book_."TITLE" FROM "BOOK" book_ WHERE (ROWID = ?)'
 
@@ -131,6 +133,14 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
             }
             callback.apply(null)
         }
+        operations.execute(_ as ConnectionCallback) >> { ConnectionCallback callback ->
+            joinedOperationsScope = true
+            try {
+                return callback.call(null)
+            } finally {
+                joinedOperationsScope = false
+            }
+        }
         def loader = new OracleChangeListenerEntityLoader<>(operations, reloadConnection(), LoaderBook, QUERY)
         def batch = loader.newBatch(rowIds)
         def fallback = new LoaderBook(id: -1)
@@ -194,13 +204,14 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
 
     private List<Map> recordStatements(JdbcRepositoryOperations operations, Map<String, ?> database, boolean withConnections = true) {
         if (withConnections) {
-            openConnections()
+            openConnections(operations)
         }
         def statements = []
         operations.findStream(_ as PreparedQuery) >> { PreparedQuery query ->
             def bound = []
             query.bindParameters([bindOne: { binding, value -> bound << value }] as BindableParametersStoredQuery.Binder)
             assert query.hasResultConsumer()
+            assert joinedOperationsScope
             SqlResultConsumer consumer = query.getParameterInRole(SqlResultConsumer.ROLE, SqlResultConsumer).orElseThrow()
             def found = bound.findAll { database.containsKey(it) }
             statements << [sql: query.query, boundRowIds: bound]
@@ -213,10 +224,19 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
         statements
     }
 
-    private void openConnections() {
+    private void openConnections(JdbcRepositoryOperations operations) {
         connectionOperations.execute(_ as ConnectionDefinition, _ as Function) >> { ConnectionDefinition definition, Function callback ->
             connectionDefinitions << definition
             callback.apply(null)
+        }
+        // The batch joins the scope through the repository operations, which apply the tenant schema.
+        operations.execute(_ as ConnectionCallback) >> { ConnectionCallback callback ->
+            joinedOperationsScope = true
+            try {
+                return callback.call(null)
+            } finally {
+                joinedOperationsScope = false
+            }
         }
     }
 
