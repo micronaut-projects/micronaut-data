@@ -466,8 +466,7 @@ final class DefaultHibernateReactiveRepositoryOperations extends AbstractHiberna
     }
 
     /**
-     * Runs the work on the thread the session was opened on, which Hibernate Reactive requires. A stream whose
-     * subscription is already on that thread, as in a transaction, is subscribed directly, without being scheduled again.
+     * Runs the work on the thread the session was opened on, which Hibernate Reactive requires.
      */
     private static <T> Mono<T> onSessionThread(ConnectionStatus<Stage.Session> status, Function<Stage.Session, Mono<T>> work) {
         if (status instanceof DefaultReactiveConnectionStatus<Stage.Session> reactiveStatus) {
@@ -476,6 +475,10 @@ final class DefaultHibernateReactiveRepositoryOperations extends AbstractHiberna
         return work.apply(status.getConnection());
     }
 
+    /**
+     * Runs the work on the thread the session was opened on, which Hibernate Reactive requires. A subscription that is
+     * already on that thread, as in a transaction, subscribes the work directly, without scheduling it again.
+     */
     private static <T> Flux<T> onSessionThreadFlux(ConnectionStatus<Stage.Session> status, Function<Stage.Session, Flux<T>> work) {
         if (status instanceof DefaultReactiveConnectionStatus<Stage.Session> reactiveStatus) {
             return reactiveStatus.onConnectionExecutorFlux(() -> work.apply(status.getConnection()));
