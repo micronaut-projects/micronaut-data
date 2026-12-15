@@ -31,7 +31,6 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
@@ -47,7 +46,7 @@ public abstract class AbstractConnectionOperations<C> implements ConnectionOpera
     protected final Logger logger = LoggerFactory.getLogger(getClass());
 
     private final List<ConnectionCustomizer<C>> connectionCustomizers = new ArrayList<>(10);
-    private final AtomicInteger activeSuppliedConnections = new AtomicInteger();
+    private volatile boolean suppliedConnectionsUsed;
 
     @Override
     public boolean managesConnection(ConnectionStatus<C> connectionStatus) {
@@ -94,15 +93,16 @@ public abstract class AbstractConnectionOperations<C> implements ConnectionOpera
     protected abstract void closeConnection(ConnectionStatus<C> connectionStatus);
 
     /**
-     * Whether any work runs on a connection supplied to {@link #executeWithConnection(Object, ConnectionDefinition, boolean, Function)}.
+     * Whether a connection was ever supplied to {@link #executeWithConnection(Object, ConnectionDefinition, boolean, Function)}.
      * When it is {@code false}, no propagated status of these operations is a supplied connection, so callers can skip
-     * looking up the current connection to check it.
+     * looking up the current connection to check it. It stays {@code true} once set: a propagated context captured
+     * inside the supplied connection's work can be restored after that work returned.
      *
-     * @return true if a supplied connection is in use
+     * @return true if a connection was supplied to these operations
      * @since 5.3.0
      */
-    public final boolean hasActiveSuppliedConnections() {
-        return activeSuppliedConnections.get() > 0;
+    public final boolean hasSuppliedConnections() {
+        return suppliedConnectionsUsed;
     }
 
     @Override
@@ -140,7 +140,7 @@ public abstract class AbstractConnectionOperations<C> implements ConnectionOpera
         // Not new: complete() runs the synchronizations but never closes a connection the caller owns
         DefaultConnectionStatus.SuppliedConnection suppliedConnection = new DefaultConnectionStatus.SuppliedConnection(ownerControlsTransaction);
         DefaultConnectionStatus<C> connectionStatus = new DefaultConnectionStatus<>(connection, definition, false, this, suppliedConnection);
-        activeSuppliedConnections.incrementAndGet();
+        suppliedConnectionsUsed = true;
         try {
             if (logger.isDebugEnabled()) {
                 logger.debug("Executing with a supplied connection: [{}]", connectionStatus);
@@ -155,11 +155,7 @@ public abstract class AbstractConnectionOperations<C> implements ConnectionOpera
             }
             return result;
         } finally {
-            try {
-                complete(connectionStatus);
-            } finally {
-                activeSuppliedConnections.decrementAndGet();
-            }
+            complete(connectionStatus);
         }
     }
 

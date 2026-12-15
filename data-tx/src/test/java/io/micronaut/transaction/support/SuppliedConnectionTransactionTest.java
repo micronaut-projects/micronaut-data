@@ -16,6 +16,7 @@
 package io.micronaut.transaction.support;
 
 import io.micronaut.core.annotation.NonNull;
+import io.micronaut.core.propagation.PropagatedContext;
 import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.connection.ConnectionStatus;
@@ -94,6 +95,19 @@ class SuppliedConnectionTransactionTest {
 
         assertEquals("done", result);
         assertEquals(List.of("savepoint owner", "rollback to savepoint owner"), calls);
+    }
+
+    @Test
+    void aRestoredContextOfASuppliedConnectionDoesNotJoinTheOuterTransaction() {
+        transactionOperations.executeWrite(outer -> {
+            PropagatedContext captured = connectionOperations.executeWithConnection("supplied", ConnectionDefinition.DEFAULT,
+                status -> PropagatedContext.get());
+            // Restored after the supplied connection's work returned: the current connection is still the supplied one
+            try (PropagatedContext.Scope ignore = captured.propagate()) {
+                assertTrue(transactionOperations.findTransactionStatus().isEmpty());
+            }
+            return null;
+        });
     }
 
     @Test

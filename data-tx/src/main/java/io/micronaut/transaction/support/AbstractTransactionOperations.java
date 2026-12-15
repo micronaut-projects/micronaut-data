@@ -164,8 +164,8 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
     protected boolean appliesToCurrentConnection(T transactionStatus) {
         // Work on a connection the caller supplied runs apart from the transactions around it: a transaction
         // started there begins on the supplied connection instead of joining one on another connection
-        if (connectionOperations instanceof AbstractConnectionOperations<C> operations && !operations.hasActiveSuppliedConnections()) {
-            // No supplied connection in use: skip looking up the current connection
+        if (connectionOperations instanceof AbstractConnectionOperations<C> operations && !operations.hasSuppliedConnections()) {
+            // No connection was ever supplied: skip looking up the current connection
             return true;
         }
         return connectionOperations.findConnectionStatus()

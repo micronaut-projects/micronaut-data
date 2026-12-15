@@ -165,33 +165,21 @@ class AbstractConnectionOperationsTest {
     }
 
     @Test
-    void suppliedConnectionIsActiveOnlyWhileItsWorkRuns() {
+    void suppliedConnectionsAreRecordedOnceUsed() {
         var operations = new StubConnectionOperations();
-        var connection = new Object();
 
-        assertFalse(operations.hasActiveSuppliedConnections());
         operations.execute(ConnectionDefinition.DEFAULT, _ -> {
             // A connection opened by the operations is not supplied
-            assertFalse(operations.hasActiveSuppliedConnections());
+            assertFalse(operations.hasSuppliedConnections());
             return null;
         });
-        operations.executeWithConnection(connection, ConnectionDefinition.DEFAULT, outer -> {
-            assertTrue(operations.hasActiveSuppliedConnections());
-            operations.executeWithConnection(connection, ConnectionDefinition.DEFAULT, inner -> {
-                assertTrue(operations.hasActiveSuppliedConnections());
-                return null;
-            });
-            assertTrue(operations.hasActiveSuppliedConnections());
+        assertFalse(operations.hasSuppliedConnections());
+        operations.executeWithConnection(new Object(), ConnectionDefinition.DEFAULT, _ -> {
+            assertTrue(operations.hasSuppliedConnections());
             return null;
         });
-        assertFalse(operations.hasActiveSuppliedConnections());
-
-        var failure = new IllegalStateException("work");
-        assertSame(failure, assertThrows(IllegalStateException.class, () ->
-            operations.executeWithConnection(connection, ConnectionDefinition.DEFAULT, _ -> {
-                throw failure;
-            })));
-        assertFalse(operations.hasActiveSuppliedConnections());
+        // A context captured inside the work can still hold the supplied connection
+        assertTrue(operations.hasSuppliedConnections());
     }
 
     private static final class StubConnectionOperations extends AbstractConnectionOperations<Object> {
