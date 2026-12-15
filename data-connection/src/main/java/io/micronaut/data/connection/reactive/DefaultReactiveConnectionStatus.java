@@ -287,7 +287,9 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
             connectionSynchronizations = new ArrayList<>(5);
         }
         connectionSynchronizations.add(synchronization);
-        OrderUtil.sort(connectionSynchronizations);
+        if (connectionSynchronizations.size() > 1) {
+            OrderUtil.sort(connectionSynchronizations);
+        }
     }
 
     /**

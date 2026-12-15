@@ -112,24 +112,6 @@ public final class HibernateTransactionManager extends AbstractDefaultTransactio
             // As of 5.1, we're also setting Hibernate's read-only entity mode by default.
             session.setDefaultReadOnly(true);
         }
-        List<Runnable> onComplete = new ArrayList<>(5);
-        // Registered before the connection is modified, so the changes applied before
-        // a failing step are restored too; only the successfully applied changes are recorded
-        txStatus.registerConnectionSynchronization(new ConnectionSynchronization() {
-            @Override
-            public void executionComplete() {
-                if (!onComplete.isEmpty() && isPhysicallyConnected(session)) {
-                    // We're running with connection release mode "on_close": We're able to reset
-                    // the isolation level and/or read-only flag of the JDBC Connection here.
-                    // Else, we need to rely on the connection pool to perform proper cleanup.
-                    // Restore in the reverse order of the changes
-                    for (int i = onComplete.size() - 1; i >= 0; i--) {
-                        onComplete.get(i).run();
-                    }
-                }
-            }
-        });
-
         boolean holdabilityNeeded = allowResultAccessAfterCompletion && !isNewSession;
         boolean isolationLevelNeeded = definition.getIsolationLevel().isPresent();
         if (holdabilityNeeded || isolationLevelNeeded || definition.isReadOnly().isPresent()) {
@@ -138,6 +120,23 @@ public final class HibernateTransactionManager extends AbstractDefaultTransactio
                 if (logger.isDebugEnabled()) {
                     logger.debug("Preparing JDBC Connection of Hibernate Session [{}]", session);
                 }
+                List<Runnable> onComplete = new ArrayList<>(3);
+                // Registered before the connection is modified, so the changes applied before
+                // a failing step are restored too; only the successfully applied changes are recorded
+                txStatus.registerConnectionSynchronization(new ConnectionSynchronization() {
+                    @Override
+                    public void executionComplete() {
+                        if (!onComplete.isEmpty() && isPhysicallyConnected(session)) {
+                            // We're running with connection release mode "on_close": We're able to reset
+                            // the isolation level and/or read-only flag of the JDBC Connection here.
+                            // Else, we need to rely on the connection pool to perform proper cleanup.
+                            // Restore in the reverse order of the changes
+                            for (int i = onComplete.size() - 1; i >= 0; i--) {
+                                onComplete.get(i).run();
+                            }
+                        }
+                    }
+                });
                 Connection connection = getConnection(session);
 
                 definition.isReadOnly().ifPresent(readOnly -> JdbcConnectionUtils.applyReadOnly(logger, connection, readOnly, onComplete));
