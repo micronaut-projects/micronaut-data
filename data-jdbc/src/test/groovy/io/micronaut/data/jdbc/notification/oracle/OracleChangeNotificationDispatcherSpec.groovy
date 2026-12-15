@@ -1163,6 +1163,24 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         error.message == "Fatal dispatch failure"
     }
 
+    void "reuses the overflow reconciliation until the registration changes"() {
+        given:
+        def dispatcher = dispatcher()
+
+        when:
+        def first = dispatcher.overflowReconciliation(7L)
+
+        then:
+        dispatcher.overflowReconciliation(7L).is(first)
+
+        when:
+        def replacement = dispatcher.overflowReconciliation(8L)
+
+        then:
+        !replacement.is(first)
+        dispatcher.overflowReconciliation(8L).is(replacement)
+    }
+
     private OracleChangeNotificationDispatcher dispatcher() {
         return dispatcher(definition(), Mock(BeanContext))
     }
@@ -1231,6 +1249,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
                                                           Object executor,
                                                           OracleChangeNotificationTaskTracker taskTracker,
                                                           ChangeListenerExceptionHandler exceptionHandler = null) {
+        def queue = notificationQueue(executor)
         def subscription = Stub(mockMaker: MockMakers.mockito, OracleChangeNotificationSubscription) {
             handleRegistrationPurged(_) >> { long id -> registrationPurgedHandler.accept(id) }
             handleRegistrationDeregistered(_, _) >> { long id, DatabaseChangeEvent.AdditionalEventType reason ->
@@ -1239,7 +1258,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
             handleQueryDeregistered(_) >> { long id -> queryDeregistrationHandler.accept(id) }
             handleRegistrationUnavailable(_, null) >> { long id, Throwable ignored -> databaseShutdownHandler.accept(id) }
             acceptsDataNotification(_) >> true
-            enqueueDataNotification(_, _) >> { long id, java.util.function.Supplier<Runnable> admission -> admission.get().run() }
+            enqueueDataNotification(_, _, _) >> { long id, Runnable command, Runnable reconcile -> queue.enqueue(command, reconcile) }
         }
         beanContext.createExecutionHandle(definition.beanDefinition(), definition.method()) >> {
             def beanDefinition = definition.beanDefinition()
@@ -1247,7 +1266,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         }
         def handler = exceptionHandler ?: Stub(ChangeListenerExceptionHandler)
         def dispatcher = new OracleChangeNotificationDispatcher(
-                "inventory", definition, beanContext, notificationQueue(executor), taskTracker, subscription, handler)
+                "inventory", definition, beanContext, queue, taskTracker, subscription, handler)
         dispatcher.configureRegistrationOptions(definition.registrationProperties())
         return dispatcher
     }
