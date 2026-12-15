@@ -17,6 +17,7 @@ package io.micronaut.data.r2dbc.mapper;
 
 import io.r2dbc.spi.Blob;
 import io.r2dbc.spi.Clob;
+import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -31,6 +32,8 @@ import java.nio.ByteBuffer;
  */
 final class R2dbcLobReader {
 
+    private static final byte[] EMPTY_BYTES = new byte[0];
+
     private R2dbcLobReader() {
     }
 
@@ -41,17 +44,8 @@ final class R2dbcLobReader {
     static Mono<String> readClob(Clob clob) {
         // Copy each chunk when it is emitted, the driver may reuse it afterwards
         return Flux.from(clob.stream())
-            .map(CharSequence::toString)
-            .collectList()
-            .flatMap(chunks -> {
-                if (chunks.isEmpty()) {
-                    return Mono.empty();
-                }
-                if (chunks.size() == 1) {
-                    return Mono.just(chunks.getFirst());
-                }
-                return Mono.just(String.join("", chunks));
-            });
+            .collect(ClobContent::new, ClobContent::append)
+            .mapNotNull(ClobContent::toText);
     }
 
     /**
@@ -66,6 +60,9 @@ final class R2dbcLobReader {
             .map(chunks -> {
                 if (chunks.size() == 1) {
                     return chunks.getFirst();
+                }
+                if (chunks.isEmpty()) {
+                    return EMPTY_BYTES;
                 }
                 int length = 0;
                 for (byte[] chunk : chunks) {
@@ -89,10 +86,41 @@ final class R2dbcLobReader {
      * @return The remaining bytes
      */
     static byte[] toBytes(ByteBuffer byteBuffer) {
-        ByteBuffer duplicate = byteBuffer.duplicate();
-        byte[] bytes = new byte[duplicate.remaining()];
-        duplicate.get(bytes);
+        int remaining = byteBuffer.remaining();
+        if (remaining == 0) {
+            return EMPTY_BYTES;
+        }
+        byte[] bytes = new byte[remaining];
+        // The absolute bulk get doesn't move the position, no duplicate of the buffer is needed
+        byteBuffer.get(byteBuffer.position(), bytes);
         return bytes;
+    }
+
+    /**
+     * Collects the CLOB chunks. A single chunk is kept as is, more chunks are appended to a builder.
+     */
+    private static final class ClobContent {
+
+        @Nullable
+        private String first;
+        @Nullable
+        private StringBuilder builder;
+
+        void append(CharSequence chunk) {
+            if (builder != null) {
+                builder.append(chunk);
+            } else if (first == null) {
+                first = chunk.toString();
+            } else {
+                builder = new StringBuilder(first.length() + chunk.length()).append(first).append(chunk);
+                first = null;
+            }
+        }
+
+        @Nullable
+        String toText() {
+            return builder != null ? builder.toString() : first;
+        }
     }
 
 }
