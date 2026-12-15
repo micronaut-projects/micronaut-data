@@ -205,8 +205,13 @@ class PageDelegate<T> implements Page<T> {
 
         @Override
         public int hashCode() {
-            // Sort hashes its own orders, which are empty here: hash the delegated orders like equals compares them
-            return toList().hashCode();
+            // Sort hashes its own orders, which are empty here: hash the delegated orders like equals compares them,
+            // as List.hashCode() does, without collecting them into a list
+            int hashCode = 1;
+            for (Order order : this) {
+                hashCode = 31 * hashCode + order.hashCode();
+            }
+            return hashCode;
         }
 
         @Override
