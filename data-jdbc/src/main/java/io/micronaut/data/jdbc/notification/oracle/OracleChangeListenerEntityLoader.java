@@ -16,6 +16,7 @@
 package io.micronaut.data.jdbc.notification.oracle;
 
 import io.micronaut.core.util.StringUtils;
+import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.jdbc.mapper.SqlResultConsumer;
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations;
@@ -33,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Collection;
 import java.util.Collections;
@@ -78,6 +80,7 @@ final class OracleChangeListenerEntityLoader<E> {
     private final Class<E> entityType;
     private final RuntimePersistentEntity<E> persistentEntity;
     private final DefaultSqlStoredQuery<E, E> sqlStoredQuery;
+    private final @Nullable OracleReloadConnection reloadConnection;
     private final @Nullable String batchQueryHead;
     private final @Nullable String batchQueryTail;
 
@@ -88,9 +91,25 @@ final class OracleChangeListenerEntityLoader<E> {
      * @param entityType the persistent entity class
      * @param query      the generated ROWID reload query
      */
-    @SuppressWarnings("unchecked")
     OracleChangeListenerEntityLoader(JdbcRepositoryOperations operations, Class<?> entityType, String query) {
+        this(operations, null, entityType, query);
+    }
+
+    /**
+     * Creates an immutable stored-query template for loading the entity by ROWID.
+     *
+     * @param operations       the datasource operations used to load the entity
+     * @param reloadConnection the connection handling for batched reloads, or {@code null} to disable batching
+     * @param entityType       the persistent entity class
+     * @param query            the generated ROWID reload query
+     */
+    @SuppressWarnings("unchecked")
+    OracleChangeListenerEntityLoader(JdbcRepositoryOperations operations,
+                                     @Nullable OracleReloadConnection reloadConnection,
+                                     Class<?> entityType,
+                                     String query) {
         this.operations = operations;
+        this.reloadConnection = reloadConnection;
         Class<E> resolvedEntityType = (Class<E>) entityType;
         this.entityType = resolvedEntityType;
         RuntimePersistentEntity<E> entity = operations.getEntity(resolvedEntityType);
@@ -158,7 +177,7 @@ final class OracleChangeListenerEntityLoader<E> {
      * @return the batch, or {@code null} when batching does not apply and rows are reloaded individually
      */
     @Nullable Batch newBatch(Collection<String> rowIds) {
-        if (rowIds.size() < 2 || batchQueryHead == null) {
+        if (rowIds.size() < 2 || batchQueryHead == null || reloadConnection == null) {
             return null;
         }
         return new Batch(List.copyOf(rowIds));
@@ -167,20 +186,26 @@ final class OracleChangeListenerEntityLoader<E> {
     /**
      * Loads the current state of the given rows with {@code ROWID IN (...)} queries.
      *
-     * <p>Each chunk opens a connection scope like the single-row reload, then streams the rows
-     * through the repository operations, so entities are mapped exactly as by {@code findOne},
-     * including {@code @PostLoad} callbacks. A result consumer reads the synthetic first column to
-     * associate each mapped entity with its ROWID.</p>
+     * <p>Each chunk opens a connection scope with the same definition as a repository read,
+     * including the configured read-only flag, then streams the rows through the repository
+     * operations, so entities are mapped exactly as by {@code findOne}, including {@code @PostLoad}
+     * callbacks. A result consumer reads the synthetic first column to associate each mapped entity
+     * with its ROWID and records it in {@code entities} immediately, so rows loaded before a failure
+     * remain available.</p>
      *
-     * @param rowIds the distinct ROWIDs to load
-     * @return the loaded entities by ROWID; rows that no longer exist are absent
+     * @param rowIds   the distinct ROWIDs to load
+     * @param entities receives the loaded entities by ROWID; rows that no longer exist are absent
      */
-    Map<String, E> reloadAll(List<String> rowIds) {
-        Map<String, E> entities = HashMap.newHashMap(rowIds.size());
+    void reloadAll(List<String> rowIds, Map<String, E> entities) {
+        OracleReloadConnection connection = Objects.requireNonNull(reloadConnection, "reloadConnection");
+        ConnectionOperations<Connection> connectionOperations = connection.connectionOperations();
+        if (!connection.allowConnectionPerOperation() && connectionOperations.findConnectionStatus().isEmpty()) {
+            throw new DataAccessException("Connection is required for a batched ROWID reload");
+        }
         for (int from = 0; from < rowIds.size(); from += MAX_BATCH_SIZE) {
             List<String> chunk = rowIds.subList(from, Math.min(rowIds.size(), from + MAX_BATCH_SIZE));
             RowIdBatchPreparedQuery query = new RowIdBatchPreparedQuery(chunk, entities);
-            operations.execute(connection -> {
+            connectionOperations.execute(connection.definition(), status -> {
                 try (Stream<E> stream = operations.findStream(query)) {
                     stream.forEach(ignored -> {
                         // The result consumer records each entity with its ROWID.
@@ -189,7 +214,6 @@ final class OracleChangeListenerEntityLoader<E> {
                 return Boolean.TRUE;
             });
         }
-        return entities;
     }
 
     /**
@@ -231,16 +255,17 @@ final class OracleChangeListenerEntityLoader<E> {
      * <p>The first entity request loads every row of the notification, so the entity load still runs
      * inside listener advice and failures reach the listener's exception handling. Each loaded entity
      * is handed out once. A row missing from the batch result, a repeated request for the same row, or
-     * any row after a failed batch load falls back to the single-row reload, matching the behavior
-     * without batching.</p>
+     * a row not yet loaded when a batch query failed falls back to the single-row reload, matching the
+     * behavior without batching. The batch is attempted once.</p>
      */
     final class Batch {
         private final List<String> rowIds;
-        private @Nullable Map<String, E> loaded;
-        private boolean failed;
+        private final Map<String, E> loaded;
+        private boolean attempted;
 
         private Batch(List<String> rowIds) {
             this.rowIds = rowIds;
+            this.loaded = HashMap.newHashMap(rowIds.size());
         }
 
         /**
@@ -250,19 +275,19 @@ final class OracleChangeListenerEntityLoader<E> {
          * @return the current mapped entity, or {@code null} if no row is found
          */
         synchronized @Nullable E reload(String rowId) {
-            if (loaded == null && !failed) {
+            if (!attempted) {
+                attempted = true;
                 try {
-                    loaded = reloadAll(rowIds);
+                    reloadAll(rowIds, loaded);
                 } catch (RuntimeException e) {
-                    failed = true;
-                    LOG.debug("Batch ROWID reload of [{}] rows failed; reloading rows individually", rowIds.size(), e);
+                    // Rows mapped before the failure stay available; only the others are reloaded individually.
+                    LOG.debug("Batch ROWID reload of [{}] rows failed after loading [{}]; reloading the remaining rows individually",
+                        rowIds.size(), loaded.size(), e);
                 }
             }
-            if (loaded != null) {
-                E entity = loaded.remove(rowId);
-                if (entity != null) {
-                    return entity;
-                }
+            E entity = loaded.remove(rowId);
+            if (entity != null) {
+                return entity;
             }
             return OracleChangeListenerEntityLoader.this.reload(rowId);
         }

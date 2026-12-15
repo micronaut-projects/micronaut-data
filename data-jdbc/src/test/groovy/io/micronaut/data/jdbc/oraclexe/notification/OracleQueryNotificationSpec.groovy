@@ -15,14 +15,20 @@
  */
 package io.micronaut.data.jdbc.oraclexe.notification
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.micronaut.context.ApplicationContext
 import io.micronaut.data.jdbc.operations.DefaultJdbcRepositoryOperations
+import io.micronaut.data.runtime.config.DataSettings
 import io.micronaut.data.jdbc.oraclexe.OracleTestPropertyProvider
 import io.micronaut.data.notification.ChangeOperation
 import io.micronaut.data.jdbc.notification.oracle.OracleChangeEventMetadata
 import io.micronaut.transaction.SynchronousTransactionManager
 import spock.lang.AutoCleanup
 import spock.lang.Shared
+import org.slf4j.LoggerFactory
 import spock.lang.Specification
 
 import java.sql.Connection
@@ -146,6 +152,37 @@ class OracleQueryNotificationSpec extends Specification implements OracleTestPro
         }
     }
 
+    private Map<String, Long> readIdsByRowId() {
+        return context.getBean(DefaultJdbcRepositoryOperations).execute { connection ->
+            connection.createStatement().withCloseable { statement ->
+                statement.executeQuery("SELECT ROWIDTOCHAR(ROWID), id FROM object_change_notification_book").withCloseable { rows ->
+                    Map<String, Long> ids = [:]
+                    while (rows.next()) {
+                        ids[rows.getString(1)] = rows.getLong(2)
+                    }
+                    ids
+                }
+            }
+        }
+    }
+
+    private static ListAppender<ILoggingEvent> captureQueryLog() {
+        def logger = (Logger) LoggerFactory.getLogger(DataSettings.QUERY_LOG.name)
+        def appender = new ListAppender<ILoggingEvent>()
+        appender.start()
+        logger.addAppender(appender)
+        logger.level = Level.DEBUG
+        return appender
+    }
+
+    private static List<String> stopQueryLog(ListAppender<ILoggingEvent> appender) {
+        def logger = (Logger) LoggerFactory.getLogger(DataSettings.QUERY_LOG.name)
+        logger.detachAppender(appender)
+        logger.level = null
+        appender.stop()
+        return appender.list*.formattedMessage.findAll { it.startsWith('Executing Query') }
+    }
+
     private static Set<Long> readRegistrationIds(ResultSet rows) {
         Set<Long> ids = []
         while (rows.next()) {
@@ -195,11 +232,20 @@ class OracleQueryNotificationSpec extends Specification implements OracleTestPro
         insertNotifications.every { it.metadata(OracleChangeEventMetadata).orElseThrow().rowId() }
 
         when:
-        def updated = objectChangeRepository.updateTitleByIds("Bulk updated", [firstBook.id, secondBook.id])
-        def updateNotifications = [
-            objectChangeListener.poll(ChangeOperation.UPDATE),
-            objectChangeListener.poll(ChangeOperation.UPDATE)
-        ]
+        Map<String, Long> idsByRowId = readIdsByRowId()
+        def queryLog = captureQueryLog()
+        List<String> reloadQueries
+        def updated
+        def updateNotifications
+        try {
+            updated = objectChangeRepository.updateTitleByIds("Bulk updated", [firstBook.id, secondBook.id])
+            updateNotifications = [
+                objectChangeListener.poll(ChangeOperation.UPDATE),
+                objectChangeListener.poll(ChangeOperation.UPDATE)
+            ]
+        } finally {
+            reloadQueries = stopQueryLog(queryLog).findAll { it.contains('ROWID') }
+        }
         def updatedBooks = updateNotifications*.entity()*.orElseThrow()
 
         then:
@@ -209,6 +255,12 @@ class OracleQueryNotificationSpec extends Specification implements OracleTestPro
         (updatedBooks*.id as Set) == ([firstBook.id, secondBook.id] as Set)
         (updatedBooks*.title as Set) == (["Bulk updated"] as Set)
         updatedBooks.every { it.loadedTitle == "Bulk updated" }
+        // Both rows of the update notification are reloaded by one batched query and no single-row reload.
+        reloadQueries.count { it.contains('ROWID IN (') } == 1
+        reloadQueries.count { it.contains('ROWID = ?') } == 0
+        updateNotifications.every { notification ->
+            notification.entity().orElseThrow().id == idsByRowId[notification.metadata(OracleChangeEventMetadata).orElseThrow().rowId()]
+        }
         updateNotifications.every { it.metadata(OracleChangeEventMetadata).orElseThrow().rowId() }
     }
 

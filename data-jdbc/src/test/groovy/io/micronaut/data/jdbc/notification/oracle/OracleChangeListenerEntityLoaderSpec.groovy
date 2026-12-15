@@ -22,20 +22,25 @@ import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations
 import io.micronaut.data.model.runtime.RuntimePersistentEntity
 import io.micronaut.data.jdbc.mapper.SqlResultConsumer
-import io.micronaut.data.jdbc.runtime.ConnectionCallback
+import io.micronaut.data.connection.ConnectionDefinition
+import io.micronaut.data.connection.ConnectionOperations
 import io.micronaut.data.model.runtime.PreparedQuery
 import io.micronaut.data.runtime.mapper.ResultConsumer
 import io.micronaut.data.runtime.operations.internal.query.BindableParametersStoredQuery
 import spock.lang.Specification
 
 import java.sql.ResultSet
+import java.util.function.Function
 
 class OracleChangeListenerEntityLoaderSpec extends Specification {
+    ConnectionOperations connectionOperations = Mock()
+    List<ConnectionDefinition> connectionDefinitions = []
+
     private static final String QUERY = 'SELECT book_."ID",book_."TITLE" FROM "BOOK" book_ WHERE (ROWID = ?)'
 
     void "derives a ROWID IN batch query from the generated reload query"() {
         given:
-        def loader = new OracleChangeListenerEntityLoader<>(operations(), LoaderBook, QUERY)
+        def loader = new OracleChangeListenerEntityLoader<>(operations(), reloadConnection(), LoaderBook, QUERY)
 
         expect:
         loader.batchQuery(3) == 'SELECT ROWIDTOCHAR(ROWID) AS MN_DCN_ROWID_,book_."ID",book_."TITLE" FROM "BOOK" book_ WHERE (ROWID IN (?,?,?))'
@@ -44,7 +49,7 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
     void "disables batching for a reload query of an unexpected shape: #query"() {
         expect:
         OracleChangeListenerEntityLoader.batchQueryParts(query) == null
-        new OracleChangeListenerEntityLoader<>(operations(), LoaderBook, query).newBatch(['A', 'B']) == null
+        new OracleChangeListenerEntityLoader<>(operations(), reloadConnection(), LoaderBook, query).newBatch(['A', 'B']) == null
 
         where:
         query << [
@@ -60,7 +65,7 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
 
     void "does not batch a single row"() {
         expect:
-        new OracleChangeListenerEntityLoader<>(operations(), LoaderBook, QUERY).newBatch(['A']) == null
+        new OracleChangeListenerEntityLoader<>(operations(), reloadConnection(), LoaderBook, QUERY).newBatch(['A']) == null
     }
 
     void "loads the rows of a notification with one query per chunk of 1000 ROWIDs"() {
@@ -69,10 +74,11 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
         def rowIds = (0..<2500).collect { "ROW$it".toString() }
         def database = rowIds.collectEntries { [(it): new LoaderBook(id: it.substring(3) as Long)] }
         def statements = recordStatements(operations, database)
-        def loader = new OracleChangeListenerEntityLoader<>(operations, LoaderBook, QUERY)
+        def loader = new OracleChangeListenerEntityLoader<>(operations, reloadConnection(), LoaderBook, QUERY)
 
         when:
-        def entities = loader.reloadAll(rowIds)
+        def entities = [:]
+        loader.reloadAll(rowIds, entities)
 
         then:
         statements*.sql.collect { it.count('?') } == [1000, 1000, 500]
@@ -81,6 +87,7 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
         entities['ROW1234'].id == 1234L
         0 * operations.findOne(_)
         0 * operations.readEntity(*_)
+        connectionDefinitions == [ConnectionDefinition.READ_ONLY] * 3
     }
 
     void "batch loads once, hands out each row once, and reloads missing rows individually"() {
@@ -89,7 +96,7 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
         def first = new LoaderBook(id: 1)
         def second = new LoaderBook(id: 2)
         def statements = recordStatements(operations, [A: first, B: second])
-        def loader = new OracleChangeListenerEntityLoader<>(operations, LoaderBook, QUERY)
+        def loader = new OracleChangeListenerEntityLoader<>(operations, reloadConnection(), LoaderBook, QUERY)
         def batch = loader.newBatch(['A', 'B', 'C'] as LinkedHashSet)
         def individuallyLoaded = []
         operations.findOne(_) >> { args ->
@@ -111,10 +118,59 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
         individuallyLoaded == ['C', 'A']
     }
 
+    void "keeps rows of chunks loaded before a failed chunk"() {
+        given:
+        def operations = operations()
+        def rowIds = (0..<1001).collect { "ROW$it".toString() }
+        def database = rowIds.collectEntries { [(it): new LoaderBook(id: it.substring(3) as Long)] }
+        recordStatements(operations, database, false)
+        def calls = 0
+        connectionOperations.execute(_ as ConnectionDefinition, _ as Function) >> { ConnectionDefinition definition, Function callback ->
+            if (++calls == 2) {
+                throw new DataAccessException('second chunk failed')
+            }
+            callback.apply(null)
+        }
+        def loader = new OracleChangeListenerEntityLoader<>(operations, reloadConnection(), LoaderBook, QUERY)
+        def batch = loader.newBatch(rowIds)
+        def fallback = new LoaderBook(id: -1)
+
+        when:
+        def first = batch.reload('ROW0')
+        def last = batch.reload('ROW1000')
+
+        then:
+        first.id == 0L
+        last.is(fallback)
+        1 * operations.findOne(_) >> fallback
+    }
+
+    void "does not open a connection for a batch when connection per operation is not allowed"() {
+        given:
+        def operations = operations()
+        def loader = new OracleChangeListenerEntityLoader<>(operations,
+                new OracleReloadConnection(connectionOperations, ConnectionDefinition.DEFAULT, false), LoaderBook, QUERY)
+        def batch = loader.newBatch(['A', 'B'])
+
+        when:
+        batch.reload('A')
+        batch.reload('B')
+
+        then:
+        connectionOperations.findConnectionStatus() >> Optional.empty()
+        0 * connectionOperations.execute(*_)
+        2 * operations.findOne(_) >> null
+    }
+
+    void "disables batching without connection handling"() {
+        expect:
+        new OracleChangeListenerEntityLoader<>(operations(), LoaderBook, QUERY).newBatch(['A', 'B']) == null
+    }
+
     void "falls back to individual reloads after a failed batch load"() {
         given:
         def operations = operations()
-        def loader = new OracleChangeListenerEntityLoader<>(operations, LoaderBook, QUERY)
+        def loader = new OracleChangeListenerEntityLoader<>(operations, reloadConnection(), LoaderBook, QUERY)
         def batch = loader.newBatch(['A', 'B'])
         def reloaded = new LoaderBook(id: 7)
 
@@ -123,7 +179,7 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
         def second = batch.reload('B')
 
         then:
-        1 * operations.execute(_) >> { throw new DataAccessException('ORA-01410: invalid ROWID') }
+        1 * connectionOperations.execute(*_) >> { throw new DataAccessException('ORA-01410: invalid ROWID') }
         2 * operations.findOne(_) >> reloaded
         first.is(reloaded)
         second.is(reloaded)
@@ -136,9 +192,11 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
         operations
     }
 
-    private List<Map> recordStatements(JdbcRepositoryOperations operations, Map<String, ?> database) {
+    private List<Map> recordStatements(JdbcRepositoryOperations operations, Map<String, ?> database, boolean withConnections = true) {
+        if (withConnections) {
+            openConnections()
+        }
         def statements = []
-        operations.execute(_ as ConnectionCallback) >> { ConnectionCallback callback -> callback.call(null) }
         operations.findStream(_ as PreparedQuery) >> { PreparedQuery query ->
             def bound = []
             query.bindParameters([bindOne: { binding, value -> bound << value }] as BindableParametersStoredQuery.Binder)
@@ -153,6 +211,17 @@ class OracleChangeListenerEntityLoaderSpec extends Specification {
             found.collect { database[it] }.stream()
         }
         statements
+    }
+
+    private void openConnections() {
+        connectionOperations.execute(_ as ConnectionDefinition, _ as Function) >> { ConnectionDefinition definition, Function callback ->
+            connectionDefinitions << definition
+            callback.apply(null)
+        }
+    }
+
+    private OracleReloadConnection reloadConnection() {
+        return new OracleReloadConnection(connectionOperations, ConnectionDefinition.READ_ONLY, true)
     }
 
     @MappedEntity('BOOK')

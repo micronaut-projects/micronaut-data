@@ -23,7 +23,8 @@ import io.micronaut.context.BeanContext
 import io.micronaut.core.convert.ConversionService
 import io.micronaut.data.jdbc.mapper.SqlResultConsumer
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations
-import io.micronaut.data.jdbc.runtime.ConnectionCallback
+import io.micronaut.data.connection.ConnectionDefinition
+import io.micronaut.data.connection.ConnectionOperations
 import io.micronaut.data.model.runtime.PreparedQuery
 import io.micronaut.data.runtime.mapper.ResultConsumer
 import io.micronaut.data.runtime.operations.internal.query.BindableParametersStoredQuery
@@ -51,6 +52,7 @@ import org.slf4j.LoggerFactory
 import spock.lang.Specification
 import spock.mock.MockMakers
 import java.sql.ResultSet
+import java.util.function.Function
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.CompletableFuture
@@ -62,6 +64,9 @@ import java.util.function.LongConsumer
 import java.util.function.Supplier
 
 class OracleChangeNotificationDispatcherSpec extends Specification {
+    ConnectionOperations connectionOperations = Mock()
+    List<ConnectionDefinition> connectionDefinitions = []
+
 
     void "reuses a lazily resolved listener execution handle across notifications"() {
         given:
@@ -761,7 +766,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         operations.getEntity(OracleChangeListenerEntityLoaderSpec.LoaderBook) >> new RuntimePersistentEntity<>(OracleChangeListenerEntityLoaderSpec.LoaderBook)
         operations.conversionService >> ConversionService.SHARED
         def statements = recordStatements(operations, [:])
-        def loader = new OracleChangeListenerEntityLoader<>(operations, OracleChangeListenerEntityLoaderSpec.LoaderBook,
+        def loader = new OracleChangeListenerEntityLoader<>(operations, reloadConnection(), OracleChangeListenerEntityLoaderSpec.LoaderBook,
                 'SELECT book_."ID",book_."TITLE" FROM "BOOK" book_ WHERE (ROWID = ?)')
         def definition = new OracleChangeListenerDefinition(beanDefinition, method, OracleTableIdentifier.parse("BOOK"),
                 "SELECT * FROM BOOK", loader, new Properties())
@@ -1330,8 +1335,8 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
     }
 
     private List<Map> recordStatements(JdbcRepositoryOperations operations, Map<String, ?> database) {
+        openConnections()
         def statements = []
-        operations.execute(_ as ConnectionCallback) >> { ConnectionCallback callback -> callback.call(null) }
         operations.findStream(_ as PreparedQuery) >> { PreparedQuery query ->
             def bound = []
             query.bindParameters([bindOne: { binding, value -> bound << value }] as BindableParametersStoredQuery.Binder)
@@ -1346,6 +1351,17 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
             found.collect { database[it] }.stream()
         }
         statements
+    }
+
+    private void openConnections() {
+        connectionOperations.execute(_ as ConnectionDefinition, _ as Function) >> { ConnectionDefinition definition, Function callback ->
+            connectionDefinitions << definition
+            callback.apply(null)
+        }
+    }
+
+    private OracleReloadConnection reloadConnection() {
+        return new OracleReloadConnection(connectionOperations, ConnectionDefinition.READ_ONLY, true)
     }
 
     private static boolean isInvalidation(Object[] arguments) {

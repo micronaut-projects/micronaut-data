@@ -29,6 +29,7 @@ import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.runtime.criteria.RuntimeCriteriaBuilder;
 import io.micronaut.inject.ExecutableMethod;
 import oracle.jdbc.OracleConnection;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
@@ -48,9 +49,20 @@ import java.util.Properties;
  */
 final class OracleChangeListenerDefinitionFactory {
     private final JdbcRepositoryOperations operations;
+    private final @Nullable OracleReloadConnection reloadConnection;
 
     OracleChangeListenerDefinitionFactory(JdbcRepositoryOperations operations) {
+        this(operations, null);
+    }
+
+    /**
+     * @param operations       the datasource's repository operations
+     * @param reloadConnection the connection handling for batched reloads, or {@code null} to reload rows individually
+     */
+    OracleChangeListenerDefinitionFactory(JdbcRepositoryOperations operations,
+                                          @Nullable OracleReloadConnection reloadConnection) {
         this.operations = operations;
+        this.reloadConnection = reloadConnection;
     }
 
     /**
@@ -79,7 +91,7 @@ final class OracleChangeListenerDefinitionFactory {
             method,
             tableIdentifier,
             registrationQuery(notification, tableIdentifier),
-            new OracleChangeListenerEntityLoader<>(operations, entityArgument.getType(), reloadQuery),
+            new OracleChangeListenerEntityLoader<>(operations, reloadConnection, entityArgument.getType(), reloadQuery),
             properties
         );
     }
