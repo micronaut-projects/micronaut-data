@@ -43,6 +43,8 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 /**
@@ -69,6 +71,11 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
 
     protected final Map<DatabaseType, List<VectorTypeConverter<?>>> converterMap;
     private final Class<X> type;
+    // The selection depends only on the database, the driver API and the runtime class of the value (the converter's
+    // own type is fixed), so it is resolved once per key instead of on every row and every bind
+    private final Map<SelectionKey, Optional<VectorTypeConverter<?>>> writeConverters = new ConcurrentHashMap<>();
+    private final Map<SelectionKey, Optional<VectorTypeConverter<?>>> readConverters = new ConcurrentHashMap<>();
+    private final Map<SelectionKey, Optional<VectorTypeConverter<?>>> resultSetReadConverters = new ConcurrentHashMap<>();
 
     protected AbstractVectorAttributeConverter(List<VectorTypeConverter<?>> converterList, Class<X> type) {
         this.converterMap = new EnumMap<>(DatabaseType.class);
@@ -116,7 +123,7 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
         if (databaseType == null) {
             return fromNumbers(persistedValue);
         }
-        VectorTypeConverter<Y> vectorTypeConverter = (VectorTypeConverter<Y>) selectReadConverter(databaseType, extractDataAccessType(context), persistedValue, type);
+        VectorTypeConverter<Y> vectorTypeConverter = (VectorTypeConverter<Y>) selectReadConverter(databaseType, extractDataAccessType(context), persistedValue);
         if (vectorTypeConverter != null) {
             @SuppressWarnings("unchecked")
             X result = (X) vectorTypeConverter.convert(persistedValue, (Class<Vector>) type);
@@ -252,7 +259,7 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
                                            ResultReader<R, I> reader,
                                            R resultSet,
                                            I columnName) {
-        VectorTypeConverter<?> vectorTypeConverter = selectResultSetReadConverter(conversionContext.getDatabaseType(), conversionContext.getDataAccessType(), type);
+        VectorTypeConverter<?> vectorTypeConverter = selectResultSetReadConverter(conversionContext.getDatabaseType(), conversionContext.getDataAccessType());
         if (vectorTypeConverter != null) {
             // SQL NULL reads as null, which convertToEntityValue maps to a null property
             return reader.getRequiredValue(resultSet, columnName, vectorTypeConverter.getPersistedType());
@@ -300,34 +307,69 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
     }
 
     private @Nullable VectorTypeConverter<?> selectWriteConverter(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Vector entityValue) {
-        List<VectorTypeConverter<?>> converters = converterMap.get(databaseType);
+        SelectionKey key = new SelectionKey(databaseType, dataAccessType, entityValue.getClass());
+        Optional<VectorTypeConverter<?>> selected = writeConverters.get(key);
+        if (selected == null) {
+            selected = Optional.ofNullable(resolveWriteConverter(key));
+            writeConverters.putIfAbsent(key, selected);
+        }
+        return selected.orElse(null);
+    }
+
+    private @Nullable VectorTypeConverter<?> resolveWriteConverter(SelectionKey key) {
+        List<VectorTypeConverter<?>> converters = converterMap.get(key.databaseType());
         if (converters == null || converters.isEmpty()) {
             return null;
         }
-        boolean sparseValue = entityValue instanceof SparseVector;
+        Class<?> valueType = key.valueType();
+        boolean sparseValue = SparseVector.class.isAssignableFrom(valueType);
         // rank by the declared type, so that a generic Vector property keeps its storage whatever vector it holds,
         // and only require that the converter accepts the value
-        return selectConverter(converters, converter -> VectorTypeConverter.supports(converter, dataAccessType)
-            && mostSpecificSupportedType(converter, entityValue.getClass()) != null, type, sparseValue);
+        return selectConverter(converters, converter -> VectorTypeConverter.supports(converter, key.dataAccessType())
+            && mostSpecificSupportedType(converter, valueType) != null, type, sparseValue);
     }
 
-    private @Nullable VectorTypeConverter<?> selectReadConverter(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Object persistedValue, Class<? extends Vector> targetType) {
-        List<VectorTypeConverter<?>> converters = converterMap.get(databaseType);
+    private @Nullable VectorTypeConverter<?> selectReadConverter(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Object persistedValue) {
+        SelectionKey key = new SelectionKey(databaseType, dataAccessType, persistedValue.getClass());
+        Optional<VectorTypeConverter<?>> selected = readConverters.get(key);
+        if (selected == null) {
+            selected = Optional.ofNullable(resolveReadConverter(key));
+            readConverters.putIfAbsent(key, selected);
+        }
+        return selected.orElse(null);
+    }
+
+    private @Nullable VectorTypeConverter<?> resolveReadConverter(SelectionKey key) {
+        List<VectorTypeConverter<?>> converters = converterMap.get(key.databaseType());
         if (converters == null || converters.isEmpty()) {
             return null;
         }
-        boolean sparseTarget = SparseVector.class.isAssignableFrom(targetType);
-        return selectConverter(converters, converter -> VectorTypeConverter.supports(converter, dataAccessType)
-            && converter.getPersistedType().isInstance(persistedValue), targetType, sparseTarget);
+        Class<?> persistedType = key.valueType();
+        boolean sparseTarget = SparseVector.class.isAssignableFrom(type);
+        return selectConverter(converters, converter -> VectorTypeConverter.supports(converter, key.dataAccessType())
+            && converter.getPersistedType().isAssignableFrom(persistedType), type, sparseTarget);
     }
 
-    private @Nullable VectorTypeConverter<?> selectResultSetReadConverter(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Class<? extends Vector> targetType) {
-        List<VectorTypeConverter<?>> converters = converterMap.get(databaseType);
+    private @Nullable VectorTypeConverter<?> selectResultSetReadConverter(@Nullable DatabaseType databaseType, @Nullable DataAccessType dataAccessType) {
+        if (databaseType == null) {
+            return null;
+        }
+        SelectionKey key = new SelectionKey(databaseType, dataAccessType, type);
+        Optional<VectorTypeConverter<?>> selected = resultSetReadConverters.get(key);
+        if (selected == null) {
+            selected = Optional.ofNullable(resolveResultSetReadConverter(key));
+            resultSetReadConverters.putIfAbsent(key, selected);
+        }
+        return selected.orElse(null);
+    }
+
+    private @Nullable VectorTypeConverter<?> resolveResultSetReadConverter(SelectionKey key) {
+        List<VectorTypeConverter<?>> converters = converterMap.get(key.databaseType());
         if (converters == null || converters.isEmpty()) {
             return null;
         }
-        boolean sparseTarget = SparseVector.class.isAssignableFrom(targetType);
-        return selectConverter(converters, converter -> VectorTypeConverter.supports(converter, dataAccessType), targetType, sparseTarget);
+        boolean sparseTarget = SparseVector.class.isAssignableFrom(type);
+        return selectConverter(converters, converter -> VectorTypeConverter.supports(converter, key.dataAccessType()), type, sparseTarget);
     }
 
     /**
@@ -370,6 +412,16 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
     }
 
     abstract String getOracleType();
+
+    /**
+     * The inputs of a converter selection.
+     *
+     * @param databaseType the database
+     * @param dataAccessType the driver API, or {@code null} if unknown
+     * @param valueType the runtime class of the value: the vector on write, the persisted value on read
+     */
+    private record SelectionKey(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Class<?> valueType) {
+    }
 
     @Override
     public boolean supports(Argument<?> argument) {

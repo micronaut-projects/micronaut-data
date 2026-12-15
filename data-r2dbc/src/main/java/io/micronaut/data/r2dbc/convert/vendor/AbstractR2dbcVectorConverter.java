@@ -21,6 +21,8 @@ import io.micronaut.data.model.runtime.convert.DataAccessType;
 import io.micronaut.data.model.runtime.convert.vector.VectorTypeConverter;
 import io.micronaut.data.model.vector.Vector;
 
+import java.util.Set;
+
 /**
  * Shared R2DBC base for dialect-specific {@link VectorTypeConverter} implementations.
  *
@@ -46,7 +48,7 @@ abstract class AbstractR2dbcVectorConverter<T> implements VectorTypeConverter<T>
      */
     @Override
     public T convert(Vector vector) {
-        if (supportedVectorTypes().stream().anyMatch(x -> x.isAssignableFrom(vector.getClass()))) {
+        if (supportsValueType(vector.getClass())) {
             return conversionService.convert(vector, getPersistedType())
                 .orElseThrow(() -> new IllegalArgumentException("Conversion service cannot convert " + vector.getClass().getName() + " to " + getPersistedType().getName()));
 
@@ -63,7 +65,7 @@ abstract class AbstractR2dbcVectorConverter<T> implements VectorTypeConverter<T>
      */
     @Override
     public Vector convert(T object, Class<Vector> targetType) {
-        if (supportedVectorTypes().stream().anyMatch(targetType::isAssignableFrom)) {
+        if (supportsTargetType(targetType)) {
             return conversionService.convert(object, targetType)
                 .orElseThrow(() -> new IllegalArgumentException("Conversion service cannot convert " + object.getClass().getName() + " to " + targetType.getName()));
         }
@@ -73,5 +75,43 @@ abstract class AbstractR2dbcVectorConverter<T> implements VectorTypeConverter<T>
     @Override
     public DataAccessType dataAccessType() {
         return DataAccessType.R2DBC;
+    }
+
+    /**
+     * Whether a value of the given vector class can be written: one of the supported types is the class or a supertype.
+     *
+     * @param vectorType the runtime class of the vector
+     * @return {@code true} if supported
+     */
+    protected final boolean supportsValueType(Class<?> vectorType) {
+        Set<Class<? extends Vector>> supported = supportedVectorTypes();
+        if (supported.contains(vectorType)) {
+            return true;
+        }
+        for (Class<? extends Vector> supportedType : supported) {
+            if (supportedType.isAssignableFrom(vectorType)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a vector can be read as the given target type: the target is one of the supported types or a supertype.
+     *
+     * @param targetType the requested vector type
+     * @return {@code true} if supported
+     */
+    private boolean supportsTargetType(Class<?> targetType) {
+        Set<Class<? extends Vector>> supported = supportedVectorTypes();
+        if (supported.contains(targetType)) {
+            return true;
+        }
+        for (Class<? extends Vector> supportedType : supported) {
+            if (targetType.isAssignableFrom(supportedType)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -42,6 +42,8 @@ import java.util.Set;
 @Requires(classes = PGsparsevec.class)
 final class PostgresJdbcSparseVectorConverter extends AbstractJdbcVectorConverter<PGobject> {
 
+    private static final Set<Class<? extends Vector>> SUPPORTED_VECTOR_TYPES = Set.of(SparseFloatVector.class, Vector.class, FloatVector.class);
+
     PostgresJdbcSparseVectorConverter(ConversionService conversionService) {
         super(conversionService);
     }
@@ -53,7 +55,7 @@ final class PostgresJdbcSparseVectorConverter extends AbstractJdbcVectorConverte
 
     @Override
     public PGobject convert(Vector vector) {
-        if (supportedVectorTypes().stream().anyMatch(x -> x.isAssignableFrom(vector.getClass()))) {
+        if (supportsValueType(vector.getClass())) {
             return new PGsparsevec(vector.toFloatArray());
         }
         throw new IllegalArgumentException(databaseType() + " does not support " + vector.getClass().getName());
@@ -61,7 +63,7 @@ final class PostgresJdbcSparseVectorConverter extends AbstractJdbcVectorConverte
 
     @Override
     public Set<Class<? extends Vector>> supportedVectorTypes() {
-        return Set.of(SparseFloatVector.class, Vector.class, FloatVector.class);
+        return SUPPORTED_VECTOR_TYPES;
     }
 
     @Override

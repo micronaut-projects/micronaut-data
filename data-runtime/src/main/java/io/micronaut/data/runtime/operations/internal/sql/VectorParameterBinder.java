@@ -30,6 +30,8 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Internal strategy for adapting vector values to SQL bind parameters.
@@ -96,6 +98,9 @@ sealed interface VectorParameterBinder permits VectorParameterBinder.DefaultVect
     final class DefaultVectorParameterBinder implements VectorParameterBinder {
 
         private final Map<DatabaseType, List<VectorTypeConverter<?>>> converterByDatabaseType = new EnumMap<>(DatabaseType.class);
+        // The selection depends only on the database and the runtime class of the vector, so it is resolved once per
+        // pair instead of on every bind
+        private final Map<SelectionKey, Optional<VectorTypeConverter<?>>> writeConverters = new ConcurrentHashMap<>();
 
         DefaultVectorParameterBinder(Collection<VectorTypeConverter<?>> vectorTypeConverters) {
             for (VectorTypeConverter<?> vectorTypeConverter : vectorTypeConverters) {
@@ -124,18 +129,28 @@ sealed interface VectorParameterBinder permits VectorParameterBinder.DefaultVect
         }
 
         private @Nullable VectorTypeConverter<?> selectWriteConverter(DatabaseType databaseType, Vector vector) {
+            SelectionKey key = new SelectionKey(databaseType, vector.getClass());
+            Optional<VectorTypeConverter<?>> selected = writeConverters.get(key);
+            if (selected == null) {
+                selected = Optional.ofNullable(resolveWriteConverter(databaseType, vector.getClass()));
+                writeConverters.putIfAbsent(key, selected);
+            }
+            return selected.orElse(null);
+        }
+
+        private @Nullable VectorTypeConverter<?> resolveWriteConverter(DatabaseType databaseType, Class<?> vectorType) {
             List<VectorTypeConverter<?>> converters = converterByDatabaseType.get(databaseType);
             if (converters == null || converters.isEmpty()) {
                 return null;
             }
             // Prefers a converter whose sparse support matches, then the most specific supported type, whatever the
             // order of the beans: for example, the binary converter over a generic converter of Vector
-            boolean sparseValue = vector instanceof SparseVector;
+            boolean sparseValue = SparseVector.class.isAssignableFrom(vectorType);
             VectorTypeConverter<?> selected = null;
             Class<?> selectedType = null;
             boolean selectedSparse = false;
             for (VectorTypeConverter<?> converter : converters) {
-                Class<?> supportedType = mostSpecificSupportedType(converter, vector.getClass());
+                Class<?> supportedType = mostSpecificSupportedType(converter, vectorType);
                 if (supportedType == null) {
                     continue;
                 }
@@ -179,6 +194,15 @@ sealed interface VectorParameterBinder permits VectorParameterBinder.DefaultVect
                 }
             }
             return false;
+        }
+
+        /**
+         * The inputs of a converter selection.
+         *
+         * @param databaseType the database
+         * @param vectorType the runtime class of the vector
+         */
+        private record SelectionKey(DatabaseType databaseType, Class<?> vectorType) {
         }
     }
 }
