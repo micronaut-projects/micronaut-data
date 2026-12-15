@@ -209,7 +209,7 @@ public abstract class AbstractConnectionOperations<C> implements ConnectionOpera
             try {
                 complete(connectionStatus);
             } catch (RuntimeException | Error completeFailure) {
-                if (!e.equals(completeFailure)) {
+                if (e != completeFailure) {
                     e.addSuppressed(completeFailure);
                 }
             }
