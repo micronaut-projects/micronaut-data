@@ -43,8 +43,8 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -73,9 +73,12 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
     private final Class<X> type;
     // The selection depends only on the database, the driver API and the runtime class of the value (the converter's
     // own type is fixed), so it is resolved once per key instead of on every row and every bind
-    private final Map<SelectionKey, Optional<VectorTypeConverter<?>>> writeConverters = new ConcurrentHashMap<>();
-    private final Map<SelectionKey, Optional<VectorTypeConverter<?>>> readConverters = new ConcurrentHashMap<>();
-    private final Map<SelectionKey, Optional<VectorTypeConverter<?>>> resultSetReadConverters = new ConcurrentHashMap<>();
+    private final Map<SelectionKey, Selection> writeConverters = new ConcurrentHashMap<>();
+    private final Map<SelectionKey, Selection> readConverters = new ConcurrentHashMap<>();
+    private final Map<SelectionKey, Selection> resultSetReadConverters = new ConcurrentHashMap<>();
+    private final Function<SelectionKey, Selection> writeResolver = key -> new Selection(resolveWriteConverter(key));
+    private final Function<SelectionKey, Selection> readResolver = key -> new Selection(resolveReadConverter(key));
+    private final Function<SelectionKey, Selection> resultSetReadResolver = key -> new Selection(resolveResultSetReadConverter(key));
 
     protected AbstractVectorAttributeConverter(List<VectorTypeConverter<?>> converterList, Class<X> type) {
         this.converterMap = new EnumMap<>(DatabaseType.class);
@@ -307,13 +310,20 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
     }
 
     private @Nullable VectorTypeConverter<?> selectWriteConverter(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Vector entityValue) {
-        SelectionKey key = new SelectionKey(databaseType, dataAccessType, entityValue.getClass());
-        Optional<VectorTypeConverter<?>> selected = writeConverters.get(key);
-        if (selected == null) {
-            selected = Optional.ofNullable(resolveWriteConverter(key));
-            writeConverters.putIfAbsent(key, selected);
+        return cached(writeConverters, new SelectionKey(databaseType, dataAccessType, entityValue.getClass()), writeResolver);
+    }
+
+    /**
+     * Looks the selection up in the cache, and resolves it only on a miss, so that a hit allocates nothing but the key.
+     */
+    private static @Nullable VectorTypeConverter<?> cached(Map<SelectionKey, Selection> cache,
+                                                           SelectionKey key,
+                                                           Function<SelectionKey, Selection> resolver) {
+        Selection selection = cache.get(key);
+        if (selection == null) {
+            selection = cache.computeIfAbsent(key, resolver);
         }
-        return selected.orElse(null);
+        return selection.converter();
     }
 
     private @Nullable VectorTypeConverter<?> resolveWriteConverter(SelectionKey key) {
@@ -330,13 +340,7 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
     }
 
     private @Nullable VectorTypeConverter<?> selectReadConverter(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Object persistedValue) {
-        SelectionKey key = new SelectionKey(databaseType, dataAccessType, persistedValue.getClass());
-        Optional<VectorTypeConverter<?>> selected = readConverters.get(key);
-        if (selected == null) {
-            selected = Optional.ofNullable(resolveReadConverter(key));
-            readConverters.putIfAbsent(key, selected);
-        }
-        return selected.orElse(null);
+        return cached(readConverters, new SelectionKey(databaseType, dataAccessType, persistedValue.getClass()), readResolver);
     }
 
     private @Nullable VectorTypeConverter<?> resolveReadConverter(SelectionKey key) {
@@ -354,13 +358,7 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
         if (databaseType == null) {
             return null;
         }
-        SelectionKey key = new SelectionKey(databaseType, dataAccessType, type);
-        Optional<VectorTypeConverter<?>> selected = resultSetReadConverters.get(key);
-        if (selected == null) {
-            selected = Optional.ofNullable(resolveResultSetReadConverter(key));
-            resultSetReadConverters.putIfAbsent(key, selected);
-        }
-        return selected.orElse(null);
+        return cached(resultSetReadConverters, new SelectionKey(databaseType, dataAccessType, type), resultSetReadResolver);
     }
 
     private @Nullable VectorTypeConverter<?> resolveResultSetReadConverter(SelectionKey key) {
@@ -469,5 +467,13 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
      * @param valueType the runtime class of the value: the vector on write, the persisted value on read
      */
     private record SelectionKey(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Class<?> valueType) {
+    }
+
+    /**
+     * A cached selection, which holds no converter when none fits.
+     *
+     * @param converter the selected converter, or {@code null}
+     */
+    private record Selection(@Nullable VectorTypeConverter<?> converter) {
     }
 }

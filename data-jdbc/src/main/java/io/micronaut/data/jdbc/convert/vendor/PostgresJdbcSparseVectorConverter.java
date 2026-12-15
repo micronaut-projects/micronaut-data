@@ -24,6 +24,7 @@ import io.micronaut.data.model.runtime.convert.vector.VectorTypeConverter;
 import io.micronaut.data.model.vector.FloatVector;
 import io.micronaut.data.model.vector.SparseFloatVector;
 import io.micronaut.data.model.vector.Vector;
+import io.micronaut.data.runtime.convert.VectorTypeSupport;
 import jakarta.inject.Singleton;
 import org.postgresql.util.PGobject;
 
@@ -55,7 +56,7 @@ final class PostgresJdbcSparseVectorConverter extends AbstractJdbcVectorConverte
 
     @Override
     public PGobject convert(Vector vector) {
-        if (supportsValueType(vector.getClass())) {
+        if (VectorTypeSupport.supportsValueType(SUPPORTED_VECTOR_TYPES, vector.getClass())) {
             return new PGsparsevec(vector.toFloatArray());
         }
         throw new IllegalArgumentException(databaseType() + " does not support " + vector.getClass().getName());

@@ -30,7 +30,6 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -100,7 +99,7 @@ sealed interface VectorParameterBinder permits VectorParameterBinder.DefaultVect
         private final Map<DatabaseType, List<VectorTypeConverter<?>>> converterByDatabaseType = new EnumMap<>(DatabaseType.class);
         // The selection depends only on the database and the runtime class of the vector, so it is resolved once per
         // pair instead of on every bind
-        private final Map<SelectionKey, Optional<VectorTypeConverter<?>>> writeConverters = new ConcurrentHashMap<>();
+        private final Map<SelectionKey, Selection> writeConverters = new ConcurrentHashMap<>();
 
         DefaultVectorParameterBinder(Collection<VectorTypeConverter<?>> vectorTypeConverters) {
             for (VectorTypeConverter<?> vectorTypeConverter : vectorTypeConverters) {
@@ -130,12 +129,11 @@ sealed interface VectorParameterBinder permits VectorParameterBinder.DefaultVect
 
         private @Nullable VectorTypeConverter<?> selectWriteConverter(DatabaseType databaseType, Vector vector) {
             SelectionKey key = new SelectionKey(databaseType, vector.getClass());
-            Optional<VectorTypeConverter<?>> selected = writeConverters.get(key);
-            if (selected == null) {
-                selected = Optional.ofNullable(resolveWriteConverter(databaseType, vector.getClass()));
-                writeConverters.putIfAbsent(key, selected);
+            Selection selection = writeConverters.get(key);
+            if (selection == null) {
+                selection = writeConverters.computeIfAbsent(key, k -> new Selection(resolveWriteConverter(k.databaseType(), k.vectorType())));
             }
-            return selected.orElse(null);
+            return selection.converter();
         }
 
         private @Nullable VectorTypeConverter<?> resolveWriteConverter(DatabaseType databaseType, Class<?> vectorType) {
@@ -203,6 +201,14 @@ sealed interface VectorParameterBinder permits VectorParameterBinder.DefaultVect
          * @param vectorType the runtime class of the vector
          */
         private record SelectionKey(DatabaseType databaseType, Class<?> vectorType) {
+        }
+
+        /**
+         * A cached selection, which holds no converter when none fits.
+         *
+         * @param converter the selected converter, or {@code null}
+         */
+        private record Selection(@Nullable VectorTypeConverter<?> converter) {
         }
     }
 }
