@@ -451,7 +451,6 @@ class ChangeNotificationQueueSpec extends Specification {
         then:
         completed.await(5, TimeUnit.SECONDS)
         delivered == ['first', 'second']
-        threads.get() == 1
 
         cleanup:
         queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
@@ -479,6 +478,89 @@ class ChangeNotificationQueueSpec extends Specification {
         refreshed.await(5, TimeUnit.SECONDS)
         queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS) == null
         delivered == ['refresh']
+    }
+
+    void "a rejected final callback is delivered once the executor accepts tasks again"() {
+        given:
+        def accept = new AtomicReference<Boolean>(false)
+        Executor executor = { Runnable task ->
+            if (!accept.get()) {
+                throw new RejectedExecutionException('saturated')
+            }
+            TestListenerExecutor.INSTANCE.execute(task)
+        } as Executor
+        def queue = new ChangeNotificationQueue('listener-rejected-final', 2, executor)
+        def delivered = new CopyOnWriteArrayList<String>()
+
+        when:
+        queue.enqueueFinal({ delivered.add('terminated') })
+
+        then:
+        queue.stopped
+        delivered.empty
+        !queue.completion().toCompletableFuture().done
+
+        when:
+        accept.set(true)
+
+        then:
+        queue.completion().toCompletableFuture().get(10, TimeUnit.SECONDS) == null
+        delivered == ['terminated']
+    }
+
+    void "an inline continuation on the next worker does not let the previous worker keep draining"() {
+        given:
+        def calls = new AtomicInteger()
+        def nextWorkerWentInline = new CountDownLatch(1)
+        Executor executor = { Runnable task ->
+            switch (calls.incrementAndGet()) {
+                case 2:
+                    // First handoff: asynchronous, and this worker stays in execute() until the
+                    // next worker has run its own continuation inline.
+                    new Thread(task).start()
+                    assert nextWorkerWentInline.await(5, TimeUnit.SECONDS)
+                    break
+                case 3:
+                    task.run()
+                    nextWorkerWentInline.countDown()
+                    break
+                default:
+                    new Thread(task).start()
+            }
+        } as Executor
+        int total = ChangeNotificationQueue.MAX_CALLBACKS_PER_DRAIN * 4
+        def queue = new ChangeNotificationQueue('listener-handoff', total + 1, executor)
+        def active = new AtomicInteger()
+        def overlaps = new AtomicInteger()
+        def delivered = new CopyOnWriteArrayList<Integer>()
+        def completed = new CountDownLatch(total)
+        def started = new CountDownLatch(1)
+        def release = new CountDownLatch(1)
+        submit(queue, { started.countDown(); assert release.await(5, TimeUnit.SECONDS) })
+        assert started.await(5, TimeUnit.SECONDS)
+        total.times { int i ->
+            submit(queue, {
+                if (active.incrementAndGet() > 1) {
+                    overlaps.incrementAndGet()
+                }
+                Thread.sleep(1)
+                delivered.add(i)
+                active.decrementAndGet()
+                completed.countDown()
+            })
+        }
+
+        when:
+        release.countDown()
+
+        then:
+        completed.await(20, TimeUnit.SECONDS)
+        overlaps.get() == 0
+        delivered == (0..<total).toList()
+
+        cleanup:
+        release.countDown()
+        queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
     }
 
     void "continuations run inline by the executor do not grow the stack"() {

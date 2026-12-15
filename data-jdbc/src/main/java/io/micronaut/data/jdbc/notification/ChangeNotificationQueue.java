@@ -27,6 +27,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Queues one listener's callbacks for sequential delivery on a shared executor.
@@ -39,8 +40,8 @@ import java.util.concurrent.RejectedExecutionException;
  * called outside the monitor, so an executor that runs the task in the calling thread cannot run
  * listener code while the monitor is held, and a continuation that such an executor runs inline is
  * processed iteratively rather than recursively. If the executor rejects a drain task, for example
- * while saturated, the work stays queued and the next submission or continuation retries; no thread
- * is created outside the executor.
+ * while saturated, the work stays queued and one delayed retry with backoff resubmits it, so even a
+ * final callback is delivered once the executor recovers; no listener code runs outside the executor.
  * Queue admission, replacement and removal share the monitor. Callers supply data processing and
  * reconciliation callbacks and filter out notifications that should no longer be delivered.</p>
  *
@@ -58,6 +59,9 @@ import java.util.concurrent.RejectedExecutionException;
 public class ChangeNotificationQueue {
     /** Callbacks one drain task runs before it hands the rest to a new task. */
     static final int MAX_CALLBACKS_PER_DRAIN = 64;
+    /** First delay before resubmitting a rejected drain task; doubled per consecutive rejection. */
+    static final long RETRY_DELAY_MILLIS = 100;
+    private static final int MAX_RETRY_BACKOFF_STEPS = 7;
 
     private static final Logger LOG = LoggerFactory.getLogger(ChangeNotificationQueue.class);
 
@@ -73,8 +77,15 @@ public class ChangeNotificationQueue {
     private boolean running;
     /** The thread currently running a drain task, used to detect continuations the executor runs inline. */
     private @Nullable Thread drainThread;
-    /** An inline continuation was requested while {@link #drainThread} was handing off. */
-    private boolean inlineContinuation;
+    /**
+     * The thread whose own handoff the executor ran inline. Scoped to that thread so a continuation
+     * that another worker runs inline after an asynchronous handoff is never mistaken for it.
+     */
+    private @Nullable Thread inlineContinuation;
+    /** A delayed retry of a rejected drain task is pending. */
+    private boolean retryScheduled;
+    /** Consecutive rejections, for the retry backoff. */
+    private int rejections;
     /** Closes admission; any callbacks left in the queue are delivered before processing ends. */
     private boolean shutdown;
     /** A reconciliation callback is waiting in the queue, rather than already running. */
@@ -245,7 +256,9 @@ public class ChangeNotificationQueue {
 
     /**
      * Submits a drain task without holding the monitor. If the executor rejects it, the work stays
-     * queued and the next submission to this queue retries.
+     * queued and one delayed retry is scheduled, with backoff, so queued work, including a final
+     * callback, is delivered once the executor accepts tasks again. A later submission retries
+     * sooner.
      *
      * @return whether the executor accepted the task
      */
@@ -254,13 +267,35 @@ public class ChangeNotificationQueue {
             executor.execute(this::drain);
             return true;
         } catch (RejectedExecutionException e) {
+            long delay;
             synchronized (this) {
                 draining = false;
+                rejections = Math.min(rejections + 1, MAX_RETRY_BACKOFF_STEPS);
+                if (retryScheduled) {
+                    delay = -1;
+                } else {
+                    retryScheduled = true;
+                    delay = RETRY_DELAY_MILLIS << (rejections - 1);
+                }
             }
-            LOG.warn("Change notification executor rejected processing for listener [{}]; "
-                + "queued notifications wait for the next submission", name, e);
+            LOG.warn("Change notification executor rejected processing for listener [{}]; retrying", name, e);
+            if (delay >= 0) {
+                CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS).execute(this::retryDrain);
+            }
             return false;
         }
+    }
+
+    /** Resubmits a rejected drain task unless the queue has been drained, stopped or resubmitted meanwhile. */
+    private void retryDrain() {
+        synchronized (this) {
+            retryScheduled = false;
+            if (draining || queue.isEmpty()) {
+                return;
+            }
+            draining = true;
+        }
+        submitDrain();
     }
 
     /**
@@ -273,26 +308,31 @@ public class ChangeNotificationQueue {
         Thread thread = Thread.currentThread();
         synchronized (this) {
             if (drainThread == thread) {
-                // The executor ran the continuation inline; the outer drain() frame takes it over.
-                inlineContinuation = true;
+                // The executor ran this thread's own continuation inline; the outer drain() frame takes it over.
+                inlineContinuation = thread;
                 return;
             }
             drainThread = thread;
+            rejections = 0;
         }
         String previousName = thread.getName();
         thread.setName(name);
         try {
             while (drainBatch()) {
                 synchronized (this) {
-                    inlineContinuation = false;
+                    if (inlineContinuation == thread) {
+                        inlineContinuation = null;
+                    }
                 }
                 if (!submitDrain()) {
                     return;
                 }
                 synchronized (this) {
-                    if (!inlineContinuation) {
+                    if (inlineContinuation != thread) {
+                        // Handed off asynchronously: another worker owns the queue now.
                         return;
                     }
+                    inlineContinuation = null;
                 }
             }
         } finally {
