@@ -50,8 +50,9 @@ public class DefaultFindPageAsyncInterceptor extends AbstractConvertCompletionSt
     protected CompletionStage<?> interceptCompletionStage(RepositoryMethodKey methodKey, MethodInvocationContext<Object, CompletionStage<Page<Object>>> context) {
         if (context.hasAnnotation(Query.class)) {
             PreparedQuery<?, ?> preparedQuery = prepareQuery(methodKey, context);
-            Pageable pageable = preparedQuery.getPageable();
-            if (!pageable.requestTotal()) {
+            // The caller's pageable: the prepared query's one also holds the sort of the stored query
+            Pageable pageable = getPageable(context);
+            if (!preparedQuery.getPageable().requestTotal()) {
                 return asyncDatastoreOperations.findAll(preparedQuery)
                     .thenApply(objects -> {
                         List<Object> resultList = CollectionUtils.iterableToList((Iterable<Object>) objects);
