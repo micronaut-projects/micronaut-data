@@ -93,6 +93,23 @@ snippet::example.BookTitlesViewContributor[project-base="doc-examples/jdbc-examp
 
 A contributor can also return statements from `buildBeforeTablesStatements`, which run before the tables are created, such as the domains the tables use. With `create-drop`, it drops those objects with `buildBeforeTablesDropStatements`, which runs after the tables are dropped, so a changed domain is created again. Drop statements run in reverse contributor order, since a later contributor's objects can depend on an earlier one's. And it can take over entities with `selectEntities`: the schema generator leaves the selected entities out of the tables it creates, drops and validates, and the contributor builds their schema instead. Micronaut Data's graph support uses this to create the vertex and edge tables and the property graphs of graph entities. Contributors run in `Ordered` order. A failed statement is logged as a warning, as for the generated tables, and statements can contain property placeholders. The schema contributor API is experimental in 5.3.0.
 
+[[devModeSchema]]
+==== Development Mode Reloading
+
+When the application runs in development mode, which restarts or reloads it as its classes change, the generated schema follows an entity change only if the schema is generated again from scratch. Set `schema-generate` to `CREATE_DROP` for the `dev` environment, which development mode activates, in `src/main/resources/application-dev.properties`:
+
+.application-dev.properties
+[source,properties]
+----
+datasources.default.schema-generate=CREATE_DROP
+----
+
+With `CREATE_DROP` each restart, and each reload that loads the classes again, drops the tables and creates them again from the current entities, so a new field gets its column, but the rows are reset each time: seed the data you need at startup if you want it back. A reload that only changes method bodies in place keeps the tables and their rows.
+
+`CREATE` only creates the tables that do not exist. A database that outlives the application, such as a database server, a file database, or an in-memory database kept open with `DB_CLOSE_DELAY=-1`, keeps the previous table of a changed entity, without its new columns. Development mode never drops such a table: it logs a warning that names the table and recommends `CREATE_DROP`. When a schema contributor was changed or added too, the warning names it, since it may build the table in the new version and keep it up to date. On MySQL and SQL Server, whether table names differ by case depends on the server's configuration, so a table renamed in case only, such as `book` to `Book`, is taken for a new table and not reported, even where the server keeps the previous one. Micronaut Data JDBC has no mode that alters existing tables; to evolve the schema while keeping its data, use a migration tool such as Flyway or Liquibase.
+
+Development mode does not change the configured schema generation, and `schema-generate` remains not production-ready: keep it in `application-dev.properties` rather than `application.properties`.
+
 === Setting the Dialect
 
 As seen in the configuration above you should also configure the dialect. Although queries are precomputed in the repository some cases (like pagination) still require the dialect to specify. The following table summarizes the supported dialects:

@@ -81,6 +81,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -103,6 +104,12 @@ public class SchemaGenerator {
     private final PropertyPlaceholderResolver propertyPlaceholderResolver;
     private final List<DefinitionProvider> definitionProviders;
     private final List<JdbcSchemaContributor> schemaContributors;
+
+    /**
+     * The dialect version the schema of each data source was generated with, by data source name, when one was
+     * configured or detected: the development schema reloader builds the tables it compares with it.
+     */
+    private final Map<String, String> generatedDialectVersions = new ConcurrentHashMap<>();
 
     /**
      * Constructors a schema generator for the given configurations.
@@ -197,6 +204,18 @@ public class SchemaGenerator {
             .toArray(PersistentEntity[]::new);
     }
 
+    /**
+     * The dialect version the schema of a data source was generated with: the detected one, when the generation
+     * detected it, the configured one otherwise.
+     *
+     * @param configuration The configuration of the data source
+     * @return The version, if any
+     */
+    @Nullable String generatedDialectVersion(DataJdbcConfiguration configuration) {
+        String generated = generatedDialectVersions.get(configuration.getName());
+        return generated != null ? generated : configuration.getDialectOptions().getVersion();
+    }
+
     private SchemaContributions contributions(DataJdbcConfiguration configuration, @Nullable String dialectVersion, PersistentEntity[] entities) {
         return SchemaContributions.of(schemaContributors, new SchemaContext(configuration.getName(), configuration.getDialect(),
             dialectVersion, configuration.getSchemaGenerate(), Arrays.asList(entities)));
@@ -211,6 +230,9 @@ public class SchemaGenerator {
             DataSource dataSource = DelegatingDataSource.unwrapDataSource(beanLocator.getBean(DataSource.class, Qualifiers.byName(name)));
             try (Connection connection = dataSource.getConnection()) {
                 String dialectVersion = configuration.getDialectOptions().resolveVersion(() -> detectVersion(connection, name));
+                if (dialectVersion != null) {
+                    generatedDialectVersions.put(name, dialectVersion);
+                }
                 // The contributors see the version that was detected, as the tables do
                 SchemaContributions contributions = Objects.equals(dialectVersion, configuration.getDialectOptions().getVersion())
                     ? configuredContributions
