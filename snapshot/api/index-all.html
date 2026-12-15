@@ -3023,6 +3023,10 @@ returning the number of deleted nodes.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/processor/visitors/finders/MethodNameParser.html#builder()" class="member-name-link">builder()</a> - Static method in class io.micronaut.data.processor.visitors.finders.<a href="io/micronaut/data/processor/visitors/finders/MethodNameParser.html" title="class in io.micronaut.data.processor.visitors.finders">MethodNameParser</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#builder()" class="member-name-link">builder()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#param-builder"><code>builder</code></a> record component.</div>
+</dd>
 <dt><a href="io/micronaut/data/model/search/SearchQuery.html#builder(java.lang.String)" class="member-name-link">builder(String)</a> - Static method in class io.micronaut.data.model.search.<a href="io/micronaut/data/model/search/SearchQuery.html" title="class in io.micronaut.data.model.search">SearchQuery</a></dt>
 <dd>
 <div class="block">Starts a query for the given search string.</div>
@@ -3938,6 +3942,19 @@ identifiers are written one at a time.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/tck/entities/Challenge_.html#%3Cinit%3E()" class="member-name-link">Challenge_()</a> - Constructor for class io.micronaut.data.tck.entities.<a href="io/micronaut/data/tck/entities/Challenge_.html" title="class in io.micronaut.data.tck.entities">Challenge_</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#%3Cinit%3E(java.lang.String,java.lang.String)" class="member-name-link">ChangedTable(String, String)</a> - Constructor for record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.ChangedTable</a></dt>
+<dd>
+<div class="block">A changed table that the schema generator builds.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#%3Cinit%3E(java.lang.String,java.lang.String,java.util.List)" class="member-name-link">ChangedTable(String, String, List)</a> - Constructor for record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.ChangedTable</a></dt>
+<dd>
+<div class="block">Creates an instance of a <code>ChangedTable</code> record class.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.html#changedTables(io.micronaut.context.reload.ClassChangeEvent,java.lang.ClassLoader,java.util.List,io.micronaut.data.runtime.config.DevelopmentSchemaChanges.DataSourceSchema)" class="member-name-link">changedTables(ClassChangeEvent, ClassLoader, List, DevelopmentSchemaChanges.DataSourceSchema)</a> - Static method in class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges</a></dt>
+<dd>
+<div class="block">The tables whose <code>CREATE TABLE</code> statements differ between the two generations, for a data source with
+the given packages.</div>
+</dd>
 <dt><a href="io/micronaut/data/notification/ChangeEvent.html" class="type-name-link" title="interface in io.micronaut.data.notification">ChangeEvent&lt;E&gt;</a> - Interface in <a href="io/micronaut/data/notification/package-summary.html">io.micronaut.data.notification</a></dt>
 <dd>
 <div class="block">A database change or subscription lifecycle notification for a persistent entity type.</div>
@@ -5392,6 +5409,22 @@ on the connection being delegated to connection bound to the current context con
 <dd>
 <div class="block">Allows injecting a <code>ClientSession</code> instance as a bean with any methods invoked
 on the connection being delegated to connection bound to the current transaction.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#contributorDefinitions()" class="member-name-link">contributorDefinitions()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#param-contributorDefinitions"><code>contributorDefinitions</code></a> record component.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#contributors()" class="member-name-link">contributors()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.ChangedTable</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#param-contributors"><code>contributors</code></a> record component.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#contributors()" class="member-name-link">contributors()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#param-contributors"><code>contributors</code></a> record component.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#contributorType()" class="member-name-link">contributorType()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#param-contributorType"><code>contributorType</code></a> record component.</div>
 </dd>
 <dt><a href="io/micronaut/data/r2dbc/mapper/ColumnNameR2dbcResultReader.html#conversionService" class="member-name-link">conversionService</a> - Variable in class io.micronaut.data.r2dbc.mapper.<a href="io/micronaut/data/r2dbc/mapper/ColumnNameR2dbcResultReader.html" title="class in io.micronaut.data.r2dbc.mapper">ColumnNameR2dbcResultReader</a></dt>
 <dd>&nbsp;</dd>
@@ -7007,6 +7040,10 @@ data source configuration.</div>
 <dd>
 <div class="block">Configuration key representing the collection of configured data sources.</div>
 </dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#%3Cinit%3E(java.lang.String,io.micronaut.data.model.query.builder.sql.SqlQueryBuilder,java.lang.String,java.util.List,java.util.List,io.micronaut.context.env.PropertyPlaceholderResolver,java.lang.Class,java.util.function.Function)" class="member-name-link">DataSourceSchema(String, SqlQueryBuilder, String, List, List, PropertyPlaceholderResolver, Class, Function)</a> - Constructor for record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Creates an instance of a <code>DataSourceSchema</code> record class.</div>
+</dd>
 <dt><a href="io/micronaut/data/runtime/multitenancy/DataSourceTenantResolver.html" class="type-name-link" title="interface in io.micronaut.data.runtime.multitenancy">DataSourceTenantResolver</a> - Interface in <a href="io/micronaut/data/runtime/multitenancy/package-summary.html">io.micronaut.data.runtime.multitenancy</a></dt>
 <dd>
 <div class="block">The tenant resolver for multi-tenancy mode DATASOURCE.</div>
@@ -8344,6 +8381,10 @@ you can do so here.</div>
 <dd>
 <div class="block">Internal extension interface for SQL schema definition providers.</div>
 </dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#definitionProviders()" class="member-name-link">definitionProviders()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#param-definitionProviders"><code>definitionProviders</code></a> record component.</div>
+</dd>
 <dt><a href="io/micronaut/data/runtime/mapper/AbstractDelegatingResultReader.html#delegate" class="member-name-link">delegate</a> - Variable in class io.micronaut.data.runtime.mapper.<a href="io/micronaut/data/runtime/mapper/AbstractDelegatingResultReader.html" title="class in io.micronaut.data.runtime.mapper">AbstractDelegatingResultReader</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/runtime/query/internal/DelegatePreparedQuery.html" class="type-name-link" title="interface in io.micronaut.data.runtime.query.internal">DelegatePreparedQuery&lt;E,<wbr>R&gt;</a> - Interface in <a href="io/micronaut/data/runtime/query/internal/package-summary.html">io.micronaut.data.runtime.query.internal</a></dt>
@@ -9175,6 +9216,19 @@ when sorting by this attribute.</div>
 <dd>
 <div class="block">Determine the actual timeout to use for the given definition.</div>
 </dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.html" class="type-name-link" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges</a> - Class in <a href="io/micronaut/data/runtime/config/package-summary.html">io.micronaut.data.runtime.config</a></dt>
+<dd>
+<div class="block">What the development schema reloaders of the SQL modules share: which tables changed between two generations of
+the application's entities, and generating the schema again.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html" class="type-name-link" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.ChangedTable</a> - Record Class in <a href="io/micronaut/data/runtime/config/package-summary.html">io.micronaut.data.runtime.config</a></dt>
+<dd>
+<div class="block">A table whose definition changed.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" class="type-name-link" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a> - Record Class in <a href="io/micronaut/data/runtime/config/package-summary.html">io.micronaut.data.runtime.config</a></dt>
+<dd>
+<div class="block">How the schema generator of a data source builds its tables.</div>
+</dd>
 <dt><a href="io/micronaut/data/tck/entities/Authentication_.html#device" class="member-name-link">device</a> - Static variable in class io.micronaut.data.tck.entities.<a href="io/micronaut/data/tck/entities/Authentication_.html" title="class in io.micronaut.data.tck.entities">Authentication_</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/tck/entities/Device.html" class="type-name-link" title="class in io.micronaut.data.tck.entities">Device</a> - Class in <a href="io/micronaut/data/tck/entities/package-summary.html">io.micronaut.data.tck.entities</a></dt>
@@ -9233,6 +9287,10 @@ when sorting by this attribute.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/r2dbc/config/DataR2dbcConfiguration.DialectOptionsConfiguration.html#%3Cinit%3E()" class="member-name-link">DialectOptionsConfiguration()</a> - Constructor for class io.micronaut.data.r2dbc.config.<a href="io/micronaut/data/r2dbc/config/DataR2dbcConfiguration.DialectOptionsConfiguration.html" title="class in io.micronaut.data.r2dbc.config">DataR2dbcConfiguration.DialectOptionsConfiguration</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#dialectVersion()" class="member-name-link">dialectVersion()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#param-dialectVersion"><code>dialectVersion</code></a> record component.</div>
+</dd>
 <dt><a href="io/micronaut/data/runtime/schema/SchemaContext.html#dialectVersion()" class="member-name-link">dialectVersion()</a> - Method in record class io.micronaut.data.runtime.schema.<a href="io/micronaut/data/runtime/schema/SchemaContext.html" title="class in io.micronaut.data.runtime.schema">SchemaContext</a></dt>
 <dd>
 <div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/schema/SchemaContext.html#param-dialectVersion"><code>dialectVersion</code></a> record component.</div>
@@ -10851,6 +10909,10 @@ limit is reached.</div>
 <dd>
 <div class="block">Returns the entity state associated with this event, when it is available.</div>
 </dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#entity()" class="member-name-link">entity()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.ChangedTable</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#param-entity"><code>entity</code></a> record component.</div>
+</dd>
 <dt><a href="io/micronaut/data/model/DataType.html#ENTITY" class="member-name-link">ENTITY</a> - Enum constant in enum class io.micronaut.data.model.<a href="io/micronaut/data/model/DataType.html" title="enum class in io.micronaut.data.model">DataType</a></dt>
 <dd>
 <div class="block">A class annotated with <a href="io/micronaut/data/annotation/MappedEntity.html" title="annotation interface in io.micronaut.data.annotation"><code>MappedEntity</code></a>.</div>
@@ -11437,6 +11499,14 @@ together with the entity in the same query, overriding the fetch type declared o
 <div class="block">Indicates whether some other object is "equal to" this one.</div>
 </dd>
 <dt><a href="io/micronaut/data/r2dbc/connection/R2dbcConnectionState.html#equals(java.lang.Object)" class="member-name-link">equals(Object)</a> - Method in record class io.micronaut.data.r2dbc.connection.<a href="io/micronaut/data/r2dbc/connection/R2dbcConnectionState.html" title="class in io.micronaut.data.r2dbc.connection">R2dbcConnectionState</a></dt>
+<dd>
+<div class="block">Indicates whether some other object is "equal to" this one.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#equals(java.lang.Object)" class="member-name-link">equals(Object)</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.ChangedTable</a></dt>
+<dd>
+<div class="block">Indicates whether some other object is "equal to" this one.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#equals(java.lang.Object)" class="member-name-link">equals(Object)</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
 <dd>
 <div class="block">Indicates whether some other object is "equal to" this one.</div>
 </dd>
@@ -21784,6 +21854,14 @@ syntax.</div>
 <dd>
 <div class="block">Returns a hash code value for this object.</div>
 </dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#hashCode()" class="member-name-link">hashCode()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.ChangedTable</a></dt>
+<dd>
+<div class="block">Returns a hash code value for this object.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#hashCode()" class="member-name-link">hashCode()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Returns a hash code value for this object.</div>
+</dd>
 <dt><a href="io/micronaut/data/runtime/operations/internal/sql/OracleReturningMetadata.html#hashCode()" class="member-name-link">hashCode()</a> - Method in record class io.micronaut.data.runtime.operations.internal.sql.<a href="io/micronaut/data/runtime/operations/internal/sql/OracleReturningMetadata.html" title="class in io.micronaut.data.runtime.operations.internal.sql">OracleReturningMetadata</a></dt>
 <dd>
 <div class="block">Returns a hash code value for this object.</div>
@@ -29603,6 +29681,10 @@ searched paths, combined with <code>compound</code>.</div>
 <dd>
 <div class="block">Returns the value of the <a href="./io/micronaut/data/neo4j/session/Neo4jDriverRegistration.html#param-name"><code>name</code></a> record component.</div>
 </dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#name()" class="member-name-link">name()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#param-name"><code>name</code></a> record component.</div>
+</dd>
 <dt><a href="io/micronaut/data/tck/entities/AccountRecord.html#name()" class="member-name-link">name()</a> - Method in record class io.micronaut.data.tck.entities.<a href="io/micronaut/data/tck/entities/AccountRecord.html" title="class in io.micronaut.data.tck.entities">AccountRecord</a></dt>
 <dd>
 <div class="block">Returns the value of the <code>name</code> record component.</div>
@@ -32684,6 +32766,10 @@ that the insert failed because the entity already exists.</div>
 <dd>
 <div class="block">Creates an instance of a <code>Placeholder</code> record class.</div>
 </dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#placeholderResolver()" class="member-name-link">placeholderResolver()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#param-placeholderResolver"><code>placeholderResolver</code></a> record component.</div>
+</dd>
 <dt><a href="io/micronaut/data/tck/entities/Plant.html" class="type-name-link" title="class in io.micronaut.data.tck.entities">Plant</a> - Class in <a href="io/micronaut/data/tck/entities/package-summary.html">io.micronaut.data.tck.entities</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/tck/entities/Plant.html#%3Cinit%3E(java.lang.String,io.micronaut.data.tck.entities.Nursery)" class="member-name-link">Plant(String, Nursery)</a> - Constructor for class io.micronaut.data.tck.entities.<a href="io/micronaut/data/tck/entities/Plant.html" title="class in io.micronaut.data.tck.entities">Plant</a></dt>
@@ -35480,6 +35566,11 @@ the search path (PostgreSQL) or the current database (MySQL, SQL Server).</div>
 <dd>
 <div class="block">The immutable wrapper of the <code>text</code> to <code>regconfig</code> cast that a per-row <code>@Language</code>
 column needs inside an index expression; schema generation creates it.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.html#regenerate(io.micronaut.context.BeanContext,java.lang.Class)" class="member-name-link">regenerate(BeanContext, Class)</a> - Static method in class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges</a></dt>
+<dd>
+<div class="block">Generates the schema again, by recreating the schema generator, or by creating it when a bean it depends on
+was recreated before it, which destroyed it with its dependents.</div>
 </dd>
 <dt><a href="io/micronaut/data/model/jpa/criteria/impl/AbstractCriteriaBuilder.html#regex(jakarta.persistence.criteria.Expression,jakarta.persistence.criteria.Expression)" class="member-name-link">regex(Expression, Expression)</a> - Method in class io.micronaut.data.model.jpa.criteria.impl.<a href="io/micronaut/data/model/jpa/criteria/impl/AbstractCriteriaBuilder.html" title="class in io.micronaut.data.model.jpa.criteria.impl">AbstractCriteriaBuilder</a></dt>
 <dd>&nbsp;</dd>
@@ -42200,6 +42291,10 @@ grammar and the mode set so far, except a <a href="io/micronaut/data/model/searc
 <dd>
 <div class="block">Returns the value of the <a href="./io/micronaut/data/model/schema/sql/SqlJsonViewMapping.Table.html#param-table"><code>table</code></a> record component.</div>
 </dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#table()" class="member-name-link">table()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.ChangedTable</a></dt>
+<dd>
+<div class="block">Returns the value of the <a href="./io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#param-table"><code>table</code></a> record component.</div>
+</dd>
 <dt><a href="io/micronaut/data/model/schema/sql/metadata/SqlJsonViewMetadata.Table.html#%3Cinit%3E(int,java.lang.Integer,java.lang.String,java.lang.String,boolean,boolean,boolean)" class="member-name-link">Table(int, Integer, String, String, boolean, boolean, boolean)</a> - Constructor for record class io.micronaut.data.model.schema.sql.metadata.<a href="io/micronaut/data/model/schema/sql/metadata/SqlJsonViewMetadata.Table.html" title="class in io.micronaut.data.model.schema.sql.metadata">SqlJsonViewMetadata.Table</a></dt>
 <dd>
 <div class="block">Creates an instance of a <code>Table</code> record class.</div>
@@ -43713,6 +43808,14 @@ that of PostgreSQL, which does not backtrack.</div>
 <div class="block">Returns a string representation of this record class.</div>
 </dd>
 <dt><a href="io/micronaut/data/r2dbc/connection/R2dbcConnectionState.html#toString()" class="member-name-link">toString()</a> - Method in record class io.micronaut.data.r2dbc.connection.<a href="io/micronaut/data/r2dbc/connection/R2dbcConnectionState.html" title="class in io.micronaut.data.r2dbc.connection">R2dbcConnectionState</a></dt>
+<dd>
+<div class="block">Returns a string representation of this record class.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html#toString()" class="member-name-link">toString()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.ChangedTable.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.ChangedTable</a></dt>
+<dd>
+<div class="block">Returns a string representation of this record class.</div>
+</dd>
+<dt><a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html#toString()" class="member-name-link">toString()</a> - Method in record class io.micronaut.data.runtime.config.<a href="io/micronaut/data/runtime/config/DevelopmentSchemaChanges.DataSourceSchema.html" title="class in io.micronaut.data.runtime.config">DevelopmentSchemaChanges.DataSourceSchema</a></dt>
 <dd>
 <div class="block">Returns a string representation of this record class.</div>
 </dd>

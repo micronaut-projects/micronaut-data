@@ -11428,6 +11428,27 @@ class BookTitlesViewContributor implements JdbcSchemaContributor { // <b class="
 <p>A contributor can also return statements from <code>buildBeforeTablesStatements</code>, which run before the tables are created, such as the domains the tables use. With <code>create-drop</code>, it drops those objects with <code>buildBeforeTablesDropStatements</code>, which runs after the tables are dropped, so a changed domain is created again. Drop statements run in reverse contributor order, since a later contributor&#8217;s objects can depend on an earlier one&#8217;s. And it can take over entities with <code>selectEntities</code>: the schema generator leaves the selected entities out of the tables it creates, drops and validates, and the contributor builds their schema instead. Micronaut Data&#8217;s graph support uses this to create the vertex and edge tables and the property graphs of graph entities. Contributors run in <code>Ordered</code> order. A failed statement is logged as a warning, as for the generated tables, and statements can contain property placeholders. The schema contributor API is experimental in 5.3.0.</p>
 </div>
 </div>
+<div class="sect3">
+<h4 id="devModeSchema">Development Mode Reloading</h4>
+<div class="paragraph">
+<p>When the application runs in development mode, which restarts or reloads it as its classes change, the generated schema follows an entity change only if the schema is generated again from scratch. Set <code>schema-generate</code> to <code>CREATE_DROP</code> for the <code>dev</code> environment, which development mode activates, in <code>src/main/resources/application-dev.properties</code>:</p>
+</div>
+<div class="listingblock">
+<div class="title">application-dev.properties</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-properties hljs" data-lang="properties">datasources.default.schema-generate=CREATE_DROP</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>With <code>CREATE_DROP</code> each restart, and each reload that loads the classes again, drops the tables and creates them again from the current entities, so a new field gets its column, but the rows are reset each time: seed the data you need at startup if you want it back. A reload that only changes method bodies in place keeps the tables and their rows.</p>
+</div>
+<div class="paragraph">
+<p><code>CREATE</code> only creates the tables that do not exist. A database that outlives the application, such as a database server, a file database, or an in-memory database kept open with <code>DB_CLOSE_DELAY=-1</code>, keeps the previous table of a changed entity, without its new columns. Development mode never drops such a table: it logs a warning that names the table and recommends <code>CREATE_DROP</code>. When a schema contributor was changed or added too, the warning names it, since it may build the table in the new version and keep it up to date. On MySQL and SQL Server, whether table names differ by case depends on the server&#8217;s configuration, so a table renamed in case only, such as <code>book</code> to <code>Book</code>, is taken for a new table and not reported, even where the server keeps the previous one. Micronaut Data JDBC has no mode that alters existing tables; to evolve the schema while keeping its data, use a migration tool such as Flyway or Liquibase.</p>
+</div>
+<div class="paragraph">
+<p>Development mode does not change the configured schema generation, and <code>schema-generate</code> remains not production-ready: keep it in <code>application-dev.properties</code> rather than <code>application.properties</code>.</p>
+</div>
+</div>
 </div>
 <div class="sect2">
 <h3 id="_setting_the_dialect">Setting the Dialect</h3>
@@ -12802,6 +12823,9 @@ datasources {
 </div>
 <div class="paragraph">
 <p>Please note that currently schema validation is not supported for Micronaut Data R2DBC.</p>
+</div>
+<div class="paragraph">
+<p>In development mode, the <a href="#devModeSchema"><code>CREATE_DROP</code> recommendation for JDBC</a> applies to R2DBC. With Micronaut R2DBC 7.3 or later, development mode retains the R2DBC connection factory across restarts. When the connection pool is retained, an in-memory database that it keeps open outlives the application, as a database server does; with an earlier version the pool is recreated on each restart, and an in-memory database with it, unless the database outlives its connections, as an H2 database with <code>DB_CLOSE_DELAY=-1</code> does. Where the database outlives the application, set <code>r2dbc.datasources.default.schema-generate=CREATE_DROP</code> in <code>application-dev.properties</code> to have the schema follow entity changes. In <code>CREATE</code> mode the previous table of a changed entity is kept, and a warning names it. A reload applied in place that replaces the application&#8217;s classes generates the schema again, as a restart does.</p>
 </div>
 </div>
 <div class="sect2">
@@ -31183,15 +31207,9 @@ interface BookRepository extends CrudRepository&lt;Book, String&gt;, SearchRepos
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.index-prefix</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Prefix added to every index name for per-environment naming.</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.refresh</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="../api/io/micronaut/data/search/document/conf/DocumentSearchConfiguration.Refresh.html">DocumentSearchConfiguration$Refresh</a></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Policy controlling how writes become visible to searches (defaults to WAIT_FOR).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.bulk-size</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">int</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum number of documents sent in a single bulk write request (defaults to 1000).</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
@@ -31201,9 +31219,9 @@ interface BookRepository extends CrudRepository&lt;Book, String&gt;, SearchRepos
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.schema-generate</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="../api/io/micronaut/data/runtime/config/SchemaGenerate.html">SchemaGenerate</a></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">How indexes of searchable entities are generated on startup: CREATE (default), CREATE_DROP, or NONE.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.index-prefix</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Prefix added to every index name for per-environment naming.</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
@@ -31213,9 +31231,15 @@ interface BookRepository extends CrudRepository&lt;Book, String&gt;, SearchRepos
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.vector-max-results</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">int</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum number of nearest neighbours returned by an unpaged vector search (defaults to 100, at most max-results).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.refresh</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="../api/io/micronaut/data/search/document/conf/DocumentSearchConfiguration.Refresh.html">DocumentSearchConfiguration$Refresh</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Policy controlling how writes become visible to searches (defaults to WAIT_FOR).</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.schema-generate</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="../api/io/micronaut/data/runtime/config/SchemaGenerate.html">SchemaGenerate</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">How indexes of searchable entities are generated on startup: CREATE (default), CREATE_DROP, or NONE.</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
@@ -31225,9 +31249,9 @@ interface BookRepository extends CrudRepository&lt;Book, String&gt;, SearchRepos
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.bulk-size</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.search.vector-max-results</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">int</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum number of documents sent in a single bulk write request (defaults to 1000).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum number of nearest neighbours returned by an unpaged vector search (defaults to 100, at most max-results).</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 </tbody>
@@ -38628,18 +38652,6 @@ class ArchivedMovieRepository(CrudRepository[Movie, str]):
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.database</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The database of the default driver, or null for the default database of the server</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.databases</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.util.Map</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The databases of the configured drivers, by driver name</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.bookmarks</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">boolean</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Whether the sessions of a database share a bookmark manager, so that each one sees the writes of the
@@ -38651,6 +38663,18 @@ class ArchivedMovieRepository(CrudRepository[Movie, str]):
 <td class="tableblock halign-left valign-top"><p class="tableblock">boolean</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Whether the indexes and unique constraints of the entities are created at startup. Defaults to
  {@code false}.</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.database</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The database of the default driver, or null for the default database of the server</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.databases</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.util.Map</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The databases of the configured drivers, by driver name</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
@@ -38687,39 +38711,9 @@ class ArchivedMovieRepository(CrudRepository[Movie, str]):
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.uri</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The URI of the server</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.username</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The user name, or null to connect without authentication</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.password</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The password</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.bearer-token</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">The bearer token for token-based authentication, or null</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.max-connection-pool-size</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Integer</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The maximum number of connections in the driver pool, or null for the driver default</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.connection-timeout</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.time.Duration</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The timeout for establishing a connection, or null for the driver default</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
@@ -38729,15 +38723,45 @@ class ArchivedMovieRepository(CrudRepository[Movie, str]):
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.max-transaction-retry-time</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.connection-timeout</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">java.time.Duration</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The maximum time the driver retries transient errors in driver-managed transactions, or null for default</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The timeout for establishing a connection, or null for the driver default</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.encrypted</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Boolean</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Whether TLS encryption is enabled, or null to let the URI scheme decide</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.max-connection-pool-size</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.Integer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The maximum number of connections in the driver pool, or null for the driver default</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.max-transaction-retry-time</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.time.Duration</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The maximum time the driver retries transient errors in driver-managed transactions, or null for default</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.password</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The password</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.uri</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The URI of the server</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.neo4j.drivers.*.username</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The user name, or null to connect without authentication</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 </tbody>
@@ -40134,27 +40158,9 @@ directed_by_lana = self.movieRepository.saveAll([  # <b class="conum">(1)</b>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.graph</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The graph name</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.configured-graphs</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.util.Set</p></td>
 <td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.graphs</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.util.Map</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The graphs by data source name</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.tenant-graphs</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.util.Map</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The graphs by tenant id</p></td>
-<td class="tableblock halign-left valign-top"></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.tenant-graph-prefix</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The prefix</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
@@ -40170,15 +40176,27 @@ directed_by_lana = self.movieRepository.saveAll([  # <b class="conum">(1)</b>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.create-indexes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">boolean</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">True to create the indexes</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.create-tenant-graphs</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">boolean</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">True to create the graphs of tenants</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.create-indexes</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">boolean</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">True to create the indexes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.graph</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The graph name</p></td>
+<td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.graphs</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.util.Map</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The graphs by data source name</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
@@ -40188,9 +40206,15 @@ directed_by_lana = self.movieRepository.saveAll([  # <b class="conum">(1)</b>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.configured-graphs</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">java.util.Set</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.tenant-graph-prefix</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.lang.String</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The prefix</p></td>
 <td class="tableblock halign-left valign-top"></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>micronaut.data.age.tenant-graphs</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">java.util.Map</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The graphs by tenant id</p></td>
 <td class="tableblock halign-left valign-top"></td>
 </tr>
 </tbody>
