@@ -170,7 +170,8 @@ public final class HibernateTransactionManager extends AbstractDefaultTransactio
                 session.setHibernateFlushMode(FlushMode.AUTO);
                 txStatus.registerInvocationSynchronization(new TransactionSynchronization() {
                     @Override
-                    public void beforeCompletion() {
+                    public void afterCompletion(Status status) {
+                        // After the commit, which flushes in AUTO mode.
                         // JPA has no MANUAL flush mode, FlushMode.MANUAL.toJpaFlushMode() would restore COMMIT
                         session.setHibernateFlushMode(flushMode);
                     }
