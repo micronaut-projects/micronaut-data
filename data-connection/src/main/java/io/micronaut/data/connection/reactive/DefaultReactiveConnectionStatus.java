@@ -195,12 +195,11 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
      */
     @Internal
     public <T> Mono<T> onConnectionExecutor(Supplier<? extends Mono<T>> work) {
-        Scheduler connectionScheduler = scheduler;
-        if (connectionScheduler == null) {
-            return Mono.defer(work);
-        }
-        // Already on the connection's thread: the work doesn't need to be scheduled
-        return Mono.defer(() -> isOnConnectionThread() ? work.get() : Mono.<T>defer(work).subscribeOn(connectionScheduler));
+        Mono<T> mono = Mono.defer(work);
+        // Unlike the Flux variant, there is no fast path for a subscription on the connection's thread: the request
+        // of a Mono subscriber can come later from another thread, and a source such as Mono.fromSupplier runs the
+        // work when it is requested, so the request must also be moved to the connection's thread
+        return scheduler == null ? mono : mono.subscribeOn(scheduler);
     }
 
     /**
@@ -217,8 +216,8 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
         if (connectionScheduler == null) {
             return Flux.defer(work);
         }
-        // Already on the connection's thread: the work doesn't need to be scheduled.
-        // Only the subscription needs the connection's thread, not the subscriber's requests
+        // Only the subscription needs the connection's thread, not the subscriber's requests: when it is already on
+        // the connection's thread, the work doesn't need to be scheduled
         return Flux.defer(() -> isOnConnectionThread() ? work.get() : Flux.<T>defer(work).subscribeOn(connectionScheduler, false));
     }
 

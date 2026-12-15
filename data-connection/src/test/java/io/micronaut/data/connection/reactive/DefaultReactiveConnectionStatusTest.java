@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
+import org.reactivestreams.Subscription;
+import reactor.core.publisher.BaseSubscriber;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -30,6 +32,7 @@ import reactor.core.scheduler.Schedulers;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -187,24 +190,57 @@ class DefaultReactiveConnectionStatusTest {
     }
 
     @Test
-    void workOnTheConnectionThreadIsNotScheduledAgain() throws Exception {
+    void fluxWorkOnTheConnectionThreadIsNotScheduledAgain() throws Exception {
         var executor = new CountingThreadBoundExecutor();
         try {
             var status = new DefaultReactiveConnectionStatus<>("connection", ConnectionDefinition.DEFAULT, null, true, executor);
 
             // From another thread: scheduled on the connection's thread
-            assertSame(executor.thread, status.onConnectionExecutor(() -> Mono.fromSupplier(Thread::currentThread)).block(Duration.ofSeconds(5)));
-            assertEquals(1, executor.executions.get());
             assertIterableEquals(List.of(executor.thread), status.onConnectionExecutorFlux(() -> Flux.defer(() -> Flux.just(Thread.currentThread()))).collectList().block(Duration.ofSeconds(5)));
-            assertEquals(2, executor.executions.get());
+            assertEquals(1, executor.executions.get());
 
             // From the connection's thread: runs directly
-            Future<List<Thread>> onThread = executor.delegate.submit(() -> List.of(
-                status.onConnectionExecutor(() -> Mono.fromSupplier(Thread::currentThread)).block(),
+            Future<Thread> onThread = executor.delegate.submit(() ->
                 status.onConnectionExecutorFlux(() -> Flux.defer(() -> Flux.just(Thread.currentThread()))).blockLast()
-            ));
-            assertIterableEquals(List.of(executor.thread, executor.thread), onThread.get(5, TimeUnit.SECONDS));
-            assertEquals(2, executor.executions.get());
+            );
+            assertSame(executor.thread, onThread.get(5, TimeUnit.SECONDS));
+            assertEquals(1, executor.executions.get());
+        } finally {
+            executor.delegate.shutdownNow();
+        }
+    }
+
+    @Test
+    void monoWorkRequestedFromAnotherThreadRunsOnTheConnectionThread() throws Exception {
+        var executor = new CountingThreadBoundExecutor();
+        try {
+            var status = new DefaultReactiveConnectionStatus<>("connection", ConnectionDefinition.DEFAULT, null, true, executor);
+            var result = new CompletableFuture<Thread>();
+            var subscription = new AtomicReference<Subscription>();
+
+            // Subscribed on the connection's thread without demand
+            executor.delegate.submit(() -> status.onConnectionExecutor(() -> Mono.fromSupplier(Thread::currentThread))
+                .subscribe(new BaseSubscriber<Thread>() {
+                    @Override
+                    protected void hookOnSubscribe(Subscription s) {
+                        subscription.set(s);
+                    }
+
+                    @Override
+                    protected void hookOnNext(Thread value) {
+                        result.complete(value);
+                    }
+
+                    @Override
+                    protected void hookOnError(Throwable throwable) {
+                        result.completeExceptionally(throwable);
+                    }
+                })).get(5, TimeUnit.SECONDS);
+
+            // Requested from another thread
+            subscription.get().request(1);
+
+            assertSame(executor.thread, result.get(5, TimeUnit.SECONDS));
         } finally {
             executor.delegate.shutdownNow();
         }
