@@ -104,8 +104,9 @@ public abstract class AbstractReactiveEntityOperations<Ctx extends OperationCont
     protected boolean triggerPre(Function<EntityEventContext<Object>, Boolean> fn) {
         data = data.handle((d, sink) -> {
             if (!d.vetoed) {
-                PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(null);
-                if (propagatedContext == null || propagatedContext.isEmpty()) {
+                PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
+                if (propagatedContext.isEmpty() && !PropagatedContext.exists()) {
+                    // Nothing to propagate and nothing to hide from the listener
                     doTriggerPre(fn, d);
                 } else {
                     propagatedContext.propagate(() -> doTriggerPre(fn, d));
@@ -126,8 +127,9 @@ public abstract class AbstractReactiveEntityOperations<Ctx extends OperationCont
     protected void triggerPost(Consumer<EntityEventContext<Object>> fn) {
         data = data.handle((d, sink) -> {
             if (!d.vetoed) {
-                PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(null);
-                if (propagatedContext == null || propagatedContext.isEmpty()) {
+                PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
+                if (propagatedContext.isEmpty() && !PropagatedContext.exists()) {
+                    // Nothing to propagate and nothing to hide from the listener
                     doTriggerPost(fn, d);
                 } else {
                     propagatedContext.propagate(() -> doTriggerPost(fn, d));

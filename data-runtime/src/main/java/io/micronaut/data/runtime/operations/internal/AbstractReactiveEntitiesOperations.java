@@ -122,8 +122,9 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
     @Override
     protected boolean triggerPre(Function<EntityEventContext<Object>, Boolean> fn) {
         entities = entities.handle((list, sink) -> {
-            PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(null);
-            if (propagatedContext == null || propagatedContext.isEmpty()) {
+            PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
+            if (propagatedContext.isEmpty() && !PropagatedContext.exists()) {
+                // Nothing to propagate and nothing to hide from the listener
                 doTriggerPre(fn, list);
             } else {
                 propagatedContext.propagate(() -> doTriggerPre(fn, list));
@@ -147,8 +148,9 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
     @Override
     protected void triggerPost(Consumer<EntityEventContext<Object>> fn) {
         entities = entities.handle((list, sink) -> {
-            PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(null);
-            if (propagatedContext == null || propagatedContext.isEmpty()) {
+            PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
+            if (propagatedContext.isEmpty() && !PropagatedContext.exists()) {
+                // Nothing to propagate and nothing to hide from the listener
                 doTriggerPost(fn, list);
             } else {
                 propagatedContext.propagate(() -> doTriggerPost(fn, list));
