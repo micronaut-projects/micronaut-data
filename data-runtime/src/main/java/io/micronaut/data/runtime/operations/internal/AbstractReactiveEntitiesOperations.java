@@ -121,37 +121,51 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
 
     @Override
     protected boolean triggerPre(Function<EntityEventContext<Object>, Boolean> fn) {
-        entities = entities.flatMap(list -> Mono.deferContextual(contextView -> {
-            return ReactorPropagation.findPropagatedContext(contextView).orElse(PropagatedContext.empty()).propagate(() -> {
-                for (Data d : list) {
-                    if (d.vetoed) {
-                        continue;
-                    }
-                    final DefaultEntityEventContext<T> event = new DefaultEntityEventContext<>(persistentEntity, d.entity);
-                    d.vetoed = !fn.apply((EntityEventContext<Object>) event);
-                    d.entity = event.getEntity();
-                }
-                return Mono.just(list);
-            });
-        }));
+        entities = entities.handle((list, sink) -> {
+            PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(null);
+            if (propagatedContext == null || propagatedContext.isEmpty()) {
+                doTriggerPre(fn, list);
+            } else {
+                propagatedContext.propagate(() -> doTriggerPre(fn, list));
+            }
+            sink.next(list);
+        });
         return false;
+    }
+
+    private void doTriggerPre(Function<EntityEventContext<Object>, Boolean> fn, List<Data> list) {
+        for (Data d : list) {
+            if (d.vetoed) {
+                continue;
+            }
+            final DefaultEntityEventContext<T> event = new DefaultEntityEventContext<>(persistentEntity, d.entity);
+            d.vetoed = !fn.apply((EntityEventContext<Object>) event);
+            d.entity = event.getEntity();
+        }
     }
 
     @Override
     protected void triggerPost(Consumer<EntityEventContext<Object>> fn) {
-        entities = entities.flatMap(list -> Mono.deferContextual(contextView -> {
-            return ReactorPropagation.findPropagatedContext(contextView).orElse(PropagatedContext.empty()).propagate(() -> {
-                for (Data d : list) {
-                    if (d.vetoed) {
-                        continue;
-                    }
-                    final DefaultEntityEventContext<T> event = new DefaultEntityEventContext<>(persistentEntity, d.entity);
-                    fn.accept((EntityEventContext<Object>) event);
-                    d.entity = event.getEntity();
-                }
-                return Mono.just(list);
-            });
-        }));
+        entities = entities.handle((list, sink) -> {
+            PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(null);
+            if (propagatedContext == null || propagatedContext.isEmpty()) {
+                doTriggerPost(fn, list);
+            } else {
+                propagatedContext.propagate(() -> doTriggerPost(fn, list));
+            }
+            sink.next(list);
+        });
+    }
+
+    private void doTriggerPost(Consumer<EntityEventContext<Object>> fn, List<Data> list) {
+        for (Data d : list) {
+            if (d.vetoed) {
+                continue;
+            }
+            final DefaultEntityEventContext<T> event = new DefaultEntityEventContext<>(persistentEntity, d.entity);
+            fn.accept((EntityEventContext<Object>) event);
+            d.entity = event.getEntity();
+        }
     }
 
     /**
