@@ -420,21 +420,87 @@ class ChangeNotificationQueueSpec extends Specification {
         pool.shutdown()
     }
 
-    void "a rejected drain task falls back to a dedicated thread instead of dropping work"() {
+    void "a rejected drain task keeps the work queued until a later submission is accepted"() {
         given:
-        def queue = new ChangeNotificationQueue('listener-rejected', 2,
-            { Runnable ignored -> throw new RejectedExecutionException('saturated') } as Executor)
+        def accept = new AtomicReference<Boolean>(false)
+        def threads = new AtomicInteger()
+        Executor executor = { Runnable task ->
+            if (!accept.get()) {
+                throw new RejectedExecutionException('saturated')
+            }
+            threads.incrementAndGet()
+            TestListenerExecutor.INSTANCE.execute(task)
+        } as Executor
+        def queue = new ChangeNotificationQueue('listener-rejected', 5, executor)
         def delivered = new CopyOnWriteArrayList<String>()
-        def completed = new CountDownLatch(1)
+        def completed = new CountDownLatch(2)
 
         when:
-        submit(queue, { delivered.add(Thread.currentThread().name); completed.countDown() })
+        submit(queue, { delivered.add('first'); completed.countDown() })
 
         then:
         noExceptionThrown()
-        completed.await(5, TimeUnit.SECONDS)
-        delivered == ['listener-rejected']
+        delivered.empty
+        threads.get() == 0
         !queue.stopped
+
+        when:
+        accept.set(true)
+        submit(queue, { delivered.add('second'); completed.countDown() })
+
+        then:
+        completed.await(5, TimeUnit.SECONDS)
+        delivered == ['first', 'second']
+        threads.get() == 1
+
+        cleanup:
+        queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
+    }
+
+    void "a rejected reconciliation is retried by data that it already covers"() {
+        given:
+        def accept = new AtomicReference<Boolean>(false)
+        Executor executor = { Runnable task ->
+            if (!accept.get()) {
+                throw new RejectedExecutionException('saturated')
+            }
+            TestListenerExecutor.INSTANCE.execute(task)
+        } as Executor
+        def queue = new ChangeNotificationQueue('listener-rejected-refresh', 2, executor)
+        def delivered = new CopyOnWriteArrayList<String>()
+        def refreshed = new CountDownLatch(1)
+        queue.enqueueInvalidation({ delivered.add('refresh'); refreshed.countDown() })
+
+        when:
+        accept.set(true)
+        queue.enqueue({ delivered.add('covered-data') }, { delivered.add('other-refresh') })
+
+        then:
+        refreshed.await(5, TimeUnit.SECONDS)
+        queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS) == null
+        delivered == ['refresh']
+    }
+
+    void "continuations run inline by the executor do not grow the stack"() {
+        given:
+        def queue = new ChangeNotificationQueue('listener-inline-batches', 10, { Runnable task -> task.run() } as Executor)
+        def depths = new CopyOnWriteArrayList<Integer>()
+        def runs = new AtomicInteger()
+        int total = ChangeNotificationQueue.MAX_CALLBACKS_PER_DRAIN * 20
+        Runnable replenish
+        replenish = {
+            depths.add(Thread.currentThread().stackTrace.length)
+            if (runs.incrementAndGet() < total) {
+                submit(queue, replenish)
+            }
+        }
+
+        when:
+        submit(queue, replenish)
+
+        then:
+        runs.get() == total
+        depths.max() - depths.min() < 20
 
         cleanup:
         queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
@@ -466,17 +532,17 @@ class ChangeNotificationQueueSpec extends Specification {
     void "an executor that runs the drain inline does not hold the queue monitor during callbacks"() {
         given:
         def queue = new ChangeNotificationQueue('listener-inline', 2, { Runnable task -> task.run() } as Executor)
-        def stopper = new AtomicReference<Thread>()
+        def stoppedDuringCallback = new AtomicReference<Boolean>()
 
         when:
         submit(queue, {
-            def thread = Thread.start { queue.stop() }
-            stopper.set(thread)
-            thread.join(5000)
+            def stopped = new CountDownLatch(1)
+            Thread.start { queue.stop(); stopped.countDown() }
+            stoppedDuringCallback.set(stopped.await(5, TimeUnit.SECONDS))
         })
 
         then:
-        !stopper.get().alive
+        stoppedDuringCallback.get()
         queue.stopped
         queue.completion().toCompletableFuture().get(5, TimeUnit.SECONDS) == null
     }
@@ -490,10 +556,12 @@ class ChangeNotificationQueueSpec extends Specification {
         def otherSawBusyRuns = new AtomicInteger(-1)
         def otherDelivered = new CountDownLatch(1)
         def started = new CountDownLatch(1)
+        def release = new CountDownLatch(1)
         Runnable replenish
         replenish = {
             if (busyRuns.incrementAndGet() == 1) {
                 started.countDown()
+                assert release.await(5, TimeUnit.SECONDS)
             }
             if (otherSawBusyRuns.get() < 0 && busyRuns.get() < 10_000) {
                 submit(busy, replenish)
@@ -503,13 +571,16 @@ class ChangeNotificationQueueSpec extends Specification {
         when:
         submit(busy, replenish)
         assert started.await(5, TimeUnit.SECONDS)
+        // The other listener's drain is queued behind the running busy batch before it continues.
         submit(other, { otherSawBusyRuns.set(busyRuns.get()); otherDelivered.countDown() })
+        release.countDown()
 
         then:
         otherDelivered.await(5, TimeUnit.SECONDS)
-        otherSawBusyRuns.get() <= 2 * ChangeNotificationQueue.MAX_CALLBACKS_PER_DRAIN
+        otherSawBusyRuns.get() == ChangeNotificationQueue.MAX_CALLBACKS_PER_DRAIN
 
         cleanup:
+        release.countDown()
         busy.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
         other.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
         pool.shutdown()

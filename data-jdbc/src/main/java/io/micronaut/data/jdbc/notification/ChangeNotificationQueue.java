@@ -16,6 +16,7 @@
 package io.micronaut.data.jdbc.notification;
 
 import io.micronaut.core.annotation.Internal;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,8 +37,10 @@ import java.util.concurrent.RejectedExecutionException;
  * never run concurrently. A drain task runs a bounded number of callbacks and then submits a new
  * task for the rest, so a busy listener cannot monopolize a shared worker. The executor is always
  * called outside the monitor, so an executor that runs the task in the calling thread cannot run
- * listener code while the monitor is held. If the executor rejects a drain task, for example while
- * saturated, the queued work is drained on a fallback daemon thread instead of being lost.
+ * listener code while the monitor is held, and a continuation that such an executor runs inline is
+ * processed iteratively rather than recursively. If the executor rejects a drain task, for example
+ * while saturated, the work stays queued and the next submission or continuation retries; no thread
+ * is created outside the executor.
  * Queue admission, replacement and removal share the monitor. Callers supply data processing and
  * reconciliation callbacks and filter out notifications that should no longer be delivered.</p>
  *
@@ -68,6 +71,10 @@ public class ChangeNotificationQueue {
     private boolean draining;
     /** A callback has been taken from the queue and is running. */
     private boolean running;
+    /** The thread currently running a drain task, used to detect continuations the executor runs inline. */
+    private @Nullable Thread drainThread;
+    /** An inline continuation was requested while {@link #drainThread} was handing off. */
+    private boolean inlineContinuation;
     /** Closes admission; any callbacks left in the queue are delivered before processing ends. */
     private boolean shutdown;
     /** A reconciliation callback is waiting in the queue, rather than already running. */
@@ -102,10 +109,14 @@ public class ChangeNotificationQueue {
     public void enqueue(Runnable command, Runnable reconcile) {
         boolean submit;
         synchronized (this) {
-            if (shutdown || invalidationPending) {
+            if (shutdown) {
                 return;
             }
-            if (queue.size() + 1 >= capacity) {
+            if (invalidationPending) {
+                // The queued reconciliation covers this data; retry its drain if the executor rejected it.
+                submit = !draining;
+                draining = true;
+            } else if (queue.size() + 1 >= capacity) {
                 submit = replaceWithInvalidation(reconcile);
             } else {
                 submit = addToQueue(command);
@@ -232,34 +243,65 @@ public class ChangeNotificationQueue {
         return true;
     }
 
-    /** Submits a drain task without holding the monitor. */
-    private void submitDrain() {
+    /**
+     * Submits a drain task without holding the monitor. If the executor rejects it, the work stays
+     * queued and the next submission to this queue retries.
+     *
+     * @return whether the executor accepted the task
+     */
+    private boolean submitDrain() {
         try {
             executor.execute(this::drain);
+            return true;
         } catch (RejectedExecutionException e) {
-            LOG.warn("Change notification executor rejected processing for listener [{}]; draining it on a fallback thread", name, e);
-            Thread fallback = new Thread(this::drain, name);
-            fallback.setDaemon(true);
-            fallback.start();
+            synchronized (this) {
+                draining = false;
+            }
+            LOG.warn("Change notification executor rejected processing for listener [{}]; "
+                + "queued notifications wait for the next submission", name, e);
+            return false;
         }
     }
 
     /**
-     * Runs queued callbacks. The executor thread carries this queue's name while draining, so
-     * thread dumps and logs identify the listener.
+     * Runs queued callbacks in batches. Between batches the work is handed to a new task so other
+     * listeners get a turn; if the executor runs that task inline, this frame continues the loop
+     * instead of nesting. The executor thread carries this queue's name while draining, so thread
+     * dumps and logs identify the listener.
      */
     private void drain() {
         Thread thread = Thread.currentThread();
+        synchronized (this) {
+            if (drainThread == thread) {
+                // The executor ran the continuation inline; the outer drain() frame takes it over.
+                inlineContinuation = true;
+                return;
+            }
+            drainThread = thread;
+        }
         String previousName = thread.getName();
         thread.setName(name);
-        boolean resubmit;
         try {
-            resubmit = drainBatch();
+            while (drainBatch()) {
+                synchronized (this) {
+                    inlineContinuation = false;
+                }
+                if (!submitDrain()) {
+                    return;
+                }
+                synchronized (this) {
+                    if (!inlineContinuation) {
+                        return;
+                    }
+                }
+            }
         } finally {
+            synchronized (this) {
+                if (drainThread == thread) {
+                    drainThread = null;
+                }
+            }
             thread.setName(previousName);
-        }
-        if (resubmit) {
-            submitDrain();
         }
     }
 
