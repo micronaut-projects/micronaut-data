@@ -100,9 +100,7 @@ public interface VectorScoringDialectSupport {
     }
 
     /**
-     * Adapts a derived vector-search query for the selected scoring function. The query isn't adapted when the
-     * selected function is the {@link #defaultScoringFunction(String) default} one of the query: it is the function
-     * the query already uses.
+     * Adapts a derived vector-search query for the selected scoring function.
      *
      * @param query The original query SQL
      * @param selected The scoring function to apply

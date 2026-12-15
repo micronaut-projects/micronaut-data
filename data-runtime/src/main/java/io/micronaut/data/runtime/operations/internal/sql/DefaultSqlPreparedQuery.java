@@ -163,11 +163,8 @@ public class DefaultSqlPreparedQuery<E, R> extends DefaultBindableParametersPrep
             throw new IllegalArgumentException("Scoring function " + selected + " is not supported for dialect " + getDialect() +
                 ". Supported functions for current derived vector search are " + supported + ".");
         }
-        if (selected != this.vectorScoringFunction) {
-            // The query already uses its default scoring function
-            this.query = vectorScoringSupport.adaptQueryForScoringFunction(this.query, selected);
-            this.vectorScoringFunction = selected;
-        }
+        this.vectorScoringFunction = selected;
+        this.query = vectorScoringSupport.adaptQueryForScoringFunction(this.query, selected);
     }
 
     /**

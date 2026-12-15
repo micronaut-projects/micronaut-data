@@ -54,6 +54,19 @@ class PostgresVectorScoringSpec extends Specification {
         selected << [ScoringFunction.HAMMING, ScoringFunction.JACCARD]
     }
 
+    void "the default binary scoring function is rejected for a query that also compares numeric vectors"() {
+        given: "a query that defaults to Hamming distance for its bit vector"
+        def query = 'e <=> ? <= ? AND f <~> ? <= ?'
+
+        when:
+        postgres.adaptQueryForScoringFunction(query, ScoringFunction.HAMMING)
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains("only supported for binary vectors")
+        postgres.defaultScoringFunction(query) == ScoringFunction.HAMMING
+    }
+
     void "a numeric scoring function is rejected for a binary vector query"() {
         when:
         postgres.adaptQueryForScoringFunction('e <~> ? <= ?', selected)
