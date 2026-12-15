@@ -141,17 +141,27 @@ class R2dbcSchemaGeneratorConnectionSpec extends Specification {
             }
 
         when:
-            generator(handler, Dialect.ORACLE, generatedSchema).createSchema(context)
+            generator(handler, Dialect.ORACLE, "GEN").createSchema(context)
 
         then: "the generator reads the current schema, and restores it after the generation"
             statements.first() == "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL"
             statements.last() == SchemaNameUtils.ORACLE_RESTORE_CURRENT_SCHEMA + " <- APP"
             statements.size() > 2
-            used == (generatedSchema == null ? [] : [generatedSchema])
+            used == ["GEN"]
             closes.get() == 1
+    }
 
-        where:
-            generatedSchema << ["GEN", null]
+    void "an Oracle session that isn't switched to a generated schema doesn't read or restore its schema"() {
+        given:
+            def handler = handler(Mono.just("APP"), Mono.empty())
+
+        when:
+            generator(handler, Dialect.ORACLE, null).createSchema(context)
+
+        then:
+            statements.every { !it.contains("CURRENT_SCHEMA") }
+            restored.isEmpty()
+            closes.get() == 1
     }
 
     void "the schema setting read by the schema handler is restored instead on Oracle"() {
