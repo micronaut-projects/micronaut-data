@@ -615,24 +615,10 @@ public class TypeUtils {
      * @return The data type
      */
     public static DataType resolveDataType(ClassElement type, Map<String, DataType> dataTypes) {
-        final String typeName = type.getName();
-
         // Not cached: the result depends on the configured data types and on the compiled sources (@TypeDef, @MappedEntity)
-        if (type.isPrimitive()) {
-            DataType primitiveDataType = (type.isArray() ? PRIMITIVE_ARRAY_DATA_TYPES : PRIMITIVE_DATA_TYPES).get(typeName);
-            if (primitiveDataType != null) {
-                return primitiveDataType;
-            }
-        }
-        if (type.isPrimitive() || typeName.startsWith("java.lang")) {
-            Class primitiveType = ClassUtils.getPrimitiveType(type.getName()).orElse(null);
-            if (primitiveType != null && primitiveType != void.class) {
-                String wrapperName = ReflectionUtils.getWrapperType(primitiveType).getSimpleName().toUpperCase(Locale.ENGLISH);
-                if (type.isArray())   {
-                    wrapperName += "_ARRAY";
-                }
-                return DataType.valueOf(wrapperName);
-            }
+        DataType primitiveDataType = resolvePrimitiveDataType(type);
+        if (primitiveDataType != null) {
+            return primitiveDataType;
         }
 
         Optional<DataType> explicitType = type.getValue(TypeDef.class, "type", DataType.class);
@@ -648,83 +634,19 @@ public class TypeUtils {
             return DataType.ENTITY;
         }
 
-        if (!type.isArray()) {
-            DataType standardDataType = STANDARD_DATA_TYPES.get(typeName);
-            if (standardDataType != null) {
-                return standardDataType;
-            }
+        DataType dataType = type.isArray() ? resolveArrayDataType(type) : STANDARD_DATA_TYPES.get(type.getName());
+        if (dataType != null) {
+            return dataType;
         }
 
-        if (type.isArray()) {
-            if (type.isAssignable(String.class)) {
-                return DataType.STRING_ARRAY;
-            }
-            if (type.isAssignable(UUID.class)) {
-                return DataType.UUID_ARRAY;
-            }
-            if (type.isAssignable(Short.class)) {
-                return DataType.SHORT_ARRAY;
-            }
-            if (type.isAssignable(Integer.class)) {
-                return DataType.INTEGER_ARRAY;
-            }
-            if (type.isAssignable(Long.class)) {
-                return DataType.LONG_ARRAY;
-            }
-            if (type.isAssignable(Float.class)) {
-                return DataType.FLOAT_ARRAY;
-            }
-            if (type.isAssignable(Double.class)) {
-                return DataType.DOUBLE_ARRAY;
-            }
-            if (type.isAssignable(Character.class)) {
-                return DataType.CHARACTER_ARRAY;
-            }
-            if (type.isAssignable(Boolean.class)) {
-                return DataType.BOOLEAN_ARRAY;
-            }
+        dataType = resolveJavaBasicDataType(type);
+        if (dataType != null) {
+            return dataType;
         }
 
-        try {
-            if (ClassUtils.isJavaBasicType(type.getName())) {
-                Class pt = ClassUtils.getPrimitiveType(type.getName()).orElse(null);
-                if (pt != null) {
-                    String wrapperName = ReflectionUtils.getWrapperType(pt).getSimpleName();
-                    return DataType.valueOf(wrapperName.toUpperCase(Locale.ENGLISH));
-                } else {
-                    return DataType.valueOf(type.getSimpleName().toUpperCase(Locale.ENGLISH));
-                }
-            }
-        } catch (IllegalArgumentException e) {
-            // ignore
-        }
-
-        if (type.isAssignable(CharSequence.class)) {
-            return DataType.STRING;
-        } else if (type.isAssignable(BigDecimal.class) || type.isAssignable(BigInteger.class)) {
-            return DataType.BIGDECIMAL;
-        } else if (type.isAssignable(Temporal.class)) {
-            if (type.isAssignable(ChronoLocalDate.class) || type.isAssignable(Year.class) || type.isAssignable(YearMonth.class)) {
-                return DataType.DATE;
-            } else {
-                return DataType.TIMESTAMP;
-            }
-        } else if (type.isAssignable(Date.class)) {
-            if (type.isAssignable(Time.class)) {
-                return DataType.TIME;
-            }
-            if (type.isAssignable(Timestamp.class)) {
-                return DataType.TIMESTAMP;
-            } else {
-                return DataType.DATE;
-            }
-        } else if (type.isAssignable(UUID.class)) {
-            return DataType.UUID;
-        }
-        for (Class<?> stringConvertibleType : STRING_CONVERTIBLE_TYPES) {
-            if (type.isAssignable(stringConvertibleType)) {
-                return DataType.STRING;
-            }
+        dataType = resolveAssignableDataType(type);
+        if (dataType != null) {
+            return dataType;
         }
 
         for (Map.Entry<String, DataType> entry : dataTypes.entrySet()) {
@@ -734,9 +656,113 @@ public class TypeUtils {
         }
         if (ClassUtils.isJavaBasicType(type.getName())) {
             return DataType.STRING;
-        } else {
-            return DataType.OBJECT;
         }
+        return DataType.OBJECT;
+    }
+
+    @Nullable
+    private static DataType resolvePrimitiveDataType(ClassElement type) {
+        String typeName = type.getName();
+        if (type.isPrimitive()) {
+            DataType primitiveDataType = (type.isArray() ? PRIMITIVE_ARRAY_DATA_TYPES : PRIMITIVE_DATA_TYPES).get(typeName);
+            if (primitiveDataType != null) {
+                return primitiveDataType;
+            }
+        }
+        if (type.isPrimitive() || typeName.startsWith("java.lang")) {
+            Class<?> primitiveType = ClassUtils.getPrimitiveType(typeName).orElse(null);
+            if (primitiveType != null && primitiveType != void.class) {
+                String wrapperName = ReflectionUtils.getWrapperType(primitiveType).getSimpleName().toUpperCase(Locale.ENGLISH);
+                if (type.isArray()) {
+                    wrapperName += "_ARRAY";
+                }
+                return DataType.valueOf(wrapperName);
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static DataType resolveArrayDataType(ClassElement type) {
+        if (type.isAssignable(String.class)) {
+            return DataType.STRING_ARRAY;
+        }
+        if (type.isAssignable(UUID.class)) {
+            return DataType.UUID_ARRAY;
+        }
+        if (type.isAssignable(Short.class)) {
+            return DataType.SHORT_ARRAY;
+        }
+        if (type.isAssignable(Integer.class)) {
+            return DataType.INTEGER_ARRAY;
+        }
+        if (type.isAssignable(Long.class)) {
+            return DataType.LONG_ARRAY;
+        }
+        if (type.isAssignable(Float.class)) {
+            return DataType.FLOAT_ARRAY;
+        }
+        if (type.isAssignable(Double.class)) {
+            return DataType.DOUBLE_ARRAY;
+        }
+        if (type.isAssignable(Character.class)) {
+            return DataType.CHARACTER_ARRAY;
+        }
+        if (type.isAssignable(Boolean.class)) {
+            return DataType.BOOLEAN_ARRAY;
+        }
+        return null;
+    }
+
+    @Nullable
+    private static DataType resolveJavaBasicDataType(ClassElement type) {
+        try {
+            if (ClassUtils.isJavaBasicType(type.getName())) {
+                Class<?> pt = ClassUtils.getPrimitiveType(type.getName()).orElse(null);
+                if (pt != null) {
+                    String wrapperName = ReflectionUtils.getWrapperType(pt).getSimpleName();
+                    return DataType.valueOf(wrapperName.toUpperCase(Locale.ENGLISH));
+                }
+                return DataType.valueOf(type.getSimpleName().toUpperCase(Locale.ENGLISH));
+            }
+        } catch (IllegalArgumentException e) {
+            // ignore
+        }
+        return null;
+    }
+
+    @Nullable
+    private static DataType resolveAssignableDataType(ClassElement type) {
+        if (type.isAssignable(CharSequence.class)) {
+            return DataType.STRING;
+        }
+        if (type.isAssignable(BigDecimal.class) || type.isAssignable(BigInteger.class)) {
+            return DataType.BIGDECIMAL;
+        }
+        if (type.isAssignable(Temporal.class)) {
+            if (type.isAssignable(ChronoLocalDate.class) || type.isAssignable(Year.class) || type.isAssignable(YearMonth.class)) {
+                return DataType.DATE;
+            }
+            return DataType.TIMESTAMP;
+        }
+        if (type.isAssignable(Date.class)) {
+            if (type.isAssignable(Time.class)) {
+                return DataType.TIME;
+            }
+            if (type.isAssignable(Timestamp.class)) {
+                return DataType.TIMESTAMP;
+            }
+            return DataType.DATE;
+        }
+        if (type.isAssignable(UUID.class)) {
+            return DataType.UUID;
+        }
+        for (Class<?> stringConvertibleType : STRING_CONVERTIBLE_TYPES) {
+            if (type.isAssignable(stringConvertibleType)) {
+                return DataType.STRING;
+            }
+        }
+        return null;
     }
 
     /**
