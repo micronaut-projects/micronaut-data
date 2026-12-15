@@ -413,16 +413,6 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
 
     abstract String getOracleType();
 
-    /**
-     * The inputs of a converter selection.
-     *
-     * @param databaseType the database
-     * @param dataAccessType the driver API, or {@code null} if unknown
-     * @param valueType the runtime class of the value: the vector on write, the persisted value on read
-     */
-    private record SelectionKey(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Class<?> valueType) {
-    }
-
     @Override
     public boolean supports(Argument<?> argument) {
         return type.equals(argument.getType());
@@ -469,5 +459,15 @@ abstract sealed class AbstractVectorAttributeConverter<X extends Vector, Y> impl
                 yield "VARCHAR(255)";
             }
         };
+    }
+
+    /**
+     * The inputs of a converter selection.
+     *
+     * @param databaseType the database
+     * @param dataAccessType the driver API, or {@code null} if unknown
+     * @param valueType the runtime class of the value: the vector on write, the persisted value on read
+     */
+    private record SelectionKey(DatabaseType databaseType, @Nullable DataAccessType dataAccessType, Class<?> valueType) {
     }
 }
