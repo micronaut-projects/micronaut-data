@@ -73,6 +73,7 @@ final class PostgresNotificationSubscription {
     private final long initialDelay;
     private final long validationIntervalNanos;
     private final int validationTimeoutSeconds;
+    private final int pollTimeoutMillis;
     private long lastValidation;
     private final Map<PostgresChangeListenerDefinition, PostgresChangeNotificationDispatcher> dispatchers = new LinkedHashMap<>();
     private final Map<String, List<Map.Entry<PostgresChangeListenerDefinition, PostgresChangeNotificationDispatcher>>> listenersByChannel;
@@ -99,6 +100,7 @@ final class PostgresNotificationSubscription {
         this.configuration = configuration;
         validationIntervalNanos = configuration.getValidationInterval().toNanos();
         validationTimeoutSeconds = (int) ((configuration.getValidationTimeout().toMillis() + 999) / 1000);
+        pollTimeoutMillis = (int) configuration.getPollTimeout().toMillis();
         initialDelay = Math.min(configuration.getConnectionRecovery().getRetryDelay().toMillis(), configuration.getConnectionRecovery().getMaxRetryDelay().toMillis());
         this.connectionFactory = connectionFactory;
         PostgresChangeListenerDefinitionFactory definitionFactory = new PostgresChangeListenerDefinitionFactory(operations, context.getBean(Environment.class));
@@ -315,6 +317,9 @@ final class PostgresNotificationSubscription {
         long delay = initialDelay;
         int retryCount = 0;
         boolean recovering = false;
+        // The PostgreSQL view of the listening connection, unwrapped once per connection rather than per poll.
+        Connection unwrapped = null;
+        PGConnection postgresConnection = null;
         while (running) {
             try {
                 Connection active = connection;
@@ -328,7 +333,11 @@ final class PostgresNotificationSubscription {
                     retryCount = 0;
                     delay = initialDelay;
                 }
-                receiveNotifications(active);
+                if (active != unwrapped || postgresConnection == null) {
+                    postgresConnection = active.unwrap(PGConnection.class);
+                    unwrapped = active;
+                }
+                receiveNotifications(postgresConnection);
             } catch (SQLException e) {
                 closeConnection(true);
                 if (!running) {
@@ -383,15 +392,14 @@ final class PostgresNotificationSubscription {
     /**
      * Polls and dispatches one batch of notifications, stopping dispatch when shutdown is requested.
      *
-     * @param active the listening connection
+     * @param active the PostgreSQL view of the listening connection
      * @throws SQLException if polling fails
      */
-    private void receiveNotifications(Connection active) throws SQLException {
+    private void receiveNotifications(PGConnection active) throws SQLException {
         if (!running) {
             return;
         }
-        PGNotification[] notifications = active.unwrap(PGConnection.class)
-            .getNotifications((int) configuration.getPollTimeout().toMillis());
+        PGNotification[] notifications = active.getNotifications(pollTimeoutMillis);
         if (notifications == null) {
             return;
         }

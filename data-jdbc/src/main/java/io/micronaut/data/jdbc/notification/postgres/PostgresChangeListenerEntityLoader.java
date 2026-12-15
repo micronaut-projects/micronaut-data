@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.jdbc.notification.postgres;
 
+import io.micronaut.core.convert.ConversionService;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations;
 import io.micronaut.data.model.DataType;
@@ -45,6 +46,7 @@ import java.util.Set;
  */
 final class PostgresChangeListenerEntityLoader<E> {
     private final JdbcRepositoryOperations operations;
+    private final ConversionService conversionService;
     private final DefaultSqlStoredQuery<E, E> sqlStoredQuery;
     private final List<KeyBinding> bindings;
     private final Set<String> columns;
@@ -61,6 +63,7 @@ final class PostgresChangeListenerEntityLoader<E> {
     PostgresChangeListenerEntityLoader(JdbcRepositoryOperations operations, Class<?> entityType,
                                        String query, List<KeyBinding> bindings) {
         this.operations = operations;
+        this.conversionService = operations.getConversionService();
         this.bindings = List.copyOf(bindings);
         columns = Set.copyOf(this.bindings.stream().map(KeyBinding::column).toList());
         Class<E> resolvedEntityType = (Class<E>) entityType;
@@ -68,7 +71,7 @@ final class PostgresChangeListenerEntityLoader<E> {
         StoredQuery<E, E> storedQuery = new BasicStoredQuery<>(query, StringUtils.EMPTY_STRING_ARRAY,
             List.copyOf(this.bindings), resolvedEntityType, resolvedEntityType, StoredQuery.OperationType.QUERY);
         SqlQueryBuilder queryBuilder = new SqlQueryBuilder(Dialect.POSTGRES);
-        sqlStoredQuery = new DefaultSqlStoredQuery<>(storedQuery, entity, queryBuilder, operations.getConversionService());
+        sqlStoredQuery = new DefaultSqlStoredQuery<>(storedQuery, entity, queryBuilder, conversionService);
     }
 
     /**
@@ -100,13 +103,14 @@ final class PostgresChangeListenerEntityLoader<E> {
 
         PrimaryKeyPreparedQuery(Map<String, String> keys) {
             super(PostgresChangeListenerEntityLoader.this.sqlStoredQuery);
+            // A no-op for the immutable key maps of notification metadata.
             this.keys = Map.copyOf(keys);
         }
 
         @Override
         public void bindParameters(BindableParametersStoredQuery.Binder binder) {
             for (KeyBinding binding : bindings) {
-                Object value = operations.getConversionService().convertRequired(keys.get(binding.column()), binding.type());
+                Object value = conversionService.convertRequired(keys.get(binding.column()), binding.type());
                 binder.bindOne(binding, value);
             }
         }
