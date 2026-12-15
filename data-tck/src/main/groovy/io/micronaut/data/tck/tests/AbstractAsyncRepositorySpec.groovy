@@ -673,6 +673,32 @@ abstract class AbstractAsyncRepositorySpec extends Specification {
             page.content.size() == 10
     }
 
+    void "test custom query page"() {
+        given:
+            setupPersonsForPageableTest()
+
+        when: "People are searched for with a custom query"
+            def pageable = Pageable.from(0, 10)
+            Page<Person> page = personRepository.findPeople("A%", pageable).get()
+
+        then: "The page has the requested pageable and the total of the count query"
+            page.content.size() == 10
+            page.content.every { it.name.startsWith("A") }
+            page.offset == 0
+            page.pageNumber == 0
+            page.size == 10
+            page.totalSize == 50
+
+        when: "The next page is retrieved"
+            page = personRepository.findPeople("A%", page.nextPageable()).get()
+
+        then: "It is correct"
+            page.offset == 10
+            page.pageNumber == 1
+            page.content.size() == 10
+            page.totalSize == 50
+    }
+
     void "test pageable sort"() {
         given:
             setupPersonsForPageableTest()
