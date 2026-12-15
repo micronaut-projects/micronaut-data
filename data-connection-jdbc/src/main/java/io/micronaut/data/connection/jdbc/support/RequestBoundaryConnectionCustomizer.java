@@ -50,7 +50,9 @@ import java.util.function.Function;
  * UCP marks request boundaries itself, and nested calls are ignored, so enabling it with UCP is harmless.</p>
  *
  * <p>Whether the data source uses DRCP is detected on the first connection that is closed and cached for the data
- * source, so other data sources, and Oracle data sources without DRCP, do not unwrap each connection again.</p>
+ * source, so other data sources, and Oracle data sources without DRCP, do not unwrap each connection again. All the
+ * connections of a data source must therefore agree on DRCP: a custom data source that routes to both DRCP and
+ * non-DRCP pools is not supported, and should be configured as separate data sources.</p>
  *
  * <p>Enabled per data source with {@code datasources.<name>.request-boundaries: true}.</p>
  *

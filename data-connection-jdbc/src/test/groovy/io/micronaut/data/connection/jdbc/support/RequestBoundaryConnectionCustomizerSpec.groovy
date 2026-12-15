@@ -149,6 +149,24 @@ class RequestBoundaryConnectionCustomizerSpec extends Specification {
         oracleDataSource << [true, false]
     }
 
+    void "the first connection decides DRCP for the whole data source"() {
+        given:
+        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations)
+        OracleConnection withoutDrcp = Mock()
+        OracleConnection withDrcp = Mock()
+
+        when:
+        customizer.endRequest(withoutDrcp)
+        customizer.endRequest(withDrcp)
+
+        then:
+        1 * withoutDrcp.isWrapperFor(OracleConnection) >> true
+        1 * withoutDrcp.unwrap(OracleConnection) >> withoutDrcp
+        1 * withoutDrcp.isDRCPEnabled() >> false
+        0 * withDrcp.isDRCPEnabled()
+        0 * withDrcp.detachServerConnection(_)
+    }
+
     void "a failed DRCP probe is tried again on the next connection"() {
         given:
         def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations)
