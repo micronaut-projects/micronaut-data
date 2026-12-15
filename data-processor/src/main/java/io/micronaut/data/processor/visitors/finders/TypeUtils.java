@@ -40,9 +40,15 @@ import java.net.URL;
 import java.nio.charset.Charset;
 import java.sql.Time;
 import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.Year;
 import java.time.YearMonth;
+import java.time.ZonedDateTime;
 import java.time.chrono.ChronoLocalDate;
 import java.time.temporal.Temporal;
 import java.util.Date;
@@ -64,6 +70,64 @@ import java.util.stream.Stream;
  */
 @Internal
 public class TypeUtils {
+
+    /**
+     * The data types of the primitive types, which are fixed.
+     */
+    static final Map<String, DataType> PRIMITIVE_DATA_TYPES = Map.of(
+        "boolean", DataType.BOOLEAN,
+        "byte", DataType.BYTE,
+        "char", DataType.CHARACTER,
+        "short", DataType.SHORT,
+        "int", DataType.INTEGER,
+        "long", DataType.LONG,
+        "float", DataType.FLOAT,
+        "double", DataType.DOUBLE
+    );
+
+    /**
+     * The data types of the primitive array types, which are fixed.
+     */
+    static final Map<String, DataType> PRIMITIVE_ARRAY_DATA_TYPES = Map.of(
+        "boolean", DataType.BOOLEAN_ARRAY,
+        "byte", DataType.BYTE_ARRAY,
+        "char", DataType.CHARACTER_ARRAY,
+        "short", DataType.SHORT_ARRAY,
+        "int", DataType.INTEGER_ARRAY,
+        "long", DataType.LONG_ARRAY,
+        "float", DataType.FLOAT_ARRAY,
+        "double", DataType.DOUBLE_ARRAY
+    );
+
+    /**
+     * The data types of standard JDK types that {@link #resolveDataType(ClassElement, Map)} resolves
+     * before the configured data types are consulted, so the result only depends on the type name.
+     */
+    static final Map<String, DataType> STANDARD_DATA_TYPES = Map.ofEntries(
+        Map.entry(String.class.getName(), DataType.STRING),
+        Map.entry(Boolean.class.getName(), DataType.BOOLEAN),
+        Map.entry(Byte.class.getName(), DataType.BYTE),
+        Map.entry(Character.class.getName(), DataType.CHARACTER),
+        Map.entry(Short.class.getName(), DataType.SHORT),
+        Map.entry(Integer.class.getName(), DataType.INTEGER),
+        Map.entry(Long.class.getName(), DataType.LONG),
+        Map.entry(Float.class.getName(), DataType.FLOAT),
+        Map.entry(Double.class.getName(), DataType.DOUBLE),
+        Map.entry(BigDecimal.class.getName(), DataType.BIGDECIMAL),
+        Map.entry(BigInteger.class.getName(), DataType.BIGDECIMAL),
+        Map.entry(UUID.class.getName(), DataType.UUID),
+        Map.entry(LocalDate.class.getName(), DataType.DATE),
+        Map.entry(LocalDateTime.class.getName(), DataType.TIMESTAMP),
+        Map.entry(LocalTime.class.getName(), DataType.TIMESTAMP),
+        Map.entry(Instant.class.getName(), DataType.TIMESTAMP),
+        Map.entry(OffsetDateTime.class.getName(), DataType.TIMESTAMP),
+        Map.entry(ZonedDateTime.class.getName(), DataType.TIMESTAMP),
+        Map.entry(URI.class.getName(), DataType.STRING),
+        Map.entry(URL.class.getName(), DataType.STRING),
+        Map.entry(Locale.class.getName(), DataType.STRING)
+    );
+
+    private static final Class<?>[] STRING_CONVERTIBLE_TYPES = {Charset.class, TimeZone.class, Locale.class, URL.class, URI.class};
 
     @Nullable
     public static ClassElement getKotlinCoroutineProducedType(MethodElement methodElement) {
@@ -551,9 +615,15 @@ public class TypeUtils {
      * @return The data type
      */
     public static DataType resolveDataType(ClassElement type, Map<String, DataType> dataTypes) {
-        final String typeName = type.isArray() ? type.getName() + "[]" : type.getName();
+        final String typeName = type.getName();
 
         // Not cached: the result depends on the configured data types and on the compiled sources (@TypeDef, @MappedEntity)
+        if (type.isPrimitive()) {
+            DataType primitiveDataType = (type.isArray() ? PRIMITIVE_ARRAY_DATA_TYPES : PRIMITIVE_DATA_TYPES).get(typeName);
+            if (primitiveDataType != null) {
+                return primitiveDataType;
+            }
+        }
         if (type.isPrimitive() || typeName.startsWith("java.lang")) {
             Class primitiveType = ClassUtils.getPrimitiveType(type.getName()).orElse(null);
             if (primitiveType != null && primitiveType != void.class) {
@@ -576,6 +646,13 @@ public class TypeUtils {
 
         if (type.hasStereotype(MappedEntity.class)) {
             return DataType.ENTITY;
+        }
+
+        if (!type.isArray()) {
+            DataType standardDataType = STANDARD_DATA_TYPES.get(typeName);
+            if (standardDataType != null) {
+                return standardDataType;
+            }
         }
 
         if (type.isArray()) {
@@ -644,17 +721,16 @@ public class TypeUtils {
         } else if (type.isAssignable(UUID.class)) {
             return DataType.UUID;
         }
-        if (Stream.of(Charset.class, TimeZone.class, Locale.class, URL.class, URI.class).anyMatch(type::isAssignable)) {
-            return DataType.STRING;
+        for (Class<?> stringConvertibleType : STRING_CONVERTIBLE_TYPES) {
+            if (type.isAssignable(stringConvertibleType)) {
+                return DataType.STRING;
+            }
         }
 
-        DataType configured = dataTypes.entrySet()
-                .stream()
-                .filter(entry -> type.isAssignable(entry.getKey()))
-                .map(Map.Entry::getValue)
-                .findFirst().orElse(null);
-        if (configured != null) {
-            return configured;
+        for (Map.Entry<String, DataType> entry : dataTypes.entrySet()) {
+            if (type.isAssignable(entry.getKey())) {
+                return entry.getValue();
+            }
         }
         if (ClassUtils.isJavaBasicType(type.getName())) {
             return DataType.STRING;
