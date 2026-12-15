@@ -118,10 +118,10 @@ Oracle's `NTF_QOS_RELIABLE` option can queue notifications during connection int
 <<oracleQueryNotifications, Oracle Change Notifications>>. This database feature does not let applications request
 replay of previously processed notifications.
 
-When a listener queue reaches its limit, waiting data notifications and the new submission are replaced with
-one `INVALIDATE` callback. A callback already running finishes first. Further data notifications are covered by
+A listener queue holds up to its limit of waiting notifications, excluding the one being processed. A submission
+that would exceed the limit replaces the waiting data notifications and itself with one `INVALIDATE` callback. A callback already running finishes first. Further data notifications are covered by
 that pending refresh until it starts. Notifications arriving during the refresh are queued normally and can cause
-another invalidation if the queue reaches its limit again.
+another invalidation if the queue exceeds its limit again.
 
 Reconciliation after recovery also replaces waiting work. This prevents older queued row changes from being
 delivered after that refresh. Reconciliation does not replay discarded row notifications.
