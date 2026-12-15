@@ -86,7 +86,7 @@ public class ChangeNotificationQueue {
         if (shutdown || invalidationPending) {
             return;
         }
-        if (queue.size() + 1 >= capacity) {
+        if (queue.size() >= capacity) {
             enqueueInvalidation(reconcile);
         } else {
             addToQueue(command);

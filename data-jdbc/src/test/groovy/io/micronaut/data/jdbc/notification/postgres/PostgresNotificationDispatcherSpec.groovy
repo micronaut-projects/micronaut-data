@@ -502,6 +502,7 @@ class PostgresNotificationDispatcherSpec extends Specification {
         when:
         dispatcher.submitDispatch(row(ChangeOperation.UPDATE))
         dispatcher.submitDispatch(row(ChangeOperation.DELETE))
+        dispatcher.submitDispatch(row(ChangeOperation.UPDATE))
         releaseRefresh.countDown()
         def invalidations = (1..2).collect { events.poll(5, TimeUnit.SECONDS) }
 
