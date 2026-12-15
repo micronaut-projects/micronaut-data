@@ -77,6 +77,21 @@ class BinaryVectorSpec extends Specification {
         new BinaryVector(new byte[0]) == new BinaryVector(new byte[0])
     }
 
+    void "accepts packed lengths whose dimensions fit in an int and rejects larger ones"() {
+        when:
+        BinaryVector.checkPackedLength(268_435_455)
+
+        then:
+        noExceptionThrown()
+
+        when:
+        BinaryVector.checkPackedLength(268_435_456)
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('268435455')
+    }
+
     void "rejects a bit count that is not a multiple of 8"() {
         when:
         BinaryVector.of(true, false, true)

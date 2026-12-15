@@ -54,11 +54,20 @@ public record BinaryVector(byte[] data) implements Vector {
      */
     public BinaryVector {
         Objects.requireNonNull(data, "BinaryVector data must not be null");
-        if (data.length > MAX_PACKED_LENGTH) {
-            throw new IllegalArgumentException("A binary vector can hold at most " + MAX_PACKED_LENGTH
-                + " packed bytes, so that its number of dimensions fits in an int, but was " + data.length);
-        }
+        checkPackedLength(data.length);
         data = Arrays.copyOf(data, data.length);
+    }
+
+    /**
+     * Rejects a packed length whose number of dimensions would not fit in an {@code int}.
+     *
+     * @param length the number of packed bytes
+     */
+    static void checkPackedLength(int length) {
+        if (length > MAX_PACKED_LENGTH) {
+            throw new IllegalArgumentException("A binary vector can hold at most " + MAX_PACKED_LENGTH
+                + " packed bytes, so that its number of dimensions fits in an int, but was " + length);
+        }
     }
 
     /**
