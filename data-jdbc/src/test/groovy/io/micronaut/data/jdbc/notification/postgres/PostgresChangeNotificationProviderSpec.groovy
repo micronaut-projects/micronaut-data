@@ -20,6 +20,7 @@ import io.micronaut.context.BeanProvider
 import io.micronaut.context.env.Environment
 import io.micronaut.context.event.ShutdownEvent
 import io.micronaut.context.exceptions.ConfigurationException
+import io.micronaut.data.jdbc.notification.TestListenerExecutor
 import io.micronaut.data.jdbc.notification.ChangeListenerExceptionHandler
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations
 import io.micronaut.json.JsonMapper
@@ -49,7 +50,7 @@ class PostgresChangeNotificationProviderSpec extends Specification {
         def provider = new PostgresChangeNotificationProvider(Stub(BeanContext), mapperProvider,
             new PostgresNotificationConfiguration(), connectionFactory,
             false, Duration.ofSeconds(15), Stub(ChangeListenerExceptionHandler),
-            Executors.newCachedThreadPool())
+            TestListenerExecutor.INSTANCE)
 
         when:
         provider.register('inventory', operations, [])
@@ -111,7 +112,7 @@ class PostgresChangeNotificationProviderSpec extends Specification {
         def provider = new PostgresChangeNotificationProvider(context, mapperProvider,
             new PostgresNotificationConfiguration(pollTimeout: Duration.ofMillis(10)), factory,
             false, Duration.ofSeconds(15), Stub(ChangeListenerExceptionHandler),
-            Executors.newCachedThreadPool())
+            TestListenerExecutor.INSTANCE)
         def operations = Stub(JdbcRepositoryOperations)
         def executor = Executors.newFixedThreadPool(3)
         CompletableFuture<?> shutdown = null
@@ -187,7 +188,7 @@ class PostgresChangeNotificationProviderSpec extends Specification {
         def provider = new PostgresChangeNotificationProvider(context, mapperProvider,
             new PostgresNotificationConfiguration(pollTimeout: Duration.ofMillis(10)), factory,
             false, Duration.ofSeconds(15), Stub(ChangeListenerExceptionHandler),
-            Executors.newCachedThreadPool())
+            TestListenerExecutor.INSTANCE)
         def operations = Stub(JdbcRepositoryOperations)
 
         when:
@@ -362,6 +363,6 @@ class PostgresChangeNotificationProviderSpec extends Specification {
         new PostgresChangeNotificationProvider(Stub(BeanContext), Stub(BeanProvider<JsonMapper>),
             new PostgresNotificationConfiguration(),
             Stub(PostgresNotificationConnectionFactory), gracefulShutdownEnabled, gracePeriod,
-            Stub(ChangeListenerExceptionHandler), Executors.newCachedThreadPool())
+            Stub(ChangeListenerExceptionHandler), TestListenerExecutor.INSTANCE)
     }
 }
