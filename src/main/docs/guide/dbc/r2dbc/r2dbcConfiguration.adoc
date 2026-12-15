@@ -68,7 +68,7 @@ To add views, domains or other database objects to the generated schema, registe
 
 Please note that currently schema validation is not supported for Micronaut Data R2DBC.
 
-In development mode, the <<devModeSchema, `CREATE_DROP` recommendation for JDBC>> applies to R2DBC. Development mode retains the R2DBC connection factory across restarts, so an in-memory database that the retained pool keeps open outlives the application, as a database server does: set `r2dbc.datasources.default.schema-generate=CREATE_DROP` in `application-dev.properties` to have the schema follow entity changes. In `CREATE` mode the previous table of a changed entity is kept, and a warning names it. A reload applied in place that replaces the application's classes generates the schema again, as a restart does.
+In development mode, the <<devModeSchema, `CREATE_DROP` recommendation for JDBC>> applies to R2DBC. With Micronaut R2DBC 7.3 or later, development mode retains the R2DBC connection factory across restarts. When the connection pool is retained, an in-memory database that it keeps open outlives the application, as a database server does; with an earlier version the pool, and an in-memory database with it, is recreated on each restart. Where the database outlives the application, set `r2dbc.datasources.default.schema-generate=CREATE_DROP` in `application-dev.properties` to have the schema follow entity changes. In `CREATE` mode the previous table of a changed entity is kept, and a warning names it. A reload applied in place that replaces the application's classes generates the schema again, as a restart does.
 
 === Setting the Dialect
 
