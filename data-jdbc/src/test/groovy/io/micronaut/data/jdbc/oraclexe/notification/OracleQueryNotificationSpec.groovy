@@ -190,6 +190,8 @@ class OracleQueryNotificationSpec extends Specification implements OracleTestPro
         insertNotifications.every { it.operation() == ChangeOperation.INSERT }
         (insertedBooks*.id as Set) == ([firstBook.id, secondBook.id, thirdBook.id] as Set)
         (insertedBooks*.title as Set) == (["First book", "Second book", "Third book"] as Set)
+        // Multi-row notifications are loaded in batches that still apply @PostLoad callbacks.
+        insertedBooks.every { it.loadedTitle == it.title }
         insertNotifications.every { it.metadata(OracleChangeEventMetadata).orElseThrow().rowId() }
 
         when:
@@ -206,6 +208,7 @@ class OracleQueryNotificationSpec extends Specification implements OracleTestPro
         updateNotifications.every { it.operation() == ChangeOperation.UPDATE }
         (updatedBooks*.id as Set) == ([firstBook.id, secondBook.id] as Set)
         (updatedBooks*.title as Set) == (["Bulk updated"] as Set)
+        updatedBooks.every { it.loadedTitle == "Bulk updated" }
         updateNotifications.every { it.metadata(OracleChangeEventMetadata).orElseThrow().rowId() }
     }
 

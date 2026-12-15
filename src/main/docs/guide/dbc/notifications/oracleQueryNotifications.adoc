@@ -74,6 +74,11 @@ NOTE: Synchronize cache access when it is shared with other application threads 
 
 For `INSERT` and `UPDATE`, Oracle Database supplies a `ROWID`, which Micronaut Data uses to reload the entity.
 See <<notificationEntityLoading, Entity Loading>> for current-state semantics and cases where `entity()` is empty.
+When one notification reports several inserted or updated rows, Micronaut Data loads them with `ROWID IN (...)` queries
+of at most 1000 values each, immediately before the first of those events is delivered, instead of one query per row.
+Each such query reads database state at the time it runs, so rows of different 1000-row chunks can reflect different
+commits, and all rows can be older than the delivery of their own event. A row that the batch does not return, and a
+row reported more than once in the same notification, are loaded again individually before their event is delivered.
 For `DELETE`, Micronaut Data does not reload the row. The entity is empty, and Oracle Database `ROWID` metadata is retained.
 
 [WARNING]
