@@ -38,6 +38,7 @@ import io.micronaut.data.runtime.schema.SchemaContext;
 import io.micronaut.data.runtime.schema.SchemaContributor;
 import io.micronaut.inject.BeanDefinition;
 import io.micronaut.inject.BeanDefinitionReference;
+import io.micronaut.inject.DelegatingBeanDefinition;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +48,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -132,13 +134,13 @@ public final class DevelopmentSchemaChanges {
      * @param change The change
      * @param contributorType The type of the contributors the schema generator of the data source is given
      * @return The schema contributor beans of the new generation, by {@link #identity(BeanDefinition) identity}, and
-     * those of them that the change set adds or changes, whose selection of entities is not known before that
-     * generation starts, nor whether their requirements are met
+     * those of them that the change set adds or changes, with their names, whose selection of entities is not known
+     * before that generation starts, nor whether their requirements are met
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
     static NewContributors newContributors(ClassChangeEvent change, Class<? extends SchemaContributor> contributorType) {
         Set<String> all = new HashSet<>();
-        Set<String> changed = new HashSet<>();
+        Map<String, String> changed = new HashMap<>();
         List<BeanDefinitionReference> references = SoftServiceLoader.load(BeanDefinitionReference.class, change.newLoader()).collectAll();
         for (BeanDefinitionReference<?> reference : (List<BeanDefinitionReference<?>>) (List) references) {
             try {
@@ -148,7 +150,7 @@ public final class DevelopmentSchemaChanges {
                 BeanDefinition<?> definition = reference.load();
                 all.add(identity(definition));
                 if (change.affectsDefinition(definition)) {
-                    changed.add(identity(definition));
+                    changed.put(identity(definition), name(definition));
                 }
             } catch (RuntimeException | LinkageError e) {
                 LOG.debug("Cannot read whether bean {} is a changed schema contributor", reference.getBeanDefinitionName(), e);
@@ -158,10 +160,22 @@ public final class DevelopmentSchemaChanges {
     }
 
     /**
-     * @return How a contributor bean is named and matched across generations: by the class that declares it, a
-     * factory's for a factory product
+     * @return How a contributor bean is matched across generations: by its generated definition, of which each method
+     * of a factory has one
      */
+    @SuppressWarnings("ReferenceEquality") // a definition that delegates to itself
     private static String identity(BeanDefinition<?> definition) {
+        BeanDefinition<?> generated = definition;
+        while (generated instanceof DelegatingBeanDefinition<?> delegating && delegating.getTarget() != generated) {
+            generated = delegating.getTarget();
+        }
+        return generated.getClass().getName();
+    }
+
+    /**
+     * @return How a contributor bean is named: by the class that declares it, a factory's for a factory product
+     */
+    private static String name(BeanDefinition<?> definition) {
         Class<?> beanType = definition.getBeanType();
         return definition.getDeclaringType().filter(type -> !type.equals(beanType)).orElse(beanType).getName();
     }
@@ -172,6 +186,13 @@ public final class DevelopmentSchemaChanges {
      */
     static String identity(SchemaContributor contributor, @Nullable BeanDefinition<?> definition) {
         return definition != null ? identity(definition) : contributor.getClass().getName();
+    }
+
+    /**
+     * @return The name of a contributor of the running generation, its class when its bean definition is not known
+     */
+    static String name(SchemaContributor contributor, @Nullable BeanDefinition<?> definition) {
+        return definition != null ? name(definition) : contributor.getClass().getName();
     }
 
     /**
@@ -258,7 +279,7 @@ public final class DevelopmentSchemaChanges {
     static List<ChangedTable> changedTables(Collection<? extends RuntimePersistentEntity<?>> previous,
                                             Collection<? extends RuntimePersistentEntity<?>> current,
                                             DataSourceSchema dataSource) {
-        return changedTables(previous, current, dataSource, contributor -> ContributorFate.CARRIES_OVER, Set.of());
+        return changedTables(previous, current, dataSource, contributor -> ContributorFate.CARRIES_OVER, Map.of());
     }
 
     /**
@@ -274,22 +295,24 @@ public final class DevelopmentSchemaChanges {
      * @param current The entities of the new generation
      * @param dataSource How the schema generator of the running generation builds the tables of the data source
      * @param fates What becomes of each schema contributor of the running generation in the new one
-     * @param changedContributorClasses The schema contributors of the new generation that are added or changed, by identity
+     * @param changedContributors The names of the schema contributors of the new generation that are added or changed,
+     * by identity
      * @return The changed tables
      */
     static List<ChangedTable> changedTables(Collection<? extends RuntimePersistentEntity<?>> previous,
                                             Collection<? extends RuntimePersistentEntity<?>> current,
                                             DataSourceSchema dataSource,
                                             Function<SchemaContributor, ContributorFate> fates,
-                                            Set<String> changedContributorClasses) {
+                                            Map<String, String> changedContributors) {
         // the contributors whose selection in the new generation is not known: changed or added ones, unless the
         // context already has an instance of the new generation, which selects as the new generation does
-        Set<String> unknownContributors = new TreeSet<>(changedContributorClasses);
+        Map<String, String> unknownContributors = new HashMap<>(changedContributors);
         List<SchemaContributor> incoming = new ArrayList<>(dataSource.contributors().size());
         for (SchemaContributor contributor : dataSource.contributors()) {
             ContributorFate fate = fates.apply(contributor);
             if (fate == ContributorFate.CHANGED) {
-                unknownContributors.add(identity(contributor, dataSource.contributorDefinitions().apply(contributor)));
+                BeanDefinition<?> definition = dataSource.contributorDefinitions().apply(contributor);
+                unknownContributors.put(identity(contributor, definition), name(contributor, definition));
             }
             if (fate == ContributorFate.CARRIES_OVER) {
                 incoming.add(contributor);
@@ -300,7 +323,7 @@ public final class DevelopmentSchemaChanges {
         for (SchemaContributor contributor : incoming) {
             unknownContributors.remove(identity(contributor, dataSource.contributorDefinitions().apply(contributor)));
         }
-        List<String> mayBuild = List.copyOf(unknownContributors);
+        List<String> mayBuild = List.copyOf(new TreeSet<>(unknownContributors.values()));
         Map<List<String>, TableDefinition> currentTables = tables(select(current, dataSource, incoming), dataSource);
         List<ChangedTable> changed = new ArrayList<>();
         for (Map.Entry<List<String>, TableDefinition> previousTable : tables(new ArrayList<>(previous), dataSource).entrySet()) {
@@ -520,9 +543,9 @@ public final class DevelopmentSchemaChanges {
      * The schema contributor beans of the new generation, by identity.
      *
      * @param all All of them
-     * @param changed Those the change set adds or changes
+     * @param changed The names of those the change set adds or changes, by identity
      */
-    record NewContributors(Set<String> all, Set<String> changed) {
+    record NewContributors(Set<String> all, Map<String, String> changed) {
     }
 
     /**

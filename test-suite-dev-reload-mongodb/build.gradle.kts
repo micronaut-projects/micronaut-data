@@ -2,15 +2,12 @@ plugins {
     `java-library`
 }
 
-// Micronaut MongoDB 6.3.0 carries the development support that retains the driver clients across restarts
-// (micronaut-projects/micronaut-mongodb#1011). Remove the override once the platform moves to it.
-val micronautMongoDevelopment = "6.3.0"
-
 dependencies {
     testImplementation(platform(mn.micronaut.core.bom))
     testImplementation(projects.micronautDataMongodb)
-    testImplementation("io.micronaut.mongodb:micronaut-mongo-sync:$micronautMongoDevelopment")
-    testImplementation("io.micronaut.mongodb:micronaut-mongo-reactive:$micronautMongoDevelopment")
+    // ahead of the platform, see gradle/libs.versions.toml
+    testImplementation(libs.development.micronaut.mongo.sync)
+    testImplementation(libs.development.micronaut.mongo.reactive)
     testImplementation(mnMongo.mongo.driver)
     testImplementation(mn.micronaut.dev.tck)
     // the reload harness compiles the application under test with the processors on the test classpath

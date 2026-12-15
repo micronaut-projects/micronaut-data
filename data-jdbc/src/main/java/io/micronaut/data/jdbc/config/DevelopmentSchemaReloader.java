@@ -115,10 +115,14 @@ final class DevelopmentSchemaReloader {
      */
     private void warnChangedTables(List<DataJdbcConfiguration> configurations, ClassChangeEvent change) {
         List<DefinitionProvider> definitionProviders = new ArrayList<>(beanContext.getBeansOfType(DefinitionProvider.class));
-        List<JdbcSchemaContributor> contributors = new ArrayList<>(beanContext.getBeansOfType(JdbcSchemaContributor.class));
+        // each contributor with its bean definition, prototypes included: a factory that changed produces a contributor
+        // whose class does not
+        List<BeanRegistration<JdbcSchemaContributor>> registrations = new ArrayList<>(beanContext.getBeanRegistrations(JdbcSchemaContributor.class));
+        List<JdbcSchemaContributor> contributors = new ArrayList<>(registrations.size());
+        for (BeanRegistration<JdbcSchemaContributor> registration : registrations) {
+            contributors.add(registration.bean());
+        }
         OrderUtil.sort(contributors);
-        // the bean definition of each contributor: a factory that changed produces a contributor whose class does not
-        List<BeanRegistration<JdbcSchemaContributor>> registrations = new ArrayList<>(beanContext.getActiveBeanRegistrations(JdbcSchemaContributor.class));
         Function<SchemaContributor, @Nullable BeanDefinition<?>> contributorDefinitions = contributor -> definition(registrations, contributor);
         PropertyPlaceholderResolver placeholderResolver = beanContext.findBean(Environment.class)
             .map(Environment::getPlaceholderResolver)

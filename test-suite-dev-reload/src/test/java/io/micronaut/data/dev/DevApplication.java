@@ -449,6 +449,102 @@ final class DevApplication {
     }
 
     /**
+     * The first version, with a factory whose prototype method produces a schema contributor that builds the table of
+     * the book, of a class of its own.
+     *
+     * @param harness The harness
+     */
+    static void firstWithPrototypeFactoryContributor(ReloadHarness harness) {
+        first(harness);
+        contributorClass(harness, "BookContributor", "example.Book");
+        harness.source("example.Schemas", """
+            package example;
+
+            import io.micronaut.context.annotation.Factory;
+            import io.micronaut.context.annotation.Prototype;
+            import io.micronaut.data.jdbc.config.JdbcSchemaContributor;
+
+            @Factory
+            public class Schemas {
+                @Prototype
+                JdbcSchemaContributor books() {
+                    return new BookContributor();
+                }
+            }
+            """);
+    }
+
+    /**
+     * The first version, with a factory whose two methods produce schema contributors that select nothing.
+     *
+     * @param harness The harness
+     */
+    static void firstWithTwoFactoryContributors(ReloadHarness harness) {
+        first(harness);
+        contributorClass(harness, "NoSchema", "none");
+        contributorClass(harness, "OtherSchema", "none");
+        harness.source("example.Schemas", """
+            package example;
+
+            import io.micronaut.context.annotation.Factory;
+            import io.micronaut.data.jdbc.config.JdbcSchemaContributor;
+            import jakarta.inject.Singleton;
+
+            @Factory
+            public class Schemas {
+                @Singleton
+                JdbcSchemaContributor none() {
+                    return new NoSchema();
+                }
+
+                @Singleton
+                JdbcSchemaContributor other() {
+                    return new OtherSchema();
+                }
+            }
+            """);
+    }
+
+    /**
+     * A schema contributor class, not a bean itself, that builds the table of the entity it selects.
+     *
+     * @param harness The harness
+     * @param simpleName The simple name of the class, in package example
+     * @param selects The class name of the entity it selects
+     */
+    static void contributorClass(ReloadHarness harness, String simpleName, String selects) {
+        harness.source("example." + simpleName, """
+            package example;
+
+            import io.micronaut.data.jdbc.config.JdbcSchemaContributor;
+            import io.micronaut.data.model.PersistentEntity;
+            import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
+            import io.micronaut.data.runtime.schema.SchemaContext;
+
+            import java.util.ArrayList;
+            import java.util.List;
+
+            public class %s implements JdbcSchemaContributor {
+                @Override
+                public List<PersistentEntity> selectEntities(SchemaContext context, List<PersistentEntity> entities) {
+                    return entities.stream().filter(entity -> entity.getName().equals("%s")).toList();
+                }
+
+                @Override
+                public List<String> buildCreateStatements(SchemaContext context, List<PersistentEntity> entities) {
+                    SqlQueryBuilder builder = new SqlQueryBuilder(context.dialect());
+                    List<String> statements = new ArrayList<>();
+                    for (PersistentEntity entity : entities) {
+                        statements.add("DROP TABLE IF EXISTS " + builder.getTableName(entity));
+                        statements.addAll(List.of(builder.buildCreateTableStatements(entity)));
+                    }
+                    return statements;
+                }
+            }
+            """.formatted(simpleName, selects));
+    }
+
+    /**
      * The schema contributor of {@link #firstWithSchemaContributor} edited: it still builds the table of the book,
      * and drops the table only if it exists.
      *

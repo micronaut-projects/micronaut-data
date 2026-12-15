@@ -166,26 +166,26 @@ class DevelopmentSchemaChangesSpec extends Specification {
 
         expect: 'a contributor that carries over keeps the table'
         DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books]),
-            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }, Set.of()).empty
+            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }, Map.of()).empty
 
         and: 'an edited contributor is compared as an ordinary table, and named, since it may still build it'
         DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books]),
-            { DevelopmentSchemaChanges.ContributorFate.CHANGED }, Set.of()) ==
+            { DevelopmentSchemaChanges.ContributorFate.CHANGED }, Map.of()) ==
             [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK', [books.getClass().name])]
 
         and: 'a removed contributor builds nothing'
         DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [books]),
-            { DevelopmentSchemaChanges.ContributorFate.REMOVED }, Set.of()) ==
+            { DevelopmentSchemaChanges.ContributorFate.REMOVED }, Map.of()) ==
             [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK')]
 
         and: 'an added contributor may take over a table the schema generator built'
         DevelopmentSchemaChanges.changedTables(previous, current, schema(builder),
-            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }, Set.of('example.BookSchema')) ==
+            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }, Map.of('example.BookSchema', 'example.BookSchema')) ==
             [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK', ['example.BookSchema'])]
 
         and: 'an added contributor the context already has an instance of selects as the new generation does'
         DevelopmentSchemaChanges.changedTables(previous, current, schema(builder, [none]),
-            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }, Set.of(none.getClass().name)) ==
+            { DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER }, Map.of(none.getClass().name, none.getClass().name)) ==
             [new DevelopmentSchemaChanges.ChangedTable(DevSchemaLowerBookWithPages.name, 'BOOK')]
     }
 
@@ -201,19 +201,19 @@ class DevelopmentSchemaChangesSpec extends Specification {
         ], ReloadStrategy.RESTART)
 
         expect: 'a bean, not a class without a bean definition'
-        DevelopmentSchemaChanges.newContributors(change, SchemaContributor).changed() == [BeanContributor.name] as Set
+        DevelopmentSchemaChanges.newContributors(change, SchemaContributor).changed().values() as Set == [BeanContributor.name] as Set
 
         and: 'only the contributors of the type the schema generator is given'
         DevelopmentSchemaChanges.newContributors(change, OtherDriverContributor).all().empty
 
         and: 'a factory product, by its factory'
         DevelopmentSchemaChanges.newContributors(new ClassChangeEvent(this, Set.of(), next,
-            [new ClassChange(ContributorFactory.name, ClassChange.Kind.MODIFIED)], ReloadStrategy.RESTART), SchemaContributor).changed() ==
-            [ContributorFactory.name] as Set
+            [new ClassChange(ContributorFactory.name, ClassChange.Kind.MODIFIED)], ReloadStrategy.RESTART), SchemaContributor).changed().values() as List ==
+            [ContributorFactory.name, ContributorFactory.name]
 
         and: 'no contributor when the change set has none'
         DevelopmentSchemaChanges.newContributors(new ClassChangeEvent(this, Set.of(), next,
-            [new ClassChange(DevSchemaLowerBook.name, ClassChange.Kind.MODIFIED)], ReloadStrategy.RESTART), SchemaContributor).changed().empty
+            [new ClassChange(DevSchemaLowerBook.name, ClassChange.Kind.MODIFIED)], ReloadStrategy.RESTART), SchemaContributor).changed().isEmpty()
     }
 
     void "an entity that a schema contributor no longer selects is compared with its previous version"() {
@@ -298,6 +298,7 @@ class DevelopmentSchemaChangesSpec extends Specification {
         ClassLoader next = new URLClassLoader(new URL[0], running)
         ClassLoader withoutTests = new URLClassLoader(new URL[0], ClassLoader.platformClassLoader)
         def definitions = ApplicationContext.run()
+        String productIdentity = DevelopmentSchemaChanges.identity(new FactoryContributor(), definitions.getBeanDefinition(FactoryContributor))
 
         expect: 'a change set without its types leaves it'
         DevelopmentSchemaChanges.fate(contributor, affecting('io.example.Other', next, Set.of(running)), null, Set.of()) ==
@@ -314,21 +315,23 @@ class DevelopmentSchemaChangesSpec extends Specification {
 
         and: 'a changed factory changes its product, whose class does not change, and no other contributor'
         DevelopmentSchemaChanges.fate(new FactoryContributor(), affecting(ContributorFactory.name, next, Set.of(running)),
-            definitions.getBeanDefinition(FactoryContributor), [ContributorFactory.name] as Set) == DevelopmentSchemaChanges.ContributorFate.CHANGED
+            definitions.getBeanDefinition(FactoryContributor), [productIdentity] as Set) == DevelopmentSchemaChanges.ContributorFate.CHANGED
         DevelopmentSchemaChanges.fate(contributor, affecting(ContributorFactory.name, next, Set.of(running)),
-            definitions.getBeanDefinition(BeanContributor), [ContributorFactory.name] as Set) == DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER
+            definitions.getBeanDefinition(BeanContributor), [productIdentity] as Set) == DevelopmentSchemaChanges.ContributorFate.CARRIES_OVER
 
         and: 'a factory product of a class the generations share is stale with its definition'
         DevelopmentSchemaChanges.fate(new SchemaContributor() {}, affecting(ContributorFactory.name, next, Set.of(running)),
-            definitions.getBeanDefinition(FactoryContributor), [ContributorFactory.name] as Set) == DevelopmentSchemaChanges.ContributorFate.CHANGED
+            definitions.getBeanDefinition(FactoryContributor), [productIdentity] as Set) == DevelopmentSchemaChanges.ContributorFate.CHANGED
 
         and: 'a factory the new generation no longer has removes its product, whose class it keeps'
         DevelopmentSchemaChanges.fate(new FactoryContributor(), affecting(ContributorFactory.name, next, Set.of(running)),
             definitions.getBeanDefinition(FactoryContributor), Set.of()) == DevelopmentSchemaChanges.ContributorFate.REMOVED
 
-        and: 'a factory product is known by its factory'
-        DevelopmentSchemaChanges.identity(new FactoryContributor(), definitions.getBeanDefinition(FactoryContributor)) == ContributorFactory.name
-        DevelopmentSchemaChanges.identity(contributor, definitions.getBeanDefinition(BeanContributor)) == BeanContributor.name
+        and: 'a factory product is named by its factory, and matched by the definition of its method'
+        DevelopmentSchemaChanges.name(new FactoryContributor(), definitions.getBeanDefinition(FactoryContributor)) == ContributorFactory.name
+        DevelopmentSchemaChanges.name(contributor, definitions.getBeanDefinition(BeanContributor)) == BeanContributor.name
+        DevelopmentSchemaChanges.name(contributor, null) == BooksContributor.name
+        productIdentity != DevelopmentSchemaChanges.identity(new OtherFactoryContributor(), definitions.getBeanDefinition(OtherFactoryContributor))
         DevelopmentSchemaChanges.identity(contributor, null) == BooksContributor.name
 
         and: 'a new generation without its class removes it'
@@ -395,6 +398,17 @@ class DevelopmentSchemaChangesSpec extends Specification {
         FactoryContributor contributor() {
             new FactoryContributor()
         }
+
+        @Singleton
+        OtherFactoryContributor otherContributor() {
+            new OtherFactoryContributor()
+        }
+    }
+
+    /**
+     * The other schema contributor that the factory produces.
+     */
+    static class OtherFactoryContributor implements SchemaContributor {
     }
 
     /**

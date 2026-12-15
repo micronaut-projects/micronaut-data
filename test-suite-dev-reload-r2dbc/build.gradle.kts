@@ -2,14 +2,11 @@ plugins {
     `java-library`
 }
 
-// Micronaut R2DBC 7.3.0 retains the connection factory across development restarts
-// (micronaut-projects/micronaut-r2dbc#1066). Remove the override once the platform moves to it.
-val micronautR2dbcDevelopment = "7.3.0-SNAPSHOT"
-
 dependencies {
     testImplementation(platform(mn.micronaut.core.bom))
     testImplementation(projects.micronautDataR2dbc)
-    testImplementation("io.micronaut.r2dbc:micronaut-r2dbc-core:$micronautR2dbcDevelopment")
+    // ahead of the platform, see gradle/libs.versions.toml
+    testImplementation(libs.development.micronaut.r2dbc.core)
     testImplementation(mn.micronaut.dev.tck)
     // the reload harness compiles the application under test with the processors on the test classpath
     testImplementation(mn.micronaut.inject.java)

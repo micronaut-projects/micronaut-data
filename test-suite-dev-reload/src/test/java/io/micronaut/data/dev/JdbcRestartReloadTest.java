@@ -251,6 +251,30 @@ class JdbcRestartReloadTest {
     }
 
     @Test
+    void createModeWarnsAboutATableThatTheProductOfARemovedPrototypeFactoryMethodBuilt() {
+        List<String> warnings = createModeWarnings(DevApplication::firstWithPrototypeFactoryContributor, harness -> {
+            // the product's class stays, the factory that made it a contributor goes
+            harness.deleteSource("example.Schemas");
+            DevApplication.second(harness);
+        });
+        assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
+        assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
+        assertFalse(warnings.get(0).contains("example.Schemas"), warnings.get(0));
+    }
+
+    @Test
+    void createModeNamesTheFactoryOfAChangedProductThatMayTakeOverTheTableWhenAnotherProductCarriesOver() {
+        List<String> warnings = createModeWarnings(DevApplication::firstWithTwoFactoryContributors, harness -> {
+            DevApplication.contributorClass(harness, "OtherSchema", "example.Book");
+            DevApplication.second(harness);
+        });
+        assertEquals(1, warnings.size(), () -> "One warning expected: " + warnings);
+        assertTrue(warnings.get(0).contains("[BOOK]"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("example.Schemas"), warnings.get(0));
+        assertTrue(warnings.get(0).contains("if one does, the table is up to date"), warnings.get(0));
+    }
+
+    @Test
     void createModeWarnsAboutATableThatARemovedSchemaContributorBuiltAndTheEntityChanges() {
         List<String> warnings = createModeWarnings(DevApplication::firstWithSchemaContributor, harness -> {
             // the schema generator builds the table of the book again, and create mode keeps the one the contributor built
