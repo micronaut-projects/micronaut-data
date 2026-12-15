@@ -14,6 +14,16 @@ class PostgresVectorScoringSpec extends Specification {
         postgres.supportedScoringFunctions().containsAll([ScoringFunction.HAMMING, ScoringFunction.JACCARD])
     }
 
+    void "the supported scoring functions are shared and unmodifiable"() {
+        when:
+        postgres.supportedScoringFunctions().add(ScoringFunction.L1_MANHATTAN)
+
+        then:
+        thrown(UnsupportedOperationException)
+        postgres.supportedScoringFunctions().is(postgres.supportedScoringFunctions())
+        !postgres.supportedScoringFunctions().contains(ScoringFunction.L1_MANHATTAN)
+    }
+
     void "a binary vector query defaults to Hamming distance"() {
         expect:
         postgres.defaultScoringFunction('SELECT * FROM doc ORDER BY embedding <~> ? LIMIT 2') == ScoringFunction.HAMMING

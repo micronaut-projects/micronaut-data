@@ -19,7 +19,7 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.model.vector.search.ScoringFunction;
 import org.jspecify.annotations.Nullable;
 
-import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * Dialect strategy for vector scoring-function defaults, validation, and SQL adaptation.
@@ -39,9 +39,9 @@ public interface VectorScoringDialectSupport {
     Dialect dialect();
 
     /**
-     * @return Supported scoring functions for the dialect.
+     * @return Supported scoring functions for the dialect, an unmodifiable set.
      */
-    EnumSet<ScoringFunction> supportedScoringFunctions();
+    Set<ScoringFunction> supportedScoringFunctions();
 
     /**
      * @return The default scoring function for the dialect, or {@code null} if not applicable.
@@ -100,7 +100,9 @@ public interface VectorScoringDialectSupport {
     }
 
     /**
-     * Adapts a derived vector-search query for the selected scoring function.
+     * Adapts a derived vector-search query for the selected scoring function. The query isn't adapted when the
+     * selected function is the {@link #defaultScoringFunction(String) default} one of the query: it is the function
+     * the query already uses.
      *
      * @param query The original query SQL
      * @param selected The scoring function to apply
