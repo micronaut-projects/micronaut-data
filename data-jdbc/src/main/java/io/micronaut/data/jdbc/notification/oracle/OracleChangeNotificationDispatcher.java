@@ -116,6 +116,8 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
      */
     @SuppressWarnings("java:S3077")
     private volatile @Nullable RegistrationOptions registrationOptions;
+    /** Reused overflow reconciliation for the most recent data registration; replaced when the registration changes. */
+    private volatile @Nullable OverflowReconciliation overflowReconciliation;
 
     @SuppressWarnings("unchecked")
     OracleChangeNotificationDispatcher(String dataSourceName,
@@ -286,10 +288,10 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
 
     /**
      * Ignores data the subscription no longer accepts before changing the queue or reporting a purge.
-     * Ordinary data is validated and queued under the subscription's lifecycle lock with an overflow
-     * invalidation callback. Its queued callback rechecks acceptance before dispatching.
-     * One-shot data reports its purge before queueing final delivery and bypasses that later check.
-     * Queued callbacks are counted as active only when tracked processing starts.
+     * Ordinary data is validated and queued in one step under the subscription's lifecycle lock with
+     * an overflow invalidation callback. Its queued callback rechecks acceptance before dispatching.
+     * One-shot data is checked first, reports its purge before queueing final delivery, and bypasses
+     * that later check. Queued callbacks are counted as active only when tracked processing starts.
      *
      * @param event   the data notification
      * @param options the effective registration options captured on receipt
@@ -301,31 +303,18 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
             return;
         }
         long registrationId = event.getRegId();
-        if (!subscription.acceptsDataNotification(registrationId)) {
-            return;
-        }
         try {
             if (options.purgeOnNotificationEnabled()) {
+                if (!subscription.acceptsDataNotification(registrationId)) {
+                    return;
+                }
                 // Oracle Database has already purged this registration. Preserve its final notification
                 // even if the subsequent deregistration callback arrives before the worker can run it.
                 subscription.handleRegistrationPurged(registrationId);
-                notificationQueue.enqueueFinal(() -> dispatchDataNotification(event, options));
+                notificationQueue.enqueueFinal(new DataNotification(event, options, false));
             } else {
-                Runnable processData = () -> {
-                    if (subscription.acceptsDataNotification(registrationId)) {
-                        dispatchDataNotification(event, options);
-                    }
-                };
-                Runnable invalidation = () -> {
-                    if (subscription.acceptsDataNotification(registrationId)) {
-                        dispatchInvalidation(registrationId, "after the notification queue reached its limit");
-                    }
-                };
-                Runnable enqueueData = () -> notificationQueue.enqueue(
-                    processData,
-                    () -> runTracked(registrationId, invalidation)
-                );
-                subscription.enqueueDataNotification(registrationId, enqueueData);
+                subscription.enqueueDataNotification(registrationId, new DataNotification(event, options, true),
+                    overflowReconciliation(registrationId));
             }
         } catch (RuntimeException e) {
             LOG.warn("Unable to submit DCN event of type [{}] for datasource [{}], registration [{}], and listener method [{}]",
@@ -334,30 +323,43 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
     }
 
     /**
-     * Tracks, traces, and dispatches a data notification as table or query changes on the listener
-     * worker. Does not check registration acceptance: ordinary queued callbacks check immediately
-     * before calling this method, while one-shot callbacks rely on the check made before purge.
+     * Returns the overflow reconciliation for a registration. Reconciliation depends only on the
+     * registration, so one callback is reused for all data notifications of the same registration.
+     *
+     * @param registrationId the registration that produced the data
+     * @return the reconciliation callback for that registration
+     */
+    private Runnable overflowReconciliation(long registrationId) {
+        OverflowReconciliation reconciliation = overflowReconciliation;
+        if (reconciliation == null || reconciliation.registrationId != registrationId) {
+            reconciliation = new OverflowReconciliation(registrationId);
+            overflowReconciliation = reconciliation;
+        }
+        return reconciliation;
+    }
+
+    /**
+     * Traces and dispatches an accepted data notification as table or query changes on the listener
+     * worker. The caller tracks the callback and checks registration acceptance.
      *
      * @param event   the database notification
      * @param options the effective registration options captured on receipt
      */
     private void dispatchDataNotification(DatabaseChangeEvent event, RegistrationOptions options) {
-        runTracked(event.getRegId(), () -> {
-            if (LOG.isTraceEnabled()) {
-                LOG.trace("Accepted DCN event of type [{}] for datasource [{}], registration [{}], listener method [{}], " +
-                        "database [{}], transaction XID (raw hex) [{}], and table changes [{}]",
-                    event.getEventType(), dataSourceName, event.getRegId(), methodDescription,
-                    event.getDatabaseName(), describeTransactionId(event),
-                    describeTableChanges(event.getTableChangeDescription()));
-            }
-            long registrationId = event.getRegId();
-            TableChangeDescription[] tables = event.getTableChangeDescription();
-            if (tables != null) {
-                dispatchTableChanges(tables, options.queryChangeNotificationEnabled(), registrationId);
-            } else {
-                dispatchQueryChanges(event.getQueryChangeDescription(), registrationId);
-            }
-        });
+        long registrationId = event.getRegId();
+        if (LOG.isTraceEnabled()) {
+            LOG.trace("Accepted DCN event of type [{}] for datasource [{}], registration [{}], listener method [{}], " +
+                    "database [{}], transaction XID (raw hex) [{}], and table changes [{}]",
+                event.getEventType(), dataSourceName, registrationId, methodDescription,
+                event.getDatabaseName(), describeTransactionId(event),
+                describeTableChanges(event.getTableChangeDescription()));
+        }
+        TableChangeDescription[] tables = event.getTableChangeDescription();
+        if (tables != null) {
+            dispatchTableChanges(tables, options.queryChangeNotificationEnabled(), registrationId);
+        } else {
+            dispatchQueryChanges(event.getQueryChangeDescription(), registrationId);
+        }
     }
 
     /**
@@ -369,19 +371,37 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
      * @param task           the callback to run
      */
     private void runTracked(long registrationId, Runnable task) {
-        if (!taskTracker.acceptTask()) {
-            LOG.trace("Discarded queued DCN callback for datasource [{}], registration [{}], and listener method [{}] because graceful shutdown has started",
-                dataSourceName, registrationId, methodDescription);
+        if (!startTracked(registrationId)) {
             return;
         }
         try {
             task.run();
         } catch (RuntimeException e) {
-            LOG.error("Unexpected error dispatching DCN callback for registration [{}], datasource [{}], and listener method [{}]",
-                registrationId, dataSourceName, methodDescription, e);
+            logUnexpectedFailure(registrationId, e);
         } finally {
             taskTracker.completeTask();
         }
+    }
+
+    /**
+     * Reserves a running callback in the datasource task tracker. The caller must complete the task
+     * when this returns {@code true}.
+     *
+     * @param registrationId the registration associated with the callback
+     * @return whether the callback may run
+     */
+    private boolean startTracked(long registrationId) {
+        if (!taskTracker.acceptTask()) {
+            LOG.trace("Discarded queued DCN callback for datasource [{}], registration [{}], and listener method [{}] because graceful shutdown has started",
+                dataSourceName, registrationId, methodDescription);
+            return false;
+        }
+        return true;
+    }
+
+    private void logUnexpectedFailure(long registrationId, RuntimeException e) {
+        LOG.error("Unexpected error dispatching DCN callback for registration [{}], datasource [{}], and listener method [{}]",
+            registrationId, dataSourceName, methodDescription, e);
     }
 
     /**
@@ -669,6 +689,68 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
      */
     private static boolean isEnabled(String propertyName, Properties properties) {
         return Boolean.parseBoolean(properties.getProperty(propertyName));
+    }
+
+    /**
+     * Queued data callback: one object per data notification instead of nested lambdas. Ordinary data
+     * rechecks registration acceptance when it starts; one-shot data relies on the check made before purge.
+     */
+    private final class DataNotification implements Runnable {
+        private final DatabaseChangeEvent event;
+        private final RegistrationOptions options;
+        private final boolean recheckAcceptance;
+
+        DataNotification(DatabaseChangeEvent event, RegistrationOptions options, boolean recheckAcceptance) {
+            this.event = event;
+            this.options = options;
+            this.recheckAcceptance = recheckAcceptance;
+        }
+
+        @Override
+        public void run() {
+            long registrationId = event.getRegId();
+            if (recheckAcceptance && !subscription.acceptsDataNotification(registrationId)) {
+                return;
+            }
+            if (!startTracked(registrationId)) {
+                return;
+            }
+            try {
+                dispatchDataNotification(event, options);
+            } catch (RuntimeException e) {
+                logUnexpectedFailure(registrationId, e);
+            } finally {
+                taskTracker.completeTask();
+            }
+        }
+    }
+
+    /**
+     * Tracked reconciliation that replaces data lost to a full listener queue, if the registration
+     * still accepts data when it starts.
+     */
+    private final class OverflowReconciliation implements Runnable {
+        private final long registrationId;
+
+        OverflowReconciliation(long registrationId) {
+            this.registrationId = registrationId;
+        }
+
+        @Override
+        public void run() {
+            if (!startTracked(registrationId)) {
+                return;
+            }
+            try {
+                if (subscription.acceptsDataNotification(registrationId)) {
+                    dispatchInvalidation(registrationId, "after the notification queue reached its limit");
+                }
+            } catch (RuntimeException e) {
+                logUnexpectedFailure(registrationId, e);
+            } finally {
+                taskTracker.completeTask();
+            }
+        }
     }
 
     /**

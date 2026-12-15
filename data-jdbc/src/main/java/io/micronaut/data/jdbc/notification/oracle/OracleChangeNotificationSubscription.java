@@ -59,6 +59,7 @@ final class OracleChangeNotificationSubscription {
     private final OracleChangeNotificationRegistrar registrar;
     private final OracleChangeNotificationDispatcher dispatcher;
     private final Executor blockingExecutor;
+    private final ChangeNotificationQueue notificationQueue;
     private final OracleChangeNotificationTaskTracker taskTracker;
     private final TaskScheduler taskScheduler;
     private final int maxRetries;
@@ -135,6 +136,7 @@ final class OracleChangeNotificationSubscription {
         this.methodDescription = definition.method().getDescription(true);
         this.registrar = registrar;
         this.blockingExecutor = blockingExecutor;
+        this.notificationQueue = notificationQueue;
         this.taskTracker = taskTracker;
         this.taskScheduler = taskScheduler;
         this.maxRetries = recoveryConfiguration.getMaxRetries();
@@ -227,12 +229,16 @@ final class OracleChangeNotificationSubscription {
 
     /**
      * Validates and enqueues data or reconciliation atomically with registration transitions that discard queued data.
-     * The action only submits to the queue; listener execution takes place on its worker thread.
+     * Only submits to the listener queue; listener execution takes place on its worker.
+     *
+     * @param registrationId the registration that produced the data
+     * @param command        data processing
+     * @param reconcile      reconciliation used if the queue reaches its limit
      */
-    void enqueueDataNotification(long registrationId, Runnable enqueue) {
+    void enqueueDataNotification(long registrationId, Runnable command, Runnable reconcile) {
         synchronized (lifecycleLock) {
             if (acceptsDataNotification(registrationId)) {
-                enqueue.run();
+                notificationQueue.enqueue(command, reconcile);
             }
         }
     }
@@ -505,8 +511,12 @@ final class OracleChangeNotificationSubscription {
         }
         if (published) {
             long replacementId = Objects.requireNonNull(replacement, "Published registration must have a replacement").getRegId();
-            enqueueDataNotification(replacementId, () -> dispatcher.enqueueLifecycleEvent(replacementId,
-                ChangeOperation.INVALIDATE, "after DCN registration recovery", () -> acceptsDataNotification(replacementId)));
+            synchronized (lifecycleLock) {
+                if (acceptsDataNotification(replacementId)) {
+                    dispatcher.enqueueLifecycleEvent(replacementId, ChangeOperation.INVALIDATE,
+                        "after DCN registration recovery", () -> acceptsDataNotification(replacementId));
+                }
+            }
         } else if (recoveryFailure != null && !closed) {
             rescheduleRecoveryTask(retryCount, failedRegId, recoveryFailure);
         }
