@@ -84,6 +84,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 /**
@@ -108,6 +109,11 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
     protected final MongoCollectionNameProvider collectionNameProvider;
     protected final MongoDatabaseNameProvider databaseNameProvider;
     private final RankFusionAvailability rankFusion = new RankFusionAvailability();
+    /**
+     * The document field names of the version properties by entity name, read from the annotation metadata once
+     * per property.
+     */
+    private final Map<String, VersionField> versionFields = new ConcurrentHashMap<>();
 
     /**
      * Default constructor.
@@ -513,15 +519,26 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
             RuntimePersistentProperty<T> version = persistentEntity.getVersion();
             // We don't support naming strategy for Mongo entity properties, but the property can be renamed
             // for serialization (@MappedProperty), as the query builder does for generated queries
-            String versionFieldName = version.getAnnotationMetadata()
-                .stringValue(SerdeConfig.class, SerdeConfig.PROPERTY)
-                .orElseGet(version::getName);
+            String versionFieldName = versionFieldName(persistentEntity, version);
             BsonValue value = bsonDocument.get(versionFieldName);
             if (value != null) {
                 filter.put(versionFieldName, value);
             }
         }
         return filter;
+    }
+
+    private String versionFieldName(RuntimePersistentEntity<?> persistentEntity, RuntimePersistentProperty<?> version) {
+        VersionField versionField = versionFields.get(persistentEntity.getName());
+        // compared by identity: an entity reloaded in development mode has another version property
+        if (versionField == null || versionField.property() != version) {
+            String name = version.getAnnotationMetadata()
+                .stringValue(SerdeConfig.class, SerdeConfig.PROPERTY)
+                .orElseGet(version::getName);
+            versionField = new VersionField(version, name);
+            versionFields.put(persistentEntity.getName(), versionField);
+        }
+        return versionField.name();
     }
 
     protected void logFind(MongoFind find) {
@@ -565,4 +582,12 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
         }
     }
 
+    /**
+     * The document field name of a version property.
+     *
+     * @param property The version property
+     * @param name     The document field name
+     */
+    private record VersionField(RuntimePersistentProperty<?> property, String name) {
+    }
 }
