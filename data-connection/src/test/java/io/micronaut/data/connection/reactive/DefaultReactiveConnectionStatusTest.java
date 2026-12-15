@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -37,10 +38,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class DefaultReactiveConnectionStatusTest {
 
@@ -164,6 +167,75 @@ class DefaultReactiveConnectionStatusTest {
             throw new AssertionError(e);
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void aScopeReusingTheConnectionSharesTheScheduler() {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            var status = new DefaultReactiveConnectionStatus<>("connection", ConnectionDefinition.DEFAULT, null, true, executor);
+            var scope = status.reuse(ConnectionDefinition.DEFAULT, null, false);
+            var nestedScope = scope.reuse(ConnectionDefinition.DEFAULT, null, true);
+
+            assertSame(status.getScheduler(), scope.getScheduler());
+            assertSame(status.getScheduler(), nestedScope.getScheduler());
+            assertSame(executor, nestedScope.getExecutor());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void workOnTheConnectionThreadIsNotScheduledAgain() throws Exception {
+        var executor = new CountingThreadBoundExecutor();
+        try {
+            var status = new DefaultReactiveConnectionStatus<>("connection", ConnectionDefinition.DEFAULT, null, true, executor);
+
+            // From another thread: scheduled on the connection's thread
+            assertSame(executor.thread, status.onConnectionExecutor(() -> Mono.fromSupplier(Thread::currentThread)).block(Duration.ofSeconds(5)));
+            assertEquals(1, executor.executions.get());
+            assertIterableEquals(List.of(executor.thread), status.onConnectionExecutorFlux(() -> Flux.defer(() -> Flux.just(Thread.currentThread()))).collectList().block(Duration.ofSeconds(5)));
+            assertEquals(2, executor.executions.get());
+
+            // From the connection's thread: runs directly
+            Future<List<Thread>> onThread = executor.delegate.submit(() -> List.of(
+                status.onConnectionExecutor(() -> Mono.fromSupplier(Thread::currentThread)).block(),
+                status.onConnectionExecutorFlux(() -> Flux.defer(() -> Flux.just(Thread.currentThread()))).blockLast()
+            ));
+            assertIterableEquals(List.of(executor.thread, executor.thread), onThread.get(5, TimeUnit.SECONDS));
+            assertEquals(2, executor.executions.get());
+        } finally {
+            executor.delegate.shutdownNow();
+        }
+    }
+
+    /**
+     * A single thread executor that counts the tasks submitted with {@link #execute(Runnable)}.
+     */
+    private static final class CountingThreadBoundExecutor implements ThreadBoundExecutor {
+
+        private final AtomicInteger executions = new AtomicInteger();
+        private volatile Thread thread;
+        private final ExecutorService delegate = Executors.newSingleThreadExecutor(runnable -> {
+            thread = new Thread(runnable, "connection-thread");
+            return thread;
+        });
+
+        CountingThreadBoundExecutor() throws Exception {
+            // Starts the thread
+            delegate.submit(() -> { }).get(5, TimeUnit.SECONDS);
+        }
+
+        @Override
+        public boolean isCurrentThread() {
+            return Thread.currentThread() == thread;
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            executions.incrementAndGet();
+            delegate.execute(command);
         }
     }
 

@@ -253,7 +253,13 @@ public abstract class AbstractReactorConnectionOperations<C> implements ReactorC
     }
 
     private Supplier<Publisher<Void>> closer(DefaultReactiveConnectionStatus<C> connectionStatus) {
-        return () -> connectionStatus.onConnectionExecutor(() -> Mono.from(closeConnection(connectionStatus.getConnection(), connectionStatus.getDefinition())));
+        C connection = connectionStatus.getConnection();
+        ConnectionDefinition definition = connectionStatus.getDefinition();
+        if (connectionStatus.getScheduler() == null) {
+            // The connection can be closed from any thread, the supplier is invoked when the close is subscribed
+            return () -> closeConnection(connection, definition);
+        }
+        return () -> connectionStatus.onConnectionExecutor(() -> Mono.from(closeConnection(connection, definition)));
     }
 
     private NoConnectionException noConnectionFound() {

@@ -148,12 +148,21 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
                                            ReactorConnectionOperations<C> connectionOperations,
                                            boolean isNew,
                                            @Nullable Executor executor) {
+        this(connection, definition, connectionOperations, isNew, executor, executor == null ? null : Schedulers.fromExecutor(executor));
+    }
+
+    private DefaultReactiveConnectionStatus(C connection,
+                                            ConnectionDefinition definition,
+                                            ReactorConnectionOperations<C> connectionOperations,
+                                            boolean isNew,
+                                            @Nullable Executor executor,
+                                            @Nullable Scheduler scheduler) {
         this.connection = connection;
         this.definition = definition;
         this.connectionOperations = connectionOperations;
         this.isNew = isNew;
         this.executor = executor;
-        this.scheduler = executor == null ? null : Schedulers.fromExecutor(executor);
+        this.scheduler = scheduler;
     }
 
     /**
@@ -186,8 +195,12 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
      */
     @Internal
     public <T> Mono<T> onConnectionExecutor(Supplier<? extends Mono<T>> work) {
-        Mono<T> mono = Mono.defer(work);
-        return scheduler == null ? mono : mono.subscribeOn(scheduler);
+        Scheduler connectionScheduler = scheduler;
+        if (connectionScheduler == null) {
+            return Mono.defer(work);
+        }
+        // Already on the connection's thread: the work doesn't need to be scheduled
+        return Mono.defer(() -> isOnConnectionThread() ? work.get() : Mono.<T>defer(work).subscribeOn(connectionScheduler));
     }
 
     /**
@@ -200,9 +213,17 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
      */
     @Internal
     public <T> Flux<T> onConnectionExecutorFlux(Supplier<? extends Flux<T>> work) {
-        Flux<T> flux = Flux.defer(work);
+        Scheduler connectionScheduler = scheduler;
+        if (connectionScheduler == null) {
+            return Flux.defer(work);
+        }
+        // Already on the connection's thread: the work doesn't need to be scheduled.
         // Only the subscription needs the connection's thread, not the subscriber's requests
-        return scheduler == null ? flux : flux.subscribeOn(scheduler, false);
+        return Flux.defer(() -> isOnConnectionThread() ? work.get() : Flux.<T>defer(work).subscribeOn(connectionScheduler, false));
+    }
+
+    private boolean isOnConnectionThread() {
+        return executor instanceof ThreadBoundExecutor threadBoundExecutor && threadBoundExecutor.isCurrentThread();
     }
 
     /**
@@ -362,7 +383,7 @@ public final class DefaultReactiveConnectionStatus<C> implements ReactiveConnect
     public DefaultReactiveConnectionStatus<C> reuse(ConnectionDefinition definition,
                                                     ReactorConnectionOperations<C> connectionOperations,
                                                     boolean transaction) {
-        DefaultReactiveConnectionStatus<C> scope = new DefaultReactiveConnectionStatus<>(connection, definition, connectionOperations, false, executor);
+        DefaultReactiveConnectionStatus<C> scope = new DefaultReactiveConnectionStatus<>(connection, definition, connectionOperations, false, executor, scheduler);
         scope.reusedFrom = this;
         scope.owner = transaction;
         reusingScopes.add(scope.scopeDone);
