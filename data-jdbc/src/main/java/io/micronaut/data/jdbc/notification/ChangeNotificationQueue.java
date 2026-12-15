@@ -24,49 +24,58 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
- * Queues one listener's callbacks for sequential delivery on a dedicated daemon thread.
+ * Queues one listener's callbacks for sequential delivery on a shared executor.
  *
- * <p>The worker starts with the first queued callback. Accepted callbacks run in queue order,
- * outside this object's monitor. Queue admission, replacement and removal share that monitor.
- * Callers supply data processing and reconciliation callbacks and filter out notifications that
- * should no longer be delivered.</p>
+ * <p>No thread is held while the queue is idle. The first callback queued while idle submits one
+ * drain task to the executor; that task runs the accepted callbacks in queue order, outside this
+ * object's monitor, until the queue is empty. At most one drain task is active at a time, so the
+ * callbacks of one listener never run concurrently. Queue admission, replacement and removal share
+ * that monitor. Callers supply data processing and reconciliation callbacks and filter out
+ * notifications that should no longer be delivered.</p>
  *
  * <p>When the queue reaches its limit, waiting data and the new submission are replaced with one
  * reconciliation callback. Further data submissions are ignored while that callback is queued.
- * Once the worker starts it, new data submissions can be queued normally.</p>
+ * Once it starts, new data submissions can be queued normally.</p>
  *
  * <p>{@link #enqueueFinal(Runnable)} replaces waiting work with one callback and closes admission;
- * the worker exits after delivering it. {@link #stop()} closes admission and discards all waiting
+ * processing ends after delivering it. {@link #stop()} closes admission and discards all waiting
  * work, including a queued final callback. Neither operation interrupts a running callback.
  * Subsequent submissions are ignored. Runtime exceptions are logged and processing continues;
- * an error or an interruption while waiting closes the queue and discards remaining work.</p>
+ * an error, or an executor that rejects the drain task, closes the queue and discards remaining
+ * work.</p>
  */
 @Internal
 public class ChangeNotificationQueue {
     private static final Logger LOG = LoggerFactory.getLogger(ChangeNotificationQueue.class);
 
     private final Queue<Runnable> queue = new ArrayDeque<>();
-    /** Signals that processing and worker cleanup have finished, regardless of callback success. */
+    /** Signals that processing has finished after admission closed, regardless of callback success. */
     private final CompletableFuture<Void> completion = new CompletableFuture<>();
-    private final String threadName;
+    private final String name;
     private final int capacity;
-    private boolean started;
-    /** Closes admission; any callbacks left in the queue are delivered before the worker exits. */
+    private final Executor executor;
+    /** A drain task has been submitted and has not finished yet. */
+    private boolean draining;
+    /** Closes admission; any callbacks left in the queue are delivered before processing ends. */
     private boolean shutdown;
     /** A reconciliation callback is waiting in the queue, rather than already running. */
     private boolean invalidationPending;
 
     /**
-     * Creates an empty queue without starting its worker.
+     * Creates an empty queue. Nothing is submitted to the executor until a callback is queued.
      *
-     * @param threadName descriptive name for this listener's daemon worker
-     * @param capacity   limit for waiting notifications, excluding the running callback
+     * @param name     descriptive name for this listener, given to the executor thread while it drains the queue
+     * @param capacity limit for waiting notifications, excluding the running callback
+     * @param executor runs the drain task; it can be shared between listeners
      * @throws IllegalArgumentException if {@code capacity} is less than one
      */
-    public ChangeNotificationQueue(String threadName, int capacity) {
-        this.threadName = Objects.requireNonNull(threadName);
+    public ChangeNotificationQueue(String name, int capacity, Executor executor) {
+        this.name = Objects.requireNonNull(name);
+        this.executor = Objects.requireNonNull(executor);
         if (capacity < 1) {
             throw new IllegalArgumentException("Notification queue capacity must be positive");
         }
@@ -104,13 +113,13 @@ public class ChangeNotificationQueue {
             return;
         }
         queue.clear();
-        addToQueue(reconcile);
         invalidationPending = true;
+        addToQueue(reconcile);
     }
 
     /**
      * Replaces waiting work with one final callback and closes admission. A running callback
-     * finishes first, then the worker delivers this callback and exits. Calling {@link #stop()}
+     * finishes first, then this callback is delivered and processing ends. Calling {@link #stop()}
      * before delivery discards it. Ignored if admission is already closed.
      *
      * @param command final listener notification
@@ -120,8 +129,8 @@ public class ChangeNotificationQueue {
             return;
         }
         discardPending();
-        addToQueue(command);
         shutdown = true;
+        addToQueue(command);
     }
 
     /**
@@ -134,16 +143,15 @@ public class ChangeNotificationQueue {
     }
 
     /**
-     * Stops admission, discards waiting work, and wakes an idle worker. Running work is not interrupted.
-     * Repeated calls are safe. If the worker has never started, completion is immediate.
+     * Stops admission and discards waiting work. Running work is not interrupted.
+     * Repeated calls are safe. If no callback is running, completion is immediate.
      *
-     * @return a read-only stage completed normally after processing and worker cleanup finish
+     * @return a read-only stage completed normally after processing finishes
      */
     public synchronized CompletionStage<Void> stop() {
         shutdown = true;
         discardPending();
-        notifyAll();
-        if (!started) {
+        if (!draining) {
             completion.complete(null);
         }
         return completion.minimalCompletionStage();
@@ -152,12 +160,12 @@ public class ChangeNotificationQueue {
     /**
      * Observes completion without closing admission or discarding waiting work.
      *
-     * <p>Used by tests to await final delivery or worker failure without calling {@link #stop()},
-     * which could discard the callback being tested. Completion confirms that processing and
-     * cleanup have ended; it does not indicate that callbacks succeeded. For an unused queue,
-     * the stage remains incomplete until {@link #stop()} is called.</p>
+     * <p>Used by tests to await final delivery or a callback error without calling {@link #stop()},
+     * which could discard the callback being tested. Completion confirms that processing has ended;
+     * it does not indicate that callbacks succeeded. For an unused queue, the stage remains
+     * incomplete until {@link #stop()} is called.</p>
      *
-     * @return a read-only stage completed normally when processing ends, including after a worker failure
+     * @return a read-only stage completed normally when processing ends, including after a callback error
      */
     public CompletionStage<Void> completion() {
         return completion.minimalCompletionStage();
@@ -175,44 +183,67 @@ public class ChangeNotificationQueue {
 
     private synchronized void addToQueue(Runnable command) {
         Objects.requireNonNull(command);
-        if (!started) {
-            Thread worker = new Thread(this::processNotifications, threadName);
-            worker.setDaemon(true);
-            worker.start();
-            started = true;
-        }
         queue.add(command);
-        notifyAll();
+        if (draining) {
+            return;
+        }
+        draining = true;
+        try {
+            executor.execute(this::drain);
+        } catch (RejectedExecutionException e) {
+            draining = false;
+            close();
+            LOG.error("Change notification executor rejected processing for listener [{}]; the queue is closed", name, e);
+        }
     }
 
-    private void processNotifications() {
+    /**
+     * Runs queued callbacks until the queue is empty. The executor thread carries this queue's
+     * name while draining, so thread dumps and logs identify the listener.
+     */
+    private void drain() {
+        Thread thread = Thread.currentThread();
+        String previousName = thread.getName();
+        thread.setName(name);
         try {
-            while (true) {
-                Runnable command;
-                synchronized (this) {
-                    while (queue.isEmpty() && !shutdown) {
-                        wait();
-                    }
-                    if (queue.isEmpty()) {
-                        return;
-                    }
-                    command = queue.remove();
-                    invalidationPending = false;
-                }
-                try {
-                    command.run();
-                } catch (RuntimeException failure) {
-                    LOG.error("Error processing change notification on worker [{}]", threadName, failure);
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            drainQueue();
         } finally {
-            synchronized (this) {
-                shutdown = true;
-                discardPending();
-            }
-            completion.complete(null);
+            thread.setName(previousName);
         }
+    }
+
+    private void drainQueue() {
+        while (true) {
+            Runnable command;
+            synchronized (this) {
+                command = queue.poll();
+                if (command == null) {
+                    draining = false;
+                    if (shutdown) {
+                        completion.complete(null);
+                    }
+                    return;
+                }
+                invalidationPending = false;
+            }
+            try {
+                command.run();
+            } catch (RuntimeException failure) {
+                LOG.error("Error processing change notification for listener [{}]", name, failure);
+            } catch (Error error) {
+                synchronized (this) {
+                    draining = false;
+                    close();
+                }
+                throw error;
+            }
+        }
+    }
+
+    /** Closes admission, discards waiting work, and completes processing. Callers hold the monitor. */
+    private void close() {
+        shutdown = true;
+        discardPending();
+        completion.complete(null);
     }
 }

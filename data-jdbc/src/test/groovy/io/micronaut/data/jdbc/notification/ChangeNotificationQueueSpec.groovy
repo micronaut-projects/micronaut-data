@@ -21,14 +21,17 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 class ChangeNotificationQueueSpec extends Specification {
 
     void "reaching the limit replaces waiting data and coalesces until the refresh starts"() {
         given:
-        def executor = new ChangeNotificationQueue('overflow', 2)
+        def executor = new ChangeNotificationQueue('overflow', 2, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def refreshing = new CountDownLatch(1)
@@ -74,13 +77,11 @@ class ChangeNotificationQueueSpec extends Specification {
 
     void "terminal delivery replaces queued refresh and ignores further submissions"() {
         given:
-        def executor = new ChangeNotificationQueue('terminal', 2)
+        def executor = new ChangeNotificationQueue('terminal', 2, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def delivered = new CopyOnWriteArrayList<String>()
-        def worker = new AtomicReference<Thread>()
         submit(executor, {
-            worker.set(Thread.currentThread())
             started.countDown()
             assert release.await(5, TimeUnit.SECONDS)
             delivered.add('running')
@@ -100,10 +101,9 @@ class ChangeNotificationQueueSpec extends Specification {
 
         when:
         release.countDown()
-        worker.get().join(5000)
+        executor.completion().toCompletableFuture().get(5, TimeUnit.SECONDS)
 
         then:
-        !worker.get().alive
         delivered == ['running', 'terminated']
         executor.stopped
 
@@ -114,7 +114,7 @@ class ChangeNotificationQueueSpec extends Specification {
 
     void "discarding waiting work allows fresh data from a replacement registration"() {
         given:
-        def executor = new ChangeNotificationQueue('replacement', 2)
+        def executor = new ChangeNotificationQueue('replacement', 2, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def completed = new CountDownLatch(1)
@@ -149,7 +149,7 @@ class ChangeNotificationQueueSpec extends Specification {
 
     void "stops even if never used"() {
         given:
-        def queue = new ChangeNotificationQueue('unused-listener', 2)
+        def queue = new ChangeNotificationQueue('unused-listener', 2, Executors.newCachedThreadPool())
         def delivered = new CopyOnWriteArrayList<String>()
 
         expect:
@@ -167,16 +167,18 @@ class ChangeNotificationQueueSpec extends Specification {
         delivered.empty
     }
 
-    void "processes notifications FIFO on one dedicated thread below the limit"() {
+    void "processes notifications FIFO on one executor thread named after the listener below the limit"() {
         given:
-        def queue = new ChangeNotificationQueue('listener-order', 3)
+        def queue = new ChangeNotificationQueue('listener-order', 3, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def completed = new CountDownLatch(3)
         def delivered = new CopyOnWriteArrayList<Integer>()
         def threads = new CopyOnWriteArrayList<Thread>()
+        def names = new CopyOnWriteArrayList<String>()
         submit(queue, {
             threads.add(Thread.currentThread())
+            names.add(Thread.currentThread().name)
             started.countDown()
             assert release.await(5, TimeUnit.SECONDS)
             delivered.add(1)
@@ -186,6 +188,7 @@ class ChangeNotificationQueueSpec extends Specification {
         [2, 3].each { int id ->
             submit(queue, {
                 threads.add(Thread.currentThread())
+                names.add(Thread.currentThread().name)
                 delivered.add(id)
                 completed.countDown()
             })
@@ -202,8 +205,8 @@ class ChangeNotificationQueueSpec extends Specification {
         delivered == [1, 2, 3]
         threads.toSet().size() == 1
         threads.first() != Thread.currentThread()
-        threads.first().name == 'listener-order'
-        threads.first().daemon
+        names.toSet() == ['listener-order'] as Set
+        threads.first().name != 'listener-order'
 
         cleanup:
         release.countDown()
@@ -212,7 +215,7 @@ class ChangeNotificationQueueSpec extends Specification {
 
     void "stop discards waiting work and waits without interrupting a running callback (final queued: #finalQueued)"() {
         given:
-        def queue = new ChangeNotificationQueue('listener-close', 2)
+        def queue = new ChangeNotificationQueue('listener-close', 2, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def delivered = new CopyOnWriteArrayList<Integer>()
@@ -259,8 +262,8 @@ class ChangeNotificationQueueSpec extends Specification {
 
     void "different listeners can process callbacks concurrently"() {
         given:
-        def first = new ChangeNotificationQueue('first-listener', 1)
-        def second = new ChangeNotificationQueue('second-listener', 1)
+        def first = new ChangeNotificationQueue('first-listener', 1, Executors.newCachedThreadPool())
+        def second = new ChangeNotificationQueue('second-listener', 1, Executors.newCachedThreadPool())
         def started = new CountDownLatch(2)
         def release = new CountDownLatch(1)
         def threads = new CopyOnWriteArrayList<Thread>()
@@ -286,7 +289,7 @@ class ChangeNotificationQueueSpec extends Specification {
 
     void "a runtime exception does not strand later work"() {
         given:
-        def queue = new ChangeNotificationQueue('listener-failure', 3)
+        def queue = new ChangeNotificationQueue('listener-failure', 3, Executors.newCachedThreadPool())
         def failed = new CountDownLatch(1)
         def completed = new CountDownLatch(1)
         when:
@@ -305,22 +308,26 @@ class ChangeNotificationQueueSpec extends Specification {
 
     }
 
-    void "an error terminates the worker and discards waiting callbacks"() {
+    void "an error closes the queue, discards waiting callbacks and reaches the executor"() {
         given:
-        def queue = new ChangeNotificationQueue('listener-error', 3)
+        def uncaught = new AtomicReference<Throwable>()
+        def reported = new CountDownLatch(1)
+        Executor executor = { Runnable task ->
+            Thread.start {
+                try {
+                    task.run()
+                } catch (Throwable error) {
+                    uncaught.set(error)
+                    reported.countDown()
+                }
+            }
+        } as Executor
+        def queue = new ChangeNotificationQueue('listener-error', 3, executor)
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
-        def reported = new CountDownLatch(1)
-        def uncaught = new AtomicReference<Throwable>()
-        def worker = new AtomicReference<Thread>()
         def delivered = new CopyOnWriteArrayList<String>()
         def failure = new AssertionError('fatal callback failure')
         submit(queue, {
-            worker.set(Thread.currentThread())
-            Thread.currentThread().uncaughtExceptionHandler = { Thread ignored, Throwable error ->
-                uncaught.set(error)
-                reported.countDown()
-            }
             started.countDown()
             assert release.await(5, TimeUnit.SECONDS)
             throw failure
@@ -332,12 +339,10 @@ class ChangeNotificationQueueSpec extends Specification {
         release.countDown()
         queue.completion().toCompletableFuture().get(5, TimeUnit.SECONDS)
         assert reported.await(5, TimeUnit.SECONDS)
-        worker.get().join(5000)
         submit(queue, { delivered.add('late') })
 
         then:
         queue.stopped
-        !worker.get().alive
         uncaught.get().is(failure)
         delivered.empty
 
@@ -346,9 +351,88 @@ class ChangeNotificationQueueSpec extends Specification {
         queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
     }
 
+    void "an idle queue holds no executor thread and submits one drain task per busy period"() {
+        given:
+        def pool = Executors.newCachedThreadPool()
+        def submissions = new AtomicInteger()
+        Executor executor = { Runnable task -> submissions.incrementAndGet(); pool.execute(task) } as Executor
+        def queue = new ChangeNotificationQueue('listener-idle', 10, executor)
+        def started = new CountDownLatch(1)
+        def release = new CountDownLatch(1)
+        def firstBatch = new CountDownLatch(4)
+        def secondBatch = new CountDownLatch(1)
+
+        expect:
+        submissions.get() == 0
+
+        when:
+        submit(queue, { started.countDown(); assert release.await(5, TimeUnit.SECONDS); firstBatch.countDown() })
+        assert started.await(5, TimeUnit.SECONDS)
+        3.times { submit(queue, { firstBatch.countDown() }) }
+        release.countDown()
+
+        then:
+        firstBatch.await(5, TimeUnit.SECONDS)
+        submissions.get() == 1
+
+        when:
+        awaitIdle(queue)
+        submit(queue, { secondBatch.countDown() })
+
+        then:
+        secondBatch.await(5, TimeUnit.SECONDS)
+        submissions.get() == 2
+
+        cleanup:
+        release.countDown()
+        queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
+        pool.shutdown()
+    }
+
+    void "listeners sharing one single-thread executor still deliver every callback in order"() {
+        given:
+        def pool = Executors.newSingleThreadExecutor()
+        def first = new ChangeNotificationQueue('first-shared', 100, pool)
+        def second = new ChangeNotificationQueue('second-shared', 100, pool)
+        def delivered = new CopyOnWriteArrayList<String>()
+        def completed = new CountDownLatch(100)
+
+        when:
+        50.times { int i ->
+            first.enqueue({ delivered.add('first-' + i); completed.countDown() }, { delivered.add('refresh') })
+            second.enqueue({ delivered.add('second-' + i); completed.countDown() }, { delivered.add('refresh') })
+        }
+
+        then:
+        completed.await(5, TimeUnit.SECONDS)
+        delivered.findAll { it.startsWith('first-') } == (0..<50).collect { 'first-' + it }
+        delivered.findAll { it.startsWith('second-') } == (0..<50).collect { 'second-' + it }
+
+        cleanup:
+        first.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
+        second.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
+        pool.shutdown()
+    }
+
+    void "a rejected drain task closes the queue"() {
+        given:
+        def queue = new ChangeNotificationQueue('listener-rejected', 2,
+            { Runnable ignored -> throw new RejectedExecutionException('stopped') } as Executor)
+        def delivered = new CopyOnWriteArrayList<String>()
+
+        when:
+        submit(queue, { delivered.add('data') })
+
+        then:
+        noExceptionThrown()
+        queue.stopped
+        queue.completion().toCompletableFuture().get(5, TimeUnit.SECONDS) == null
+        delivered.empty
+    }
+
     void "a final callback can stop its own worker without waiting on itself"() {
         given:
-        def queue = new ChangeNotificationQueue('terminal-listener', 1)
+        def queue = new ChangeNotificationQueue('terminal-listener', 1, Executors.newCachedThreadPool())
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def completed = new CountDownLatch(1)
@@ -379,7 +463,7 @@ class ChangeNotificationQueueSpec extends Specification {
 
     void "an idle worker wakes and terminates on shutdown"() {
         given:
-        def queue = new ChangeNotificationQueue('idle-listener', 1)
+        def queue = new ChangeNotificationQueue('idle-listener', 1, Executors.newCachedThreadPool())
         def completed = new CountDownLatch(1)
         submit(queue, { completed.countDown() })
         assert completed.await(5, TimeUnit.SECONDS)
@@ -394,7 +478,7 @@ class ChangeNotificationQueueSpec extends Specification {
     void "concurrent admission and shutdown never leave an idle worker waiting forever"() {
         expect:
         30.times {
-            def queue = new ChangeNotificationQueue('shutdown-race', 100)
+            def queue = new ChangeNotificationQueue('shutdown-race', 100, Executors.newCachedThreadPool())
             def release = new CountDownLatch(1)
             def failure = new AtomicReference<Throwable>()
             def producer = Thread.start {
@@ -417,6 +501,21 @@ class ChangeNotificationQueueSpec extends Specification {
             100.times { submit(queue, {}) }
         } catch (Throwable e) {
             failure.set(e)
+        }
+    }
+
+    private static void awaitIdle(ChangeNotificationQueue queue) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (true) {
+            boolean draining
+            synchronized (queue) {
+                draining = queue.@draining
+            }
+            if (!draining) {
+                return
+            }
+            assert System.nanoTime() < deadline
+            Thread.sleep(5)
         }
     }
 

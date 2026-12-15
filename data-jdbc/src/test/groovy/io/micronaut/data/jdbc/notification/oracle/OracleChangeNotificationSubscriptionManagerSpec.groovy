@@ -37,6 +37,7 @@ import oracle.jdbc.dcn.RowChangeDescription
 import oracle.jdbc.dcn.TableChangeDescription
 import oracle.sql.ROWID
 import spock.lang.Specification
+import spock.util.concurrent.PollingConditions
 
 import java.sql.Connection
 import java.sql.ResultSet
@@ -45,10 +46,10 @@ import java.sql.Statement
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
 
@@ -66,7 +67,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         Executor executor = { Runnable command -> command.run() } as Executor
         def listenerDefinitions = [definition("SELECT * FROM BOOK", method)]
         def manager = new OracleChangeNotificationSubscriptionManager("inventory", operations, listenerContext(), executor,
-            scheduler(), listenerDefinitions, new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
+            Executors.newCachedThreadPool(), scheduler(), listenerDefinitions, new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
         listenerDefinitions.clear()
         listenerDefinitions.add(definition("SELECT * FROM LATE_BOOK", method))
 
@@ -106,7 +107,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         secondRegistration.addFailureListener(_ as FailureListener) >> { FailureListener listener -> failures.add(listener) }
         Executor executor = { Runnable command -> queued.add(command) } as Executor
         def manager = new OracleChangeNotificationSubscriptionManager("inventory", operations, listenerContext(), executor,
-            scheduler(), [definition("SELECT * FROM FIRST_BOOK", firstMethod), definition("SELECT * FROM SECOND_BOOK", secondMethod)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
+            Executors.newCachedThreadPool(), scheduler(), [definition("SELECT * FROM FIRST_BOOK", firstMethod), definition("SELECT * FROM SECOND_BOOK", secondMethod)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
 
         operations.execute(_ as ConnectionCallback) >> { ConnectionCallback<?> callback -> callback.call(connection) }
         connection.unwrap(OracleConnection) >> oracleConnection
@@ -157,7 +158,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         method.getDescription(true) >> "void onChange(ChangeEvent<Book>)"
         Executor executor = { Runnable command -> command.run() } as Executor
         def manager = new OracleChangeNotificationSubscriptionManager("inventory", operations, listenerContext(), executor,
-            scheduler(), [definition("SELECT * FROM BOOK", method)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
+            Executors.newCachedThreadPool(), scheduler(), [definition("SELECT * FROM BOOK", method)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
 
         operations.execute(_ as ConnectionCallback) >> { ConnectionCallback<?> callback -> callback.call(connection) }
         connection.unwrap(OracleConnection) >> oracleConnection
@@ -189,9 +190,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def calls = new AtomicInteger()
-        def worker = new AtomicReference<Thread>()
         method.invoke(_, _) >> {
-            worker.set(Thread.currentThread())
             calls.incrementAndGet()
             started.countDown()
             assert release.await(5, TimeUnit.SECONDS)
@@ -200,7 +199,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         List<Runnable> queued = []
         Executor executor = { Runnable task -> queued.add(task) } as Executor
         def manager = new OracleChangeNotificationSubscriptionManager("inventory", operations, listenerContext(), executor,
-            scheduler(), [definition("SELECT * FROM BOOK", method)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
+            Executors.newCachedThreadPool(), scheduler(), [definition("SELECT * FROM BOOK", method)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
         DatabaseChangeListener listener
         operations.execute(_ as ConnectionCallback) >> { ConnectionCallback<?> callback -> callback.call(connection) }
         connection.unwrap(OracleConnection) >> oracleConnection
@@ -238,23 +237,21 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         when:
         release.countDown()
         completion.get(5, TimeUnit.SECONDS)
-        worker.get().join(5000)
+        new PollingConditions(timeout: 5).eventually { assert manager.reportActiveTasks().getAsLong() == 0 }
 
         then:
         calls.get() == 1
-        !worker.get().alive
         manager.reportActiveTasks().getAsLong() == 0
 
         cleanup:
         release.countDown()
-        worker.get()?.join(5000)
     }
 
     void "completes shutdown accounting when the executor rejects cleanup"() {
         given:
         Executor executor = { Runnable task -> throw new RejectedExecutionException('Executor stopped') } as Executor
         def manager = new OracleChangeNotificationSubscriptionManager(
-            "inventory", Mock(JdbcOperations), listenerContext(), executor, scheduler(),
+            "inventory", Mock(JdbcOperations), listenerContext(), executor, Executors.newCachedThreadPool(), scheduler(),
             [definition("SELECT * FROM BOOK", Mock(ExecutableMethod))], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
 
         when:
@@ -270,7 +267,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         given:
         def manager = new OracleChangeNotificationSubscriptionManager(
             "inventory", Mock(JdbcOperations), listenerContext(),
-            { Runnable command -> command.run() } as Executor, scheduler(), [], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
+            { Runnable command -> command.run() } as Executor, Executors.newCachedThreadPool(), scheduler(), [], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
 
         when:
         manager.start()
@@ -293,7 +290,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         method.getDescription(true) >> "void onChange(ChangeEvent<Book>)"
         Executor executor = { Runnable command -> command.run() } as Executor
         def manager = new OracleChangeNotificationSubscriptionManager("inventory", operations, listenerContext(), executor,
-            scheduler(), [definition("SELECT * FROM BOOK", method)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
+            Executors.newCachedThreadPool(), scheduler(), [definition("SELECT * FROM BOOK", method)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
         DatabaseChangeListener listener
 
         operations.execute(_ as ConnectionCallback) >> { ConnectionCallback<?> callback ->
@@ -349,9 +346,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def calls = new AtomicInteger()
-        def worker = new AtomicReference<Thread>()
         firstMethod.invoke(_, _) >> {
-            worker.set(Thread.currentThread())
             calls.incrementAndGet()
             started.countDown()
             assert release.await(5, TimeUnit.SECONDS)
@@ -361,7 +356,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         List<DatabaseChangeListener> listeners = []
         Executor executor = { Runnable command -> queued.add(command) } as Executor
         def manager = new OracleChangeNotificationSubscriptionManager("inventory", operations, listenerContext(), executor,
-            scheduler(), [definition("SELECT * FROM BOOK", firstMethod), definition("INVALID SQL", secondMethod)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
+            Executors.newCachedThreadPool(), scheduler(), [definition("SELECT * FROM BOOK", firstMethod), definition("INVALID SQL", secondMethod)], new OracleNotificationConfiguration(), Stub(ChangeListenerExceptionHandler))
 
         operations.execute(_ as ConnectionCallback) >> { ConnectionCallback<?> callback ->
             try {
@@ -407,16 +402,14 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
 
         when:
         release.countDown()
-        worker.get().join(5000)
+        new PollingConditions(timeout: 5).eventually { assert manager.reportActiveTasks().getAsLong() == 0 }
 
         then:
         calls.get() == 1
-        !worker.get().alive
         manager.reportActiveTasks().getAsLong() == 0
 
         cleanup:
         release.countDown()
-        worker.get()?.join(5000)
     }
 
     void "uses the configured capacity to replace queued row notifications with invalidation"() {
@@ -445,7 +438,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
             null
         }
         def manager = new OracleChangeNotificationSubscriptionManager('inventory', operations, listenerContext(),
-            { Runnable task -> task.run() } as Executor, scheduler(), [definition('SELECT * FROM BOOK', method)],
+            { Runnable task -> task.run() } as Executor, Executors.newCachedThreadPool(), scheduler(), [definition('SELECT * FROM BOOK', method)],
             new OracleNotificationConfiguration(queueCapacity: 2), Stub(ChangeListenerExceptionHandler))
         DatabaseChangeListener listener
         operations.execute(_ as ConnectionCallback) >> { ConnectionCallback<?> callback -> callback.call(connection) }

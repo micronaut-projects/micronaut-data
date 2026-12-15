@@ -110,13 +110,14 @@ final class OracleChangeNotificationSubscription {
                                          OracleChangeNotificationRegistrar registrar,
                                          BeanContext beanContext,
                                          Executor blockingExecutor,
+                                         Executor listenerExecutor,
                                          OracleNotificationConfiguration notificationConfiguration,
                                          TaskScheduler taskScheduler,
                                          OracleChangeNotificationTaskTracker taskTracker,
                                          ChangeListenerExceptionHandler exceptionHandler) {
         this(dataSourceName, definition, registrar, beanContext, blockingExecutor,
             new ChangeNotificationQueue("oracle-notifications-" + dataSourceName + "-" + definition.method().getDescription(true),
-                notificationConfiguration.getQueueCapacity()),
+                notificationConfiguration.getQueueCapacity(), listenerExecutor),
             taskScheduler, taskTracker, notificationConfiguration.getRegistrationRecovery(), exceptionHandler);
     }
 
