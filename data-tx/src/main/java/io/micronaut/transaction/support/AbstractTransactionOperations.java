@@ -55,6 +55,10 @@ import java.util.Optional;
 public abstract class AbstractTransactionOperations<T extends InternalTransaction<C>, C>
     extends AbstractPropagatedStatusTransactionOperations<T, C> implements TransactionOperations<C>, SynchronousTransactionManager<C> {
 
+    private static final Runnable NO_RELEASE = () -> {
+        // The connection is released by the scope that executes the transaction
+    };
+
     protected final Logger logger = LoggerFactory.getLogger(getClass());
 
     protected final ConnectionOperations<C> connectionOperations;
@@ -219,6 +223,7 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
                                 resume.run();
                             }
                         });
+                        bindToConnectionScope(newTransaction);
                         beginOrCleanup(newTransaction);
                         return executeTransactional(newTransaction, callback, definition);
                     }
@@ -678,8 +683,22 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
 
     private T createAndBeginOrCleanup(@NonNull TransactionDefinition definition, @NonNull ConnectionStatus<C> connectionStatus) {
         T transaction = createTransaction(definition, connectionStatus);
+        bindToConnectionScope(transaction);
         beginOrCleanup(transaction);
         return transaction;
+    }
+
+    /**
+     * Binds the connection synchronizations of a transaction executed in the scope of
+     * {@link ConnectionOperations#execute(ConnectionDefinition, java.util.function.Function)} to the transaction.
+     * They run when the transaction completes, before the scope completes the connection, and a failed begin whose
+     * rollback also failed can discard them: restoring the auto-commit would commit the partially started transaction.
+     * The scope releases the connection, so the transaction has nothing to release.
+     *
+     * @param transaction The transaction
+     */
+    private void bindToConnectionScope(T transaction) {
+        transaction.bindConnectionSynchronizationsToTransaction(NO_RELEASE);
     }
 
     /**

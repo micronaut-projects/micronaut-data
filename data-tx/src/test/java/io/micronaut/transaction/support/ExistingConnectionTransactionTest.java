@@ -305,6 +305,56 @@ class ExistingConnectionTransactionTest {
     }
 
     @Test
+    void failedRollbackAfterFailedBeginWithoutSynchronousConnectionManagerDoesNotRestoreTheConnectionState() {
+        RecordingTransactionManager txManager = new RecordingTransactionManager(connectionManager, null);
+        IllegalStateException beginFailure = new IllegalStateException("begin failure");
+        TransactionSystemException rollbackFailure = new TransactionSystemException("rollback failure");
+        txManager.beginFailure = beginFailure;
+        txManager.rollbackFailure = rollbackFailure;
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, () -> txManager.executeWrite(tx -> null));
+
+        // Restoring the auto-commit when the connection completes would commit the partially started transaction
+        assertSame(beginFailure, exception);
+        assertArrayEquals(new Throwable[]{rollbackFailure}, exception.getSuppressed());
+        assertEquals(List.of("doBegin", "doRollback"), txManager.calls);
+        assertEquals(0, connectionManager.outerSynchronizations.size());
+    }
+
+    @Test
+    void failedRollbackAfterFailedBeginOfARequiresNewTransactionWithoutSynchronousConnectionManagerDoesNotRestore() {
+        RecordingTransactionManager txManager = new RecordingTransactionManager(connectionManager, null);
+        IllegalStateException beginFailure = new IllegalStateException("begin failure");
+        TransactionSystemException rollbackFailure = new TransactionSystemException("rollback failure");
+
+        TransactionDefinition requiresNew = TransactionDefinition.of(TransactionDefinition.Propagation.REQUIRES_NEW);
+        txManager.executeWrite(outer -> {
+            txManager.beginFailure = beginFailure;
+            txManager.rollbackFailure = rollbackFailure;
+            IllegalStateException exception = assertThrows(IllegalStateException.class, () ->
+                txManager.execute(requiresNew, inner -> null)
+            );
+            txManager.beginFailure = null;
+            txManager.rollbackFailure = null;
+            assertSame(beginFailure, exception);
+            return null;
+        });
+
+        assertEquals(List.of("doBegin", "suspend", "doBegin", "doRollback", "resume", "doCommit", "restore"), txManager.calls);
+    }
+
+    @Test
+    void connectionStateIsRestoredBeforeTheConnectionCompletesWithoutSynchronousConnectionManager() {
+        RecordingTransactionManager txManager = new RecordingTransactionManager(connectionManager, null);
+
+        txManager.executeWrite(tx -> null);
+
+        // Bound to the transaction, not to the connection
+        assertEquals(List.of("doBegin", "doCommit", "restore"), txManager.calls);
+        assertEquals(0, connectionManager.outerSynchronizations.size());
+    }
+
+    @Test
     void failedConnectionOfARequiresNewTransactionWithoutSynchronousConnectionManagerResumes() {
         RecordingTransactionManager txManager = new RecordingTransactionManager(connectionManager, null);
         IllegalStateException connectionFailure = new IllegalStateException("connection failure");
