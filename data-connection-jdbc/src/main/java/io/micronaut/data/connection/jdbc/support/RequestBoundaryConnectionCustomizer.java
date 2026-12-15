@@ -20,6 +20,7 @@ import io.micronaut.context.annotation.EachBean;
 import io.micronaut.context.annotation.Parameter;
 import io.micronaut.context.annotation.Requires;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.core.order.Ordered;
 import io.micronaut.core.reflect.ClassUtils;
 import io.micronaut.data.connection.ConnectionStatus;
@@ -48,6 +49,9 @@ import java.util.function.Function;
  * with {@code detachServerConnection(null)}; a released connection attaches again on its next round trip. Oracle
  * UCP marks request boundaries itself, and nested calls are ignored, so enabling it with UCP is harmless.</p>
  *
+ * <p>Whether the data source uses DRCP is detected on the first connection that is closed and cached for the data
+ * source, so other data sources, and Oracle data sources without DRCP, do not unwrap each connection again.</p>
+ *
  * <p>Enabled per data source with {@code datasources.<name>.request-boundaries: true}.</p>
  *
  * @since 5.3.0
@@ -60,6 +64,13 @@ final class RequestBoundaryConnectionCustomizer implements ConnectionCustomizer<
 
     private static final Logger LOG = LoggerFactory.getLogger(RequestBoundaryConnectionCustomizer.class);
     private static final boolean ORACLE_JDBC_PRESENT = ClassUtils.isPresent("oracle.jdbc.OracleConnection", RequestBoundaryConnectionCustomizer.class.getClassLoader());
+
+    /**
+     * Whether the connections of this data source use DRCP: {@code null} until the first connection is closed.
+     * All the connections of a data source share its URL and properties, so one connection answers for all of them.
+     */
+    @Nullable
+    private volatile Boolean drcpEnabled;
 
     RequestBoundaryConnectionCustomizer(@Parameter AbstractConnectionOperations<Connection> connectionOperations) {
         connectionOperations.addConnectionCustomizer(this);
@@ -97,16 +108,35 @@ final class RequestBoundaryConnectionCustomizer implements ConnectionCustomizer<
         }
     }
 
-    static void endRequest(Connection connection) {
+    void endRequest(Connection connection) {
         try {
             connection.endRequest();
         } catch (SQLException e) {
             LOG.warn("Failed to end the request on the connection: {}", e.getMessage(), e);
         } finally {
             // release the DRCP server even when ending the request failed
-            if (ORACLE_JDBC_PRESENT) {
-                OracleDrcp.release(connection);
+            releaseDrcpServer(connection);
+        }
+    }
+
+    private void releaseDrcpServer(Connection connection) {
+        Boolean drcp = drcpEnabled;
+        if (drcp == null) {
+            if (!ORACLE_JDBC_PRESENT) {
+                drcpEnabled = Boolean.FALSE;
+                return;
             }
+            try {
+                drcp = OracleDrcp.isEnabled(connection);
+            } catch (SQLException e) {
+                // try again on the next connection
+                LOG.warn("Failed to find out whether the connection uses DRCP: {}", e.getMessage(), e);
+                return;
+            }
+            drcpEnabled = drcp;
+        }
+        if (drcp) {
+            OracleDrcp.release(connection);
         }
     }
 
@@ -122,14 +152,14 @@ final class RequestBoundaryConnectionCustomizer implements ConnectionCustomizer<
      */
     private static final class OracleDrcp {
 
+        static boolean isEnabled(Connection connection) throws SQLException {
+            return connection.isWrapperFor(OracleConnection.class)
+                && connection.unwrap(OracleConnection.class).isDRCPEnabled();
+        }
+
         static void release(Connection connection) {
             try {
-                if (connection.isWrapperFor(OracleConnection.class)) {
-                    OracleConnection oracleConnection = connection.unwrap(OracleConnection.class);
-                    if (oracleConnection.isDRCPEnabled()) {
-                        oracleConnection.detachServerConnection(null);
-                    }
-                }
+                connection.unwrap(OracleConnection.class).detachServerConnection(null);
             } catch (SQLException e) {
                 LOG.warn("Failed to release the DRCP server of the connection: {}", e.getMessage(), e);
             }
