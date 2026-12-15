@@ -103,8 +103,11 @@ public record BinaryVector(byte[] data) implements Vector {
      */
     public boolean[] toBooleanArray() {
         boolean[] bits = new boolean[dimensions()];
-        for (int i = 0; i < bits.length; i++) {
-            bits[i] = get(i);
+        int i = 0;
+        for (byte b : data) {
+            for (int mask = 0x80; mask != 0; mask >>>= 1) {
+                bits[i++] = (b & mask) != 0;
+            }
         }
         return bits;
     }
@@ -121,19 +124,36 @@ public record BinaryVector(byte[] data) implements Vector {
 
     @Override
     public float[] toFloatArray() {
-        return VectorArrays.toFloatArray(dimensions(), i -> get(i) ? 1 : 0);
+        float[] values = new float[dimensions()];
+        int i = 0;
+        for (byte b : data) {
+            for (int mask = 0x80; mask != 0; mask >>>= 1) {
+                values[i++] = (b & mask) != 0 ? 1f : 0f;
+            }
+        }
+        return values;
     }
 
     @Override
     public double[] toDoubleArray() {
-        return VectorArrays.toDoubleArray(dimensions(), i -> get(i) ? 1 : 0);
+        double[] values = new double[dimensions()];
+        int i = 0;
+        for (byte b : data) {
+            for (int mask = 0x80; mask != 0; mask >>>= 1) {
+                values[i++] = (b & mask) != 0 ? 1d : 0d;
+            }
+        }
+        return values;
     }
 
     @Override
     public byte[] toByteArray() {
         byte[] values = new byte[dimensions()];
-        for (int i = 0; i < values.length; i++) {
-            values[i] = get(i) ? (byte) 1 : (byte) 0;
+        int i = 0;
+        for (byte b : data) {
+            for (int mask = 0x80; mask != 0; mask >>>= 1) {
+                values[i++] = (b & mask) != 0 ? (byte) 1 : (byte) 0;
+            }
         }
         return values;
     }
@@ -141,8 +161,10 @@ public record BinaryVector(byte[] data) implements Vector {
     @Override
     public @NonNull String toString() {
         StringBuilder builder = new StringBuilder(dimensions() + 1).append('b');
-        for (int i = 0; i < dimensions(); i++) {
-            builder.append(get(i) ? '1' : '0');
+        for (byte b : data) {
+            for (int mask = 0x80; mask != 0; mask >>>= 1) {
+                builder.append((b & mask) != 0 ? '1' : '0');
+            }
         }
         return builder.toString();
     }
@@ -154,9 +176,13 @@ public record BinaryVector(byte[] data) implements Vector {
 
     @Override
     public boolean equals(Object obj) {
-        if (!(obj instanceof BinaryVector(byte[] data1))) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof BinaryVector other)) {
             return false;
         }
-        return Arrays.equals(this.data, data1);
+        // Read the field directly: the record accessor data() returns a defensive copy.
+        return Arrays.equals(this.data, other.data);
     }
 }
