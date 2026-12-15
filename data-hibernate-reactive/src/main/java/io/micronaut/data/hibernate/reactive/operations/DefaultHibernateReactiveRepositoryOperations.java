@@ -466,8 +466,8 @@ final class DefaultHibernateReactiveRepositoryOperations extends AbstractHiberna
     }
 
     /**
-     * Runs the work on the thread the session was opened on, which Hibernate Reactive requires. The work of a
-     * transaction usually already runs there: it is then subscribed directly, without being scheduled again.
+     * Runs the work on the thread the session was opened on, which Hibernate Reactive requires. A stream whose
+     * subscription is already on that thread, as in a transaction, is subscribed directly, without being scheduled again.
      */
     private static <T> Mono<T> onSessionThread(ConnectionStatus<Stage.Session> status, Function<Stage.Session, Mono<T>> work) {
         if (status instanceof DefaultReactiveConnectionStatus<Stage.Session> reactiveStatus) {
