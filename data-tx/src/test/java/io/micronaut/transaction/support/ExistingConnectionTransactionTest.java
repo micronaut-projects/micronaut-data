@@ -346,11 +346,12 @@ class ExistingConnectionTransactionTest {
     @Test
     void connectionStateIsRestoredBeforeTheConnectionCompletesWithoutSynchronousConnectionManager() {
         RecordingTransactionManager txManager = new RecordingTransactionManager(connectionManager, null);
+        connectionManager.completionEvents = txManager.calls;
 
         txManager.executeWrite(tx -> null);
 
         // Bound to the transaction, not to the connection
-        assertEquals(List.of("doBegin", "doCommit", "restore"), txManager.calls);
+        assertEquals(List.of("doBegin", "doCommit", "restore", "connection complete"), txManager.calls);
         assertEquals(0, connectionManager.outerSynchronizations.size());
     }
 
@@ -528,6 +529,7 @@ class ExistingConnectionTransactionTest {
         final List<String> completed = new ArrayList<>();
         RuntimeException completeFailure;
         Throwable connectionFailure;
+        List<String> completionEvents;
 
         @Override
         public Optional<ConnectionStatus<String>> findConnectionStatus() {
@@ -545,6 +547,9 @@ class ExistingConnectionTransactionTest {
                 return callback.apply(status);
             } finally {
                 stack.pop();
+                if (completionEvents != null) {
+                    completionEvents.add("connection complete");
+                }
                 status.complete();
             }
         }
