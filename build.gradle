@@ -3,10 +3,6 @@ plugins {
     id "io.micronaut.build.internal.data-dependencies"
 }
 
-repositories {
-    mavenCentral()
-}
-
 subprojects {
     apply plugin: "io.micronaut.build.internal.data-container-tests"
 }
