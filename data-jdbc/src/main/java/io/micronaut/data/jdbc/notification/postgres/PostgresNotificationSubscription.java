@@ -74,7 +74,7 @@ final class PostgresNotificationSubscription {
     private final long validationIntervalNanos;
     private final int validationTimeoutSeconds;
     private long lastValidation;
-    // Receive-thread cache of the unwrapped listening connection; cleared when the connection fails.
+    // Receive-thread cache of the unwrapped listening connection; cleared whenever the connection is closed.
     private @Nullable Connection unwrappedConnection;
     private @Nullable PGConnection postgresConnection;
     private final Map<PostgresChangeListenerDefinition, PostgresChangeNotificationDispatcher> dispatchers = new LinkedHashMap<>();
@@ -333,9 +333,6 @@ final class PostgresNotificationSubscription {
                 }
                 receiveNotifications(postgresConnection(active));
             } catch (SQLException e) {
-                // Do not keep the failed connection reachable through the cache during backoff.
-                unwrappedConnection = null;
-                postgresConnection = null;
                 closeConnection(true);
                 if (!running) {
                     break;
@@ -548,6 +545,9 @@ final class PostgresNotificationSubscription {
     private void closeConnection(boolean failed) {
         Connection old = connection;
         connection = null;
+        // Do not keep a closed connection reachable through the unwrap cache.
+        unwrappedConnection = null;
+        postgresConnection = null;
         if (old != null) {
             try {
                 if (failed) {
