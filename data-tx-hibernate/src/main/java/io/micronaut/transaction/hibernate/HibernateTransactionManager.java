@@ -35,7 +35,6 @@ import io.micronaut.transaction.exceptions.TransactionUsageException;
 import io.micronaut.transaction.impl.DefaultTransactionStatus;
 import io.micronaut.transaction.jdbc.DataSourceTransactionManager;
 import io.micronaut.transaction.support.AbstractDefaultTransactionOperations;
-import io.micronaut.transaction.support.TransactionSynchronization;
 import jakarta.persistence.PersistenceException;
 import org.hibernate.FlushMode;
 import org.hibernate.HibernateException;
@@ -167,15 +166,16 @@ public final class HibernateTransactionManager extends AbstractDefaultTransactio
             // We need AUTO or COMMIT for a non-read-only transaction.
             FlushMode flushMode = session.getHibernateFlushMode();
             if (FlushMode.MANUAL.equals(flushMode)) {
-                session.setHibernateFlushMode(FlushMode.AUTO);
-                txStatus.registerInvocationSynchronization(new TransactionSynchronization() {
+                // Restored with the connection, after the commit, which flushes in AUTO mode,
+                // and also when the transaction fails to begin
+                txStatus.registerConnectionSynchronization(new ConnectionSynchronization() {
                     @Override
-                    public void afterCompletion(Status status) {
-                        // After the commit, which flushes in AUTO mode.
+                    public void executionComplete() {
                         // JPA has no MANUAL flush mode, FlushMode.MANUAL.toJpaFlushMode() would restore COMMIT
                         session.setHibernateFlushMode(flushMode);
                     }
                 });
+                session.setHibernateFlushMode(FlushMode.AUTO);
             }
         }
 
