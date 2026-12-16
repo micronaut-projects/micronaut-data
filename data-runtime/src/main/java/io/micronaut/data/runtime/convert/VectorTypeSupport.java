@@ -21,7 +21,8 @@ import io.micronaut.data.model.vector.Vector;
 import java.util.Set;
 
 /**
- * Allocation-free checks of the vector types a vector type converter supports, shared by the JDBC and R2DBC converters.
+ * Checks of the vector types a vector type converter supports, shared by the JDBC and R2DBC converters: an exact-type
+ * lookup first, then a plain loop, without streams or lambdas.
  *
  * @since 5.3.0
  */
