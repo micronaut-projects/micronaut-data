@@ -27,16 +27,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  # Splits the build across parallel jobs. A repository lists the slow test tasks to run in jobs of their own in
-  # .github/java-ci-shards.json; one more job runs `check` without them. Without that file the build is the single
-  # `check` job. Each shard names the Gradle tasks it runs and, optionally, Gradle arguments:
-  #   { "shards": [ { "name": "jdbc-oracle", "tasks": [":micronaut-data-jdbc:test"], "args": ["-PjdbcTestShard=oracle"] } ] }
-  plan:
-    name: "plan"
+  build:
+    name: "build"
     # Pull requests build unless they are drafts or sit in the middle of a stack. In a stack only the lowest unmerged
     # pull request (the one that targets the stack's base) and the top one (all the changes) build, so restacking 40
     # pull requests builds two. The next one builds when GitHub retargets it to the base after the one below merges.
-    # Every other job needs this one, so they are skipped with it.
     if: >-
       github.repository != 'micronaut-projects/micronaut-project-template' &&
       (github.event_name != 'pull_request' || (github.event.pull_request.draft == false &&
@@ -44,39 +39,12 @@ jobs:
           github.event.pull_request.stack.base.ref == github.event.pull_request.base.ref ||
           github.event.pull_request.stack.position == github.event.pull_request.stack.size)))
     runs-on: ubuntu-latest
-    outputs:
-      shards: ${{ steps.shards.outputs.shards }}
-    steps:
-      - name: "📥 Checkout repository"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          sparse-checkout: .github
-      - name: "🧩 Plan the build jobs"
-        id: shards
-        run: |
-          file=.github/java-ci-shards.json
-          if [ -f "$file" ]; then
-            # The main job runs check and excludes every task that a shard runs
-            shards=$(jq -c '
-              .shards as $s
-              | ([$s[].tasks[]] | unique | map("-x " + .) | join(" ")) as $excludes
-              | [$s[] | {name, gradle: ((.tasks + (.args // [])) | join(" ")), main: false}]
-                + [{name: "check", gradle: ("check " + $excludes), main: true}]' "$file")
-          else
-            shards='[{"name":"check","gradle":"check","main":true}]'
-          fi
-          echo "$shards" | jq -r '.[] | "\(.name): ./gradlew \(.gradle)"'
-          echo "shards=$shards" >> "$GITHUB_OUTPUT"
-  build:
-    name: "build (${{ matrix.java }}, ${{ matrix.shard.name }})"
-    needs: plan
-    runs-on: ubuntu-latest
     strategy:
-      # A failing shard does not cancel the others, so one run reports every failing test
-      fail-fast: false
       matrix:
         java: ['25']
-        shard: ${{ fromJson(needs.plan.outputs.shards) }}
+    outputs:
+      # Outcome of the static analysis step: success, failure or skipped (no Sonar token, e.g. fork pull requests)
+      sonar: ${{ steps.sonar.outcome }}
     env:
       TESTCONTAINERS_RYUK_DISABLED: true
       SONAR_TOKEN_AVAILABLE: ${{ secrets.SONAR_TOKEN != '' }}
@@ -135,146 +103,38 @@ jobs:
         env:
           GH_TOKEN_PUBLIC_REPOS_READONLY: ${{ secrets.GH_TOKEN_PUBLIC_REPOS_READONLY }}
           GH_USERNAME: ${{ secrets.GH_USERNAME }}
-          GRADLE_TASKS: ${{ matrix.shard.gradle }}
         run: |
-          # Word splitting turns the planned task list into Gradle arguments
-          # shellcheck disable=SC2086
-          ./gradlew $GRADLE_TASKS --no-daemon --continue
+          ./gradlew check jacocoReport --no-daemon --continue
+
+      - name: "🔎 Run static analysis"
+        id: sonar
+        if: env.SONAR_TOKEN_AVAILABLE == 'true' && matrix.java == '25'
+        # Waits for the quality gate so a failing gate stops the native and Python tests, but does not
+        # fail this job: docs publishing below keeps running on branch pushes.
+        continue-on-error: true
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          ./gradlew sonar --no-parallel --continue -Dsonar.qualitygate.wait=true
 
       - name: "📊 Publish Test Report"
         if: always()
         uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6
         with:
-          check_name: Java CI / Test Report (${{ matrix.java }}, ${{ matrix.shard.name }})
+          check_name: Java CI / Test Report (${{ matrix.java }})
           report_paths: '**/build/test-results/test/TEST-*.xml'
           check_retries: 'true'
 
-      # The coverage job reads the coverage data and test results of every shard. Packed in an archive, as
-      # upload-artifact would strip the module paths when a shard covers a single module.
-      - name: "📦 Pack coverage data and test results"
-        if: success()
-        run: |
-          find . -not -path './.git/*' \( -path '*/build/jacoco/*.exec' -o -path '*/build/test-results/test/*.xml' \) -print0 |
-            tar --null -czf coverage.tgz -T -
-          tar -tzf coverage.tgz | grep -c . || true
-      - name: "📤 Upload coverage data and test results"
-        if: success()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: coverage-${{ matrix.java }}-${{ matrix.shard.name }}
-          path: coverage.tgz
-          retention-days: 1
-
       - name: "📜 Upload binary compatibility check results"
-        if: matrix.java == '25' && matrix.shard.main
+        if: matrix.java == '25'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: binary-compatibility-reports
           path: "**/build/reports/binary-compatibility-*.html"
 
-      - name: "❓ Optional cleanup step"
-        run: |
-          [ -f ./cleanup.sh ] && ./cleanup.sh || [ ! -f ./cleanup.sh ]
-  # Builds the coverage report from the data that all build jobs collected, once they all passed, then runs the
-  # Sonar analysis. The report is required, as it was when the build job generated it; the analysis is optional.
-  sonar:
-    name: "coverage"
-    needs: build
-    runs-on: ubuntu-latest
-    outputs:
-      # Outcome of the static analysis step: success, failure or skipped (no Sonar token, e.g. fork pull requests)
-      sonar: ${{ steps.sonar.outcome }}
-    env:
-      SONAR_TOKEN_AVAILABLE: ${{ secrets.SONAR_TOKEN != '' }}
-      ORG_GRADLE_PROJECT_cachePush: ${{ github.event_name == 'push' }}
-    steps:
-      - name: "📥 Checkout repository"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-
-      - name: "🔧 Setup GraalVM CE"
-        uses: graalvm/setup-graalvm@60e76998d25690099182b796e99b8804da582d90 # v1
-        with:
-          distribution: 'graalvm'
-          java-version: '25'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: "🔧 Setup Gradle"
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
-        with:
-          develocity-access-key: >-
-            ${{ (github.event_name == 'push' && secrets.GRADLE_ENTERPRISE_ACCESS_KEY) ||
-                (github.event_name != 'push' && (secrets.DEVELOCITY_PULL_REQUEST_ACCESS_KEY || secrets.GRADLE_ENTERPRISE_ACCESS_KEY)) ||
-                '' }}
-
-      - name: "📥 Download coverage data and test results"
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          pattern: coverage-*
-          path: build/coverage-shards
-
-      # Shards that ran the same test task with different filters each wrote that module's execution data file.
-      # JaCoCo execution data files can be appended to one another, so the parts are concatenated. The shards of
-      # one test task run disjoint test classes, so their JUnit XML files never share a name and are copied as is.
-      - name: "🧩 Merge coverage data and test results"
-        run: |
-          for archive in build/coverage-shards/*/coverage.tgz; do
-            dir=$(mktemp -d -p build)
-            tar -xzf "$archive" -C "$dir"
-            (cd "$dir" && find . -type f -print) | while read -r file; do
-              mkdir -p "$(dirname "$file")"
-              case "$file" in
-                *.exec) cat "$dir/$file" >> "$file" ;;
-                *) cp "$dir/$file" "$file" ;;
-              esac
-            done
-          done
-          find . -path '*/build/jacoco/*.exec' -not -path './build/*' | sort
-          echo "Test result files: $(find . -path '*/build/test-results/test/*.xml' -not -path './build/*' | wc -l)"
-
-      # The tests ran in the build jobs: their merged execution data feeds the report
-      - name: "📈 Generate coverage report"
-        run: |
-          ./gradlew jacocoReport -x test --continue
-
-      - name: "🔎 Run static analysis"
-        id: sonar
-        if: env.SONAR_TOKEN_AVAILABLE == 'true'
-        # Waits for the quality gate so a failing gate stops the native and Python tests, but does not
-        # fail this job: docs publishing keeps running on branch pushes.
-        continue-on-error: true
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: |
-          ./gradlew sonar -x test --no-parallel --continue -Dsonar.qualitygate.wait=true
-  docs:
-    name: "docs"
-    needs: build
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    env:
-      ORG_GRADLE_PROJECT_cachePush: ${{ github.event_name == 'push' }}
-    steps:
-      - name: "📥 Checkout repository"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-
-      - name: "🔧 Setup GraalVM CE"
-        uses: graalvm/setup-graalvm@60e76998d25690099182b796e99b8804da582d90 # v1
-        with:
-          distribution: 'graalvm'
-          java-version: '25'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: "🔧 Setup Gradle"
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
-        with:
-          develocity-access-key: ${{ secrets.GRADLE_ENTERPRISE_ACCESS_KEY }}
-
       # Snapshots are published once a day by publish-snapshot.yml, not on every push.
       - name: "📚 Build documentation"
+        if: success() && github.event_name == 'push' && matrix.java == '25'
         run: ./gradlew docs --no-daemon
 
       - name: "❓ Determine docs target repository"
@@ -286,31 +146,36 @@ jobs:
           if_false: ${{ github.repository }}
 
       - name: "📑 Publish to Github Pages"
+        if: success() && github.event_name == 'push' && matrix.java == '25'
         uses: micronaut-projects/github-pages-deploy-action@f038553bfd54ac983dc35178906333ce37d1e5a5 # master
         env:
           TARGET_REPOSITORY: ${{ steps.docs_target.outputs.value }}
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           BRANCH: gh-pages
           FOLDER: build/docs
-  # Native and Python tests start only when every build job and its tests passed and the Sonar quality gate
+
+      - name: "❓ Optional cleanup step"
+        run: |
+          [ -f ./cleanup.sh ] && ./cleanup.sh || [ ! -f ./cleanup.sh ]
+  # Native and Python tests start only when the build and its tests passed and the Sonar quality gate
   # did not fail, so a red or cancelled build never takes runners for their matrices.
   native:
-    needs: [build, sonar]
-    if: needs.sonar.outputs.sonar != 'failure'
+    needs: build
+    if: needs.build.outputs.sonar != 'failure'
     uses: ./.github/workflows/graalvm-latest.yml
     secrets: inherit
   python:
-    needs: [build, sonar]
-    if: needs.sonar.outputs.sonar != 'failure'
+    needs: build
+    if: needs.build.outputs.sonar != 'failure'
     uses: ./.github/workflows/python.yml
     secrets: inherit
   # The one check that branch rulesets require (see rulesets.json in the template repo), so that changing the JDK
-  # matrix, the shards or adding a job never breaks them. It fails when any job above failed or was cancelled. A
-  # failing Sonar quality gate still skips the native and Python tests without failing this check.
+  # matrix or adding a job never breaks them. It fails when any job above failed or was cancelled. A failing Sonar
+  # quality gate still skips the native and Python tests without failing this check.
   ci-passed:
     name: "Java CI passed"
-    needs: [plan, build, sonar, docs, native, python]
-    # Skipped wherever the plan job is (drafts, the middle of a stack), so those take no runner: a skipped check
+    needs: [build, native, python]
+    # Skipped wherever the build job is (drafts, the middle of a stack), so those take no runner: a skipped check
     # counts as passed, and the pull request builds for real once it is ready or at the bottom of its stack.
     if: >-
       always() && github.repository != 'micronaut-projects/micronaut-project-template' &&
