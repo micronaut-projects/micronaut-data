@@ -123,8 +123,7 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
     protected boolean triggerPre(Function<EntityEventContext<Object>, Boolean> fn) {
         entities = entities.handle((list, sink) -> {
             PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
-            if (propagatedContext.isEmpty() && !PropagatedContext.exists()) {
-                // Nothing to propagate and nothing to hide from the listener
+            if (isNothingToPropagate(propagatedContext)) {
                 doTriggerPre(fn, list);
             } else {
                 propagatedContext.propagate(() -> doTriggerPre(fn, list));
@@ -149,8 +148,7 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
     protected void triggerPost(Consumer<EntityEventContext<Object>> fn) {
         entities = entities.handle((list, sink) -> {
             PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
-            if (propagatedContext.isEmpty() && !PropagatedContext.exists()) {
-                // Nothing to propagate and nothing to hide from the listener
+            if (isNothingToPropagate(propagatedContext)) {
                 doTriggerPost(fn, list);
             } else {
                 propagatedContext.propagate(() -> doTriggerPost(fn, list));
@@ -168,6 +166,18 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
             fn.accept((EntityEventContext<Object>) event);
             d.entity = event.getEntity();
         }
+    }
+
+    /**
+     * The listener can run without a propagation scope only when there is nothing to propagate or hide: no context in
+     * the subscriber or on the calling thread. That holds only for the thread-local propagation, where an empty context
+     * isn't bound. A scoped value binds even an empty context, which lets the listener call {@link PropagatedContext#get()}.
+     *
+     * @param propagatedContext The subscriber's context
+     * @return true if the listener can run without a propagation scope
+     */
+    private static boolean isNothingToPropagate(PropagatedContext propagatedContext) {
+        return propagatedContext.isEmpty() && PropagatedContext.supportsScopes() && !PropagatedContext.exists();
     }
 
     /**

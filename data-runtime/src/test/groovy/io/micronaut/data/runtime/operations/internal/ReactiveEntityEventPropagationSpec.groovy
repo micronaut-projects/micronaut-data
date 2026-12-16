@@ -19,6 +19,7 @@ import io.micronaut.core.annotation.AnnotationMetadata
 import io.micronaut.core.async.propagation.ReactorPropagation
 import io.micronaut.core.convert.ConversionService
 import io.micronaut.core.propagation.PropagatedContext
+import io.micronaut.core.propagation.PropagatedContextConfiguration
 import io.micronaut.core.propagation.PropagatedContextElement
 import io.micronaut.data.annotation.Relation
 import io.micronaut.data.event.EntityEventContext
@@ -84,6 +85,29 @@ class ReactiveEntityEventPropagationSpec extends Specification {
             "empty subscriber, thread context"| "empty"           | "thread"      || "none"
     }
 
+    void "with scoped values, the listener without any context still sees a bound empty context"() {
+        given:
+            PropagatedContextConfiguration.set(PropagatedContextConfiguration.Mode.SCOPED_VALUE)
+            def listener = new RecordingListener()
+            def single = new TestEntityOperations(listener, new DevSchemaAuthor())
+            def batch = new TestEntitiesOperations(listener, [new DevSchemaAuthor(), new DevSchemaAuthor()])
+
+        when:
+            [single, batch].each { op ->
+                op.triggerPre({ ctx -> listener.prePersist(ctx) } as java.util.function.Function<EntityEventContext<Object>, Boolean>)
+                op.triggerPost({ ctx -> listener.postPersist(ctx) } as java.util.function.Consumer<EntityEventContext<Object>>)
+            }
+            subscribe(single.getEntity(), null, null)
+            subscribe(batch.getEntities(), null, null)
+
+        then: "PropagatedContext.get() doesn't throw in the listener"
+            listener.preBound == [true, true, true]
+            listener.postBound == [true, true, true]
+
+        cleanup:
+            PropagatedContextConfiguration.reset()
+    }
+
     private static void subscribe(org.reactivestreams.Publisher<?> publisher, String subscriberContext, String threadContext) {
         def flux = Flux.from(publisher)
         if (subscriberContext == "empty") {
@@ -100,6 +124,15 @@ class ReactiveEntityEventPropagationSpec extends Specification {
         }
     }
 
+    static boolean isBound() {
+        try {
+            PropagatedContext.get()
+            return true
+        } catch (IllegalStateException ignore) {
+            return false
+        }
+    }
+
     static String currentMarker() {
         return PropagatedContext.getOrEmpty().find(Marker).map(Marker::value).orElse("none")
     }
@@ -110,16 +143,20 @@ class ReactiveEntityEventPropagationSpec extends Specification {
     static class RecordingListener implements EntityEventListener<Object> {
         final List<String> pre = []
         final List<String> post = []
+        final List<Boolean> preBound = []
+        final List<Boolean> postBound = []
 
         @Override
         boolean prePersist(EntityEventContext<Object> context) {
             pre << currentMarker()
+            preBound << isBound()
             return true
         }
 
         @Override
         void postPersist(EntityEventContext<Object> context) {
             post << currentMarker()
+            postBound << isBound()
         }
     }
 
