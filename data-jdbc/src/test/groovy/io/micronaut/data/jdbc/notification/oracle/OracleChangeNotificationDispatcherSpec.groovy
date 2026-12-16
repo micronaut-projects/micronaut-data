@@ -1180,6 +1180,32 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         dispatcher.overflowReconciliation(8L).is(replacement)
     }
 
+    void "queues data notifications with the same overflow reconciliation until the registration changes"() {
+        given:
+        def reconciliations = []
+        def subscription = Stub(mockMaker: MockMakers.mockito, OracleChangeNotificationSubscription) {
+            enqueueDataNotification(_, _, _) >> { long id, Runnable command, Runnable reconcile -> reconciliations << reconcile }
+        }
+        def dispatcher = new OracleChangeNotificationDispatcher(
+                'inventory', definition(), Mock(BeanContext), notificationQueue({ Runnable ignored -> } as Executor),
+                new OracleChangeNotificationTaskTracker(), subscription, Stub(ChangeListenerExceptionHandler))
+        dispatcher.configureRegistrationOptions(new Properties())
+
+        when:
+        [7L, 7L, 8L, 8L].each { long registrationId ->
+            def event = Mock(DatabaseChangeEvent)
+            event.getEventType() >> DatabaseChangeEvent.EventType.OBJCHANGE
+            event.getRegId() >> registrationId
+            dispatcher.onDatabaseChangeNotification(event)
+        }
+
+        then:
+        reconciliations.size() == 4
+        reconciliations[1].is(reconciliations[0])
+        !reconciliations[2].is(reconciliations[0])
+        reconciliations[3].is(reconciliations[2])
+    }
+
     private OracleChangeNotificationDispatcher dispatcher() {
         return dispatcher(definition(), Mock(BeanContext))
     }
