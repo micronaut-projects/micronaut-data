@@ -238,7 +238,7 @@ class PostgresNotificationProtocolSpec extends Specification implements Postgres
         where:
         description      | timing   | arguments                  | message
         'missing keys'   | 'AFTER'  | "'books'"                  | 'requires a channel and primary-key'
-        'missing column' | 'AFTER'  | "'books', 'missing'"       | 'must exist and contain a non-null JSON scalar'
+        'missing column' | 'AFTER'  | "'books', 'Id', 'missing'" | 'New primary-key column missing must exist and contain a non-null JSON scalar'
         'duplicate keys' | 'AFTER'  | "'books', 'Id', 'Id'"      | 'must be non-empty and distinct'
         'long channel'   | 'AFTER'  | "'${'é' * 32}', 'Id'"     | 'at most 63 UTF-8 bytes'
         'before trigger' | 'BEFORE' | "'books', 'Id'"           | 'Use an AFTER ROW'
