@@ -98,7 +98,8 @@ to reload entities for `INSERT` and `UPDATE` events.
 [[notificationDeliveryAndConcurrency]]
 == Delivery and Concurrency
 
-Each listener has a dedicated worker and a bounded queue. Entity loading and listener invocation execute
+Each listener has a bounded queue that is processed one notification at a time on the `blocking` executor
+(`TaskExecutors.BLOCKING`); an idle listener holds no thread. Entity loading and listener invocation execute
 sequentially in the order notifications enter that queue. Different listeners can execute concurrently, so protect
 state shared between listeners or with other application threads. Queue order does not establish a global order
 across database connections or listeners.
@@ -155,7 +156,7 @@ database-specific sections.
 With `@Async`, entity loading still runs on the listener worker before listener execution is scheduled on the async
 executor. Loading failures can be retried. Failures during async listener execution cannot reach retry or recovery handling
 because the listener invocation has already returned. The subscription's queue ordering and shutdown tracking cover loading and
-submission, not completion of the async listener work. Use the dedicated listener worker without `@Async` when listener
+submission, not completion of the async listener work. Use synchronous listener execution without `@Async` when listener
 retries, ordered completion, and subscription shutdown tracking are required.
 
 [[notificationCallbackFailures]]

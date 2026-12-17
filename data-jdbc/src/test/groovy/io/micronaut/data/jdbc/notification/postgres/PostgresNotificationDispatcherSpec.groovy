@@ -21,6 +21,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import io.micronaut.context.ExecutionHandleLocator
 import io.micronaut.data.exceptions.DataAccessException
+import io.micronaut.data.jdbc.notification.TestListenerExecutor
 import io.micronaut.data.jdbc.notification.ChangeListenerException
 import io.micronaut.data.jdbc.notification.ChangeListenerExceptionHandler
 import io.micronaut.data.jdbc.notification.ChangeNotificationQueue
@@ -49,8 +50,10 @@ class PostgresNotificationDispatcherSpec extends Specification {
         def loads = new AtomicInteger()
         def events = new LinkedBlockingQueue<String>()
         def threads = new CopyOnWriteArrayList<Thread>()
+        def threadNames = new CopyOnWriteArrayList<String>()
         def dispatcher = createDispatcher({ event ->
             threads.add(Thread.currentThread())
+            threadNames.add(Thread.currentThread().name)
             event.materialize()
             events.add(event.entity().orElseThrow())
         })
@@ -84,8 +87,7 @@ class PostgresNotificationDispatcherSpec extends Specification {
         loads.get() == 2
         threads.size() == 2
         threads[0].is(threads[1])
-        threads[0].daemon
-        threads[0].name.startsWith('postgres-notification-listener-default-')
+        threadNames.every { it.startsWith('postgres-notification-listener-default-') }
 
         cleanup:
         release.countDown()
@@ -665,7 +667,7 @@ class PostgresNotificationDispatcherSpec extends Specification {
         def executionHandleLocator = Stub(ExecutionHandleLocator) {
             createExecutionHandle(definition.beanDefinition(), listenerMethod) >> executionHandle
         }
-        def queue = new ChangeNotificationQueue('postgres-notification-listener-default-' + listenerMethod.getDescription(true), capacity)
+        def queue = new ChangeNotificationQueue('postgres-notification-listener-default-' + listenerMethod.getDescription(true), capacity, TestListenerExecutor.INSTANCE)
         new PostgresChangeNotificationDispatcher('default', definition, executionHandleLocator, queue,
             handler ?: Stub(ChangeListenerExceptionHandler))
     }

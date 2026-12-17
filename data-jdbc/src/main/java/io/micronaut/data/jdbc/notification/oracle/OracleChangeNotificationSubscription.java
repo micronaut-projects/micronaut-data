@@ -36,6 +36,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Manages one listener method's Oracle Database change-notification registration.
@@ -110,13 +111,14 @@ final class OracleChangeNotificationSubscription {
                                          OracleChangeNotificationRegistrar registrar,
                                          BeanContext beanContext,
                                          Executor blockingExecutor,
+                                         Executor listenerExecutor,
                                          OracleNotificationConfiguration notificationConfiguration,
                                          TaskScheduler taskScheduler,
                                          OracleChangeNotificationTaskTracker taskTracker,
                                          ChangeListenerExceptionHandler exceptionHandler) {
         this(dataSourceName, definition, registrar, beanContext, blockingExecutor,
             new ChangeNotificationQueue("oracle-notifications-" + dataSourceName + "-" + definition.method().getDescription(true),
-                notificationConfiguration.getQueueCapacity()),
+                notificationConfiguration.getQueueCapacity(), listenerExecutor),
             taskScheduler, taskTracker, notificationConfiguration.getRegistrationRecovery(), exceptionHandler);
     }
 
@@ -226,15 +228,19 @@ final class OracleChangeNotificationSubscription {
     }
 
     /**
-     * Validates and enqueues data or reconciliation atomically with registration transitions that discard queued data.
-     * The action only submits to the queue; listener execution takes place on its worker thread.
+     * Validates and admits data or reconciliation atomically with registration transitions that discard queued data.
+     * The admission returns the action that starts the queue drain, which runs after the lifecycle lock is released,
+     * so an executor that runs tasks inline never invokes a listener under that lock.
      */
-    void enqueueDataNotification(long registrationId, Runnable enqueue) {
+    void enqueueDataNotification(long registrationId, Supplier<Runnable> admission) {
+        Runnable submission;
         synchronized (lifecycleLock) {
-            if (acceptsDataNotification(registrationId)) {
-                enqueue.run();
+            if (!acceptsDataNotification(registrationId)) {
+                return;
             }
+            submission = admission.get();
         }
+        submission.run();
     }
 
     /** Whether the subscription no longer accepts data notifications or recovery work. */
@@ -394,9 +400,12 @@ final class OracleChangeNotificationSubscription {
 
     private void submitTermination(long registrationId) {
         cancelRecoveryRetryTask();
+        Runnable submission;
         synchronized (lifecycleLock) {
-            dispatcher.enqueueLifecycleEvent(registrationId, ChangeOperation.TERMINATED, "after DCN notifications stopped", () -> !closed);
+            submission = dispatcher.admitLifecycleEvent(registrationId, ChangeOperation.TERMINATED,
+                "after DCN notifications stopped", () -> !closed);
         }
+        submission.run();
     }
 
     /** Stops the matching recovery sequence once and notifies outside the lifecycle lock. */
@@ -505,7 +514,7 @@ final class OracleChangeNotificationSubscription {
         }
         if (published) {
             long replacementId = Objects.requireNonNull(replacement, "Published registration must have a replacement").getRegId();
-            enqueueDataNotification(replacementId, () -> dispatcher.enqueueLifecycleEvent(replacementId,
+            enqueueDataNotification(replacementId, () -> dispatcher.admitLifecycleEvent(replacementId,
                 ChangeOperation.INVALIDATE, "after DCN registration recovery", () -> acceptsDataNotification(replacementId)));
         } else if (recoveryFailure != null && !closed) {
             rescheduleRecoveryTask(retryCount, failedRegId, recoveryFailure);
