@@ -16,9 +16,9 @@
 package io.micronaut.data.hibernate.reactive.operations;
 
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.data.connection.reactive.ThreadBoundExecutor;
 import io.vertx.core.Context;
 
-import java.util.concurrent.Executor;
 
 /**
  * Runs tasks on the thread a Hibernate Reactive session was opened on. Hibernate Reactive rejects using a session
@@ -31,11 +31,16 @@ import java.util.concurrent.Executor;
  * @since 5.3.0
  */
 @Internal
-record SessionThreadExecutor(Thread thread, Context context) implements Executor {
+record SessionThreadExecutor(Thread thread, Context context) implements ThreadBoundExecutor {
+
+    @Override
+    public boolean isCurrentThread() {
+        return Thread.currentThread() == thread;
+    }
 
     @Override
     public void execute(Runnable task) {
-        if (Thread.currentThread() == thread) {
+        if (isCurrentThread()) {
             task.run();
         } else {
             context.runOnContext(ignore -> task.run());
