@@ -29,7 +29,7 @@ class RequestBoundaryConnectionCustomizerSpec extends Specification {
 
     void "a request begins when a connection is opened and ends before it is closed"() {
         given:
-        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations)
+        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations, true)
         Connection connection = Mock()
         ConnectionSynchronization synchronization = null
         ConnectionStatus<Connection> status = Stub() {
@@ -53,7 +53,7 @@ class RequestBoundaryConnectionCustomizerSpec extends Specification {
 
     void "a failure to begin the request fails the connection"() {
         given:
-        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations)
+        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations, true)
         Connection connection = Mock() {
             beginRequest() >> { throw new SQLException("no") }
         }
@@ -70,7 +70,7 @@ class RequestBoundaryConnectionCustomizerSpec extends Specification {
 
     void "a DRCP connection releases the pooled server after the request, even when ending it fails"() {
         given:
-        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations)
+        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations, true)
         OracleConnection connection = Mock()
 
         when:
@@ -95,7 +95,7 @@ class RequestBoundaryConnectionCustomizerSpec extends Specification {
 
     void "the data source is probed for DRCP once, on the first connection that is closed"() {
         given:
-        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations)
+        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations, true)
         OracleConnection first = Mock()
         OracleConnection second = Mock()
 
@@ -122,7 +122,7 @@ class RequestBoundaryConnectionCustomizerSpec extends Specification {
 
     void "a data source without DRCP is probed once and its connections are not released"() {
         given:
-        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations)
+        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations, true)
         OracleConnection oracle = Mock()
         Connection other = Mock()
         Connection probed = oracleDataSource ? oracle : other
@@ -149,27 +149,49 @@ class RequestBoundaryConnectionCustomizerSpec extends Specification {
         oracleDataSource << [true, false]
     }
 
-    void "the first connection decides DRCP for the whole data source"() {
-        given:
-        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations)
+    void "a data source that is not a known pool is probed on every connection"() {
+        given: "a routing data source that returns a non-DRCP connection, then a DRCP one"
+        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations, false)
         OracleConnection withoutDrcp = Mock()
         OracleConnection withDrcp = Mock()
 
         when:
         customizer.endRequest(withoutDrcp)
-        customizer.endRequest(withDrcp)
 
         then:
         1 * withoutDrcp.isWrapperFor(OracleConnection) >> true
         1 * withoutDrcp.unwrap(OracleConnection) >> withoutDrcp
         1 * withoutDrcp.isDRCPEnabled() >> false
-        0 * withDrcp.isDRCPEnabled()
-        0 * withDrcp.detachServerConnection(_)
+        0 * withoutDrcp.detachServerConnection(_)
+
+        when:
+        customizer.endRequest(withDrcp)
+
+        then:
+        1 * withDrcp.isWrapperFor(OracleConnection) >> true
+        2 * withDrcp.unwrap(OracleConnection) >> withDrcp
+        1 * withDrcp.isDRCPEnabled() >> true
+        1 * withDrcp.detachServerConnection(null)
+    }
+
+    void "the DRCP detection is cached only for known connection pools"() {
+        given:
+        ApplicationContext context = ApplicationContext.run(h2(default: true))
+        def customizer = context.getBean(RequestBoundaryConnectionCustomizer)
+
+        expect: "the Tomcat JDBC pool of the test opens all its connections the same way"
+        customizer.@cacheDrcp
+
+        and:
+        !RequestBoundaryConnectionCustomizer.isSingleTarget(Stub(DataSource))
+
+        cleanup:
+        context.close()
     }
 
     void "a failed DRCP probe is tried again on the next connection"() {
         given:
-        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations)
+        def customizer = new RequestBoundaryConnectionCustomizer(connectionOperations, true)
         OracleConnection connection = Mock()
 
         when:
@@ -271,9 +293,9 @@ class RequestBoundaryConnectionCustomizerSpec extends Specification {
             throw new UnsupportedOperationException(method.name)
         } as InvocationHandler)
         Object operations = operationsConstructor.newInstance(dataSource)
-        def constructor = customizerType.getDeclaredConstructors()[0]
+        def constructor = customizerType.getDeclaredConstructor(loader.loadClass(AbstractConnectionOperations.name), boolean)
         constructor.accessible = true
-        return constructor.newInstance(operations)
+        return constructor.newInstance(operations, true)
     }
 
     private static Connection recording(List<String> calls) {

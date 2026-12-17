@@ -26,8 +26,10 @@ import io.micronaut.core.reflect.ClassUtils;
 import io.micronaut.data.connection.ConnectionStatus;
 import io.micronaut.data.connection.ConnectionSynchronization;
 import io.micronaut.data.connection.exceptions.ConnectionException;
+import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource;
 import io.micronaut.data.connection.support.AbstractConnectionOperations;
 import io.micronaut.data.connection.support.ConnectionCustomizer;
+import jakarta.inject.Inject;
 import oracle.jdbc.OracleConnection;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +37,7 @@ import org.slf4j.LoggerFactory;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -49,10 +52,11 @@ import java.util.function.Function;
  * with {@code detachServerConnection(null)}; a released connection attaches again on its next round trip. Oracle
  * UCP marks request boundaries itself, and nested calls are ignored, so enabling it with UCP is harmless.</p>
  *
- * <p>Whether the data source uses DRCP is detected on the first connection that is closed and cached for the data
- * source, so other data sources, and Oracle data sources without DRCP, do not unwrap each connection again. All the
- * connections of a data source must therefore agree on DRCP: a custom data source that routes to both DRCP and
- * non-DRCP pools is not supported, and should be configured as separate data sources.</p>
+ * <p>For a connection pool that opens all its connections with the same URL and properties, such as Hikari, Tomcat
+ * JDBC, DBCP 2, Agroal, Oracle UCP or an Oracle data source, whether the data source uses DRCP is detected on the
+ * first connection that is closed and cached, so other data sources, and Oracle data sources without DRCP, do not
+ * unwrap each connection again. Any other data source, such as a custom one that routes between pools, is probed on
+ * every connection.</p>
  *
  * <p>Enabled per data source with {@code datasources.<name>.request-boundaries: true}.</p>
  *
@@ -68,14 +72,44 @@ final class RequestBoundaryConnectionCustomizer implements ConnectionCustomizer<
     private static final boolean ORACLE_JDBC_PRESENT = ClassUtils.isPresent("oracle.jdbc.OracleConnection", RequestBoundaryConnectionCustomizer.class.getClassLoader());
 
     /**
-     * Whether the connections of this data source use DRCP: {@code null} until the first connection is closed.
-     * All the connections of a data source share its URL and properties, so one connection answers for all of them.
+     * Data sources whose connections all share one URL and one set of properties, so one connection tells whether
+     * all of them use DRCP.
+     */
+    private static final Set<String> SINGLE_TARGET_DATA_SOURCES = Set.of(
+        "com.zaxxer.hikari.HikariDataSource",
+        "org.apache.tomcat.jdbc.pool.DataSource",
+        "org.apache.tomcat.jdbc.pool.XADataSource",
+        "org.apache.commons.dbcp2.BasicDataSource",
+        "io.agroal.pool.DataSource",
+        "oracle.ucp.jdbc.PoolDataSourceImpl",
+        "oracle.ucp.jdbc.PoolXADataSourceImpl",
+        "oracle.jdbc.pool.OracleDataSource",
+        "oracle.jdbc.datasource.impl.OracleDataSource",
+        "org.h2.jdbcx.JdbcDataSource"
+    );
+
+    private final boolean cacheDrcp;
+
+    /**
+     * Whether the connections of this data source use DRCP: {@code null} until the first connection is closed, and
+     * always {@code null} when the data source is not known to open all its connections the same way.
      */
     @Nullable
     private volatile Boolean drcpEnabled;
 
-    RequestBoundaryConnectionCustomizer(@Parameter AbstractConnectionOperations<Connection> connectionOperations) {
+    @Inject
+    RequestBoundaryConnectionCustomizer(@Parameter AbstractConnectionOperations<Connection> connectionOperations,
+                                        @Parameter DataSource dataSource) {
+        this(connectionOperations, isSingleTarget(dataSource));
+    }
+
+    RequestBoundaryConnectionCustomizer(AbstractConnectionOperations<Connection> connectionOperations, boolean cacheDrcp) {
+        this.cacheDrcp = cacheDrcp;
         connectionOperations.addConnectionCustomizer(this);
+    }
+
+    private static boolean isSingleTarget(DataSource dataSource) {
+        return SINGLE_TARGET_DATA_SOURCES.contains(DelegatingDataSource.unwrapDataSource(dataSource).getClass().getName());
     }
 
     @Override
@@ -122,12 +156,11 @@ final class RequestBoundaryConnectionCustomizer implements ConnectionCustomizer<
     }
 
     private void releaseDrcpServer(Connection connection) {
+        if (!ORACLE_JDBC_PRESENT) {
+            return;
+        }
         Boolean drcp = drcpEnabled;
         if (drcp == null) {
-            if (!ORACLE_JDBC_PRESENT) {
-                drcpEnabled = Boolean.FALSE;
-                return;
-            }
             try {
                 drcp = OracleDrcp.isEnabled(connection);
             } catch (SQLException e) {
@@ -135,7 +168,9 @@ final class RequestBoundaryConnectionCustomizer implements ConnectionCustomizer<
                 LOG.warn("Failed to find out whether the connection uses DRCP: {}", e.getMessage(), e);
                 return;
             }
-            drcpEnabled = drcp;
+            if (cacheDrcp) {
+                drcpEnabled = drcp;
+            }
         }
         if (drcp) {
             OracleDrcp.release(connection);
