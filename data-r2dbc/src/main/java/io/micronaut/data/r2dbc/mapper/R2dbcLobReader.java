@@ -17,7 +17,6 @@ package io.micronaut.data.r2dbc.mapper;
 
 import io.r2dbc.spi.Blob;
 import io.r2dbc.spi.Clob;
-import org.jspecify.annotations.Nullable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -44,8 +43,17 @@ final class R2dbcLobReader {
     static Mono<String> readClob(Clob clob) {
         // Copy each chunk when it is emitted, the driver may reuse it afterwards
         return Flux.from(clob.stream())
-            .collect(ClobContent::new, ClobContent::append)
-            .mapNotNull(ClobContent::toText);
+            .map(CharSequence::toString)
+            .collectList()
+            .flatMap(chunks -> {
+                if (chunks.isEmpty()) {
+                    return Mono.empty();
+                }
+                if (chunks.size() == 1) {
+                    return Mono.just(chunks.getFirst());
+                }
+                return Mono.just(String.join("", chunks));
+            });
     }
 
     /**
@@ -94,33 +102,6 @@ final class R2dbcLobReader {
         // The absolute bulk get doesn't move the position, no duplicate of the buffer is needed
         byteBuffer.get(byteBuffer.position(), bytes);
         return bytes;
-    }
-
-    /**
-     * Collects the CLOB chunks. A single chunk is kept as is, more chunks are appended to a builder.
-     */
-    private static final class ClobContent {
-
-        @Nullable
-        private String first;
-        @Nullable
-        private StringBuilder builder;
-
-        void append(CharSequence chunk) {
-            if (builder != null) {
-                builder.append(chunk);
-            } else if (first == null) {
-                first = chunk.toString();
-            } else {
-                builder = new StringBuilder(first.length() + chunk.length()).append(first).append(chunk);
-                first = null;
-            }
-        }
-
-        @Nullable
-        String toText() {
-            return builder != null ? builder.toString() : first;
-        }
     }
 
 }
