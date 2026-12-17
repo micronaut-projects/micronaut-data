@@ -64,14 +64,16 @@ class OracleSqlIdLoggerSpec extends Specification {
         Level level = logger.level
         logger.level = Level.DEBUG
         AtomicInteger calls = new AtomicInteger()
-        Statement statement = statement({ '6973n8gn5dwvt' }, calls)
+        List<String> statementCalls = []
+        Statement statement = statement({ '6973n8gn5dwvt' }, calls, statementCalls)
 
         when:
         def logged = DefaultJdbcRepositoryOperations.logSqlId(statement, dialect)
 
-        then:
+        then: "the statement of another dialect isn't touched at all"
         logged.is(statement)
         calls.get() == expectedCalls
+        statementCalls.empty == (expectedCalls == 0)
 
         cleanup:
         logger.level = level
@@ -84,7 +86,7 @@ class OracleSqlIdLoggerSpec extends Specification {
         Dialect.H2       | 0
     }
 
-    private Statement statement(Closure<String> sqlId, AtomicInteger calls) {
+    private Statement statement(Closure<String> sqlId, AtomicInteger calls, List<String> statementCalls = []) {
         OracleStatement oracle = (OracleStatement) Proxy.newProxyInstance(getClass().classLoader, [OracleStatement] as Class[], { proxy, Method method, Object[] args ->
             if (method.name == 'getSqlId') {
                 calls.incrementAndGet()
@@ -93,6 +95,7 @@ class OracleSqlIdLoggerSpec extends Specification {
             return null
         } as InvocationHandler)
         return (Statement) Proxy.newProxyInstance(getClass().classLoader, [Statement] as Class[], { proxy, Method method, Object[] args ->
+            statementCalls << method.name
             switch (method.name) {
                 case 'isWrapperFor': return true
                 case 'unwrap': return oracle
