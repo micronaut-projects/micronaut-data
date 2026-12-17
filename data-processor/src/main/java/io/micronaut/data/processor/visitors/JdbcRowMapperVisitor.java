@@ -1090,13 +1090,6 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
          * holding it.
          */
         private VariableDef construct(Node node) {
-            return construct(node, false);
-        }
-
-        /**
-         * @param constructorBound Whether the object is a constructor argument of its parent
-         */
-        private VariableDef construct(Node node, boolean constructorBound) {
             Members members = readMembers(node);
             ClassTypeDef type = ClassTypeDef.of(node.type());
             MethodElement constructor = node.constructor;
@@ -1134,11 +1127,8 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             StatementDef.DefineAndAssign object = ExpressionDef.nullValue().cast(type).newLocal("o" + locals++);
             statements.add(object);
             VariableDef local = object.variable();
-            // The general mapper hands a constructor a target built with its no-argument constructor even when the
-            // foreign key is NULL (an identity-only instance whose identity is null); a setter it leaves uncalled
-            ExpressionDef.ConditionExpressionDef exists = node.isAssociationTarget() && constructor == null && constructorBound
-                ? null
-                : exists(node, constructor, members.present);
+            // An association target whose key is NULL is null, handed to a constructor or left to a setter
+            ExpressionDef.ConditionExpressionDef exists = exists(node, constructor, members.present);
             List<StatementDef> creation = new ArrayList<>();
             if (node.isEmbedded()) {
                 // The general mapper hands the arguments to the introspection, which rejects a NULL for one not
@@ -1155,18 +1145,6 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             return local;
         }
 
-        private static boolean isConstructorArgument(Node node, String name) {
-            if (node.constructor == null) {
-                return false;
-            }
-            for (ParameterElement parameter : node.constructor.getParameters()) {
-                if (parameter.getName().equals(name)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         private Members readMembers(Node node) {
             Members members = new Members(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
             for (Map.Entry<String, Member> entry : node.members.entrySet()) {
@@ -1176,7 +1154,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                     members.isNull.put(entry.getKey(), nulls.get(leaf));
                     members.present.put(entry.getKey(), presents.get(leaf));
                 } else {
-                    VariableDef child = construct((Node) entry.getValue(), isConstructorArgument(node, entry.getKey()));
+                    VariableDef child = construct((Node) entry.getValue());
                     members.built.put(entry.getKey(), child);
                     members.isNull.put(entry.getKey(), child.isNull());
                     members.present.put(entry.getKey(), child.isNonNull());

@@ -679,7 +679,7 @@ class GeneratedRowMapperSpec extends Specification {
         execute("DROP TABLE generated_reordered")
     }
 
-    void "a constructor-bound association with a NULL foreign key receives the identity-only target the general mapper builds"() {
+    void "a constructor-bound association with a NULL foreign key is null, as the general mapper reads it"() {
         given:
         def entity = entity(Linked)
         def plan = FlatEntityMappingPlan.of(entity)
@@ -693,11 +693,9 @@ class GeneratedRowMapperSpec extends Specification {
         List<Linked> generated = mapGenerated(plan, "SELECT * FROM generated_linked ORDER BY id")
         List<Linked> general = mapGeneral(entity, "SELECT * FROM generated_linked ORDER BY id")
 
-        then: "a target with a null identity for the NULL, as the general mapper hands a constructor"
-        general[0].target != null
-        general[0].target.id == null
-        generated[0].target != null
-        generated[0].target.id == null
+        then: "no target for the NULL key in either mapper (the general mapper once built an empty one)"
+        general[0].target == null
+        generated[0].target == null
         generated[1].target.id == 5L
         general[1].target.id == 5L
 

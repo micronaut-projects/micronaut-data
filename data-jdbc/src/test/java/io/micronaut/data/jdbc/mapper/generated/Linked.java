@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * An entity whose association is a constructor argument: for a NULL foreign key the general mapper hands the
- * constructor a target built with its no-argument constructor, its identity null.
+ * constructor null, whether or not the target has a no-argument constructor.
  */
 @MappedEntity("generated_linked")
 public class Linked {
