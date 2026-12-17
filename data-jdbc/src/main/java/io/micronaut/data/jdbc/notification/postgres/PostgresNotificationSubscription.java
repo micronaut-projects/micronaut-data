@@ -74,6 +74,9 @@ final class PostgresNotificationSubscription {
     private final long validationIntervalNanos;
     private final int validationTimeoutSeconds;
     private long lastValidation;
+    // Receive-thread cache of the unwrapped listening connection; cleared whenever the connection is closed.
+    private @Nullable Connection unwrappedConnection;
+    private @Nullable PGConnection postgresConnection;
     private final Map<PostgresChangeListenerDefinition, PostgresChangeNotificationDispatcher> dispatchers = new LinkedHashMap<>();
     private final Map<String, List<Map.Entry<PostgresChangeListenerDefinition, PostgresChangeNotificationDispatcher>>> listenersByChannel;
     private final ExecutorService receiver;
@@ -328,7 +331,7 @@ final class PostgresNotificationSubscription {
                     retryCount = 0;
                     delay = initialDelay;
                 }
-                receiveNotifications(active);
+                receiveNotifications(postgresConnection(active));
             } catch (SQLException e) {
                 closeConnection(true);
                 if (!running) {
@@ -347,6 +350,24 @@ final class PostgresNotificationSubscription {
                 delay = Math.min(delay * configuration.getConnectionRecovery().getRetryDelayMultiplier(), configuration.getConnectionRecovery().getMaxRetryDelay().toMillis());
             }
         }
+    }
+
+    /**
+     * Returns the PostgreSQL view of the listening connection, unwrapped once per connection
+     * rather than on every poll. Used only by the receive thread.
+     *
+     * @param active the listening connection
+     * @return the unwrapped connection
+     * @throws SQLException if the connection cannot be unwrapped
+     */
+    private PGConnection postgresConnection(Connection active) throws SQLException {
+        PGConnection unwrapped = postgresConnection;
+        if (unwrapped == null || unwrappedConnection != active) {
+            unwrapped = active.unwrap(PGConnection.class);
+            postgresConnection = unwrapped;
+            unwrappedConnection = active;
+        }
+        return unwrapped;
     }
 
     /**
@@ -383,15 +404,15 @@ final class PostgresNotificationSubscription {
     /**
      * Polls and dispatches one batch of notifications, stopping dispatch when shutdown is requested.
      *
-     * @param active the listening connection
+     * @param active the PostgreSQL view of the listening connection
      * @throws SQLException if polling fails
      */
-    private void receiveNotifications(Connection active) throws SQLException {
+    private void receiveNotifications(PGConnection active) throws SQLException {
         if (!running) {
             return;
         }
-        PGNotification[] notifications = active.unwrap(PGConnection.class)
-            .getNotifications((int) configuration.getPollTimeout().toMillis());
+        // Read on every poll: the configured timeout can change while the subscription runs.
+        PGNotification[] notifications = active.getNotifications((int) configuration.getPollTimeout().toMillis());
         if (notifications == null) {
             return;
         }
@@ -524,6 +545,9 @@ final class PostgresNotificationSubscription {
     private void closeConnection(boolean failed) {
         Connection old = connection;
         connection = null;
+        // Do not keep a closed connection reachable through the unwrap cache.
+        unwrappedConnection = null;
+        postgresConnection = null;
         if (old != null) {
             try {
                 if (failed) {

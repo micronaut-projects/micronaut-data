@@ -35,6 +35,23 @@ class PostgresNotificationPayloadSpec extends Specification {
         payload.metadata().newKeys() == [Id: '9007199254740994']
     }
 
+    void "decoded composite keys are immutable"() {
+        when:
+        def payload = PostgresNotificationPayload.decode(mapper, 'channel', mapper.writeValueAsString(
+                envelope('UPDATE', [a: '1', b: '2', c: '3'], [a: '1', b: '2', c: '4'])))
+        def keys = payload.metadata().newKeys()
+
+        then:
+        keys == [a: '1', b: '2', c: '4']
+        payload.metadata().oldKeys() == [a: '1', b: '2', c: '3']
+
+        when:
+        keys.put('d', '5')
+
+        then:
+        thrown(UnsupportedOperationException)
+    }
+
     @Unroll
     void "invalid envelope is rejected: #changes"() {
         when:
