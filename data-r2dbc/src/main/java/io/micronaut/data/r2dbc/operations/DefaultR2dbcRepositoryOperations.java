@@ -48,7 +48,6 @@ import io.micronaut.data.model.Pageable;
 import io.micronaut.data.model.query.JoinPath;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.vector.Vector;
-import io.micronaut.data.model.vector.search.SearchResult;
 import io.micronaut.data.model.vector.search.SearchResults;
 import io.micronaut.data.model.runtime.AttributeConverterRegistry;
 import io.micronaut.data.model.runtime.DeleteBatchOperation;
@@ -150,6 +149,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -379,10 +379,6 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         return assocEntitiesOp.getEntities().then();
     }
 
-    private Mono<Number> sum(Stream<Mono<Number>> stream) {
-        return stream.reduce((m1, m2) -> m1.zipWith(m2).map(t -> t.getT1().longValue() + t.getT2().longValue())).orElse(Mono.empty());
-    }
-
     private <T> Flux<T> concatMono(Stream<Mono<T>> stream) {
         return Flux.concat(stream.toList());
     }
@@ -420,34 +416,63 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         if (LOG.isDebugEnabled()) {
             LOG.debug("Creating a new Connection for DataSource: " + dataSourceName);
         }
+        // One resource scope: whether the work completes, fails or is cancelled, the connection is switched back to its schema
+        // and its state is restored before it is closed (returned to the pool), one after the other
         return Flux.usingWhen(
-            Mono.<Connection>from(connectionFactory.create()).map(connection -> new StatefulConnection(connection, R2dbcConnectionState.capture(connection))),
-            statefulConnection -> tenantAwareHandler(handler).apply(statefulConnection.connection()),
-            statefulConnection -> {
-                if (LOG.isDebugEnabled()) {
-                    LOG.debug("Closing Connection for DataSource: " + dataSourceName);
-                }
-                return statefulConnection.state().restore(statefulConnection.connection(), LOG)
-                    .then(Mono.from(statefulConnection.connection().close()));
-            });
+            Mono.<Connection>from(connectionFactory.create()).map(connection ->
+                new StatefulConnection(connection, R2dbcConnectionState.capture(connection), new AtomicReference<>())),
+            statefulConnection -> tenantAware(statefulConnection, handler),
+            this::release,
+            (statefulConnection, throwable) -> release(statefulConnection),
+            this::release);
     }
 
-    private <K> Function<Connection, Publisher<? extends K>> tenantAwareHandler(Function<Connection, Publisher<? extends K>> handler) {
-        Function<Connection, Publisher<? extends K>> theHandler;
-        if (schemaTenantResolver == null) {
-            theHandler = handler;
-        } else {
-            theHandler = connection -> {
-                String schemaName = schemaTenantResolver.resolveTenantSchemaName();
-                if (schemaName != null) {
-                    return Mono.fromDirect(schemaHandler.useSchema(connection, configuration.getDialect(), schemaName))
-                        .thenReturn(connection)
-                        .flatMapMany(handler::apply);
-                }
-                return handler.apply(connection);
-            };
+    /**
+     * Runs the work on the connection, switched to the schema of the current tenant if there is one. The schema setting of
+     * the connection is read before the switch, and recorded as it is read, so that the connection is switched back
+     * however the work ends, also when it is cancelled during the switch.
+     *
+     * @param statefulConnection The connection
+     * @param handler            The work
+     * @param <K>                The result type
+     * @return The publisher
+     */
+    private <K> Publisher<? extends K> tenantAware(StatefulConnection statefulConnection, Function<Connection, Publisher<? extends K>> handler) {
+        Connection connection = statefulConnection.connection();
+        String schemaName = schemaTenantResolver == null ? null : schemaTenantResolver.resolveTenantSchemaName();
+        if (schemaName == null) {
+            return handler.apply(connection);
         }
-        return theHandler;
+        Dialect dialect = configuration.getDialect();
+        return Mono.defer(() -> Mono.from(schemaHandler.readSchemaSetting(connection, dialect)))
+            .doOnNext(statefulConnection.schemaSetting()::set)
+            .then(Mono.defer(() -> Mono.fromDirect(schemaHandler.useSchema(connection, dialect, schemaName))))
+            .thenMany(Flux.defer(() -> handler.apply(connection)));
+    }
+
+    /**
+     * Restores the state of the connection, which ends a transaction left open, switches the connection back to its
+     * schema outside a transaction, and closes it (returns it to the pool), also when the switch back fails.
+     *
+     * @param statefulConnection The connection
+     * @return The publisher
+     */
+    private Mono<Void> release(StatefulConnection statefulConnection) {
+        if (LOG.isDebugEnabled()) {
+            LOG.debug("Closing Connection for DataSource: " + dataSourceName);
+        }
+        Connection connection = statefulConnection.connection();
+        Mono<Void> close = Mono.defer(() -> Mono.from(connection.close()));
+        return statefulConnection.state().restore(connection, LOG)
+            .then(Mono.defer(() -> {
+                String schemaSetting = statefulConnection.schemaSetting().get();
+                return schemaSetting == null
+                    ? Mono.<Void>empty()
+                    : R2dbcConnectionState.outsideTransaction(connection,
+                        () -> schemaHandler.restoreSchemaSetting(connection, configuration.getDialect(), schemaSetting));
+            }))
+            .onErrorResume(e -> close.then(Mono.error(e)))
+            .then(close);
     }
 
     @NonNull
@@ -790,12 +815,13 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         public <T, R> Mono<R> findOne(@NonNull PreparedQuery<T, R> pq) {
             SqlPreparedQuery<T, R> preparedQuery = getSqlPreparedQuery(pq);
             return executeReadMono(preparedQuery, connection -> {
-                boolean isSearchResults = preparedQuery.getResultType().equals(SearchResults.class);
+                boolean isTextSearchResults = preparedQuery.getResultType().equals(io.micronaut.data.model.search.SearchResults.class);
+                boolean isSearchResults = isTextSearchResults || preparedQuery.getResultType().equals(SearchResults.class);
                 Statement statement = prepareStatement(connection::createStatement, preparedQuery, false, !isSearchResults);
                 preparedQuery.bindParameters(new R2dbcParameterBinder(connection, statement, preparedQuery));
 
                 if (isSearchResults) {
-                    return executeAndMapSearchResults(statement, preparedQuery);
+                    return executeAndMapSearchResults(statement, preparedQuery, isTextSearchResults);
                 }
 
                 SqlTypeMapper<Row, R> mapper = createMapper(preparedQuery, Row.class);
@@ -816,18 +842,19 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         }
 
         @SuppressWarnings("unchecked")
-        private <T, R> Mono<R> executeAndMapSearchResults(Statement statement, SqlPreparedQuery<T, R> preparedQuery) {
+        private <T, R> Mono<R> executeAndMapSearchResults(Statement statement, SqlPreparedQuery<T, R> preparedQuery, boolean textSearchResults) {
             RuntimePersistentEntity<T> persistentEntity = preparedQuery.getPersistentEntity();
             SearchResultsMapper<Row, T> searchResultsMapper = createSearchResultsResultMapper(preparedQuery, Row.class);
             Class<T> entityType = persistentEntity.getIntrospection().getBeanType();
 
-            return executeAndMapEachRowNullable(statement, row -> {
-                SearchResult<T> searchResult = searchResultsMapper.mapOne(row, entityType);
-                if (searchResult == null) {
-                    return null;
-                }
-                return searchResult;
-            }).collectList().map(results -> (R) SearchResults.of(results));
+            if (textSearchResults) {
+                return executeAndMapEachRowNullable(statement, row -> searchResultsMapper.mapOneSearchResult(row, entityType))
+                    .collectList()
+                    .map(results -> (R) io.micronaut.data.model.search.SearchResults.of(results));
+            }
+            return executeAndMapEachRowNullable(statement, row -> searchResultsMapper.mapOne(row, entityType))
+                .collectList()
+                .map(results -> (R) SearchResults.of(results));
         }
 
         @NonNull
@@ -1146,19 +1173,10 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                 final SqlStoredQuery<T, ?> storedQuery = getSqlStoredQuery(operation.getStoredQuery());
                 RuntimePersistentEntity<T> persistentEntity = storedQuery.getPersistentEntity();
                 final R2dbcOperationContext ctx = createContext(operation, connection, storedQuery);
-                if (isSupportsBatchDelete(persistentEntity, storedQuery.getDialect())) {
-                    R2dbcEntitiesOperations<T> op = new R2dbcEntitiesOperations<>(ctx, persistentEntity, operation, storedQuery);
-                    op.delete();
-                    return op.getRowsUpdated();
-                }
-                return sum(
-                    operation.split().stream()
-                        .map(deleteOp -> {
-                            R2dbcEntityOperations<T> op = new R2dbcEntityOperations<>(ctx, persistentEntity, deleteOp.getEntity(), storedQuery);
-                            op.delete();
-                            return op.getRowsUpdated();
-                        })
-                );
+                // Batch deletes are supported by every dialect (isSupportsBatchDelete)
+                R2dbcEntitiesOperations<T> op = new R2dbcEntitiesOperations<>(ctx, persistentEntity, operation, storedQuery);
+                op.delete();
+                return op.getRowsUpdated();
             });
         }
 
@@ -1798,9 +1816,10 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
     /**
      * The connection with its state when it was opened.
      *
-     * @param connection The connection
-     * @param state      The state to restore before the connection is closed
+     * @param connection    The connection
+     * @param state         The state to restore before the connection is closed
+     * @param schemaSetting The schema setting to restore before the connection is closed, once the connection is switched to the schema of a tenant
      */
-    private record StatefulConnection(Connection connection, R2dbcConnectionState state) {
+    private record StatefulConnection(Connection connection, R2dbcConnectionState state, AtomicReference<String> schemaSetting) {
     }
 }

@@ -28,8 +28,8 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 
 /**
- * Matcher for vector-search repository methods that start with {@code search...} and return
- * {@link SearchResults}. Methods that start with {@code search...} but do not return
+ * Matcher for vector-search and full-text search repository methods that start with {@code search...}
+ * and return {@link SearchResults}. Methods that start with {@code search...} but do not return
  * {@link SearchResults} are handled by {@link FindMethodMatcher} instead.
  */
 @Internal
@@ -52,14 +52,20 @@ public final class VectorSearchMethodMatcher extends AbstractMethodMatcher {
 
     @Override
     @Nullable
-    public MethodMatch match(MethodMatchContext matchContext, List<MethodNameParser.Match> matches) {
+    public MethodMatch match(MethodMatchContext matchContext) {
         ClassElement returnType = matchContext.getReturnType();
         if (TypeUtils.isReactiveOrFuture(returnType)) {
             returnType = returnType.getFirstTypeArgument().orElse(returnType);
         }
-        if (!returnType.getName().equals(SearchResults.class.getName())) {
+        if (!FindersUtils.isSearchResults(returnType)) {
             return null;
         }
+        return super.match(matchContext);
+    }
+
+    @Override
+    @Nullable
+    public MethodMatch match(MethodMatchContext matchContext, List<MethodNameParser.Match> matches) {
         return new QueryCriteriaMethodMatch(matches) {
             @Override
             protected PersistentEntityCriteriaQuery<Object> createQuery(MethodMatchContext matchContext,

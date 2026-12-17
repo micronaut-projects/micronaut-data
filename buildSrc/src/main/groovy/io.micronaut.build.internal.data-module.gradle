@@ -4,10 +4,6 @@ plugins {
     id "java-library"
 }
 
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     testRuntimeOnly mnSerde.micronaut.serde.jackson
     testRuntimeOnly(mnTest.junit.platform.suite)

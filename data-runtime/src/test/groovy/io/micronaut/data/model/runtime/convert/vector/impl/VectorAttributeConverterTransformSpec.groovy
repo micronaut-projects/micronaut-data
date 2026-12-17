@@ -1,6 +1,7 @@
 package io.micronaut.data.model.runtime.convert.vector.impl
 
 import io.micronaut.core.beans.BeanIntrospection
+import io.micronaut.core.convert.ConversionContext
 import io.micronaut.data.annotation.GeneratedValue
 import io.micronaut.data.annotation.Id
 import io.micronaut.data.annotation.MappedEntity
@@ -166,5 +167,22 @@ class VectorAttributeConverterTransformSpec extends Specification {
 
         then:
         persisted == "oracle:[0.0, 10.0, 0.0, 20.0, 0.0]"
+    }
+
+    def "rejects Number arrays containing null elements and converts FloatVector directly"() {
+        given:
+        def floatConverter = new DefaultFloatVectorAttributeConverter([])
+        def doubleConverter = new DefaultVectorAttributeConverter([])
+        def ctx = ConversionContext.DEFAULT
+
+        expect:
+        floatConverter.convertToEntityValue([1.5d, 2.5d] as Number[], ctx).toFloatArray().toList() == [1.5f, 2.5f]
+
+        when:
+        doubleConverter.convertToEntityValue([1.0d, null] as Number[], ctx)
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains("null element")
     }
 }

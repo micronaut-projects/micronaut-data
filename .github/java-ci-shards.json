@@ -1,0 +1,25 @@
+{
+  "shards": [
+    { "name": "jdbc-oracle", "tasks": [":micronaut-data-jdbc:test"], "args": ["-PjdbcTestShard=oracle"] },
+    { "name": "jdbc-servers", "tasks": [":micronaut-data-jdbc:test"], "args": ["-PjdbcTestShard=servers"] },
+    { "name": "jdbc-other", "tasks": [":micronaut-data-jdbc:test"], "args": ["-PjdbcTestShard=other"] },
+    { "name": "r2dbc", "tasks": [":micronaut-data-r2dbc:test"] },
+    {
+      "name": "search",
+      "tasks": [
+        ":micronaut-data-search-elasticsearch:test",
+        ":micronaut-data-search-opensearch:test",
+        ":micronaut-jakarta-data-tck:micronaut-elasticsearch:test",
+        ":micronaut-jakarta-data-tck:micronaut-opensearch:test"
+      ]
+    },
+    {
+      "name": "document",
+      "tasks": [
+        ":micronaut-data-mongodb:test",
+        ":micronaut-data-azure-cosmos:test",
+        ":micronaut-data-neo4j:test"
+      ]
+    }
+  ]
+}

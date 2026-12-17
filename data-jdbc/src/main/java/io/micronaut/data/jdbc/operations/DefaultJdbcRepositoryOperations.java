@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
 import io.micronaut.core.beans.BeanProperty;
 import io.micronaut.core.convert.ArgumentConversionContext;
 import io.micronaut.core.convert.ConversionContext;
+import io.micronaut.core.propagation.PropagatedContext;
 import io.micronaut.core.type.Argument;
 import io.micronaut.core.util.ArgumentUtils;
 import io.micronaut.core.util.CollectionUtils;
@@ -34,6 +35,7 @@ import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.annotation.Fetch;
 import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.connection.ConnectionStatus;
+import io.micronaut.data.connection.ConnectionSynchronization;
 import io.micronaut.data.connection.annotation.Connectable;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.exceptions.DataIntegrityViolationException;
@@ -189,15 +191,23 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
     @Nullable
     private final SchemaTenantResolver schemaTenantResolver;
     private final JdbcSchemaHandler schemaHandler;
+    // The connections whose schema is restored when they are closed
+    private final Set<ConnectionStatus<Connection>> schemaRestoringConnections = ConcurrentHashMap.newKeySet();
     private final ColumnIndexCallableResultReader columnIndexCallableResultReader;
     private final Map<Dialect, List<SqlExceptionMapper>> sqlExceptionMappers = new EnumMap<>(Dialect.class);
     private final AtomicReference<JdbcBatchMetadata> cachedJdbcBatchMetadata = new AtomicReference<>();
     private final Set<DialectTargetVersion> checkedTargetVersions = ConcurrentHashMap.newKeySet();
+    // The last SQL target version normalized for a statement, a datasource normally has one
+    @SuppressWarnings("java:S3077") // NormalizedTargetVersion is an immutable record
+    @Nullable
+    private volatile NormalizedTargetVersion lastTargetVersion;
     // This @EachBean(DataSource.class) instance caches the successfully resolved version per datasource.
     private final SynchronizedLazyValue<DatabaseVersion> databaseVersion = new SynchronizedLazyValue<>();
     private final Map<Dialect, JdbcUpsertReturningExecutor> upsertReturningExecutors = new EnumMap<>(Dialect.class);
 
     private final Integer defaultFetchSize;
+    @Nullable
+    private final Integer findAllFetchSize;
 
     /**
      * Default constructor.
@@ -282,6 +292,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         }
 
         this.defaultFetchSize = jdbcConfiguration.getDefaultFetchSize();
+        this.findAllFetchSize = jdbcConfiguration.getFindAllFetchSize();
     }
 
     @Override
@@ -414,7 +425,9 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
 
     @Nullable
     private <T, R> R findOne(Connection connection, SqlPreparedQuery<T, R> preparedQuery) {
-        boolean isSearchResults = preparedQuery.getResultType().equals(SearchResults.class);
+        boolean isVectorSearchResults = preparedQuery.getResultType().equals(SearchResults.class);
+        boolean isTextSearchResults = preparedQuery.getResultType().equals(io.micronaut.data.model.search.SearchResults.class);
+        boolean isSearchResults = isVectorSearchResults || isTextSearchResults;
         boolean limitToSingleResult = !isSearchResults && !jdbcConfiguration.isUniqueResultOnFindOne();
         try (PreparedStatement ps = prepareStatement(connection::prepareStatement, preparedQuery, false, limitToSingleResult)) {
             preparedQuery.bindParameters(new JdbcParameterBinder(connection, ps, preparedQuery));
@@ -424,7 +437,9 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 if (isSearchResults) {
                     result = mapper.map(rs, preparedQuery.getResultType());
                     if (result == null) {
-                        result = (R) SearchResults.of(List.of());
+                        result = (R) (isTextSearchResults
+                            ? io.micronaut.data.model.search.SearchResults.empty()
+                            : SearchResults.of(List.of()));
                     }
                 } else if (mapper instanceof SqlResultEntityTypeMapper<ResultSet, R> entityTypeMapper) {
                     result = readOne(rs, preparedQuery, entityTypeMapper.readOneMapper(), !preparedQuery.getJoinPaths().isEmpty());
@@ -501,6 +516,9 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
             }
         }
         try (PreparedStatement ps = prepareStatement(connection::prepareStatement, preparedQuery, !applyPageable, false)) {
+            if (findAllFetchSize != null) {
+                applyFetchSize(ps, findAllFetchSize);
+            }
             preparedQuery.bindParameters(new JdbcParameterBinder(connection, ps, preparedQuery));
             return findAll(preparedQuery, ps);
         } catch (SQLException e) {
@@ -620,13 +638,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
             preparing = prepareStatement(connection::prepareStatement, preparedQuery, false, false);
             // Apply fetch size hint if present
             int fetchSize = preparedQuery.getAnnotationMetadata().intValue(Fetch.class).orElse(this.defaultFetchSize);
-            if (fetchSize > 0) {
-                try {
-                    preparing.setFetchSize(fetchSize);
-                } catch (SQLException ignored) {
-                    // driver may not support fetchSize; ignore
-                }
-            }
+            applyFetchSize(preparing, fetchSize);
             preparedQuery.bindParameters(new JdbcParameterBinder(connection, preparing, preparedQuery));
         } catch (Exception e) {
             // No stream is returned, so the caller can't close the statement
@@ -702,6 +714,19 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         SQLException closeFailure = closeResources(connection, ps, rs, finished, closeConnection);
         if (closeFailure != null) {
             throw new DataAccessException("Error closing JDBC result stream: " + closeFailure.getMessage(), closeFailure);
+        }
+    }
+
+    /**
+     * Applies a positive fetch size hint, ignoring a driver that doesn't support it.
+     */
+    private static void applyFetchSize(PreparedStatement ps, int fetchSize) {
+        if (fetchSize > 0) {
+            try {
+                ps.setFetchSize(fetchSize);
+            } catch (SQLException _) {
+                // The fetch size is only a hint
+            }
         }
     }
 
@@ -1092,9 +1117,58 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         if (schemaTenantResolver != null) {
             String schema = schemaTenantResolver.resolveTenantSchemaName();
             if (schema != null) {
+                restoreSchemaBeforeClose(connection);
                 schemaHandler.useSchema(connection, jdbcConfiguration.getDialect(), schema);
             }
         }
+    }
+
+    /**
+     * Switches the connection back to the schema it used before the schema of a tenant when it is closed
+     * (returned to the pool), so that a later use of the connection without a tenant doesn't run in the schema of the tenant.
+     *
+     * @param connection The connection that is switched to the schema of a tenant
+     */
+    private void restoreSchemaBeforeClose(Connection connection) {
+        ConnectionStatus<Connection> owner = findConnectionOwner(connection);
+        if (owner == null || !schemaRestoringConnections.add(owner)) {
+            // Not opened in a connection scope, or already restored when the connection is closed
+            return;
+        }
+        Dialect dialect = jdbcConfiguration.getDialect();
+        String previousSchemaSetting;
+        try {
+            previousSchemaSetting = schemaHandler.readSchemaSetting(connection, dialect);
+        } catch (RuntimeException e) {
+            schemaRestoringConnections.remove(owner);
+            throw e;
+        }
+        owner.registerSynchronization(new ConnectionSynchronization() {
+            @Override
+            public void beforeClosed() {
+                schemaRestoringConnections.remove(owner);
+                if (previousSchemaSetting != null) {
+                    schemaHandler.restoreSchemaSetting(connection, dialect, previousSchemaSetting);
+                }
+            }
+        });
+    }
+
+    /**
+     * Finds the status of the scope that opened the connection. Every scope that reuses a connection gets the
+     * same connection instance from the status it reuses, so the connection is compared by identity: an
+     * equal connection of another scope is another checkout, which is closed by another scope.
+     *
+     * @param connection The connection
+     * @return The status of the scope that opened the connection and closes it, or {@code null} if none was found
+     */
+    @SuppressWarnings({"unchecked", "ReferenceEquality"})
+    private static @Nullable ConnectionStatus<Connection> findConnectionOwner(Connection connection) {
+        return PropagatedContext.getOrEmpty().findAll(ConnectionStatus.class)
+            .filter(status -> status.isNew() && status.getConnection() == connection)
+            .map(status -> (ConnectionStatus<Connection>) status)
+            .findFirst()
+            .orElse(null);
     }
 
     @NonNull
@@ -1585,16 +1659,16 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 return;
             }
             Dialect dialect = storedQuery.getDialect();
-            Optional<String> normalizedTarget = SqlDialectOptions.of(dialect, target).version();
-            String targetVersion = normalizedTarget.orElse(target);
-            DialectTargetVersion targetVersionKey = new DialectTargetVersion(dialect, targetVersion);
+            NormalizedTargetVersion normalized = normalizeTargetVersion(dialect, target);
+            String targetVersion = normalized.key().version();
+            DialectTargetVersion targetVersionKey = normalized.key();
             // Only one caller validates a target version for this datasource. Other concurrent callers can proceed
             // without waiting because this diagnostic does not affect query execution.
             if (!checkedTargetVersions.add(targetVersionKey)) {
                 return;
             }
             try {
-                if (normalizedTarget.isEmpty()) {
+                if (!normalized.valid()) {
                     LOG.warn("SQL target version {} for dialect {} is invalid. JDBC target-version diagnostics are disabled for this target.",
                         target, dialect);
                     return;
@@ -1622,6 +1696,23 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 checkedTargetVersions.remove(targetVersionKey);
                 throw e;
             }
+        }
+
+        /**
+         * Normalizes a target version, reusing the result for the same dialect and target as the previous statement.
+         * Binders call this concurrently without locking: the holder is immutable, published through a volatile field
+         * and used only after checking that it matches the dialect and target of this call, so a race can at most
+         * normalize again. Checking each target once is left to {@code checkedTargetVersions}.
+         */
+        private NormalizedTargetVersion normalizeTargetVersion(Dialect dialect, String target) {
+            NormalizedTargetVersion normalized = lastTargetVersion;
+            if (normalized == null || normalized.dialect() != dialect || !normalized.target().equals(target)) {
+                Optional<String> normalizedTarget = SqlDialectOptions.of(dialect, target).version();
+                normalized = new NormalizedTargetVersion(dialect, target,
+                    new DialectTargetVersion(dialect, normalizedTarget.orElse(target)), normalizedTarget.isPresent());
+                lastTargetVersion = normalized;
+            }
+            return normalized;
         }
 
         @Nullable
@@ -2147,6 +2238,17 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
     }
 
     private record DialectTargetVersion(Dialect dialect, String version) {
+    }
+
+    /**
+     * A target version as configured and its normalized key.
+     *
+     * @param dialect The dialect
+     * @param target  The target version as configured
+     * @param key     The dialect with the normalized version, or the configured one when it is invalid
+     * @param valid   Whether the configured version is valid
+     */
+    private record NormalizedTargetVersion(Dialect dialect, String target, DialectTargetVersion key, boolean valid) {
     }
 
     private static final class DatabaseVersionLookupException extends RuntimeException {

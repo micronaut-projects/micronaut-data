@@ -56,7 +56,7 @@ class LibraryCacheSpec:
                 self.assertRowEvent(events, ChangeOperation.UPDATE, relocated)
                 self.assertLibrary(cache.find(relocated.name).orElse(None), relocated)
 
-                inserted = repository.save(Library(None, "Library 5", "library5@example.com", 8000, Point(21.16560, 44.77220)))
+                inserted = self.insert(repository, Library(None, "Library 5", "library5@example.com", 8000, Point(21.16560, 44.77220)))
                 insert = self.assertRowEvent(events, ChangeOperation.INSERT, inserted)
                 self.assertLibrary(cache.find(inserted.name).orElse(None), inserted)
 
@@ -109,7 +109,7 @@ class LibraryCacheSpec:
                 assert not cache.contains(library4.name)
                 assert cache.find(updated.id).orElse(None) == updated.name
 
-                inserted = repository.save(Library(None, "Library 5", "library5@example.com", 12000, Point(21.16560, 44.77220)))
+                inserted = self.insert(repository, Library(None, "Library 5", "library5@example.com", 12000, Point(21.16560, 44.77220)))
                 self.assertRowEvent(events, ChangeOperation.INSERT, inserted)
                 assert cache.contains(inserted.name)
 
@@ -163,6 +163,13 @@ class LibraryCacheSpec:
                 context.close()
         finally:
             self.removeData()
+
+    def insert(self, repository: LibraryRepository, library: Library) -> Library:
+        # Read the inserted row back rather than use the result of save: since Micronaut 5.3.0, save called on a
+        # repository looked up with getBean from Python returns the frozen dataclass it was given, without the
+        # generated ID
+        repository.save(library)
+        return next(saved for saved in repository.findAll() if saved.name == library.name)
 
     def nextEvent(self, events: ChangeEventRecorder, operation: ChangeOperation) -> ChangeEvent[Library]:
         event = events.poll(10, TimeUnit.SECONDS)

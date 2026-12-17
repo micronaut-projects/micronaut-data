@@ -62,7 +62,13 @@ include::doc-examples/r2dbc-example-java/src/main/resources/application.yml[]
 
 The `schema-generate` option is currently only recommended for simple applications, testing and demos and is not considered production-ready. The dialect set in configuration is the dialect that will be used to generate the schema.
 
+Set `schema-generate-unique-constraints=true` to generate the JPA unique constraints, see the JDBC configuration for details.
+
+To add views, domains or other database objects to the generated schema, register an api:data.r2dbc.config.R2dbcSchemaContributor[] bean, as described for JDBC under <<schemaContributors, Schema Contributors>>.
+
 Please note that currently schema validation is not supported for Micronaut Data R2DBC.
+
+In development mode, the <<devModeSchema, `CREATE_DROP` recommendation for JDBC>> applies to R2DBC. With Micronaut R2DBC 7.3 or later, development mode retains the R2DBC connection factory across restarts. When the connection pool is retained, an in-memory database that it keeps open outlives the application, as a database server does; with an earlier version the pool is recreated on each restart, and an in-memory database with it, unless the database outlives its connections, as an H2 database with `DB_CLOSE_DELAY=-1` does. Where the database outlives the application, set `r2dbc.datasources.default.schema-generate=CREATE_DROP` in `application-dev.properties` to have the schema follow entity changes. In `CREATE` mode the previous table of a changed entity is kept, and a warning names it. A reload applied in place that replaces the application's classes generates the schema again, as a restart does.
 
 === Setting the Dialect
 

@@ -135,4 +135,121 @@ class DefaultR2dbcSchemaHandlerSpec extends Specification {
             Mono.from(connection.close()).block()
         }
     }
+
+    void "restores the schema setting with the statement of each R2DBC dialect"() {
+        given:
+        Connection connection = Mock()
+        Statement statement = Mock()
+        Result result = Mock()
+
+        when:
+        Mono.from(handler.restoreSchemaSetting(connection, dialect, setting)).block()
+
+        then:
+        1 * connection.createStatement(expectedSql) >> statement
+        1 * statement.execute() >> Flux.just(result)
+        1 * result.getRowsUpdated() >> Flux.just(0L)
+
+        where:
+        dialect            | setting    | expectedSql
+        Dialect.H2         | 'Tenant"A' | 'SET SCHEMA "Tenant""A"'
+        Dialect.MYSQL      | 'tenant`a' | 'USE `tenant``a`'
+        Dialect.SQL_SERVER | 'tenant]a' | 'USE [tenant]]a]'
+        Dialect.ORACLE     | 'Tenant'   | 'ALTER SESSION SET CURRENT_SCHEMA="Tenant"'
+    }
+
+    void "restores the whole PostgreSQL search path as a bound value"() {
+        given:
+        Connection connection = Mock()
+        Statement statement = Mock()
+        Result result = Mock()
+
+        when:
+        Mono.from(handler.restoreSchemaSetting(connection, Dialect.POSTGRES, '"$user", public')).block()
+
+        then:
+        1 * connection.createStatement("SELECT set_config('search_path', \$1, false)") >> statement
+        1 * statement.bind(0, '"$user", public') >> statement
+        1 * statement.execute() >> Flux.just(result)
+        1 * result.map(_ as BiFunction) >> Flux.just(1)
+    }
+
+    void "an invalid schema setting fails the restore with a data access exception"() {
+        when:
+        Mono.from(handler.restoreSchemaSetting(Mock(Connection), Dialect.H2, '')).block()
+
+        then:
+        io.micronaut.data.exceptions.DataAccessException e = thrown()
+        e.message.contains('Invalid schema name')
+    }
+
+    void "reads the schema setting with the query of each R2DBC dialect"() {
+        given:
+        Connection connection = Mock()
+        Statement statement = Mock()
+        Result result = Mock()
+
+        when:
+        String setting = Mono.from(handler.readSchemaSetting(connection, dialect)).block()
+
+        then:
+        1 * connection.createStatement(expectedSql) >> statement
+        1 * statement.execute() >> Flux.just(result)
+        1 * result.map(_ as BiFunction) >> Flux.just(Optional.of('saved'))
+        setting == 'saved'
+
+        where:
+        dialect            | expectedSql
+        Dialect.H2         | 'SELECT SCHEMA()'
+        Dialect.POSTGRES   | "SELECT current_setting('search_path')"
+        Dialect.MYSQL      | 'SELECT DATABASE()'
+        Dialect.SQL_SERVER | 'SELECT DB_NAME()'
+        Dialect.ORACLE     | "SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') FROM DUAL"
+    }
+
+    void "a schema setting that is absent is read as none, so that it isn't restored, as before"() {
+        given: "for example no database selected on MySQL"
+        Connection connection = Mock()
+        Statement statement = Mock()
+        Result result = Mock()
+        connection.createStatement(_) >> statement
+        statement.execute() >> Flux.just(result)
+        result.map(_ as BiFunction) >> Flux.fromIterable(rows)
+
+        expect:
+        Mono.from(handler.readSchemaSetting(connection, Dialect.MYSQL)).block() == null
+
+        where:
+        rows << [[Optional.empty()], []]
+    }
+
+    void "a dialect without a schema setting query reads nothing"() {
+        expect:
+        Mono.from(handler.readSchemaSetting(Mock(Connection), Dialect.ANSI)).block() == null
+    }
+
+    void "a handler that doesn't read the schema setting restores it with useSchema"() {
+        given:
+        List<String> used = []
+        R2dbcSchemaHandler custom = new R2dbcSchemaHandler() {
+            @Override
+            org.reactivestreams.Publisher<Void> createSchema(Connection connection, Dialect dialect, String name) {
+                Mono.empty()
+            }
+
+            @Override
+            org.reactivestreams.Publisher<Void> useSchema(Connection connection, Dialect dialect, String name) {
+                Mono.fromRunnable { used << name }
+            }
+        }
+
+        expect:
+        Mono.from(custom.readSchemaSetting(Mock(Connection), Dialect.H2)).block() == null
+
+        when:
+        Mono.from(custom.restoreSchemaSetting(Mock(Connection), Dialect.H2, 'tenant')).block()
+
+        then:
+        used == ['tenant']
+    }
 }
