@@ -44,22 +44,24 @@ import java.util.Set;
 @Requires(classes = VECTOR.class)
 final class OracleR2dbcVectorConverter extends AbstractR2dbcVectorConverter<VECTOR> {
 
+    private static final Set<Class<? extends Vector>> SUPPORTED_VECTOR_TYPES = Set.of(
+        Vector.class,
+        DoubleVector.class,
+        FloatVector.class,
+        ByteVector.class,
+        BinaryVector.class,
+        SparseDoubleVector.class,
+        SparseFloatVector.class,
+        SparseByteVector.class
+    );
+
     OracleR2dbcVectorConverter(ConversionService conversionService) {
         super(conversionService);
     }
 
     @Override
     public Set<Class<? extends Vector>> supportedVectorTypes() {
-        return Set.of(
-            Vector.class,
-            DoubleVector.class,
-            FloatVector.class,
-            ByteVector.class,
-            BinaryVector.class,
-            SparseDoubleVector.class,
-            SparseFloatVector.class,
-            SparseByteVector.class
-        );
+        return SUPPORTED_VECTOR_TYPES;
     }
 
     @Override
