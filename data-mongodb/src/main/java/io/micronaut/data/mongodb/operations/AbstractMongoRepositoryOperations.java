@@ -110,8 +110,8 @@ abstract sealed class AbstractMongoRepositoryOperations<Dtb> extends AbstractRep
     protected final MongoDatabaseNameProvider databaseNameProvider;
     private final RankFusionAvailability rankFusion = new RankFusionAvailability();
     /**
-     * The document field names of the version properties by entity name, read from the annotation metadata once
-     * per property.
+     * The document field names of the version properties, cached per entity name. Concurrent first lookups may
+     * each read the annotation metadata before one of them stores the result.
      */
     private final Map<String, VersionField> versionFields = new ConcurrentHashMap<>();
 
