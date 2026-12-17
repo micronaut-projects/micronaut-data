@@ -430,8 +430,14 @@ class PostgresNotificationSubscriptionSpec extends Specification {
     void "a poll timeout changed while running applies to the next poll"() {
         given:
         def timeouts = new LinkedBlockingQueue<Integer>()
+        PostgresNotificationConfiguration configuration = new PostgresNotificationConfiguration(
+            pollTimeout: Duration.ofMillis(10), validationInterval: Duration.ofMinutes(1))
         def postgres = Stub(PGConnection) {
             getNotifications(_ as int) >> { int timeout ->
+                if (timeouts.isEmpty()) {
+                    // change the timeout during the first poll, before the receive loop reads it again
+                    configuration.pollTimeout = Duration.ofMillis(25)
+                }
                 timeouts.add(timeout)
                 Thread.sleep(1)
                 null
@@ -444,8 +450,6 @@ class PostgresNotificationSubscriptionSpec extends Specification {
         def source = Stub(PGSimpleDataSource) {
             getConnection() >> connection
         }
-        def configuration = new PostgresNotificationConfiguration(
-            pollTimeout: Duration.ofMillis(10), validationInterval: Duration.ofMinutes(1))
         def subscription = newSubscription(source, configuration)
 
         when:
@@ -453,17 +457,7 @@ class PostgresNotificationSubscriptionSpec extends Specification {
 
         then:
         timeouts.poll(10, TimeUnit.SECONDS) == 10
-
-        when:
-        configuration.pollTimeout = Duration.ofMillis(25)
-        def deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
-        Integer observed = null
-        while (observed != 25 && System.nanoTime() < deadline) {
-            observed = timeouts.poll(1, TimeUnit.SECONDS)
-        }
-
-        then:
-        observed == 25
+        timeouts.poll(10, TimeUnit.SECONDS) == 25
 
         cleanup:
         subscription?.stop()?.get(10, TimeUnit.SECONDS)
