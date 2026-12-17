@@ -33,8 +33,9 @@ import java.util.concurrent.CompletionStage;
  * Callers supply data processing and reconciliation callbacks and filter out notifications that
  * should no longer be delivered.</p>
  *
- * <p>When the queue reaches its limit, waiting data and the new submission are replaced with one
- * reconciliation callback. Further data submissions are ignored while that callback is queued.
+ * <p>Data fills the queue up to its limit. The next data submission to a full queue replaces the
+ * waiting data and that submission with one reconciliation callback. Further data submissions
+ * are ignored while that callback is queued.
  * Once the worker starts it, new data submissions can be queued normally.</p>
  *
  * <p>{@link #enqueueFinal(Runnable)} replaces waiting work with one callback and closes admission;
@@ -74,9 +75,10 @@ public class ChangeNotificationQueue {
     }
 
     /**
-     * Queues data processing, or replaces waiting data with a reconciliation callback when the
-     * limit is reached. If a reconciliation callback is already queued, both supplied callbacks
-     * are ignored and the queued callback is retained. New data can be queued once it starts running.
+     * Queues data processing while the queue has a free slot, including the last one. A submission
+     * to a full queue instead replaces waiting data with a reconciliation callback. If a
+     * reconciliation callback is already queued, both supplied callbacks are ignored and the queued
+     * callback is retained. New data can be queued once it starts running.
      * Submissions are ignored once admission is closed.
      *
      * @param command   data notification processing
@@ -86,7 +88,7 @@ public class ChangeNotificationQueue {
         if (shutdown || invalidationPending) {
             return;
         }
-        if (queue.size() + 1 >= capacity) {
+        if (queue.size() >= capacity) {
             enqueueInvalidation(reconcile);
         } else {
             addToQueue(command);
