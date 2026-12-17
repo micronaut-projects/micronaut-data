@@ -102,37 +102,59 @@ public abstract class AbstractReactiveEntityOperations<Ctx extends OperationCont
 
     @Override
     protected boolean triggerPre(Function<EntityEventContext<Object>, Boolean> fn) {
-        data = data.flatMap(d -> {
-            if (d.vetoed) {
-                return Mono.just(d);
+        data = data.<Data>handle((d, sink) -> {
+            if (!d.vetoed) {
+                PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
+                if (isNothingToPropagate(propagatedContext)) {
+                    doTriggerPre(fn, d);
+                } else {
+                    propagatedContext.propagate(() -> doTriggerPre(fn, d));
+                }
             }
-            return Mono.deferContextual(contextView -> {
-                return ReactorPropagation.findPropagatedContext(contextView).orElse(PropagatedContext.empty()).propagate(() -> {
-                    final DefaultEntityEventContext<T> event = new DefaultEntityEventContext<>(persistentEntity, d.entity);
-                    d.vetoed = !fn.apply((EntityEventContext<Object>) event);
-                    d.entity = event.getEntity();
-                    return Mono.just(d);
-                });
-            });
-        });
+            sink.next(d);
+            // A listener failure must stay terminal, even with a downstream onErrorContinue
+        }).onErrorStop();
         return false;
+    }
+
+    private void doTriggerPre(Function<EntityEventContext<Object>, Boolean> fn, Data d) {
+        final DefaultEntityEventContext<T> event = new DefaultEntityEventContext<>(persistentEntity, d.entity);
+        d.vetoed = !fn.apply((EntityEventContext<Object>) event);
+        d.entity = event.getEntity();
     }
 
     @Override
     protected void triggerPost(Consumer<EntityEventContext<Object>> fn) {
-        data = data.flatMap(d -> {
-            if (d.vetoed) {
-                return Mono.just(d);
+        data = data.<Data>handle((d, sink) -> {
+            if (!d.vetoed) {
+                PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
+                if (isNothingToPropagate(propagatedContext)) {
+                    doTriggerPost(fn, d);
+                } else {
+                    propagatedContext.propagate(() -> doTriggerPost(fn, d));
+                }
             }
-            return Mono.deferContextual(contextView -> {
-                return ReactorPropagation.findPropagatedContext(contextView).orElse(PropagatedContext.empty()).propagate(() -> {
-                    final DefaultEntityEventContext<T> event = new DefaultEntityEventContext<>(persistentEntity, d.entity);
-                    fn.accept((EntityEventContext<Object>) event);
-                    d.entity = event.getEntity();
-                    return Mono.just(d);
-                });
-            });
-        });
+            sink.next(d);
+            // A listener failure must stay terminal, even with a downstream onErrorContinue
+        }).onErrorStop();
+    }
+
+    private void doTriggerPost(Consumer<EntityEventContext<Object>> fn, Data d) {
+        final DefaultEntityEventContext<T> event = new DefaultEntityEventContext<>(persistentEntity, d.entity);
+        fn.accept((EntityEventContext<Object>) event);
+        d.entity = event.getEntity();
+    }
+
+    /**
+     * The listener can run without a propagation scope only when there is nothing to propagate or hide: no context in
+     * the subscriber or on the calling thread. That holds only for the thread-local propagation, where an empty context
+     * isn't bound. A scoped value binds even an empty context, which lets the listener call {@link PropagatedContext#get()}.
+     *
+     * @param propagatedContext The subscriber's context
+     * @return true if the listener can run without a propagation scope
+     */
+    private static boolean isNothingToPropagate(PropagatedContext propagatedContext) {
+        return propagatedContext.isEmpty() && PropagatedContext.supportsScopes() && !PropagatedContext.exists();
     }
 
     @Override
