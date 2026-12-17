@@ -102,7 +102,7 @@ public abstract class AbstractReactiveEntityOperations<Ctx extends OperationCont
 
     @Override
     protected boolean triggerPre(Function<EntityEventContext<Object>, Boolean> fn) {
-        data = data.handle((d, sink) -> {
+        data = data.<Data>handle((d, sink) -> {
             if (!d.vetoed) {
                 PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
                 if (isNothingToPropagate(propagatedContext)) {
@@ -112,7 +112,8 @@ public abstract class AbstractReactiveEntityOperations<Ctx extends OperationCont
                 }
             }
             sink.next(d);
-        });
+            // A listener failure must stay terminal, even with a downstream onErrorContinue
+        }).onErrorStop();
         return false;
     }
 
@@ -124,7 +125,7 @@ public abstract class AbstractReactiveEntityOperations<Ctx extends OperationCont
 
     @Override
     protected void triggerPost(Consumer<EntityEventContext<Object>> fn) {
-        data = data.handle((d, sink) -> {
+        data = data.<Data>handle((d, sink) -> {
             if (!d.vetoed) {
                 PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
                 if (isNothingToPropagate(propagatedContext)) {
@@ -134,7 +135,8 @@ public abstract class AbstractReactiveEntityOperations<Ctx extends OperationCont
                 }
             }
             sink.next(d);
-        });
+            // A listener failure must stay terminal, even with a downstream onErrorContinue
+        }).onErrorStop();
     }
 
     private void doTriggerPost(Consumer<EntityEventContext<Object>> fn, Data d) {

@@ -121,7 +121,7 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
 
     @Override
     protected boolean triggerPre(Function<EntityEventContext<Object>, Boolean> fn) {
-        entities = entities.handle((list, sink) -> {
+        entities = entities.<List<Data>>handle((list, sink) -> {
             PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
             if (isNothingToPropagate(propagatedContext)) {
                 doTriggerPre(fn, list);
@@ -129,7 +129,8 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
                 propagatedContext.propagate(() -> doTriggerPre(fn, list));
             }
             sink.next(list);
-        });
+            // A listener failure must stay terminal, even with a downstream onErrorContinue
+        }).onErrorStop();
         return false;
     }
 
@@ -146,7 +147,7 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
 
     @Override
     protected void triggerPost(Consumer<EntityEventContext<Object>> fn) {
-        entities = entities.handle((list, sink) -> {
+        entities = entities.<List<Data>>handle((list, sink) -> {
             PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(sink.contextView()).orElse(PropagatedContext.empty());
             if (isNothingToPropagate(propagatedContext)) {
                 doTriggerPost(fn, list);
@@ -154,7 +155,8 @@ public abstract class AbstractReactiveEntitiesOperations<Ctx extends OperationCo
                 propagatedContext.propagate(() -> doTriggerPost(fn, list));
             }
             sink.next(list);
-        });
+            // A listener failure must stay terminal, even with a downstream onErrorContinue
+        }).onErrorStop();
     }
 
     private void doTriggerPost(Consumer<EntityEventContext<Object>> fn, List<Data> list) {

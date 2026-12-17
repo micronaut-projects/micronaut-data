@@ -108,6 +108,31 @@ class ReactiveEntityEventPropagationSpec extends Specification {
             PropagatedContextConfiguration.reset()
     }
 
+    @Unroll
+    void "a failing #phase listener stays a terminal error with a downstream onErrorContinue, for #kind"() {
+        given:
+            def failure = new IllegalStateException("listener failed")
+            def single = new TestEntityOperations(new RecordingListener(), new DevSchemaAuthor())
+            def batch = new TestEntitiesOperations(new RecordingListener(), [new DevSchemaAuthor(), new DevSchemaAuthor()])
+            def op = kind == "single" ? single : batch
+            if (phase == "pre") {
+                op.triggerPre({ ctx -> throw failure } as java.util.function.Function<EntityEventContext<Object>, Boolean>)
+            } else {
+                op.triggerPost({ ctx -> throw failure } as java.util.function.Consumer<EntityEventContext<Object>>)
+            }
+            def publisher = kind == "single" ? Flux.from(single.getEntity()) : Flux.from(batch.getEntities())
+
+        when:
+            publisher.onErrorContinue((e, o) -> { }).collectList().block()
+
+        then:
+            def e = thrown(IllegalStateException)
+            e.is(failure)
+
+        where:
+            [phase, kind] << [["pre", "post"], ["single", "batch"]].combinations()
+    }
+
     private static void subscribe(org.reactivestreams.Publisher<?> publisher, String subscriberContext, String threadContext) {
         def flux = Flux.from(publisher)
         if (subscriberContext == "empty") {
