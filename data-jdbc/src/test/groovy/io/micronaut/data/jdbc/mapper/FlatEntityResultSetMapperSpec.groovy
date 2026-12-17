@@ -66,6 +66,8 @@ class FlatEntityResultSetMapperSpec extends Specification {
         !FlatEntityMappingPlan.isFlat(entity(Book))
         // A composite identity
         !FlatEntityMappingPlan.isFlat(entity(EntityWithIdClass))
+        // A record whose creator leaves the identity to be set, which no record lets a mapper do
+        !FlatEntityMappingPlan.isFlat(entity(FlatCreated))
 
         and: "an entity with a generated mapper is supported whether or not it is flat, and its plan holds the mapper"
         FlatEntityMappingPlan.supports(entity(Book))

@@ -18,6 +18,7 @@ package io.micronaut.data.processor.visitors;
 import io.micronaut.core.annotation.AnnotationClassValue;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.AnnotationValue;
+import io.micronaut.core.annotation.Creator;
 import io.micronaut.core.util.StringUtils;
 import io.micronaut.data.annotation.Duplicated;
 import io.micronaut.data.annotation.EmbeddedNaming;
@@ -46,6 +47,7 @@ import io.micronaut.data.processor.model.SourcePersistentProperty;
 import io.micronaut.data.processor.visitors.finders.TypeUtils;
 import io.micronaut.inject.ast.ClassElement;
 import io.micronaut.inject.ast.ConstructorElement;
+import io.micronaut.inject.ast.ElementQuery;
 import io.micronaut.inject.ast.MethodElement;
 import io.micronaut.inject.ast.ParameterElement;
 import io.micronaut.inject.ast.PropertyElement;
@@ -231,12 +233,22 @@ public class MappedEntityVisitor implements TypeElementVisitor<MappedEntity, Obj
         if (element.hasAnnotation(InstantiateWithDefaultConstructor.class)) {
             return Set.of();
         }
-        if (element.isRecord()) {
-            // The canonical constructor takes every component, without inspecting the record's methods: a static
-            // method whose signature names a type generated later in this compilation would postpone the element
-            return candidates.stream().map(SourcePersistentProperty::getName).collect(Collectors.toSet());
-        }
         try {
+            if (element.isRecord()) {
+                // The introspection instantiates a record through its @Creator when it declares one, else through
+                // the canonical constructor, which takes every component; the components are known without
+                // inspecting the record's methods, which a signature naming a type generated later would postpone
+                MethodElement creator = element.getEnclosedElements(ElementQuery.CONSTRUCTORS.annotated(metadata -> metadata.hasAnnotation(Creator.class))).stream()
+                    .findFirst()
+                    .map(MethodElement.class::cast)
+                    .orElseGet(() -> element.getEnclosedElements(ElementQuery.ALL_METHODS.onlyStatic().annotated(metadata -> metadata.hasAnnotation(Creator.class))).stream()
+                        .findFirst()
+                        .orElse(null));
+                if (creator == null) {
+                    return candidates.stream().map(SourcePersistentProperty::getName).collect(Collectors.toSet());
+                }
+                return Arrays.stream(creator.getParameters()).map(ParameterElement::getName).collect(Collectors.toSet());
+            }
             return element.getPrimaryConstructor()
                 .map(constructor -> Arrays.stream(constructor.getParameters()).map(ParameterElement::getName).collect(Collectors.toSet()))
                 .orElse(Set.of());
