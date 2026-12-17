@@ -36,7 +36,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.Properties;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.function.BooleanSupplier;
 
@@ -584,23 +586,52 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
      * entity table and that the complete notification can be represented as row-level changes.
      * Rows and their operations are processed sequentially on the calling thread.
      *
+     * <p>When several rows need their entity reloaded, the first listener invocation loads all of them
+     * with batched {@code ROWID IN (...)} queries instead of one query per row.</p>
+     *
      * @param tables the table changes supplied by Oracle Database
      */
     private void dispatchRows(TableChangeDescription[] tables) {
+        Set<String> reloadRowIds = reloadRowIds(tables);
+        OracleChangeListenerEntityLoader<?>.@Nullable Batch batch = reloadRowIds.size() < 2
+            ? null
+            : listenerDefinition.entityLoader().newBatch(reloadRowIds);
         for (TableChangeDescription table : tables) {
             for (RowChangeDescription row : table.getRowChangeDescription()) {
                 String rowId = row.getRowid().stringValue();
                 for (RowChangeDescription.RowOperation operation : row.getRowOperations()) {
                     if (operation == RowChangeDescription.RowOperation.INSERT) {
-                        dispatchRow(ChangeOperation.INSERT, rowId, table.getTableName());
+                        dispatchRow(ChangeOperation.INSERT, rowId, table.getTableName(), batch);
                     } else if (operation == RowChangeDescription.RowOperation.UPDATE) {
-                        dispatchRow(ChangeOperation.UPDATE, rowId, table.getTableName());
+                        dispatchRow(ChangeOperation.UPDATE, rowId, table.getTableName(), batch);
                     } else if (operation == RowChangeDescription.RowOperation.DELETE) {
-                        dispatchRow(ChangeOperation.DELETE, rowId, table.getTableName());
+                        dispatchRow(ChangeOperation.DELETE, rowId, table.getTableName(), batch);
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Collects the distinct ROWIDs of rows whose insert or update events reload the entity.
+     *
+     * @param tables the table changes supplied by Oracle Database
+     * @return the ROWIDs in notification order
+     */
+    private static Set<String> reloadRowIds(TableChangeDescription[] tables) {
+        Set<String> rowIds = new LinkedHashSet<>();
+        for (TableChangeDescription table : tables) {
+            for (RowChangeDescription row : table.getRowChangeDescription()) {
+                for (RowChangeDescription.RowOperation operation : row.getRowOperations()) {
+                    if (operation == RowChangeDescription.RowOperation.INSERT
+                        || operation == RowChangeDescription.RowOperation.UPDATE) {
+                        rowIds.add(row.getRowid().stringValue());
+                        break;
+                    }
+                }
+            }
+        }
+        return rowIds;
     }
 
     /**
@@ -622,12 +653,21 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
      * @param operation the database operation reported for the row
      * @param rowId     the affected Oracle ROWID
      * @param tableName the table name reported by Oracle Database
+     * @param batch     the notification's batch reload, or {@code null} to reload the row individually
      */
-    private void dispatchRow(ChangeOperation operation, String rowId, String tableName) {
+    private void dispatchRow(ChangeOperation operation,
+                             String rowId,
+                             String tableName,
+                             OracleChangeListenerEntityLoader<?>.@Nullable Batch batch) {
         OracleChangeEventMetadata metadata = DefaultOracleChangeEventMetadata.from(rowId, tableName);
-        ChangeEvent<?> event = operation == ChangeOperation.INSERT || operation == ChangeOperation.UPDATE
-            ? new DeferredChangeEvent<>(operation, metadata, () -> listenerDefinition.entityLoader().reload(rowId))
-            : new DefaultChangeEvent<>(operation, null, metadata);
+        ChangeEvent<?> event;
+        if (operation == ChangeOperation.INSERT || operation == ChangeOperation.UPDATE) {
+            event = batch == null
+                ? new DeferredChangeEvent<>(operation, metadata, () -> listenerDefinition.entityLoader().reload(rowId))
+                : new DeferredChangeEvent<>(operation, metadata, () -> batch.reload(rowId));
+        } else {
+            event = new DefaultChangeEvent<>(operation, null, metadata);
+        }
         invokeListener(event, rowId);
     }
 

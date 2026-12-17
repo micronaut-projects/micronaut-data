@@ -1,12 +1,29 @@
 package io.micronaut.data.jdbc.oraclexe
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.env.Environment
 import io.micronaut.data.jdbc.AbstractJdbcMultitenancySpec
 import io.micronaut.data.jdbc.CleanupTestResourcesDatabaseTestPropertyProvider
+import io.micronaut.core.annotation.AnnotationMetadata
+import io.micronaut.core.type.Argument
+import io.micronaut.data.connection.ConnectionOperations
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource
+import io.micronaut.data.jdbc.config.DataJdbcConfiguration
+import io.micronaut.data.jdbc.notification.oracle.OracleChangeListenerEntityLoader
+import io.micronaut.data.jdbc.notification.oracle.OracleReloadConnection
+import io.micronaut.data.jdbc.operations.DefaultJdbcRepositoryOperations
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder
+import io.micronaut.data.runtime.config.DataSettings
+import io.micronaut.data.runtime.criteria.RuntimeCriteriaBuilder
+import io.micronaut.data.tck.entities.Book
 import io.micronaut.test.extensions.junit5.annotation.TestResourcesScope
 import io.micronaut.test.support.TestPropertyProviderFactory
+import org.slf4j.LoggerFactory
 import spock.lang.Shared
 
 import java.sql.Connection
@@ -70,6 +87,72 @@ class OracleXEMultitenancySpec extends AbstractJdbcMultitenancySpec implements C
 
         cleanup:
         context?.close()
+    }
+
+    void "batched change listener reload reads every row from the tenant schema in one query"() {
+        given:
+        ApplicationContext context = ApplicationContext.run(testResourcesProperties() + getDataSourceProperties('default') + [
+                'micronaut.data.multi-tenancy.mode'                    : 'SCHEMA',
+                'micronaut.multitenancy.tenantresolver.fixed.enabled'  : 'true',
+                'micronaut.multitenancy.tenantresolver.fixed.tenant-id': 'RELOAD_TENANT',
+                'datasources.default.schema-generate'                  : 'CREATE_DROP',
+                'datasources.default.schema-generate-names[0]'         : 'RELOAD_TENANT'
+        ], Environment.TEST)
+        def operations = context.getBean(DefaultJdbcRepositoryOperations)
+        def repository = context.getBean(OracleXEBookRepository)
+        def first = repository.save(new Book(title: 'Tenant first', totalPages: 1))
+        def second = repository.save(new Book(title: 'Tenant second', totalPages: 2))
+        // Runs through the repository operations, so it reads the tenant schema.
+        Map<Long, String> rowIdsById = operations.execute { connection ->
+            connection.createStatement().withCloseable { statement ->
+                statement.executeQuery('SELECT id, ROWIDTOCHAR(ROWID) FROM book').withCloseable { rows ->
+                    Map<Long, String> ids = [:]
+                    while (rows.next()) {
+                        ids[rows.getLong(1)] = rows.getString(2)
+                    }
+                    ids
+                }
+            }
+        }
+        def loader = new OracleChangeListenerEntityLoader<>(operations,
+                OracleReloadConnection.of(context.getBean(Argument.of(ConnectionOperations, Connection)),
+                        context.getBean(DataJdbcConfiguration)),
+                Book, rowIdReloadQuery(operations))
+        def batch = loader.newBatch([rowIdsById[first.id], rowIdsById[second.id]])
+        def queryLogger = (Logger) LoggerFactory.getLogger(DataSettings.QUERY_LOG.name)
+        def previousLevel = queryLogger.level
+        def queryLog = new ListAppender<ILoggingEvent>()
+        queryLog.start()
+        queryLogger.addAppender(queryLog)
+        queryLogger.level = Level.DEBUG
+
+        when:
+        def reloadedFirst = batch.reload(rowIdsById[first.id])
+        def reloadedSecond = batch.reload(rowIdsById[second.id])
+        def queries = queryLog.list*.formattedMessage.findAll { it.startsWith('Executing Query') && it.contains('ROWID') }
+
+        then:
+        reloadedFirst.title == 'Tenant first'
+        reloadedSecond.title == 'Tenant second'
+        queries.count { it.contains('ROWID IN (') } == 1
+        queries.count { it.contains('ROWID = ?') } == 0
+
+        cleanup:
+        queryLogger?.detachAppender(queryLog)
+        queryLogger?.level = previousLevel
+        context?.close()
+    }
+
+    /**
+     * Builds the same mapped ROWID reload query that the annotation processor generates for a listener.
+     */
+    private static String rowIdReloadQuery(DefaultJdbcRepositoryOperations operations) {
+        def criteriaBuilder = new RuntimeCriteriaBuilder()
+        def query = criteriaBuilder.createQuery()
+        query.select(query.from(operations.getEntity(Book)))
+        query.where(criteriaBuilder.equal(
+                criteriaBuilder.function('ROWID', String), criteriaBuilder.parameter(String, 'rowId')))
+        return query.build(AnnotationMetadata.EMPTY_METADATA, new SqlQueryBuilder(Dialect.ORACLE)).query
     }
 
     /**
