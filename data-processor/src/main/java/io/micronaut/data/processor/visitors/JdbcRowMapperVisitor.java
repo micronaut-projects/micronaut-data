@@ -18,6 +18,7 @@ package io.micronaut.data.processor.visitors;
 import io.micronaut.core.annotation.Creator;
 import io.micronaut.core.convert.ConversionService;
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.core.annotation.Introspected;
 import io.micronaut.core.naming.NameUtils;
 import io.micronaut.data.annotation.InstantiateWithDefaultConstructor;
 import io.micronaut.data.annotation.MappedEntity;
@@ -27,6 +28,7 @@ import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.Association;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.Embedded;
+import io.micronaut.data.model.naming.NamingStrategy;
 import io.micronaut.data.model.PersistentEntityUtils;
 import io.micronaut.data.model.PersistentProperty;
 import io.micronaut.data.processor.model.SourceAssociation;
@@ -253,7 +255,13 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
     @Nullable
     private static SourceGenerator sourceGenerator(VisitorContext context) {
         try {
-            return SourceGenerators.findByLanguage(context.getLanguage()).orElse(null);
+            for (SourceGenerator generator : SourceGenerators.getAll()) {
+                // The bytecode generator advertises the language too, but writes class files and rejects a Writer
+                if (generator.getLanguage() == context.getLanguage() && !generator.getClass().getName().contains(".bytecode.")) {
+                    return generator;
+                }
+            }
+            return null;
         } catch (NoClassDefFoundError _) {
             return null;
         }
@@ -487,8 +495,9 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
 
     /**
      * A record's creator: its declared creator by stereotype as the introspection finds it ({@code @Creator},
-     * Jackson's {@code @JsonCreator}, ...), else the canonical constructor, the one with a parameter per component
-     * whatever other constructors exist (an extra no-argument constructor can be the primary one). Enumerating the methods
+     * Jackson's {@code @JsonCreator}, ...), else the canonical constructor, the one whose parameters are the components
+     * in order and type whatever other constructors exist (an extra no-argument constructor can be the primary one, a
+     * constructor naming the same parameters in another order is not the canonical one). Enumerating the methods
      * postpones the element when one of them names a type generated later in this compilation; the entity then
      * keeps the runtime mappers (see visitClass).
      */
@@ -503,22 +512,18 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
         if (creator != null) {
             return creator.getParameters().length > 0 ? creator : null;
         }
-        Set<String> components = new HashSet<>();
-        for (PersistentProperty property : entity.getPersistentProperties()) {
-            components.add(property.getName());
-        }
-        if (entity.hasIdentity()) {
-            components.add(entity.getIdentity().getName());
-        }
-        if (entity.hasVersion()) {
-            components.add(entity.getVersion().getName());
+        // The components, in declaration order, are the record's instance fields; the canonical constructor takes
+        // them in that order and in their types, which another constructor naming the same parameters does not
+        List<String> components = new ArrayList<>();
+        for (FieldElement field : type.getEnclosedElements(ElementQuery.ALL_FIELDS.onlyDeclared().onlyInstance())) {
+            components.add(field.getName() + ":" + field.getType().getName());
         }
         for (MethodElement candidate : type.getEnclosedElements(ElementQuery.CONSTRUCTORS.filter(c -> !c.isPrivate()))) {
-            Set<String> names = new HashSet<>();
+            List<String> parameters = new ArrayList<>();
             for (ParameterElement parameter : candidate.getParameters()) {
-                names.add(parameter.getName());
+                parameters.add(parameter.getName() + ":" + parameter.getType().getName());
             }
-            if (!names.isEmpty() && names.equals(components)) {
+            if (!parameters.isEmpty() && parameters.equals(components)) {
                 return candidate;
             }
         }
@@ -581,11 +586,12 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
     }
 
     /**
-     * @return Whether the type declares {@code withName(value)}, which {@code BeanProperty.withValue} calls for a
-     * read-only property
+     * @return Whether the type declares {@code withName(value)} (with the introspection's configured prefix), which
+     * {@code BeanProperty.withValue} calls for a read-only property
      */
     private static boolean hasWither(ClassElement type, SourcePersistentProperty property) {
-        String name = "with" + NameUtils.capitalize(property.getName());
+        String prefix = type.stringValue(Introspected.class, "withPrefix").orElse("with");
+        String name = prefix + NameUtils.capitalize(property.getName());
         return type.getEnclosedElement(ElementQuery.ALL_METHODS.named(name).filter(m -> m.getParameters().length == 1 && !m.isStatic())).isPresent();
     }
 
@@ -829,10 +835,22 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             }
             PersistentEntityUtils.traversePersistentProperties(entity, true, true, (associations, property) -> {
                 Node node = root;
+                Node owner = null;
+                // The general mapper names an embedded value's columns by the embeddable's own strategy when it has one
+                NamingStrategy strategy = entity.getNamingStrategy();
                 for (Association association : associations) {
-                    if (!(association instanceof Embedded) && association.getAnnotationMetadata().hasAnnotation(JoinColumns.class)) {
-                        throw new UnsupportedEntityException("the association " + association.getName() + " declares join columns", element(association));
+                    if (association instanceof Embedded) {
+                        strategy = ((SourcePersistentEntity) association.getAssociatedEntity()).findNamingStrategy().orElse(strategy);
+                    } else {
+                        if (association.getAnnotationMetadata().hasAnnotation(JoinColumns.class)) {
+                            throw new UnsupportedEntityException("the association " + association.getName() + " declares join columns", element(association));
+                        }
+                        if (owner != null && node.isEmbedded() && association.getAssociatedEntity().getName().equals(owner.entity.getName())) {
+                            // The general mapper wires the owner being read into the embedded value, not an identity-only instance
+                            throw new UnsupportedEntityException("the embedded value " + node.requireAssociation().getName() + " refers back to its owner through " + association.getName(), element(association));
+                        }
                     }
+                    owner = node;
                     node = node.child(association);
                 }
                 SourcePersistentProperty source = (SourcePersistentProperty) property;
@@ -846,7 +864,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                 if (alias != null && !alias.isEmpty() && !associations.isEmpty()) {
                     throw new UnsupportedEntityException("the property " + path + " has an alias", source.getPropertyElement());
                 }
-                String column = alias != null && !alias.isEmpty() ? alias : entity.getNamingStrategy().mappedName(associations, property);
+                String column = alias != null && !alias.isEmpty() ? alias : strategy.mappedName(associations, property);
                 node.members.put(property.getName(), new Leaf(-1, source, path, column, read));
             });
         }
@@ -1072,6 +1090,13 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
          * holding it.
          */
         private VariableDef construct(Node node) {
+            return construct(node, false);
+        }
+
+        /**
+         * @param constructorBound Whether the object is a constructor argument of its parent
+         */
+        private VariableDef construct(Node node, boolean constructorBound) {
             Members members = readMembers(node);
             ClassTypeDef type = ClassTypeDef.of(node.type());
             MethodElement constructor = node.constructor;
@@ -1079,7 +1104,7 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             List<ExpressionDef> arguments = new ArrayList<>();
             if (constructor != null) {
                 for (ParameterElement parameter : constructor.getParameters()) {
-                    arguments.add(Objects.requireNonNull(members.built.get(parameter.getName())));
+                    arguments.add(bound(Objects.requireNonNull(members.built.get(parameter.getName())), node.member(parameter.getName()), parameter));
                     consumed.add(parameter.getName());
                 }
             }
@@ -1109,7 +1134,11 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             StatementDef.DefineAndAssign object = ExpressionDef.nullValue().cast(type).newLocal("o" + locals++);
             statements.add(object);
             VariableDef local = object.variable();
-            ExpressionDef.ConditionExpressionDef exists = exists(node, constructor, members.present);
+            // The general mapper hands a constructor a target built with its no-argument constructor even when the
+            // foreign key is NULL (an identity-only instance whose identity is null); a setter it leaves uncalled
+            ExpressionDef.ConditionExpressionDef exists = node.isAssociationTarget() && constructor == null && constructorBound
+                ? null
+                : exists(node, constructor, members.present);
             List<StatementDef> creation = new ArrayList<>();
             if (node.isEmbedded()) {
                 // The general mapper hands the arguments to the introspection, which rejects a NULL for one not
@@ -1126,6 +1155,18 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
             return local;
         }
 
+        private static boolean isConstructorArgument(Node node, String name) {
+            if (node.constructor == null) {
+                return false;
+            }
+            for (ParameterElement parameter : node.constructor.getParameters()) {
+                if (parameter.getName().equals(name)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private Members readMembers(Node node) {
             Members members = new Members(new LinkedHashMap<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
             for (Map.Entry<String, Member> entry : node.members.entrySet()) {
@@ -1135,13 +1176,34 @@ public final class JdbcRowMapperVisitor implements TypeElementVisitor<MappedEnti
                     members.isNull.put(entry.getKey(), nulls.get(leaf));
                     members.present.put(entry.getKey(), presents.get(leaf));
                 } else {
-                    VariableDef child = construct((Node) entry.getValue());
+                    VariableDef child = construct((Node) entry.getValue(), isConstructorArgument(node, entry.getKey()));
                     members.built.put(entry.getKey(), child);
                     members.isNull.put(entry.getKey(), child.isNull());
                     members.present.put(entry.getKey(), child.isNonNull());
                 }
             }
             return members;
+        }
+
+        /**
+         * The argument cast to the parameter's declared type when the local's type differs (a {@code java.sql.Timestamp}
+         * read for a {@code java.util.Date} parameter), so the call binds to the selected creator and not to an
+         * overload the local's type would select, which may declare a checked exception.
+         */
+        private static ExpressionDef bound(ExpressionDef value, Member member, ParameterElement parameter) {
+            if (!(member instanceof Leaf leaf)) {
+                return value;
+            }
+            TypeDef parameterType = TypeDef.of(parameter.getType());
+            TypeDef valueType = leaf.isPrimitive() && !leaf.read().type().isPrimitive() ? TypeDef.of(leaf.property().getType()) : leaf.read().type();
+            return sameType(valueType, parameterType) ? value : value.cast(parameterType);
+        }
+
+        private static boolean sameType(TypeDef a, TypeDef b) {
+            if (a instanceof ClassTypeDef ca && b instanceof ClassTypeDef cb) {
+                return ca.getName().equals(cb.getName());
+            }
+            return a.equals(b);
         }
 
         /**

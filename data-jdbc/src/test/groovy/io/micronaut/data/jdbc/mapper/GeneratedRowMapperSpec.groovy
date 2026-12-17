@@ -20,8 +20,11 @@ import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.core.convert.ConversionContext
 import io.micronaut.core.convert.TypeConverter
 import io.micronaut.data.jdbc.mapper.generated.AbstractOwner
+import io.micronaut.data.jdbc.mapper.generated.Backed
 import io.micronaut.data.jdbc.mapper.generated.Billed
 import io.micronaut.data.jdbc.mapper.generated.Charged
+import io.micronaut.data.jdbc.mapper.generated.CopyWithered
+import io.micronaut.data.jdbc.mapper.generated.Dated
 import io.micronaut.data.jdbc.mapper.generated.Country
 import io.micronaut.data.jdbc.mapper.generated.FieldAccessed
 import io.micronaut.data.jdbc.mapper.generated.Guarded
@@ -30,11 +33,13 @@ import io.micronaut.data.jdbc.mapper.generated.Lenient
 import io.micronaut.data.jdbc.mapper.generated.Level
 import io.micronaut.data.jdbc.mapper.generated.Leveled
 import io.micronaut.data.jdbc.mapper.generated.Ranged
+import io.micronaut.data.jdbc.mapper.generated.Reordered
 import io.micronaut.data.jdbc.mapper.generated.RequiredLabeled
 import io.micronaut.data.jdbc.mapper.generated.Rooted
 import io.micronaut.data.jdbc.mapper.generated.ThrowingCreator
 import io.micronaut.data.jdbc.mapper.generated.ThrowingSetter
 import io.micronaut.data.jdbc.mapper.generated.TintedOwner
+import io.micronaut.data.jdbc.mapper.generated.Zipped
 import io.micronaut.data.jdbc.mapper.generated.TwoKeyed
 import io.micronaut.data.jdbc.mapper.generated.TwoKeyedOwner
 import io.micronaut.data.jdbc.mapper.generated.hidden.Hidden
@@ -42,6 +47,7 @@ import io.micronaut.data.jdbc.mapper.generated.GeneratedTypes
 import io.micronaut.data.jdbc.mapper.generated.GeoPoint
 import io.micronaut.data.jdbc.mapper.generated.JsonCreatorTag
 import io.micronaut.data.jdbc.mapper.generated.Labeled
+import io.micronaut.data.jdbc.mapper.generated.Linked
 import io.micronaut.data.jdbc.mapper.generated.NoArgCreatorProbe
 import io.micronaut.data.jdbc.mapper.generated.Note
 import io.micronaut.data.jdbc.mapper.generated.Money
@@ -150,6 +156,12 @@ class GeneratedRowMapperSpec extends Specification {
 
         and: "not for an entity embedding a generic value, whose persistent entity is bound to the arguments of whichever owner came first"
         GeneratedRowMappers.find(Slotted) == null
+
+        and: "not for an entity whose embedded value refers back to it, which the general mapper wires to the owner being read"
+        GeneratedRowMappers.find(Backed) == null
+
+        and: "not for a read-only version applied through a wither with the introspection's own prefix"
+        GeneratedRowMappers.find(CopyWithered) == null
 
         and: "the columns are the ones a query of the entity selects, embedded leaves (unprefixed unless the embedded property names a prefix) and foreign keys included"
         GeneratedRowMappers.find(Place).columnNames().toList() == ["id", "name", "name", "number", "other_name", "other_number", "lat", "lon", "country_id", "owner_id"]
@@ -600,6 +612,137 @@ class GeneratedRowMapperSpec extends Specification {
 
         cleanup:
         execute("DROP TABLE generated_required_labeled")
+    }
+
+    void "the generated call binds to the selected creator when the column is read in another type"() {
+        given: "a creator taking java.util.Date and an overload taking the Timestamp read, which declares a checked exception"
+        def entity = entity(Dated)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_dated", ["id BIGINT", "at TIMESTAMP"])
+        execute("INSERT INTO generated_dated VALUES (1, '2024-05-06 07:08:09')")
+
+        expect: "the fixture compiling with the generated mapper is the test of the binding"
+        plan.generatedMapper != null
+
+        when:
+        List<Dated> generated = mapGenerated(plan, "SELECT * FROM generated_dated")
+        List<Dated> general = mapGeneral(entity, "SELECT * FROM generated_dated")
+
+        then:
+        generated[0].at.time == general[0].at.time
+
+        cleanup:
+        execute("DROP TABLE generated_dated")
+    }
+
+    void "a read-only version with a custom wither prefix is applied by the flat read through the introspection"() {
+        given:
+        def entity = entity(CopyWithered)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_copy_withered", ["id BIGINT", "version BIGINT", "name VARCHAR(255)"])
+        execute("INSERT INTO generated_copy_withered VALUES (1, 9, 'kept')")
+
+        expect:
+        plan.generatedMapper == null
+
+        when:
+        List<CopyWithered> flat = mapFlat(plan, "SELECT * FROM generated_copy_withered")
+        List<CopyWithered> general = mapGeneral(entity, "SELECT * FROM generated_copy_withered")
+
+        then: "the constructor dropped the version; copyVersion restored it in both mappers"
+        flat[0].version == 9L
+        general[0].version == 9L
+
+        cleanup:
+        execute("DROP TABLE generated_copy_withered")
+    }
+
+    void "a record is built through its canonical constructor, not an overload naming the same parameters"() {
+        given:
+        def entity = entity(Reordered)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_reordered", ["id BIGINT", "name VARCHAR(255)"])
+        execute("INSERT INTO generated_reordered VALUES (7, 'seven')")
+
+        expect:
+        plan.generatedMapper != null
+
+        when:
+        List<Reordered> generated = mapGenerated(plan, "SELECT * FROM generated_reordered")
+        List<Reordered> general = mapGeneral(entity, "SELECT * FROM generated_reordered")
+
+        then:
+        generated[0] == new Reordered(7L, "seven")
+        generated[0] == general[0]
+
+        cleanup:
+        execute("DROP TABLE generated_reordered")
+    }
+
+    void "a constructor-bound association with a NULL foreign key receives the identity-only target the general mapper builds"() {
+        given:
+        def entity = entity(Linked)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_linked", ["id BIGINT", "target_id BIGINT"])
+        execute("INSERT INTO generated_linked VALUES (1, NULL), (2, 5)")
+
+        expect:
+        plan.generatedMapper != null
+
+        when:
+        List<Linked> generated = mapGenerated(plan, "SELECT * FROM generated_linked ORDER BY id")
+        List<Linked> general = mapGeneral(entity, "SELECT * FROM generated_linked ORDER BY id")
+
+        then: "a target with a null identity for the NULL, as the general mapper hands a constructor"
+        general[0].target != null
+        general[0].target.id == null
+        generated[0].target != null
+        generated[0].target.id == null
+        generated[1].target.id == 5L
+        general[1].target.id == 5L
+
+        cleanup:
+        execute("DROP TABLE generated_linked")
+    }
+
+    void "an embedded value's columns follow the embeddable's own naming strategy"() {
+        given: "the owner's strategy would name the column zip_code, the embeddable's names it zipCode"
+        def entity = entity(Zipped)
+        def plan = FlatEntityMappingPlan.of(entity)
+        createTable("generated_zipped", ["id BIGINT", "zip_code VARCHAR(20)", "zipCode VARCHAR(20)"])
+        execute("INSERT INTO generated_zipped VALUES (1, 'wrong', 'right')")
+
+        expect:
+        plan.generatedMapper != null
+        plan.generatedMapper.columnNames().toList() == ["id", "zipCode"]
+
+        when:
+        List<Zipped> generated = mapGenerated(plan, "SELECT * FROM generated_zipped")
+        List<Zipped> general = mapGeneral(entity, "SELECT * FROM generated_zipped")
+
+        then:
+        general[0].zip.zipCode == "right"
+        generated[0].zip.zipCode == "right"
+
+        cleanup:
+        execute("DROP TABLE generated_zipped")
+    }
+
+    void "the general mapper wires an embedded back-reference to the owner being read"() {
+        given: "the entity as the registry shares it, so the association's target is the owner's own persistent entity"
+        RuntimePersistentEntity<Backed> entity = entityRegistry.getEntity(Backed)
+        createTable("generated_backed", ["id BIGINT", "label VARCHAR(20)", "owner_id BIGINT"])
+        execute("INSERT INTO generated_backed VALUES (1, 'self', 1)")
+
+        when:
+        List<Backed> general = mapGeneral(entity, "SELECT * FROM generated_backed")
+
+        then: "which is why no mapper is generated for the entity"
+        general[0].backing.owner.is(general[0])
+        GeneratedRowMappers.find(Backed) == null
+
+        cleanup:
+        execute("DROP TABLE generated_backed")
     }
 
     void "a JSON column is read through the query's JSON column reader"() {
