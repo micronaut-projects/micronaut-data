@@ -196,6 +196,8 @@ public abstract class AbstractConnectionOperations<C> implements ConnectionOpera
         }
     }
 
+    // Sonar java:S1181 -- the connection needs to be closed after any customizer failure, errors included
+    @SuppressWarnings("java:S1181")
     private DefaultConnectionStatus<C> openNewConnectionInternal(@NonNull ConnectionDefinition definition) {
         C connection = openConnection(definition);
         DefaultConnectionStatus<C> connectionStatus = new DefaultConnectionStatus<>(connection, definition, true, this);
@@ -203,11 +205,13 @@ public abstract class AbstractConnectionOperations<C> implements ConnectionOpera
             for (ConnectionCustomizer<C> connectionCustomizer : connectionCustomizers) {
                 connectionCustomizer.connectionOpened(connectionStatus);
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             try {
                 complete(connectionStatus);
-            } catch (RuntimeException completeFailure) {
-                e.addSuppressed(completeFailure);
+            } catch (RuntimeException | Error completeFailure) {
+                if (e != completeFailure) {
+                    e.addSuppressed(completeFailure);
+                }
             }
             throw e;
         }

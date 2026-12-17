@@ -120,6 +120,91 @@ class AbstractConnectionOperationsTest {
             "close"), events);
     }
 
+    @Test
+    void connectionIsClosedWhenACustomizerFailsWithAnError() {
+        var events = new ArrayList<String>();
+        var operations = new RecordingConnectionOperations(events);
+        var failure = new AssertionError("customizer");
+        operations.addConnectionCustomizer(new ConnectionCustomizer<>() {
+            @Override
+            public void connectionOpened(ConnectionStatus<Object> connectionStatus) {
+                throw failure;
+            }
+
+            @Override
+            public <R> Function<ConnectionStatus<Object>, R> intercept(Function<ConnectionStatus<Object>, R> operation) {
+                return operation;
+            }
+        });
+
+        AssertionError e = assertThrows(AssertionError.class, () ->
+            operations.execute(ConnectionDefinition.DEFAULT, status -> "value")
+        );
+
+        assertSame(failure, e);
+        assertEquals(List.of("open", "close"), events);
+    }
+
+    @Test
+    void closeFailureIsSuppressedOnTheCustomizerError() {
+        var failure = new EqualError("customizer");
+        var closeFailure = new EqualError("close");
+        var operations = new AbstractConnectionOperations<Object>() {
+            @Override
+            protected Object openConnection(ConnectionDefinition definition) {
+                return new Object();
+            }
+
+            @Override
+            protected void setupConnection(ConnectionStatus<Object> connectionStatus) {
+            }
+
+            @Override
+            protected void closeConnection(ConnectionStatus<Object> connectionStatus) {
+                throw closeFailure;
+            }
+        };
+        operations.addConnectionCustomizer(new ConnectionCustomizer<>() {
+            @Override
+            public void connectionOpened(ConnectionStatus<Object> connectionStatus) {
+                throw failure;
+            }
+
+            @Override
+            public <R> Function<ConnectionStatus<Object>, R> intercept(Function<ConnectionStatus<Object>, R> operation) {
+                return operation;
+            }
+        });
+
+        EqualError e = assertThrows(EqualError.class, () ->
+            operations.execute(ConnectionDefinition.DEFAULT, status -> "value")
+        );
+
+        // Distinct failures that compare equal are both kept
+        assertSame(failure, e);
+        assertEquals(1, e.getSuppressed().length);
+        assertSame(closeFailure, e.getSuppressed()[0]);
+    }
+
+    /**
+     * An error whose instances all compare equal.
+     */
+    private static final class EqualError extends Error {
+        EqualError(String message) {
+            super(message);
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            return obj instanceof EqualError;
+        }
+
+        @Override
+        public int hashCode() {
+            return EqualError.class.hashCode();
+        }
+    }
+
     private static final class RecordingConnectionOperations extends AbstractConnectionOperations<Object> {
 
         private final List<String> events;
