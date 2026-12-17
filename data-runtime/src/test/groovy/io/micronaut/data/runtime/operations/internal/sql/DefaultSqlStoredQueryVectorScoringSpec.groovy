@@ -43,6 +43,23 @@ class DefaultSqlStoredQueryVectorScoringSpec extends Specification {
             second == ScoringFunction.HAMMING
     }
 
+    void "the prepared queries of a stored query share its default scoring function"() {
+        given:
+            def support = Mock(VectorScoringDialectSupport) {
+                dialect() >> storedQuery.dialect
+            }
+            def resolver = new VectorScoringSupportResolver([support])
+
+        when:
+            def first = new DefaultSqlPreparedQuery<Book, Object>(storedQuery, resolver)
+            def second = new DefaultSqlPreparedQuery<Book, Object>(storedQuery, resolver)
+
+        then: "the query is scanned for its vector operators once"
+            1 * support.defaultScoringFunction("Q") >> ScoringFunction.HAMMING
+            first.vectorScoringFunction == ScoringFunction.HAMMING
+            second.vectorScoringFunction == ScoringFunction.HAMMING
+    }
+
     void "a missing default scoring function is cached too"() {
         given:
             def support = Mock(VectorScoringDialectSupport)
