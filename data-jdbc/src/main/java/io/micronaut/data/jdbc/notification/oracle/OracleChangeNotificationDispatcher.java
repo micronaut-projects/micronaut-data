@@ -321,11 +321,10 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
                         dispatchInvalidation(registrationId, "after the notification queue reached its limit");
                     }
                 };
-                Runnable enqueueData = () -> notificationQueue.enqueue(
+                subscription.enqueueDataNotification(registrationId, () -> notificationQueue.admit(
                     processData,
                     () -> runTracked(registrationId, invalidation)
-                );
-                subscription.enqueueDataNotification(registrationId, enqueueData);
+                ));
             }
         } catch (RuntimeException e) {
             LOG.warn("Unable to submit DCN event of type [{}] for datasource [{}], registration [{}], and listener method [{}]",
@@ -401,8 +400,22 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
      * @param shouldDispatch whether the event may still be delivered
      */
     void enqueueLifecycleEvent(long registrationId, ChangeOperation operation, String reason, BooleanSupplier shouldDispatch) {
+        admitLifecycleEvent(registrationId, operation, reason, shouldDispatch).run();
+    }
+
+    /**
+     * Admits a lifecycle event like {@link #enqueueLifecycleEvent} but leaves starting the queue
+     * drain to the caller, which runs the returned action after releasing its own locks.
+     *
+     * @param registrationId the registration associated with the lifecycle event
+     * @param operation      {@link ChangeOperation#INVALIDATE} or {@link ChangeOperation#TERMINATED}
+     * @param reason         the reason included in the trace message
+     * @param shouldDispatch whether the event may still be delivered
+     * @return the action that starts processing; it closes this dispatcher if submission fails
+     */
+    Runnable admitLifecycleEvent(long registrationId, ChangeOperation operation, String reason, BooleanSupplier shouldDispatch) {
         if (isStopped() || !shouldDispatch.getAsBoolean()) {
-            return;
+            return () -> { };
         }
         Runnable delivery = () -> runTracked(registrationId, () -> {
             if (shouldDispatch.getAsBoolean()) {
@@ -411,17 +424,29 @@ final class OracleChangeNotificationDispatcher implements DatabaseChangeListener
                 invokeListener(new DefaultChangeEvent<>(operation, null, null), null);
             }
         });
+        Runnable submission;
         try {
-            if (operation == ChangeOperation.INVALIDATE) {
-                notificationQueue.enqueueInvalidation(delivery);
-            } else {
-                notificationQueue.enqueueFinal(delivery);
-            }
+            submission = operation == ChangeOperation.INVALIDATE
+                ? notificationQueue.admitInvalidation(delivery)
+                : notificationQueue.admitFinal(delivery);
         } catch (RuntimeException e) {
-            LOG.warn("Unable to submit lifecycle event for datasource [{}], registration [{}], and listener method [{}]",
-                dataSourceName, registrationId, methodDescription, e);
+            logLifecycleSubmissionFailure(registrationId, e);
             close();
+            return () -> { };
         }
+        return () -> {
+            try {
+                submission.run();
+            } catch (RuntimeException e) {
+                logLifecycleSubmissionFailure(registrationId, e);
+                close();
+            }
+        };
+    }
+
+    private void logLifecycleSubmissionFailure(long registrationId, RuntimeException e) {
+        LOG.warn("Unable to submit lifecycle event for datasource [{}], registration [{}], and listener method [{}]",
+            dataSourceName, registrationId, methodDescription, e);
     }
 
     /**
