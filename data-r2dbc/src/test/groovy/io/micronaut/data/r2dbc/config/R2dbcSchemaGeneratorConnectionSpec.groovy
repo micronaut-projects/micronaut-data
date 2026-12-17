@@ -158,7 +158,8 @@ class R2dbcSchemaGeneratorConnectionSpec extends Specification {
         when:
             generator(handler, Dialect.ORACLE, null).createSchema(context)
 
-        then:
+        then: "the table is still created"
+            statements.any { it.toUpperCase().contains("CREATE TABLE") && it.toLowerCase().contains("schema_restore_note") }
             statements.every { !it.contains("CURRENT_SCHEMA") }
             restored.isEmpty()
             closes.get() == 1
