@@ -1239,7 +1239,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
             handleQueryDeregistered(_) >> { long id -> queryDeregistrationHandler.accept(id) }
             handleRegistrationUnavailable(_, null) >> { long id, Throwable ignored -> databaseShutdownHandler.accept(id) }
             acceptsDataNotification(_) >> true
-            enqueueDataNotification(_, _) >> { long id, Runnable enqueue -> enqueue.run() }
+            enqueueDataNotification(_, _) >> { long id, java.util.function.Supplier<Runnable> admission -> admission.get().run() }
         }
         beanContext.createExecutionHandle(definition.beanDefinition(), definition.method()) >> {
             def beanDefinition = definition.beanDefinition()
@@ -1261,6 +1261,9 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
             enqueue(_ as Runnable, _ as Runnable) >> { Runnable task, Runnable refresh -> executor.execute(task) }
             enqueueInvalidation(_ as Runnable) >> { Runnable task -> executor.execute(task) }
             enqueueFinal(_ as Runnable) >> { Runnable task -> executor.execute(task) }
+            admit(_ as Runnable, _ as Runnable) >> { Runnable task, Runnable refresh -> executor.execute(task); ({} as Runnable) }
+            admitInvalidation(_ as Runnable) >> { Runnable task -> executor.execute(task); ({} as Runnable) }
+            admitFinal(_ as Runnable) >> { Runnable task -> executor.execute(task); ({} as Runnable) }
             stop() >> { stopped.set(true); CompletableFuture.completedStage(null) }
             isStopped() >> { stopped.get() }
         }

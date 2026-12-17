@@ -22,8 +22,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -459,9 +461,18 @@ class ChangeNotificationQueueSpec extends Specification {
     void "a rejected reconciliation is retried by data that it already covers"() {
         given:
         def accept = new AtomicReference<Boolean>(false)
+        def release = new AtomicBoolean()
+        def accepted = new LinkedBlockingQueue<Runnable>()
         Executor executor = { Runnable task ->
             if (!accept.get()) {
                 throw new RejectedExecutionException('saturated')
+            }
+            synchronized (accepted) {
+                if (!release.get()) {
+                    // hold accepted drains so the reconciliation is still pending when the data arrives
+                    accepted.add(task)
+                    return
+                }
             }
             TestListenerExecutor.INSTANCE.execute(task)
         } as Executor
@@ -473,6 +484,10 @@ class ChangeNotificationQueueSpec extends Specification {
         when:
         accept.set(true)
         queue.enqueue({ delivered.add('covered-data') }, { delivered.add('other-refresh') })
+        synchronized (accepted) {
+            release.set(true)
+        }
+        accepted.each { TestListenerExecutor.INSTANCE.execute(it) }
 
         then:
         refreshed.await(5, TimeUnit.SECONDS)

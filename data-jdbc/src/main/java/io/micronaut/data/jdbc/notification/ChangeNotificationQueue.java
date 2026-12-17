@@ -64,6 +64,8 @@ public class ChangeNotificationQueue {
     private static final int MAX_RETRY_BACKOFF_STEPS = 7;
 
     private static final Logger LOG = LoggerFactory.getLogger(ChangeNotificationQueue.class);
+    @SuppressWarnings("UnnecessaryLambda") // shared no-op returned when no drain needs starting
+    private static final Runnable NO_SUBMISSION = () -> { };
 
     private final Queue<Runnable> queue = new ArrayDeque<>();
     /** Signals that processing has finished after admission closed, regardless of callback success. */
@@ -71,6 +73,8 @@ public class ChangeNotificationQueue {
     private final String name;
     private final int capacity;
     private final Executor executor;
+    /** Starts a drain once the caller has released its own locks. */
+    private final Runnable submission = this::submitDrain;
     /** A drain task has been submitted and has not finished yet; it may still be waiting for a worker. */
     private boolean draining;
     /** A callback has been taken from the queue and is running. */
@@ -118,23 +122,35 @@ public class ChangeNotificationQueue {
      * @param reconcile reconciliation covering all discarded notifications
      */
     public void enqueue(Runnable command, Runnable reconcile) {
-        boolean submit;
+        admit(command, reconcile).run();
+    }
+
+    /**
+     * Admits data like {@link #enqueue(Runnable, Runnable)} but leaves starting the drain to the
+     * caller. Callers that admit while holding their own lock run the returned action after
+     * releasing it, so an executor that runs tasks inline never invokes a listener under that lock.
+     *
+     * @param command   data notification processing
+     * @param reconcile reconciliation covering all discarded notifications
+     * @return the action that starts processing, a no-op if processing is already scheduled
+     */
+    public Runnable admit(Runnable command, Runnable reconcile) {
         synchronized (this) {
             if (shutdown) {
-                return;
+                return NO_SUBMISSION;
             }
             if (invalidationPending) {
                 // The queued reconciliation covers this data; retry its drain if the executor rejected it.
-                submit = !draining;
+                if (draining) {
+                    return NO_SUBMISSION;
+                }
                 draining = true;
-            } else if (queue.size() + 1 >= capacity) {
-                submit = replaceWithInvalidation(reconcile);
-            } else {
-                submit = addToQueue(command);
+                return submission;
             }
-        }
-        if (submit) {
-            submitDrain();
+            if (queue.size() + 1 >= capacity) {
+                return submission(replaceWithInvalidation(reconcile));
+            }
+            return submission(addToQueue(command));
         }
     }
 
@@ -145,16 +161,21 @@ public class ChangeNotificationQueue {
      * @param reconcile reconciliation covering discarded notifications
      */
     public void enqueueInvalidation(Runnable reconcile) {
-        boolean submit;
-        synchronized (this) {
-            if (shutdown) {
-                return;
-            }
-            submit = replaceWithInvalidation(reconcile);
+        admitInvalidation(reconcile).run();
+    }
+
+    /**
+     * Admits a reconciliation like {@link #enqueueInvalidation(Runnable)} but leaves starting the
+     * drain to the caller, as {@link #admit(Runnable, Runnable)} does.
+     *
+     * @param reconcile reconciliation covering discarded notifications
+     * @return the action that starts processing, a no-op if processing is already scheduled
+     */
+    public synchronized Runnable admitInvalidation(Runnable reconcile) {
+        if (shutdown) {
+            return NO_SUBMISSION;
         }
-        if (submit) {
-            submitDrain();
-        }
+        return submission(replaceWithInvalidation(reconcile));
     }
 
     /**
@@ -165,18 +186,23 @@ public class ChangeNotificationQueue {
      * @param command final listener notification
      */
     public void enqueueFinal(Runnable command) {
-        boolean submit;
-        synchronized (this) {
-            if (shutdown) {
-                return;
-            }
-            discardPending();
-            shutdown = true;
-            submit = addToQueue(command);
+        admitFinal(command).run();
+    }
+
+    /**
+     * Admits a final callback like {@link #enqueueFinal(Runnable)} but leaves starting the drain
+     * to the caller, as {@link #admit(Runnable, Runnable)} does.
+     *
+     * @param command final listener notification
+     * @return the action that starts processing, a no-op if processing is already scheduled
+     */
+    public synchronized Runnable admitFinal(Runnable command) {
+        if (shutdown) {
+            return NO_SUBMISSION;
         }
-        if (submit) {
-            submitDrain();
-        }
+        discardPending();
+        shutdown = true;
+        return submission(addToQueue(command));
     }
 
     /**
@@ -230,6 +256,10 @@ public class ChangeNotificationQueue {
      */
     public synchronized boolean isStopped() {
         return shutdown;
+    }
+
+    private Runnable submission(boolean submit) {
+        return submit ? submission : NO_SUBMISSION;
     }
 
     /** Must hold the monitor. */
