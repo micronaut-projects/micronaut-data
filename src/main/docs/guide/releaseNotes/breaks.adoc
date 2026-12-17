@@ -15,6 +15,12 @@ To restore the previous behaviour, set `datasources.<name>.read-only-connection-
 
 A transaction started inside an existing connection scope, for example within a `@Connectable` method or `ConnectionOperations#executeWrite`, now restores the JDBC read-only flag, isolation level and auto-commit when the transaction completes. Previously the connection kept the transaction's settings, for example read-only with auto-commit disabled, until the connection scope completed.
 
+=== Schema generation switches the connection back to its schema
+
+With `schema-generate-name` or `schema-generate-names`, JDBC and R2DBC schema generation now switches the connection back to the schema it used before, once the tables are generated. Previously the connection stayed in the generated schema (the last one, with `schema-generate-names`) when it was returned to the pool, so the repository operations that later got this connection from the pool used the generated tables, and the operations on other connections didn't.
+
+The repositories now use the generated tables only when the entities name the schema, with `@MappedEntity(schema = ...)`, or when the data source uses it as its default schema. With schema multi-tenancy, the schema of the tenant is still used for each operation.
+
 === Hibernate read-only transactions inside an existing session scope
 
 A Hibernate session opened by an outer scope, for example a `@Connectable` method, is now treated like a pre-bound session for transactions started inside it, consistent with Spring:
@@ -55,6 +61,15 @@ Jakarta Data `@Query` methods (JDQL) on entities with a `@TenantId` property now
 === Repositories whose lifecycle methods use different entities
 
 When a repository doesn't declare its root entity, for example because it doesn't extend `GenericRepository<E, ID>`, the methods that need one, such as `countById`, use the entity of the lifecycle methods (`@Insert`, `@Update`, `@Upsert`, `@Delete`). If those methods use different entities, such a method now fails to compile. Previously, it silently used the entity of the first lifecycle method, so the result depended on the declaration order. Declare the root entity, for example by extending `GenericRepository<E, ID>`.
+
+=== MongoDB ids of entities with a serialization naming strategy
+
+The id of a MongoDB entity whose names come from a serialization naming strategy resolved at compile time, such as `@Serdeable(naming = SnakeCaseStrategy.class)` with an id property `userId`, is now stored as `_id`. Previously the naming strategy renamed the id, so it was stored as a separate field, such as `user_id`, and the driver added its own `_id` next to it. The id did not round-trip:
+
+* With a generated id, `save` returned the value of `_id`, while reads returned the value of `user_id`. `findById` with the id read back found nothing, and `delete` of an entity read back failed.
+* With an assigned id, `findById` and `deleteById` matched nothing, as they query `_id`.
+
+Documents written that way cannot be read after the upgrade: reading one fails with a `Duplicate property` deserialization error. Migrate them before upgrading. With a generated id, remove the renamed id field, such as `user_id`, to keep `_id`. With an assigned id, write the value of the renamed field to `_id` and remove the field.
 
 == 5.2
 

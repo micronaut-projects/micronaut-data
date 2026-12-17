@@ -45,5 +45,9 @@ class OracleSqlIdLoggingSpec extends Specification implements OracleTestProperty
         def sqlIds = queryLogAppender.list*.formattedMessage.findAll { it.startsWith("Oracle SQL ID: ") }
         sqlIds.size() >= 2
         sqlIds.every { it.substring("Oracle SQL ID: ".length()) ==~ /[0-9a-z]{13}/ }
+
+        cleanup:
+        // The Oracle specs of this package share one database: leave no rows behind for later specs
+        repository.deleteAll()
     }
 }

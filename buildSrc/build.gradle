@@ -2,11 +2,6 @@ plugins {
     id 'groovy-gradle-plugin'
 }
 
-repositories {
-    gradlePluginPortal()
-    mavenCentral()
-}
-
 configurations.configureEach {
     resolutionStrategy.cacheChangingModulesFor 0, 'seconds'
 }

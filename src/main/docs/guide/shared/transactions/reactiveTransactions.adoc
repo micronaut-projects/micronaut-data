@@ -1,0 +1,64 @@
+Methods that return a reactive type (a `Publisher`, `Mono` or `Flux`) and are annotated with `@Transactional` run in a reactive transaction when the datastore is accessed with a reactive driver: Micronaut Data R2DBC, the reactive MongoDB driver or Hibernate Reactive. The transaction is carried by the Reactor context instead of the current thread, so it is only visible to the operators of the same reactive flow. Programmatic reactive transactions use the api:transaction.reactive.ReactiveTransactionOperations[] API.
+
+== Propagation
+
+Reactive transaction managers do not implement every propagation in the same way as the synchronous transaction managers. The following table describes what each propagation does for a reactive transaction:
+
+.Propagation of reactive transactions
+[cols="2,4,4"]
+|===
+|*Propagation*
+|*No transaction is active*
+|*A transaction is active*
+
+|`REQUIRED`
+|A new transaction is started.
+|The work joins the transaction.
+
+|`SUPPORTS`
+|A new transaction is started. A synchronous transaction manager runs the work without a transaction.
+|The work joins the transaction.
+
+|`MANDATORY`
+|Fails with api:transaction.exceptions.NoTransactionException[].
+|The work joins the transaction.
+
+|`REQUIRES_NEW`
+|A new transaction is started.
+|A new transaction is started on a new connection. The active transaction is not suspended, it stays open until the new one completes.
+
+|`NOT_SUPPORTED`
+|A new transaction is started. A synchronous transaction manager runs the work without a transaction.
+|Fails with api:transaction.exceptions.TransactionUsageException[]. A synchronous transaction manager suspends the active transaction and runs the work without a transaction.
+
+|`NEVER`
+|A new transaction is started. A synchronous transaction manager runs the work without a transaction.
+|Fails with api:transaction.exceptions.TransactionUsageException[].
+
+|`NESTED`
+|A new transaction is started.
+|The work joins the transaction. A synchronous transaction manager that supports savepoints runs the work in a nested transaction.
+|===
+
+WARNING: A reactive transaction manager does not create a savepoint for the `NESTED` propagation: the work joins the active transaction, and its changes are not rolled back when it fails and the caller recovers from the error. A warning is logged the first time a reactive transaction manager joins a transaction for the `NESTED` propagation. Use `REQUIRES_NEW` to run work that must be rolled back on its own.
+
+TIP: To make sure that a reactive method never runs in a transaction of its own because the transaction was lost in the reactive flow, declare it with the `MANDATORY` propagation.
+
+== Failures and rollback
+
+A reactive transaction is rolled back when its publisher signals an error, unless the error is excluded with the `dontRollbackOn` member of the annotation, in which case the transaction is committed and the error is still signalled. Hibernate Reactive completes the transaction itself and rolls it back on every error.
+
+As with synchronous transactions, an error signalled by work that joined the transaction (`REQUIRED`, `SUPPORTS` or `MANDATORY`) marks the whole transaction as rollback-only, even if the caller recovers from the error with an operator such as `onErrorResume`. When the work of the transaction then completes normally, the transaction is rolled back and fails with api:transaction.exceptions.UnexpectedRollbackException[]. An error that is excluded from rollback by the work that signals it, and an error of work that uses the `NESTED` propagation, do not mark the transaction, except an Oracle priority rollback (ORA-63300), which is signalled as api:transaction.exceptions.OracleTransactionPriorityException[] and always marks it: Oracle requires the transaction to be rolled back.
+
+Calling `setRollbackOnly()` on the api:transaction.reactive.ReactiveTransactionStatus[] rolls the transaction back without an error when its work completes.
+
+A subscriber that cancels a transactional `Flux` before it completes, for example by taking only its first result, can no longer be notified of a failure. The transaction is completed when the subscription is cancelled: it is committed, or rolled back if it is marked as rollback-only. Only a transaction that is rolled back because work that joined it failed logs the unexpected rollback as a warning: a transaction marked with `setRollbackOnly()` is rolled back without a warning. When the transaction uses a connection that an enclosing connection scope opened, that scope waits for the commit or the rollback to finish before it closes the connection. Hibernate Reactive emits the results of a transactional `Flux` once it has completed the transaction, so it signals the failure before the first result.
+
+A transaction that begins on a connection opened by an enclosing connection scope owns that connection until it has been committed or rolled back, together with the work that runs within it. Work on the same connection never waits for the work of another scope, and is never mixed into a transaction it doesn't run in: it fails immediately with api:data.connection.exceptions.ConnectionException[] instead when it overlaps with such a transaction:
+
+* Work that doesn't run within the transaction, with or without a transaction of its own, fails while the transaction is running, for example a second transaction merged or zipped with the first one. This includes the time until a late cancellation of the transaction arrives.
+* A transaction fails when it begins while other work without a transaction that it doesn't run in is using the connection, for example a query streamed by a `Flux` zipped with the transaction, so that the statements of that work don't end up in the transaction.
+
+Work without a transaction shares the connection concurrently with other such work, and work started within a transaction, including by its synchronizations, uses the transaction. A transaction that completes or fails signals its subscriber once it has been committed or rolled back, so the work that follows it starts afterwards, while work that runs beside it during the commit or the rollback fails. When a transaction is cancelled, for example by taking only its first result, the work that follows it waits for its commit or rollback to finish rather than failing, unless that work is started by the completion of another scope, such as a synchronization, that hasn't finished yet: such work fails. To run transactions or other work at the same time, give each its own connection, for example with the `REQUIRES_NEW` propagation, or don't overlap them on a connection opened by an enclosing scope.
+
+These checks run when work acquires the connection through Micronaut Data, for example with `withConnectionMono`, `withConnectionFlux`, a transaction or a repository method. A statement issued directly on the driver connection of a scope, obtained with `getConnection()` on its connection status, bypasses them and can run within an overlapping transaction: use the connection operations for work that may overlap with a transaction.

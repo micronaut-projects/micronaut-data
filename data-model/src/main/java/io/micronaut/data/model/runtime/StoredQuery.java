@@ -141,6 +141,30 @@ public interface StoredQuery<E, R> extends Named, StoredDataOperation<R> {
     }
 
     /**
+     * Returns whether the query is a full-text search that orders its results by relevance score, descending,
+     * when its {@code Pageable} or {@code Sort} parameter is unsorted. The query itself leaves the order to that
+     * parameter, so a sorted parameter replaces the relevance order. Defaults to false.
+     *
+     * @return Whether an unsorted pageable or sort orders the results by score
+     * @since 5.3.0
+     */
+    default boolean isScoreOrderedWhenUnsorted() {
+        return false;
+    }
+
+    /**
+     * Whether the score a {@code SearchResults} query projects is a vector distance, decided when the query is
+     * compiled: a vector search filtered by a text match, such as {@code searchByTitleSearchAndEmbeddingNear},
+     * still scores by distance. Defaults to false.
+     *
+     * @return Whether the projected score is a vector distance
+     * @since 5.3.0
+     */
+    default boolean isVectorScore() {
+        return false;
+    }
+
+    /**
      * @return Is this a count query.
      */
     boolean isCount();

@@ -22,3 +22,5 @@ GRANT CREATE USER, CREATE ANY TABLE, ALTER ANY TABLE, DROP ANY TABLE, CREATE ANY
 On Oracle, a schema name that starts with `_` or is a reserved word, such as `order` or `user`, is quoted in upper case, the form Oracle uses for unquoted names.
 
 Tenant values resolved in `SCHEMA` mode are logical schema names. Pass the name without database-specific quoting, such as `tenant-a`; do not pass values already wrapped in `"..."`, backticks, or square brackets. Micronaut Data applies the appropriate identifier quoting for the configured dialect when switching or creating schemas. A tenant resolver only selects the schema name: applications must still ensure that it returns only schemas the current caller is allowed to access.
+
+A connection switched to the schema of a tenant is switched back to the schema it used before when it is returned to the pool. On MySQL and MariaDB, where the schema is the current database, name a default database in the URL of the data source: a connection without a current database can't be switched back, and a warning is logged.

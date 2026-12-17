@@ -47,7 +47,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
 /**
@@ -77,7 +76,16 @@ final class OracleClientInfoConnectionCustomizer implements ConnectionCustomizer
 
     private static final Logger LOG = LoggerFactory.getLogger(OracleClientInfoConnectionCustomizer.class);
 
-    private static final Map<Class<?>, String> MODULE_CLASS_MAP = new ConcurrentHashMap<>(100);
+    /**
+     * The module name of each repository class, held by the class itself, so that a class of an application that is
+     * reloaded in development mode, or undeployed, is not kept reachable by this one.
+     */
+    private static final ClassValue<String> MODULE_NAMES = new ClassValue<>() {
+        @Override
+        protected String computeValue(Class<?> type) {
+            return preprocessClassName(type);
+        }
+    };
 
     // The driver is supposed to expose this via DataBaseMetadata.getClientInfoProperties() but the Oracle driver
     // doesn't do so as of release 23.7.0.25.1, so we hard-code it here. This bug is being fixed so a future
@@ -117,19 +125,38 @@ final class OracleClientInfoConnectionCustomizer implements ConnectionCustomizer
         return NameUtils.getShortenedName(clazz.getName().replace(INTERCEPTED_SUFFIX, ""));
     }
 
+    // Sonar java:S1181 -- the client info must be restored after any failure of the operation, errors
+    // and checked exceptions thrown without being declared (for example by a Kotlin callback) included
+    @SuppressWarnings("java:S1181")
     @Override
     public <R> Function<ConnectionStatus<Connection>, R> intercept(Function<ConnectionStatus<Connection>, R> operation) {
         return connectionStatus -> {
             ConnectionDefinition connectionDefinition = connectionStatus.getDefinition();
             Properties oldInfo = readCurrentClientInfo(connectionStatus);
             Map<String, String> newInfo = newConnectionClientInfo(connectionDefinition);
+            R result;
             try {
                 applyClientInfo(connectionStatus, newInfo);
-                return operation.apply(connectionStatus);
-            } finally {
-                setOldInfo(connectionStatus, oldInfo);
+                result = operation.apply(connectionStatus);
+            } catch (Throwable e) {
+                restoreAfterFailure(connectionStatus, oldInfo, e);
+                // Rethrows the original failure, whatever its type
+                throw e;
             }
+            setOldInfo(connectionStatus, oldInfo);
+            return result;
         };
+    }
+
+    /**
+     * Restores the client info after the operation failed. The failure of the operation is the primary failure.
+     */
+    private void restoreAfterFailure(ConnectionStatus<Connection> connectionStatus, Properties oldInfo, Throwable operationFailure) {
+        try {
+            setOldInfo(connectionStatus, oldInfo);
+        } catch (RuntimeException restoreFailure) {
+            operationFailure.addSuppressed(restoreFailure);
+        }
     }
 
     private void setOldInfo(ConnectionStatus<Connection> connectionStatus, Properties oldInfo) {
@@ -205,10 +232,7 @@ final class OracleClientInfoConnectionCustomizer implements ConnectionCustomizer
         }
         if (annotationMetadata instanceof MethodInvocationContext<?, ?> methodInvocationContext) {
             clientInfoAttributes.putIfAbsent(ORACLE_MODULE,
-                MODULE_CLASS_MAP.computeIfAbsent(
-                    methodInvocationContext.getTarget().getClass(),
-                    OracleClientInfoConnectionCustomizer::preprocessClassName
-                )
+                MODULE_NAMES.get(methodInvocationContext.getTarget().getClass())
             );
             clientInfoAttributes.putIfAbsent(ORACLE_ACTION, methodInvocationContext.getName());
         }

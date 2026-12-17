@@ -6,6 +6,8 @@
         </encoder>
     </appender>
 
+    <!-- Schema generation reports every expected CREATE and DROP failure against shared databases at warn -->
+    <logger name="io.micronaut.data.query" level="error" />
     <!--    <logger name="io.micronaut.data.query" level="trace" />-->
 
     <root level="warn">

@@ -48,18 +48,18 @@ Given the example entities above the following JSON Duality View definition is g
 
 [source,sql]
 ----
-CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW STUDENT_VIEW AS
+CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW "STUDENT_VIEW" AS
     SELECT JSON {
-        '_id' : S.ID, -- <1>
-        'name' : S.NAME, -- <2>
+        '_id' : S."ID", -- <1>
+        'name' : S."NAME", -- <2>
         'schedule' : [SELECT JSON { -- <3>
-            'id' : SC.ID
+            'id' : SC."ID"
         }
-        FROM TBL_STUDENT_CLASSES SC
+        FROM "TBL_STUDENT_CLASSES" SC
         WITH UPDATE INSERT DELETE -- <4>
         WHERE S."ID" = SC."STUDENT_ID" -- <5>
         ]}
-    FROM TBL_STUDENT S
+    FROM "TBL_STUDENT" S
     WITH UPDATE INSERT DELETE -- <6>
 ----
 
@@ -77,6 +77,8 @@ More documentation: https://docs.oracle.com/en/database/oracle/oracle-database/2
 Users can specify sql operations supported for `JsonView` and `JsonSubView` using the `operations` field, if not specified, it defaults to `{ INSERT, UPDATE, DELETE }`.
 
 snippet::example.StudentScheduleSubView[project-base="doc-examples/jdbc-example", source="main", tags="class-example"]
+
+NOTE: Since Oracle AI Database 23.26.4, a table nested in the view as a single object, such as a one-to-one or many-to-one ann:data.annotation.JsonSubView[], can take the `DELETE` annotation only if a foreign key links it to its parent table, and that foreign key is not `RELY` and has no `ON DELETE CASCADE` or `ON DELETE SET NULL` action. Otherwise, creating the view fails with `ORA-42693`. The schema that Micronaut Data generates has no foreign keys, so with schema generation declare `operations` without `DELETE` on such sub views, because the default includes it. For a to-many association through a join table, deleting a document through the generated view, or removing an element from its array, deletes only the rows of the join table and keeps the associated rows.
 
 More documentation: https://docs.oracle.com/en/database/oracle/oracle-database/26/jsnvu/overview-json-relational-duality-views.html/[link]
 
@@ -220,3 +222,5 @@ NOTE: Using `@Version` is not supported in Json Duality View mapped classes.
 == Limitations
 
 * Schema generation creates a duality view with `CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW` after the tables it reads. Classes annotated with `@JsonSubView` are part of their parent view and get no DDL of their own. For production databases, create the views with a migration tool.
+* When a view and the tables it reads are in different schemas, the schemas need to exist and the owner of the view needs privileges on those tables. Schema generation grants no privileges, and it creates a schema only when an entity declares it, not when only a view or a join table does.
+* A join table that is also mapped as an entity with its own key can't be read through the association that names it in ann:data.annotation.sql.JoinTable[]. For example, when `TBL_STUDENT_CLASSES` is the join table of `Student.classes` and also the table of a `StudentClass` entity with an `ID` column, a sub view of `Class` in the `classes` array reads the join table without its `ID`, and creating the view fails with `ORA-40607`. Map the join table entity as the sub view instead, as `StudentScheduleSubView` does with `StudentClass`, and nest `Class` in it.
