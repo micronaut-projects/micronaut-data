@@ -11,7 +11,7 @@ export class Book {
     constructor(
         public title: string,
         public pages: int,
-        @Relation({ value: Relation.Kind.ONE_TO_MANY, mappedBy: "book", cascade: Relation.Cascade.ALL })
+        @Relation({ value: Relation.Kind.ONE_TO_MANY, cascade: Relation.Cascade.ALL })
         public reviews: Review[] = []
     ) {
     }

@@ -69,8 +69,9 @@ export abstract class BookRepository {
     @Query(`
         SELECT book_.*,
                reviews_.id AS reviews_id, reviews_.reviewer AS reviews_reviewer,
-               reviews_.content AS reviews_content, reviews_.book_id AS reviews_book_id
-        FROM book book_ INNER JOIN review reviews_ ON book_.id = reviews_.book_id
+               reviews_.content AS reviews_content
+        FROM book book_ INNER JOIN book_review book_review_ ON book_.id = book_review_.book_id
+                        INNER JOIN review reviews_ ON book_review_.review_id = reviews_.id
         WHERE book_.title = :title
         `)
     @Join("reviews")

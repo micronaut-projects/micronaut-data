@@ -25,3 +25,6 @@ The above example demonstrated a custom query with a many-to-one relation whilst
 snippet::example.BookRepository[project-base="doc-examples/jdbc-example", source="main", tags="onetomanycustom"]
 
 If alias is not configured in the `@Join` annotation then default alias will be `@Join` annotation value plus underscore. In this example alias will be `reviews_`.
+
+[.lang-typescript]
+NOTE: In TypeScript an entity is copied as it passes between Java and TypeScript, so a `Review` cannot refer back to its `Book`. Without `mappedBy` the relation is stored in the join table `book_review`, which the query joins too.

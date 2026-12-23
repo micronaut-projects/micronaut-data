@@ -9,7 +9,7 @@ export class Country {
     @AutoPopulated
     uuid: UUID | null = null;
 
-    @Relation({ value: Relation.Kind.ONE_TO_MANY, mappedBy: "country" })
+    @Relation(Relation.Kind.ONE_TO_MANY)
     regions: CountryRegion[] | null = null;
 
     constructor(public name: string) {
