@@ -9,6 +9,7 @@ import { AuthorRepository } from "./AuthorRepository";
 import { AuthorService } from "./AuthorService";
 import { Book } from "./Book";
 import { BookRepository } from "./BookRepository";
+import { TransactionalLibrary } from "./TransactionalLibrary";
 
 @MicronautTest({ transactional: false })
 export class BookControllerTest {
@@ -17,6 +18,7 @@ export class BookControllerTest {
     @Inject authorRepository!: AuthorRepository;
     @Inject bookRepository!: BookRepository;
     @Inject authorService!: AuthorService;
+    @Inject library!: TransactionalLibrary;
 
     @AfterEach
     async cleanup(): Promise<void> {
@@ -70,21 +72,23 @@ export class BookControllerTest {
     }
 
     @Test
-    async testAFailureRollsBack(): Promise<void> {
+    async testAFailureRollsBackAProgrammaticTransaction(): Promise<void> {
         const { operations, authorRepository, bookRepository } = this;
-        try {
-            await titles(operations.withTransaction<Book>(async function* () {
-                const author = (await authorRepository.save(new Author("Stephen King")))!;
-                yield* bookRepository.save(new Book("The Stand", 1000, author));
-                throw new Error("roll back");
-            }));
-        } catch (e) {
-            Assertions.assertTrue(String(e).includes("roll back"), String(e));
-            Assertions.assertEquals("", await this.listBooks());
-            Assertions.assertEquals(0, await this.authorRepository.count());
-            return;
-        }
-        Assertions.fail("The failure is expected");
+        await this.assertRolledBack(titles(operations.withTransaction<Book>(async function* () {
+            const author = (await authorRepository.save(new Author("Stephen King")))!;
+            yield* bookRepository.save(new Book("The Stand", 1000, author));
+            throw new Error("roll back");
+        })));
+    }
+
+    @Test
+    async testAFailureRollsBackATransactionalMethod(): Promise<void> {
+        await this.assertRolledBack(this.library.saveAndFail());
+    }
+
+    @Test
+    async testAFailureRollsBackATransactionalStream(): Promise<void> {
+        await this.assertRolledBack(titles(this.library.streamAndFail()));
     }
 
     @Test
@@ -101,6 +105,18 @@ export class BookControllerTest {
             Assertions.assertNull(saved, "A transaction is mandatory");
         }
         Assertions.assertEquals("", await this.listBooks());
+    }
+
+    private async assertRolledBack(result: Promise<unknown>): Promise<void> {
+        let failure: unknown = null;
+        try {
+            await result;
+        } catch (e) {
+            failure = e;
+        }
+        Assertions.assertTrue(String(failure).includes("roll back"), String(failure));
+        Assertions.assertEquals("", await this.listBooks());
+        Assertions.assertEquals(0, await this.authorRepository.count());
     }
 
     private async listBooks(): Promise<string> {
