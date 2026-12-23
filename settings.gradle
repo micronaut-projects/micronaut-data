@@ -188,6 +188,7 @@ include 'doc-examples:r2dbc-example-java'
 include 'doc-examples:r2dbc-example-groovy'
 include 'doc-examples:r2dbc-example-kotlin'
 include 'doc-examples:r2dbc-example-python'
+include 'doc-examples:r2dbc-example-typescript'
 include 'doc-examples:r2dbc-micrometer-example-java'
 
 include 'doc-examples:r2dbc-multitenancy-datasource-example-java'
