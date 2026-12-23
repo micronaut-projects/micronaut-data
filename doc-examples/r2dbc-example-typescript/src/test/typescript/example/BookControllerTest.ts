@@ -76,7 +76,11 @@ export class BookControllerTest {
         const { operations, authorRepository, bookRepository } = this;
         await this.assertRolledBack(titles(operations.withTransaction<Book>(async function* () {
             const author = (await authorRepository.save(new Author("Stephen King")))!;
-            yield* bookRepository.save(new Book("The Stand", 1000, author));
+            await bookRepository.save(new Book("The Stand", 1000, author));
+            yield* bookRepository.save(new Book("The Shining", 400, author));
+            for await (const book of bookRepository.saveAll([new Book("Carrie", 200, author)])) {
+                yield book;
+            }
             throw new Error("roll back");
         })));
     }
