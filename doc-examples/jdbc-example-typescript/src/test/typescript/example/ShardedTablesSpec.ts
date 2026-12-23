@@ -1,10 +1,14 @@
 import { PersistentEntity } from "java:io.micronaut.data.model";
-import { Dialect, SqlQueryBuilder } from "java:io.micronaut.data.model.query.builder.sql";
+import { Dialect } from "java:io.micronaut.data.model.query.builder.sql";
 import { MicronautTest } from "java:io.micronaut.test.extensions.junit5.annotation";
 import { Assertions, Test } from "java:org.junit.jupiter.api";
 import { Plan } from "./Plan";
 import { Subscriber } from "./Subscriber";
 import { Subscription } from "./Subscription";
+
+// the builder is internal, so there are no typings of it
+declare const Java: { type(name: string): any };
+const SqlQueryBuilder = Java.type("io.micronaut.data.model.query.builder.sql.SqlQueryBuilder");
 
 @MicronautTest({ startApplication: false })
 export class ShardedTablesSpec {
