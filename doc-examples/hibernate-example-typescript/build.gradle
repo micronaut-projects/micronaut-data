@@ -1,0 +1,19 @@
+plugins {
+    id "io.micronaut.build.internal.data-typescript-example"
+}
+
+// An entity for Hibernate cannot be written in TypeScript. These are the samples of the shared chapters of the guide,
+// which the other languages take from their Hibernate example: in TypeScript they use Micronaut Data JDBC.
+dependencies {
+    typescriptCompiler projects.micronautDataProcessor
+    typescriptCompiler mnValidation.micronaut.validation.processor
+
+    implementation projects.micronautDataJdbc
+    implementation mnValidation.micronaut.validation
+    implementation(mnSql.jakarta.persistence.api)
+    implementation(mnSerde.micronaut.serde.jackson)
+
+    runtimeOnly mnSql.micronaut.jdbc.tomcat
+    runtimeOnly mnLogging.logback.classic
+    runtimeOnly mnSql.h2
+}

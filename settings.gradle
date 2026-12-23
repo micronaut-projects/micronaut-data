@@ -112,6 +112,7 @@ include 'doc-examples:hibernate-example-groovy'
 include 'doc-examples:hibernate-example-kotlin'
 include 'doc-examples:hibernate-example-kotlin-ksp'
 include 'doc-examples:hibernate-example-python'
+include 'doc-examples:hibernate-example-typescript'
 
 include 'doc-examples:hibernate-reactive-example-java'
 include 'doc-examples:hibernate-reactive-example-kotlin'
