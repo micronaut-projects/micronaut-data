@@ -31,7 +31,8 @@ export class ProductManagerSpec {
     async testProductManagerUsingRepo(): Promise<void> {
         const apple = await this.manufacturerRepository.save("Apple");
         await this.productManager.saveUsingRepo("VR", apple);
-        const product = await this.productManager.find("VR");
+        const product = await this.productManager.findUsingRepo("VR");
         Assertions.assertEquals("VR", product!.name);
+        Assertions.assertNull(await this.productManager.findUsingRepo("PC"));
     }
 }

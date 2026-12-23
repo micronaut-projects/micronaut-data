@@ -23,9 +23,13 @@ snippet::example.ProductManager[project-base="doc-examples/jdbc-example", source
 
 [.lang-typescript]
 <1> The constructor is injected with the api:transaction.TransactionOperations[], a contextual-connection-aware `Connection` and a Micronaut Data JDBC repository.
-<2> The `save` method uses the `executeWrite` method to execute a write transaction within the context of the passed function, which runs to its end in the transaction and cannot be `async`.
+<2> The `save` method uses the `executeWrite` method to execute a write transaction within the context of the passed function.
 <3> The `find` method uses the `executeRead` method to execute a read-only transaction within the context of the passed function. This example is accessing the connection using the status provided by the transaction manager.
-<4> The methods of a repository return a `Promise`, which such a function cannot await. To use a repository in a transaction, annotate the method with `@Transactional`.
+<4> The `saveUsingRepo` method passes an `async` function, which saves data using the Micronaut Data JDBC repository. The transaction ends after the function has completed, and is rolled back if it fails.
+<5> The `findUsingRepo` method uses `executeRead` in the same way to find data using the repository.
+
+[.lang-typescript]
+NOTE: The passed function runs on the event loop, which plain JDBC calls such as `executeQuery` block. For more than a short query, annotate the route or listener that calls the method with `@ExecuteOn(TaskExecutors.BLOCKING)`. The awaited methods of a repository do not block the event loop.
 
 Note that it is important that you always use the injected connection as Micronaut Data makes available a transaction-aware implementation that uses the connection associated with the underlying transaction.
 
