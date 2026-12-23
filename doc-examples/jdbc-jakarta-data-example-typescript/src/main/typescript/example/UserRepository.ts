@@ -22,7 +22,7 @@ export abstract class UserRepository {
         return provided();
     }
 
-    @Query("SELECT * FROM user WHERE status = :status")
+    @Query("SELECT u FROM User u WHERE u.status = :status")
     findByCustomQuery(status: string): Promise<User[]> {
         return provided();
     }
@@ -47,7 +47,7 @@ export abstract class UserRepository {
         return provided();
     }
 
-    @Query("SELECT * FROM user WHERE department = :dept")
+    @Query("SELECT u FROM User u WHERE u.department = :dept")
     findByDepartment(@Param("dept") department: string): Promise<User[]> {
         return provided();
     }
