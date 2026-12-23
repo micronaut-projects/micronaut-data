@@ -99,40 +99,40 @@ Where `jpa.default.entity-scan.packages` references the root package where your 
 
 You can then define an `@Entity`:
 
-snippet::example.Book[project-base="doc-examples/hibernate-example", source="main"]
+snippet::example.Book[project-base="doc-examples/hibernate-example", source="main", languages="java,kotlin,groovy,python"]
 
 Followed by an interface that extends from api:data.repository.CrudRepository[]
 
-snippet::example.BookRepository[project-base="doc-examples/hibernate-example", source="main", tags="repository"]
+snippet::example.BookRepository[project-base="doc-examples/hibernate-example", source="main", tags="repository", languages="java,kotlin,groovy,python"]
 
 <1> The interface is annotated with ann:data.annotation.Repository[]
 <2> The `CrudRepository` interface take 2 generic arguments, the entity type (in this case `Book`) and the ID type (in this case `Long`)
 
 You can now perform CRUD (Create, Read, Update, Delete) operations on the entity. The implementation of `example.BookRepository` is created at compilation time. To obtain a reference to it simply inject the bean:
 
-snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="inject", indent="0"]
+snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="inject", indent="0", languages="java,kotlin,groovy,python"]
 
 == Saving an Instance (Create)
 
 To save an instance use the `save` method of the `CrudRepository` interface:
 
-snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="save", indent="0"]
+snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="save", indent="0", languages="java,kotlin,groovy,python"]
 
 == Retrieving an Instance (Read)
 
 To read a book back use `findById`:
 
-snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="read", indent="0"]
+snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="read", indent="0", languages="java,kotlin,groovy,python"]
 
 == Updating an Instance (Update)
 
 To update an instance use `save` again:
 
-snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="update", indent="0"]
+snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="update", indent="0", languages="java,kotlin,groovy,python"]
 
 For partial entity updates, custom update method like this can be used:
 
-snippet::example.BookRepository[project-base="doc-examples/hibernate-example", source="main" tags="update3", indent="0"]
+snippet::example.BookRepository[project-base="doc-examples/hibernate-example", source="main" tags="update3", indent="0", languages="java,kotlin,groovy,python"]
 
 In this example, in order for update to be propagated in the current session you can add `QueryHint` annotation to force session flush.
 
@@ -140,4 +140,4 @@ In this example, in order for update to be propagated in the current session you
 
 To delete an instance use `deleteById`:
 
-snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="delete", indent="0"]
+snippet::example.BookRepositorySpec[project-base="doc-examples/hibernate-example", tags="delete", indent="0", languages="java,kotlin,groovy,python"]

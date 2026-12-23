@@ -54,9 +54,15 @@ For SQL databases (JDBC, R2DBC, JPA and Hibernate Reactive) add `micronaut-data-
 
 dependency:io.micronaut.data:micronaut-data-processor[scope="annotationProcessor"]
 
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-data-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
 For document databases (<<mongo, MongoDB>>, <<azureCosmos, Azure Cosmos>>, and <<searchDocumentStores, Elasticsearch and OpenSearch>>) add `micronaut-data-document-processor` instead:
 
 dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotationProcessor"]
+
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-data-document-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
 
 NOTE: For Kotlin, add the processor in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope]. For Groovy, add it in `compileOnly` scope.
 

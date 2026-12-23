@@ -2,8 +2,8 @@ plugins {
     id "io.micronaut.build.internal.data-typescript-example"
 }
 
-// An entity for Hibernate cannot be written in TypeScript. These are the samples of the shared chapters of the guide,
-// which the other languages take from their Hibernate example: in TypeScript they use Micronaut Data JDBC.
+// JPA entities cannot be written in TypeScript: this project holds the samples of the Shared Concepts chapter of the
+// guide on Micronaut Data JDBC. The other languages take them from their Hibernate example.
 dependencies {
     typescriptCompiler projects.micronautDataProcessor
     typescriptCompiler mnValidation.micronaut.validation.processor

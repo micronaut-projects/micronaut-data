@@ -1,5 +1,10 @@
 Repositories can have the entity and the ID values validated.
+
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 To add the validation, annotate the repository's generic type argument with Jakarta Validation annotations:
+
+[.lang-typescript]
+TypeScript has no annotations on type arguments. Declare the methods to validate in the repository instead, and annotate their parameters with Jakarta Validation annotations:
 
 snippet::example.AccountRepository[project-base="doc-examples/hibernate-example", source="main"]
 

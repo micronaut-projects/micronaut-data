@@ -55,13 +55,6 @@ export abstract class BookRepository {
     abstract listOrderByTitleDesc(): Promise<Book[]>;
     // end::ordering[]
 
-    // tag::explicit[]
-    @Query("SELECT * FROM book b WHERE b.title = :t ORDER BY b.title")
-    listBooks(t: string): Promise<Book[]> {
-        return provided();
-    }
-    // end::explicit[]
-
     // tag::inserts[]
     @Query("INSERT INTO Book(title, pages) VALUES (:title, :pages)")
     @ParameterExpression({ name: "title", expression: "#{book.title + 'ABC'}" })

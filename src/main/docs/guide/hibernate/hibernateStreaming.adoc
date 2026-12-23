@@ -14,7 +14,7 @@ Streams require an open Hibernate session to fetch data lazily. Use `Transaction
 
 Loading stream using programmatic transactions:
 
-snippet::example.UserRepositorySpec[project-base="doc-examples/hibernate-example", source="test", tags="stream_and_count"]
+snippet::example.UserRepositorySpec[project-base="doc-examples/hibernate-example", source="test", tags="stream_and_count", languages="java,kotlin,groovy,python"]
 
 == Using @Fetch for Fetch Size and Read-Only Queries
 
@@ -22,7 +22,7 @@ The `@Fetch` annotation sets the JDBC fetch size, controlling how many rows are 
 
 Example repository:
 
-snippet::example.UserRepository[project-base="doc-examples/hibernate-example", source="main", tags="fetch_size_streaming"]
+snippet::example.UserRepository[project-base="doc-examples/hibernate-example", source="main", tags="fetch_size_streaming", languages="java,kotlin,groovy,python"]
 
 For the operation without api:data.annotation.Fetch[] annotation telling what fetch size should be, the application will try to
 read from `jpa.<datasource>.properties.default-fetch-size` configuration and if not present fallback to default value 1000.
@@ -41,7 +41,7 @@ It also shows how to periodically clear the session which might not be required 
 
 DTO projections or native queries returning DTOs do not create managed entities, avoiding session cache issues:
 
-snippet::example.BookRepository[project-base="doc-examples/hibernate-example", source="main", tags="stream_projection"]
+snippet::example.BookRepository[project-base="doc-examples/hibernate-example", source="main", tags="stream_projection", languages="java,kotlin,groovy,python"]
 
 == Warnings
 

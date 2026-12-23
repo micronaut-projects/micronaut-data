@@ -8,7 +8,11 @@ The following is an example of a couple of reactive methods:
 
 snippet::example.ProductRepository[project-base="doc-examples/hibernate-example", source="main",tags="reactive", indent="0"]
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 The above example defines two methods that use reactive return types from RxJava 3, the API for which you can use to compose query operations:
+
+[.lang-typescript]
+In TypeScript a reactive method returns an `AsyncIterable`, which `for await` reads item by item, and a method with a single result returns a `Promise`:
 
 snippet::example.ProductRepositorySpec[project-base="doc-examples/hibernate-example"tags="reactive", indent="0"]
 

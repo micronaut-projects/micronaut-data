@@ -2,13 +2,13 @@ It's possible to execute a stored procedure using the JPA provider:
 
 Repository with procedure methods:
 
-snippet::example.ProductRepository[project-base="doc-examples/hibernate-example", source="main", tags="procedure"]
+snippet::example.ProductRepository[project-base="doc-examples/hibernate-example", source="main", tags="procedure", languages="java,kotlin,groovy,python"]
 
 <1> The definition is referencing the named stored procedure defined in `Product` entity
 <2> The definition is referencing the native database procedure name
 
 An entity with named procedures defined:
 
-snippet::example.Product[project-base="doc-examples/hibernate-example", source="main", tags="entitywithprocedures"]
+snippet::example.Product[project-base="doc-examples/hibernate-example", source="main", tags="entitywithprocedures", languages="java,kotlin,groovy,python"]
 
 NOTE: The output parameter, if present, is defined as the last output parameter of the procedure

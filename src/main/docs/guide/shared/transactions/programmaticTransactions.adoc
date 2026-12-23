@@ -2,7 +2,7 @@ You can use the api:transaction.TransactionOperations[] API to perform programma
 
 The following demonstrates an example:
 
-snippet::example.ProductManager[project-base="doc-examples/hibernate-example", source="main", indent="0"]
+snippet::example.ProductManager[project-base="doc-examples/hibernate-example", source="main", indent="0", languages="java,kotlin,groovy,python"]
 
 <1> The constructor is injected with the api:transaction.TransactionOperations[] and a session-aware `EntityManager`
 <2> The `save` method uses the `executeWrite` method to execute a write transaction within the context of the passed lambda.
@@ -14,11 +14,18 @@ The following presents an example:
 
 snippet::example.ProductManager[project-base="doc-examples/jdbc-example", source="main", indent="0"]
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 <1> The constructor is injected with the api:transaction.TransactionOperations[] and a contextual-connection-aware `Connection`. Additional parameter is productRepository to demonstrate that Micronaut Data JDBC repository can also work with programmatic transactions.
 <2> The `save` method uses the `executeWrite` method to execute a write transaction within the context of the passed lambda.
 <3> The `find` method uses the `executeRead` method to execute a read-only transaction within the context of the passed lambda. This example is accessing the connection using the status provided by the transaction manager.
 <4> The `saveUsingRepo` method uses `executeWrite` method to execute a write transaction within the context of the passed lambda and saves data using Micronaut Data JDBC repository. Please note that Micronaut Data JPA Repository can be used the same way.
 <5> The `findUsingRepo` uses the `executeRead` method to execute a read-only transaction within the context of the passed lambda and finds data using Micronaut Data JDBC repository.
+
+[.lang-typescript]
+<1> The constructor is injected with the api:transaction.TransactionOperations[], a contextual-connection-aware `Connection` and a Micronaut Data JDBC repository.
+<2> The `save` method uses the `executeWrite` method to execute a write transaction within the context of the passed function, which runs to its end in the transaction and cannot be `async`.
+<3> The `find` method uses the `executeRead` method to execute a read-only transaction within the context of the passed function. This example is accessing the connection using the status provided by the transaction manager.
+<4> The methods of a repository return a `Promise`, which such a function cannot await. To use a repository in a transaction, annotate the method with `@Transactional`.
 
 Note that it is important that you always use the injected connection as Micronaut Data makes available a transaction-aware implementation that uses the connection associated with the underlying transaction.
 

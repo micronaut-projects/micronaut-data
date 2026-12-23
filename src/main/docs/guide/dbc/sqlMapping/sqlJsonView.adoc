@@ -191,6 +191,22 @@ class Metadata:
     etag: str
     asof: str
 ----
+[source.multi-language-sample,typescript]
+----
+/**
+ * The Json Duality View metadata.
+ */
+@Introspected
+export class Metadata {
+    /**
+     * @param etag A unique identifier for a specific version of the document, as a string of hexadecimal characters.
+     * @param asof The latest system change number (SCN) for the JSON document, as a JSON number.
+     *             This records the last logical point in time at which the document was generated.
+     */
+    constructor(readonly etag: string, readonly asof: string) {
+    }
+}
+----
 
 Then this metadata class can be declared as property of class mapped to Json Duality View like this:
 
@@ -212,6 +228,11 @@ Metadata metadata
 [source.multi-language-sample,python]
 ----
 metadata: Annotated[Metadata | None, JsonProperty("_metadata")] = None
+----
+[source.multi-language-sample,typescript]
+----
+@JsonProperty("_metadata")
+metadata: Metadata | null = null;
 ----
 
 If Json Duality View mapped entity is updated with invalid or unexpected `etag` value of the `metadata` field

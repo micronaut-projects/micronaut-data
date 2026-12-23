@@ -73,7 +73,6 @@ export class BookRepositorySpec {
         Assertions.assertEquals(3, (await this.bookRepository.findTop3ByTitleLike("The%")).length);
         Assertions.assertEquals("A Clash of Kings", (await this.bookRepository.listOrderByTitle())[0].title);
         Assertions.assertEquals("The Stand", (await this.bookRepository.listOrderByTitleDesc())[0].title);
-        Assertions.assertEquals(1, (await this.bookRepository.listBooks("The Border")).length);
         Assertions.assertEquals("The Shining", (await this.bookRepository.findOne("The Shining"))!.title);
     }
 

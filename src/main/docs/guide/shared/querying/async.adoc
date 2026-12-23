@@ -6,7 +6,11 @@ The following is an example of a couple of asynchronous methods:
 
 snippet::example.ProductRepository[project-base="doc-examples/hibernate-example", source="main",tags="async"]
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 The above example defines two methods that use `CompletableFuture` as return type, the API for which you can use to compose query operations:
+
+[.lang-typescript]
+In TypeScript every repository method that returns a `Promise` is asynchronous: the query runs on another thread, and `await` gives its result without blocking the event loop:
 
 snippet::example.ProductRepositorySpec[project-base="doc-examples/hibernate-example"tags="async", indent="0"]
 
