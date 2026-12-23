@@ -1,5 +1,6 @@
 import { TransactionOperations } from "java:io.micronaut.transaction";
 import { Singleton } from "java:jakarta.inject";
+import { Transactional } from "java:jakarta.transaction";
 import { Connection } from "java:java.sql";
 import { Manufacturer } from "./Manufacturer";
 import { Product } from "./Product";
@@ -39,5 +40,10 @@ export class ProductManager {
                 ps.close();
             }
         });
+    }
+
+    @Transactional // <4>
+    async saveUsingRepo(name: string, manufacturer: Manufacturer): Promise<Product> {
+        return await this.productRepository.save(new Product(name, manufacturer));
     }
 }
