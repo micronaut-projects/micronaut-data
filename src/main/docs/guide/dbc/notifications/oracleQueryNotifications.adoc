@@ -30,6 +30,9 @@ GRANT CHANGE NOTIFICATION TO application_user;
 
 == Declaring a Listener
 
+[.lang-typescript]
+NOTE: A change listener has to be written in Java: its method must return `void`, so Micronaut Data would not wait for an `async` method of TypeScript.
+
 The following listener uses Object Change Notification to observe the complete mapped `LIBRARY` table.
 
 snippet::example.notification.LibraryCache[project-base="doc-examples/jdbc-example-records", source="main", tags="listener", languages="java,groovy,kotlin,python"]
@@ -121,6 +124,9 @@ through the annotation, or during registration when supplied through datasource 
 Query Result Change Notification (QRCN) registers a query result instead of the complete mapped table.
 Enable it with the Oracle JDBC `DCN_QUERY_CHANGE_NOTIFICATION` registration property, then use `select` and `where`
 to describe the result:
+
+[.lang-typescript]
+NOTE: A change listener has to be written in Java: its method must return `void`, so Micronaut Data would not wait for an `async` method of TypeScript.
 
 This example caches only the names of libraries with a capacity of at least 10,000.
 

@@ -263,6 +263,9 @@ refresh strategy to suit the application. Statement triggers do not report `ALTE
 
 == Declaring a Listener
 
+[.lang-typescript]
+NOTE: A change listener has to be written in Java: its method must return `void`, so Micronaut Data would not wait for an `async` method of TypeScript.
+
 The following listener receives change events for the mapped `public.book` table on the `book_changes` channel:
 
 snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="listener", languages="java,groovy,kotlin,python"]
