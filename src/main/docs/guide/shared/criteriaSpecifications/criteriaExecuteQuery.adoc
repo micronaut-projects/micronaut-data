@@ -1,6 +1,6 @@
 To find an entity or multiple entities you can use one of the following methods from api:data.repository.jpa.JpaSpecificationExecutor[] interface:
 
-snippet::example.PersonRepository[project-base="doc-examples/jdbc-example",source="main" tags="find",indent="0"]
+snippet::example.PersonRepository[project-base="doc-examples/jdbc-example",source="main" tags="find",indent="0",languages="java,kotlin,groovy,python"]
 
 As you can see, there are two variations of `findOne`/`findAll` methods.
 
@@ -52,7 +52,7 @@ public interface QuerySpecification<T> {
 
 For implementing counting queries following methods can be used:
 
-snippet::example.PersonRepository[project-base="doc-examples/jdbc-example",source="main" tags="count",indent="0"]
+snippet::example.PersonRepository[project-base="doc-examples/jdbc-example",source="main" tags="count",indent="0",languages="java,kotlin,groovy,python"]
 
 You can define criteria specification methods that will help you to create a query:
 
