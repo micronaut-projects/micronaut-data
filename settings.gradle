@@ -10,7 +10,7 @@ pluginManagement {
 }
 
 plugins {
-    id 'io.micronaut.build.shared.settings' version '8.2.10'
+    id 'io.micronaut.build.shared.settings' version '8.4.0'
 }
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
@@ -47,6 +47,8 @@ micronautBuild {
     importMicronautCatalog("micronaut-opensearch")
     importMicronautCatalog("micronaut-liquibase")
     importMicronautCatalog("micronaut-coherence")
+    // until Micronaut Core 5.4.0 is released
+    requiresDevelopmentVersion("micronaut-core", "claude/typescript-spike-tsc-api")
 }
 
 include 'data-bom'
@@ -129,6 +131,7 @@ include 'doc-examples:jdbc-vector-example-python'
 include 'doc-examples:jdbc-example-groovy'
 include 'doc-examples:jdbc-example-kotlin'
 include 'doc-examples:jdbc-example-python'
+include 'doc-examples:jdbc-example-typescript'
 include 'doc-examples:jdbc-example-records-java'
 include 'doc-examples:jdbc-example-records-kotlin'
 include 'doc-examples:jdbc-example-records-groovy'
