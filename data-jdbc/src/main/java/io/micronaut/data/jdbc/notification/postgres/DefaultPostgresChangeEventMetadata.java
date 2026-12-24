@@ -40,6 +40,7 @@ record DefaultPostgresChangeEventMetadata(String channel,
         Objects.requireNonNull(channel, "channel");
         Objects.requireNonNull(schema, "schema");
         Objects.requireNonNull(table, "table");
+        // Map.copyOf keeps maps that are already immutable, such as decoded payload keys, without copying.
         oldKeys = Map.copyOf(oldKeys);
         newKeys = Map.copyOf(newKeys);
     }
