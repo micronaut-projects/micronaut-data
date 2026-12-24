@@ -22,9 +22,15 @@ import io.micronaut.data.r2dbc.annotation.R2dbcRepository;
 import io.micronaut.data.tck.entities.AssignedIdReturningEntity;
 import reactor.core.publisher.Flux;
 
+import java.util.List;
+import java.util.concurrent.CompletionStage;
+
 @R2dbcRepository(dialect = Dialect.POSTGRES)
 public interface PostgresAssignedIdDeleteReturningRepository extends DeleteReturningRepository<AssignedIdReturningEntity> {
 
     @Query("DELETE FROM \"assigned_id_returning_entity\" WHERE \"id\" = :id RETURNING *")
     Flux<AssignedIdReturningEntity> deleteReturningWithQuery(Iterable<AssignedIdReturningEntity> entities);
+
+    @Query("DELETE FROM \"assigned_id_returning_entity\" WHERE \"id\" = :id RETURNING *")
+    CompletionStage<List<AssignedIdReturningEntity>> removeReturningWithQuery(Iterable<AssignedIdReturningEntity> entities);
 }

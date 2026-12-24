@@ -47,7 +47,7 @@ An R2DBC repository method that deletes entities and returns them, for example `
 * For an entity with a `@Version`, a stale version fails with an `OptimisticLockException`. Previously, the result was empty.
 * On Oracle, the result is empty when no row matches. Previously, it was an entity without values, or an error when the entity could not be created without them.
 
-Methods that take an id or other criteria instead of the entity still don't call the listeners. Neither do methods that return only a property of the entity, for example `Mono<String> deleteReturningTitle(Book book)`, and `CompletionStage` methods with a `@Query` of their own. A reactive method with a `@Query` of its own calls the listeners if it takes several entities, because the query then runs for each of them, but not if it takes one entity.
+Methods that take an id or other criteria instead of the entity still don't call the listeners. Neither do methods that return only a property of the entity, for example `Mono<String> deleteReturningTitle(Book book)`, and reactive or `CompletionStage` methods that take one entity and have a `@Query` of their own. Such a method that takes several entities and returns all of them, for example as a `Flux<Book>` or a `CompletionStage<List<Book>>`, runs its query for each entity and does call the listeners.
 
 === `null` entity arguments are rejected with `IllegalArgumentException`
 
