@@ -1,0 +1,33 @@
+plugins {
+    id "io.micronaut.build.internal.data-scala-example"
+}
+
+application {
+    mainClass = "example.Application"
+}
+
+micronaut {
+    version libs.versions.micronaut.platform.get()
+    runtime "netty"
+    testRuntime "junit5"
+}
+
+dependencies {
+    scalaProcessor projects.micronautDataProcessor
+    scalaProcessor mnSerde.micronaut.serde.processor
+    scalaProcessor mnValidation.micronaut.validation.processor
+
+    implementation mn.micronaut.http.client
+    implementation mnRxjava3.micronaut.rxjava3
+    implementation mnSql.micronaut.hibernate.jpa
+    implementation projects.micronautDataHibernateJpa
+    implementation mnSerde.micronaut.serde.jackson
+    implementation mnValidation.micronaut.validation
+
+    runtimeOnly mnSql.micronaut.jdbc.tomcat
+    runtimeOnly mnLogging.logback.classic
+    runtimeOnly mnSql.h2
+
+    testImplementation(libs.jupiter.api)
+    testRuntimeOnly(libs.jupiter.engine)
+}
