@@ -12,7 +12,7 @@ neo4j:
 
 Then annotate a class with ann:data.graph.annotation.Node[] to map it to a node:
 
-snippet::example.Movie[project-base="doc-examples/neo4j-example", source="main", tags="movie", languages="java,kotlin,groovy,python"]
+snippet::example.Movie[project-base="doc-examples/neo4j-example", source="main", tags="movie", languages="java,kotlin,groovy,scala,python"]
 
 <1> The class is mapped to nodes labelled `Movie`.
 <2> The title is the identifier, assigned by the application.
@@ -21,13 +21,13 @@ snippet::example.Movie[project-base="doc-examples/neo4j-example", source="main",
 
 And define a repository annotated with ann:data.neo4j.annotation.Neo4jRepository[]:
 
-snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="repository", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="repository", languages="java,kotlin,groovy,scala,python"]
 
 <1> The repository is a Neo4j repository, its queries are compiled to Cypher.
 <2> `CrudRepository` provides the usual create, read, update and delete operations.
 
 Saving a node saves the nodes it is related to and links them:
 
-snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="save", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="save", indent="0", languages="java,kotlin,groovy,scala,python"]
 
 <1> The movie, its actors and its director are written, along with the `ACTED_IN` and `DIRECTED` relationships.
