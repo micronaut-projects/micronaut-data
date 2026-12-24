@@ -54,8 +54,9 @@ import java.lang.annotation.Target;
  * privileges to trusted roles. Queue limits bound waiting work but do not rate-limit notifications or refreshes.</p>
  *
  * <p>PostgreSQL notifications use one dedicated, non-pooled connection per participating datasource, shared by
- * all listener methods using that datasource. Each listener has a dedicated worker and bounded queue
- * for sequential entity loading and callback execution. Different listeners can run concurrently.
+ * all listener methods using that datasource. Each listener has a bounded queue, processed one notification
+ * at a time on the {@code blocking} executor, for sequential entity loading and callback execution.
+ * Different listeners can run concurrently.
  * After each successful reconnection, an {@code INVALIDATE} event replaces waiting callbacks so
  * listeners can reload data that may have changed while disconnected.</p>
  *
