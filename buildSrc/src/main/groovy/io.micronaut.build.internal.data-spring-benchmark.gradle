@@ -9,6 +9,8 @@ springBoot {
 }
 
 dependencyManagement {
+    // Exclusions are computed from the POM of each dependency, which a Micronaut Core built from source does not have
+    applyMavenExclusions = false
     imports {
         mavenBom libs.benchmark.spring.data.bom.get().toString()
         // Ensure Spring Boot's BOM wins to align Spring Framework/Data with Boot version
