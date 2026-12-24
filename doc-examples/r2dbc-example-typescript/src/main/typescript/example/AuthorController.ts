@@ -14,7 +14,7 @@ export class AuthorController {
         return this.repository.findAll();
     }
 
-    @Get("/id")
+    @Get("/{id}")
     get(id: long): Mono<Author> { // <2>
         return this.repository.findById(id);
     }
