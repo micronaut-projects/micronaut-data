@@ -22,12 +22,16 @@ import io.micronaut.context.event.ApplicationEventListener;
 import io.micronaut.context.event.ShutdownEvent;
 import io.micronaut.core.annotation.Order;
 import io.micronaut.core.order.Ordered;
+import io.micronaut.core.type.Argument;
 import io.micronaut.core.version.SemanticVersion;
+import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.exceptions.DataAccessException;
+import io.micronaut.data.jdbc.config.DataJdbcConfiguration;
 import io.micronaut.data.jdbc.notification.ChangeListenerExceptionHandler;
 import io.micronaut.data.jdbc.notification.ChangeListenerMethod;
 import io.micronaut.data.jdbc.notification.ChangeNotificationProvider;
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations;
+import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.runtime.graceful.GracefulShutdownCapable;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.scheduling.TaskScheduler;
@@ -133,6 +137,26 @@ final class OracleChangeNotificationProvider implements ChangeNotificationProvid
     }
 
     /**
+     * Resolves the datasource's connection handling for batched entity reloads.
+     *
+     * @param dataSourceName the datasource name
+     * @return the connection handling, or {@code null} to reload rows individually
+     */
+    @SuppressWarnings("unchecked")
+    private @Nullable OracleReloadConnection reloadConnection(String dataSourceName) {
+        Argument<ConnectionOperations<Connection>> connectionOperationsType =
+            (Argument<ConnectionOperations<Connection>>) (Argument<?>) Argument.of(ConnectionOperations.class, Connection.class);
+        ConnectionOperations<Connection> connectionOperations = beanContext
+            .findBean(connectionOperationsType, Qualifiers.byName(dataSourceName)).orElse(null);
+        DataJdbcConfiguration configuration = beanContext
+            .findBean(DataJdbcConfiguration.class, Qualifiers.byName(dataSourceName)).orElse(null);
+        if (connectionOperations == null || configuration == null) {
+            return null;
+        }
+        return OracleReloadConnection.of(connectionOperations, configuration);
+    }
+
+    /**
      * Builds and starts the subscriptions discovered for one datasource.
      *
      * @param dataSourceName  the datasource these listeners selected
@@ -147,7 +171,8 @@ final class OracleChangeNotificationProvider implements ChangeNotificationProvid
                 throw new IllegalStateException("Cannot register DCN subscriptions for datasource [" + dataSourceName
                     + "] after provider shutdown has started");
             }
-            OracleChangeListenerDefinitionFactory definitionFactory = new OracleChangeListenerDefinitionFactory(operations);
+            OracleChangeListenerDefinitionFactory definitionFactory = new OracleChangeListenerDefinitionFactory(operations,
+                reloadConnection(dataSourceName));
             List<OracleChangeListenerDefinition> listenerDefinitions = listenerMethods.stream()
                 .map(definitionFactory::create)
                 .toList();

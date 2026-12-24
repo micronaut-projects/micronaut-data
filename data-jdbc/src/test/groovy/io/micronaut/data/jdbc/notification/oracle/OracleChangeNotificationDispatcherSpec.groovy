@@ -20,6 +20,16 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import io.micronaut.context.BeanContext
+import io.micronaut.core.convert.ConversionService
+import io.micronaut.data.jdbc.mapper.SqlResultConsumer
+import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations
+import io.micronaut.data.jdbc.runtime.ConnectionCallback
+import io.micronaut.data.connection.ConnectionDefinition
+import io.micronaut.data.connection.ConnectionOperations
+import io.micronaut.data.model.runtime.PreparedQuery
+import io.micronaut.data.runtime.mapper.ResultConsumer
+import io.micronaut.data.runtime.operations.internal.query.BindableParametersStoredQuery
+import io.micronaut.data.model.runtime.RuntimePersistentEntity
 import io.micronaut.data.jdbc.notification.ChangeListenerException
 import io.micronaut.data.jdbc.notification.ChangeListenerExceptionHandler
 import io.micronaut.context.ApplicationContext
@@ -42,7 +52,8 @@ import oracle.sql.ROWID
 import org.slf4j.LoggerFactory
 import spock.lang.Specification
 import spock.mock.MockMakers
-
+import java.sql.ResultSet
+import java.util.function.Function
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.CompletableFuture
@@ -54,6 +65,10 @@ import java.util.function.LongConsumer
 import java.util.function.Supplier
 
 class OracleChangeNotificationDispatcherSpec extends Specification {
+    ConnectionOperations connectionOperations = Mock()
+    List<ConnectionDefinition> connectionDefinitions = []
+    boolean joinedOperationsScope
+
 
     void "reuses a lazily resolved listener execution handle across notifications"() {
         given:
@@ -724,6 +739,62 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         changeOperation << [ChangeOperation.INSERT, ChangeOperation.UPDATE, ChangeOperation.DELETE]
     }
 
+    void "loads the entities of a multi-row notification with one batched ROWID query"() {
+        given:
+        def beanDefinition = Mock(BeanDefinition)
+        def bean = new Object()
+        def beanContext = Mock(BeanContext)
+        beanContext.getBean(beanDefinition) >> bean
+        def method = Mock(ExecutableMethod)
+        method.getDescription(true) >> "void onChange(ChangeEvent<LoaderBook>)"
+        def rowIds = ['AAEH7kAAEAAABv3AAA', 'AAEH7kAAEAAABv3AAB', 'AAEH7kAAEAAABv3AAC']
+        def rows = rowIds.withIndex().collect { String value, int index ->
+            def rowId = Mock(ROWID)
+            rowId.stringValue() >> value
+            def row = Mock(RowChangeDescription)
+            row.getRowid() >> rowId
+            row.getRowOperations() >> EnumSet.of(index == 2 ? RowChangeDescription.RowOperation.DELETE
+                    : index == 0 ? RowChangeDescription.RowOperation.INSERT : RowChangeDescription.RowOperation.UPDATE)
+            row
+        }
+        def table = Mock(TableChangeDescription)
+        table.getTableName() >> "BOOK"
+        table.getTableOperations() >> EnumSet.of(TableChangeDescription.TableOperation.UPDATE)
+        table.getRowChangeDescription() >> (rows as RowChangeDescription[])
+        def event = Mock(DatabaseChangeEvent)
+        event.getEventType() >> DatabaseChangeEvent.EventType.OBJCHANGE
+        event.getTableChangeDescription() >> ([table] as TableChangeDescription[])
+        def operations = Mock(JdbcRepositoryOperations)
+        operations.getEntity(OracleChangeListenerEntityLoaderSpec.LoaderBook) >> new RuntimePersistentEntity<>(OracleChangeListenerEntityLoaderSpec.LoaderBook)
+        operations.conversionService >> ConversionService.SHARED
+        def statements = recordStatements(operations, [:])
+        def loader = new OracleChangeListenerEntityLoader<>(operations, reloadConnection(), OracleChangeListenerEntityLoaderSpec.LoaderBook,
+                'SELECT book_."ID",book_."TITLE" FROM "BOOK" book_ WHERE (ROWID = ?)')
+        def definition = new OracleChangeListenerDefinition(beanDefinition, method, OracleTableIdentifier.parse("BOOK"),
+                "SELECT * FROM BOOK", loader, new Properties())
+        def dispatched = []
+        method.invoke(bean, _) >> { Object[] arguments ->
+            ChangeEvent<?> changeEvent = eventArgument(arguments)
+            if (changeEvent instanceof DeferredChangeEvent) {
+                changeEvent.materialize()
+            }
+            dispatched << changeEvent.operation()
+            null
+        }
+        def dispatcher = dispatcher(definition, beanContext)
+
+        when:
+        dispatcher.onDatabaseChangeNotification(event)
+
+        then:
+        dispatched == [ChangeOperation.INSERT, ChangeOperation.UPDATE, ChangeOperation.DELETE]
+        statements.size() == 1
+        statements[0].sql.contains('ROWID IN (?,?)')
+        statements[0].boundRowIds == rowIds.take(2)
+        // Rows missing from the batch result are reloaded individually, like an unbatched reload.
+        2 * operations.findOne(_) >> null
+    }
+
     void "reports listener failures and continues dispatching rows (handler throws=#handlerThrows)"() {
         given:
         def beanDefinition = Mock(BeanDefinition)
@@ -1263,6 +1334,46 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
             stop() >> { stopped.set(true); CompletableFuture.completedStage(null) }
             isStopped() >> { stopped.get() }
         }
+    }
+
+    private List<Map> recordStatements(JdbcRepositoryOperations operations, Map<String, ?> database) {
+        openConnections(operations)
+        def statements = []
+        operations.findStream(_ as PreparedQuery) >> { PreparedQuery query ->
+            def bound = []
+            query.bindParameters([bindOne: { binding, value -> bound << value }] as BindableParametersStoredQuery.Binder)
+            assert query.hasResultConsumer()
+            assert joinedOperationsScope
+            SqlResultConsumer consumer = query.getParameterInRole(SqlResultConsumer.ROLE, SqlResultConsumer).orElseThrow()
+            def found = bound.findAll { database.containsKey(it) }
+            statements << [sql: query.query, boundRowIds: bound]
+            found.each { String rowId ->
+                def resultSet = [getString: { int column -> column == 1 ? rowId : null }] as ResultSet
+                consumer.accept(database[rowId], [getResultSet: { -> resultSet }] as ResultConsumer.Context)
+            }
+            found.collect { database[it] }.stream()
+        }
+        statements
+    }
+
+    private void openConnections(JdbcRepositoryOperations operations) {
+        connectionOperations.execute(_ as ConnectionDefinition, _ as Function) >> { ConnectionDefinition definition, Function callback ->
+            connectionDefinitions << definition
+            callback.apply(null)
+        }
+        // The batch joins the scope through the repository operations, which apply the tenant schema.
+        operations.execute(_ as ConnectionCallback) >> { ConnectionCallback callback ->
+            joinedOperationsScope = true
+            try {
+                return callback.call(null)
+            } finally {
+                joinedOperationsScope = false
+            }
+        }
+    }
+
+    private OracleReloadConnection reloadConnection() {
+        return new OracleReloadConnection(connectionOperations, ConnectionDefinition.READ_ONLY, true)
     }
 
     private static boolean isInvalidation(Object[] arguments) {
