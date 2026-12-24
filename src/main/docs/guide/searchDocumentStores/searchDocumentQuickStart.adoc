@@ -18,6 +18,9 @@ Entities are serialised with Micronaut Serialization, so compile them with the d
 
 dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotationProcessor"]
 
+[.multi-language-text.lang-scala]
+NOTE: For Scala, add the processor in `compileOnly` scope. The Micronaut compiler plugin finds processors on the compile classpath, not on an annotation processor path.
+
 Configure the client of the store you use, for example:
 
 [configuration]

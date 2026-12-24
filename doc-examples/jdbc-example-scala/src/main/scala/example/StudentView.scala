@@ -3,6 +3,8 @@ package example
 import io.micronaut.data.annotation.sql.JoinColumn
 import io.micronaut.data.annotation.{GeneratedValue, Id, JsonView, Relation}
 
+import java.util
+
 // tag::class-example[]
 @JsonView(entity = classOf[Student])
 case class StudentView(
@@ -10,6 +12,6 @@ case class StudentView(
   name: String,
   @JoinColumn(name = "id", referencedColumnName = "student_id")
   @Relation(Relation.Kind.ONE_TO_MANY)
-  schedule: List[StudentScheduleSubView]
+  schedule: util.List[StudentScheduleSubView]
 )
 // end::class-example[]

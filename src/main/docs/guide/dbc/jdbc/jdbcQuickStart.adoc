@@ -60,6 +60,9 @@ dependency:io.micronaut.data:micronaut-data-processor[scope="annotationProcessor
 
 NOTE: For Kotlin, add the `micronaut-data-processor` dependency in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope], and for Groovy add `micronaut-data-processor` in compileOnly scope.
 
+[.multi-language-text.lang-scala]
+NOTE: For Scala, add `micronaut-data-processor` in `compileOnly` scope. The Micronaut compiler plugin finds processors on the compile classpath, not on an annotation processor path.
+
 Next up you need to configure at least one data source. The following snippet from the application configuration file is an example of configuring the default JDBC data source:
 
 [configuration]
@@ -86,7 +89,8 @@ snippet::example.Book[project-base="doc-examples/jdbc-example", source="main"]
 Micronaut Data does not support Scala's `Option` and Scala collections as entity properties:
 
 * Declare a generated ID as `Long` with the default value `0`. An entity that is saved through the cascade of another entity needs `java.lang.Long` with the default value `null`, because the cascade treats `0` as the ID of a stored entity.
-* Declare a nullable column with its plain type and `null`, and a relation with a collection of `java.util`.
+* Annotate a nullable column with `@Nullable`. A nullable number or boolean needs the boxed Java type, such as `java.lang.Integer`, because `Int` cannot hold `null`.
+* Declare a relation with a collection of `java.util`.
 --
 
 Followed by an interface that extends from api:data.repository.CrudRepository[]

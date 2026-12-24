@@ -60,6 +60,9 @@ dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotation
 
 NOTE: For Kotlin, add the processor in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope]. For Groovy, add it in `compileOnly` scope.
 
+[.multi-language-text.lang-scala]
+NOTE: For Scala, add the processor in `compileOnly` scope. The Micronaut compiler plugin finds processors on the compile classpath, not on an annotation processor path.
+
 == Step 3: Add the Runtime Dependencies
 
 For example, a JDBC application using PostgreSQL needs:

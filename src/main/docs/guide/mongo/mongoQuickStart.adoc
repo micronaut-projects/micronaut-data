@@ -76,6 +76,9 @@ dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotation
 
 NOTE: For Kotlin, add the `micronaut-data-document-processor` dependency in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope], and for Groovy add `micronaut-data-document-processor` in compileOnly scope.
 
+[.multi-language-text.lang-scala]
+NOTE: For Scala, add `micronaut-data-document-processor` in `compileOnly` scope. The Micronaut compiler plugin finds processors on the compile classpath, not on an annotation processor path.
+
 You should then configure a compile-scoped dependency on the `micronaut-data-mongodb` module:
 
 dependency:io.micronaut.data:micronaut-data-mongodb[]
