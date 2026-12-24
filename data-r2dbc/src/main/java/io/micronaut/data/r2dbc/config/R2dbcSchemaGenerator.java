@@ -446,7 +446,8 @@ public class R2dbcSchemaGenerator {
      * Runs a generation, after it holds the restore of the schema the connection used before, for the cleanup of the
      * connection, which runs it on every exit before it closes the connection: the connection may go back to a pool.
      * The schema handler restores the schema setting it read; if it doesn't read it, the generator switches an Oracle
-     * session back to its schema itself, as it did before the schema handlers restored it.
+     * session back to its schema itself, as it did before the schema handlers restored it. A generation that doesn't
+     * switch the schema has nothing to restore.
      *
      * @param connection     The connection
      * @param dialect        The dialect
@@ -457,11 +458,11 @@ public class R2dbcSchemaGenerator {
      */
     private Mono<Void> restoringSchemaSetting(Connection connection, Dialect dialect, AtomicReference<Mono<Void>> restoreHolder,
                                               Mono<Void> generation, boolean switchesSchema) {
-        Mono<Mono<Void>> handlerRestore = switchesSchema
-            ? Mono.defer(() -> Mono.from(schemaHandler.readSchemaSetting(connection, dialect)))
-                .map(setting -> Mono.defer(() -> Mono.from(schemaHandler.restoreSchemaSetting(connection, dialect, setting))))
-            : Mono.empty();
-        Mono<Mono<Void>> restore = handlerRestore
+        if (!switchesSchema) {
+            return generation;
+        }
+        Mono<Mono<Void>> restore = Mono.defer(() -> Mono.from(schemaHandler.readSchemaSetting(connection, dialect)))
+            .map(setting -> Mono.defer(() -> Mono.from(schemaHandler.restoreSchemaSetting(connection, dialect, setting))))
             .switchIfEmpty(dialect == Dialect.ORACLE ? oracleSchemaRestore(connection) : Mono.empty())
             .defaultIfEmpty(Mono.empty());
         return restore.doOnNext(restoreHolder::set).then(generation);
