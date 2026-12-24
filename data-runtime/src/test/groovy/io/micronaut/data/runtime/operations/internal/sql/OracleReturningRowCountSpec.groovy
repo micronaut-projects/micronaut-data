@@ -32,6 +32,7 @@ class OracleReturningRowCountSpec extends Specification {
             "BEGIN UPDATE T SET A='/*;' RETURNING A INTO ?; END;",
             "BEGIN UPDATE T SET A=q'[it's;]' RETURNING A INTO ?; END;",
             "BEGIN UPDATE T SET A=nQ'!it's;!' RETURNING A INTO ?; END;",
+            "BEGIN UPDATE T SET A=q'\uD83C\uDF4Ait's;\uD83C\uDF4A' RETURNING A INTO ?; END;",
             "BEGIN DELETE /* it's; */ FROM T RETURNING A INTO ?; END;",
             "BEGIN DELETE -- it's;\nFROM T RETURNING A INTO ?; END;",
             "BEGIN DELETE FROM T RETURNING A INTO ?; /* it's; */ END;",

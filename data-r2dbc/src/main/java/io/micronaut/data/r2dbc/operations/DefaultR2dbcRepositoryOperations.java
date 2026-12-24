@@ -789,7 +789,7 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
      * @return The mapped row, or empty if no row matched
      */
     private <R> Mono<R> executeAndMapOracleReturningRow(Statement statement, SqlStoredQuery<?, ?> storedQuery, Function<Readable, @Nullable R> mapper) {
-        List<Integer> identityIndexes = storedQuery.getResultDataType() == DataType.ENTITY
+        List<Integer> identityIndexes = storedQuery.getResultDataType() == DataType.ENTITY && !OracleReturningRowCount.isCounted(storedQuery)
             ? getOracleReturningMetadata(storedQuery).identityColumnIndexes(getEntity(storedQuery.getResultType()))
             : List.of();
         return executeAndMapOracleReturningSingleNullable(statement, storedQuery.getDialect(),

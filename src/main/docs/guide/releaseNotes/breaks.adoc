@@ -54,8 +54,8 @@ Methods that take an id or other criteria instead of the entity still don't call
 An update or delete on Oracle with a `RETURNING` clause, for example `Book updateReturning(Book book)`, no longer returns an entity or a projection without values when no row matches. Such a call was also counted as one changed row, so that a stale `@Version` was not noticed. Now:
 
 * For an entity with a `@Version`, a stale version fails with an `OptimisticLockException`, on JDBC and R2DBC.
-* For an entity without a version, JDBC fails with a `DataAccessException` and R2DBC gives an empty result, as on PostgreSQL.
-* A method that takes an id or other criteria, or that has a `@Query`, has no result: an empty publisher or `Optional`, `null` for a `@Nullable` return type, and otherwise an `EmptyResultException`.
+* For an entity without a version, JDBC fails with a `DataAccessException` and R2DBC gives an empty result, as on PostgreSQL. This is also so for a synchronous update method with a `@Query` that takes the entity.
+* A method that takes an id or other criteria, with or without a `@Query`, has no result: an empty publisher or `Optional`, `null` for a `@Nullable` return type, and otherwise an `EmptyResultException`.
 
 Micronaut Data adds an `OUT` parameter with `SQL%ROWCOUNT` to the executed PL/SQL block for this. A `@Query` with a PL/SQL block of its own that has more than one statement is run unchanged. There, a missing row is only detected for an entity whose id is returned.
 
