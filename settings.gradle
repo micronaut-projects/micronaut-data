@@ -244,6 +244,7 @@ include 'doc-examples:hibernate-spring-tx-example-java'
 
 include 'doc-examples:jdbc-spring-template-example-java'
 include 'doc-examples:jdbc-spring-template-example-groovy'
+include 'doc-examples:jdbc-spring-template-example-scala'
 include 'doc-examples:jdbc-spring-template-example-kotlin'
 
 include 'doc-examples:data-jpa-metamodel-entities-example-groovy'
