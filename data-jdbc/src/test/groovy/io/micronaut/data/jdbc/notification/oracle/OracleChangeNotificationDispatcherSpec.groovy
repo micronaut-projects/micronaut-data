@@ -1162,6 +1162,50 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         error.message == "Fatal dispatch failure"
     }
 
+    void "reuses the overflow reconciliation until the registration changes"() {
+        given:
+        def dispatcher = dispatcher()
+
+        when:
+        def first = dispatcher.overflowReconciliation(7L)
+
+        then:
+        dispatcher.overflowReconciliation(7L).is(first)
+
+        when:
+        def replacement = dispatcher.overflowReconciliation(8L)
+
+        then:
+        !replacement.is(first)
+        dispatcher.overflowReconciliation(8L).is(replacement)
+    }
+
+    void "queues data notifications with the same overflow reconciliation until the registration changes"() {
+        given:
+        def reconciliations = []
+        def subscription = Stub(mockMaker: MockMakers.mockito, OracleChangeNotificationSubscription) {
+            enqueueDataNotification(_, _, _) >> { long id, Runnable command, Runnable reconcile -> reconciliations << reconcile }
+        }
+        def dispatcher = new OracleChangeNotificationDispatcher(
+                'inventory', definition(), Mock(BeanContext), notificationQueue({ Runnable ignored -> } as Executor),
+                new OracleChangeNotificationTaskTracker(), subscription, Stub(ChangeListenerExceptionHandler))
+        dispatcher.configureRegistrationOptions(new Properties())
+
+        when:
+        [7L, 7L, 8L, 8L].each { long registrationId ->
+            def event = Mock(DatabaseChangeEvent)
+            event.getEventType() >> DatabaseChangeEvent.EventType.OBJCHANGE
+            event.getRegId() >> registrationId
+            dispatcher.onDatabaseChangeNotification(event)
+        }
+
+        then:
+        reconciliations.size() == 4
+        reconciliations[1].is(reconciliations[0])
+        !reconciliations[2].is(reconciliations[0])
+        reconciliations[3].is(reconciliations[2])
+    }
+
     private OracleChangeNotificationDispatcher dispatcher() {
         return dispatcher(definition(), Mock(BeanContext))
     }
@@ -1230,6 +1274,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
                                                           Object executor,
                                                           OracleChangeNotificationTaskTracker taskTracker,
                                                           ChangeListenerExceptionHandler exceptionHandler = null) {
+        def queue = notificationQueue(executor)
         def subscription = Stub(mockMaker: MockMakers.mockito, OracleChangeNotificationSubscription) {
             handleRegistrationPurged(_) >> { long id -> registrationPurgedHandler.accept(id) }
             handleRegistrationDeregistered(_, _) >> { long id, DatabaseChangeEvent.AdditionalEventType reason ->
@@ -1238,7 +1283,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
             handleQueryDeregistered(_) >> { long id -> queryDeregistrationHandler.accept(id) }
             handleRegistrationUnavailable(_, null) >> { long id, Throwable ignored -> databaseShutdownHandler.accept(id) }
             acceptsDataNotification(_) >> true
-            enqueueDataNotification(_, _) >> { long id, Runnable enqueue -> enqueue.run() }
+            enqueueDataNotification(_, _, _) >> { long id, Runnable command, Runnable reconcile -> queue.enqueue(command, reconcile) }
         }
         beanContext.createExecutionHandle(definition.beanDefinition(), definition.method()) >> {
             def beanDefinition = definition.beanDefinition()
@@ -1246,7 +1291,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         }
         def handler = exceptionHandler ?: Stub(ChangeListenerExceptionHandler)
         def dispatcher = new OracleChangeNotificationDispatcher(
-                "inventory", definition, beanContext, notificationQueue(executor), taskTracker, subscription, handler)
+                "inventory", definition, beanContext, queue, taskTracker, subscription, handler)
         dispatcher.configureRegistrationOptions(definition.registrationProperties())
         return dispatcher
     }
