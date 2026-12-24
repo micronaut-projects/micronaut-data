@@ -36,6 +36,7 @@ import io.micronaut.data.runtime.mapper.sql.SqlJsonColumnReader;
 import io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper;
 import io.micronaut.data.runtime.mapper.sql.SqlTypeMapper;
 import io.micronaut.data.runtime.operations.internal.sql.OracleReturningMetadata;
+import io.micronaut.data.runtime.operations.internal.sql.OracleReturningRowCount;
 import io.micronaut.data.runtime.operations.internal.sql.SqlPreparedQuery;
 import io.micronaut.data.runtime.operations.internal.sql.SqlStoredQuery;
 import io.micronaut.json.JsonMapper;
@@ -88,7 +89,24 @@ final class OracleReturningSupport {
             columnNames.add(outParam.name());
             columnIndexes.add(columnIndex);
         }
+        if (OracleReturningRowCount.isCounted(query)) {
+            cs.registerOutParameter(++pos, Types.INTEGER);
+        }
         return new OutParameterContext(inCount, OracleReturningMetadata.create(columnNames, columnIndexes));
+    }
+
+    /**
+     * Whether the statement matched no row. Its OUT parameters are all {@code null} then.
+     *
+     * @param cs     The executed statement
+     * @param query  The query
+     * @param outCtx The OUT parameters
+     * @return true if the rows are counted and there was none
+     * @throws SQLException if the parameter cannot be read
+     */
+    static boolean isMissingRow(CallableStatement cs, SqlStoredQuery<?, ?> query, OutParameterContext outCtx) throws SQLException {
+        return OracleReturningRowCount.isCounted(query)
+            && cs.getInt(outCtx.inCount() + query.getOutParameterBindings().size() + 1) == 0;
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

@@ -16,6 +16,8 @@
 package io.micronaut.data.runtime.operations.internal.sql;
 
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.runtime.StoredQuery;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
@@ -37,13 +39,41 @@ public final class OracleReturningRowCount {
     }
 
     /**
+     * Finds the SQL to execute.
+     *
+     * @param storedQuery The query
+     * @return The SQL, which returns the number of changed rows if {@link #isCounted}
+     */
+    public static String getQuery(SqlStoredQuery<?, ?> storedQuery) {
+        String query = isReturningChange(storedQuery) ? addTo(storedQuery.getQuery()) : null;
+        return query != null ? query : storedQuery.getQuery();
+    }
+
+    /**
+     * Whether the SQL of {@link #getQuery} has an OUT parameter with the number of changed rows after the returned
+     * columns.
+     *
+     * @param storedQuery The query
+     * @return true if the changed rows are counted
+     */
+    public static boolean isCounted(SqlStoredQuery<?, ?> storedQuery) {
+        return isReturningChange(storedQuery) && addTo(storedQuery.getQuery()) != null;
+    }
+
+    private static boolean isReturningChange(SqlStoredQuery<?, ?> storedQuery) {
+        StoredQuery.OperationType operationType = storedQuery.getOperationType();
+        return storedQuery.getDialect() == Dialect.ORACLE
+            && (operationType == StoredQuery.OperationType.UPDATE_RETURNING || operationType == StoredQuery.OperationType.DELETE_RETURNING);
+    }
+
+    /**
      * Adds an OUT parameter with the number of changed rows after the existing parameters.
      *
      * @param query The PL/SQL block
      * @return The block with the parameter, or {@code null} if the block has more than the one statement, so that the
      * rows of that statement cannot be counted
      */
-    public static @Nullable String addTo(String query) {
+    static @Nullable String addTo(String query) {
         String block = query.strip();
         String lowerCase = block.toLowerCase(Locale.ENGLISH);
         if (!lowerCase.startsWith(BEGIN) || !lowerCase.endsWith(END)) {

@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.r2dbc.postgres;
 
+import io.micronaut.data.annotation.event.PostLoad;
 import io.micronaut.data.annotation.event.PostRemove;
 import io.micronaut.data.annotation.event.PreRemove;
 import io.micronaut.data.annotation.event.PreUpdate;
@@ -38,9 +39,10 @@ public class VetoingReturningEntityListener implements EntityEventListener<Objec
 
     public static final String VETOED = "Vetoed";
 
-    private static final Set<Class<? extends Annotation>> EVENTS = Set.of(PreUpdate.class, PreRemove.class, PostRemove.class);
+    private static final Set<Class<? extends Annotation>> EVENTS = Set.of(PreUpdate.class, PreRemove.class, PostRemove.class, PostLoad.class);
 
     private final List<String> removals = new CopyOnWriteArrayList<>();
+    private final List<String> loads = new CopyOnWriteArrayList<>();
 
     @Override
     public boolean supports(RuntimePersistentEntity<Object> entity, Class<? extends Annotation> eventType) {
@@ -62,6 +64,18 @@ public class VetoingReturningEntityListener implements EntityEventListener<Objec
     @Override
     public void postRemove(EntityEventContext<Object> context) {
         removals.add("post " + getTitle(context));
+    }
+
+    @Override
+    public void postLoad(EntityEventContext<Object> context) {
+        loads.add(getTitle(context));
+    }
+
+    /**
+     * @return The loaded entities, in order
+     */
+    public List<String> getLoads() {
+        return loads;
     }
 
     /**

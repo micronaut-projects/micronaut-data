@@ -19,6 +19,7 @@ import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.runtime.QueryOutParameterBinding;
+import io.micronaut.data.runtime.operations.internal.sql.OracleReturningRowCount;
 import io.micronaut.data.runtime.operations.internal.sql.SqlStoredQuery;
 import io.r2dbc.spi.Parameters;
 import io.r2dbc.spi.R2dbcType;
@@ -44,30 +45,25 @@ final class OracleR2dbcReturningSupport {
         for (QueryOutParameterBinding outParameterBinding : outParameterBindings) {
             statement.bind(index++, Parameters.out(findR2dbcType(outParameterBinding.dataType())));
         }
+        if (OracleReturningRowCount.isCounted(storedQuery)) {
+            statement.bind(index, Parameters.out(R2dbcType.INTEGER));
+        }
         return statement;
     }
 
     /**
-     * Binds the parameter that {@code OracleReturningRowCount} added, after the returned columns.
-     *
-     * @param statement   The statement
-     * @param storedQuery The query
-     * @param startIndex  The index of the first OUT parameter
-     */
-    static void bindRowCount(Statement statement, SqlStoredQuery<?, ?> storedQuery, int startIndex) {
-        statement.bind(startIndex + storedQuery.getOutParameterBindings().size(), Parameters.out(R2dbcType.INTEGER));
-    }
-
-    /**
-     * Reads the parameter bound with {@link #bindRowCount}.
+     * Whether the statement matched no row. Its OUT parameters are all {@code null} then.
      *
      * @param outParameters The OUT parameters
      * @param storedQuery   The query
-     * @return true if the statement changed a row
+     * @return true if the rows are counted and there was none
      */
-    static boolean hasChangedRow(Readable outParameters, SqlStoredQuery<?, ?> storedQuery) {
+    static boolean isMissingRow(Readable outParameters, SqlStoredQuery<?, ?> storedQuery) {
+        if (!OracleReturningRowCount.isCounted(storedQuery)) {
+            return false;
+        }
         Integer rowCount = outParameters.get(storedQuery.getOutParameterBindings().size(), Integer.class);
-        return rowCount != null && rowCount > 0;
+        return rowCount != null && rowCount == 0;
     }
 
     private static R2dbcType findR2dbcType(DataType dataType) {

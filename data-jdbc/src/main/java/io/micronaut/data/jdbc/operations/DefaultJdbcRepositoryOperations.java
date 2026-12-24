@@ -108,6 +108,7 @@ import io.micronaut.data.runtime.operations.internal.SyncCascadeOperations;
 import io.micronaut.data.runtime.operations.internal.query.BindableParametersStoredQuery;
 import io.micronaut.data.runtime.operations.internal.sql.AbstractSqlRepositoryOperations;
 import io.micronaut.data.runtime.operations.internal.sql.DefaultSqlPreparedQuery;
+import io.micronaut.data.runtime.operations.internal.sql.OracleReturningRowCount;
 import io.micronaut.data.runtime.operations.internal.sql.SqlBatchSupport;
 import io.micronaut.data.runtime.operations.internal.sql.SqlBatchSupport.JdbcBatchInsertMode;
 import io.micronaut.data.runtime.operations.internal.sql.SqlBatchSupport.JdbcBatchMetadata;
@@ -441,10 +442,11 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         boolean returning = isReturningOperation(preparedQuery);
         if (preparedQuery.getDialect() == Dialect.ORACLE && returning) {
             preparedQuery.prepare(null);
+            String query = OracleReturningRowCount.getQuery(preparedQuery);
             if (QUERY_LOG.isDebugEnabled()) {
-                QUERY_LOG.debug("Executing Query: {}", preparedQuery.getQuery());
+                QUERY_LOG.debug("Executing Query: {}", query);
             }
-            try (CallableStatement cs = logSqlId(connection.prepareCall(preparedQuery.getQuery()))) {
+            try (CallableStatement cs = logSqlId(connection.prepareCall(query))) {
                 JdbcParameterBinder parameterBinder = new JdbcParameterBinder(connection, cs, preparedQuery);
                 preparedQuery.bindParameters(parameterBinder);
                 OracleReturningSupport.OutParameterContext outCtx = OracleReturningSupport.registerOutParameters(
@@ -455,6 +457,9 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                     oracleReturningDebugLogger()
                 );
                 cs.execute();
+                if (OracleReturningSupport.isMissingRow(cs, preparedQuery, outCtx)) {
+                    return List.of();
+                }
                 List<R> result = new ArrayList<>();
                 result.add(OracleReturningSupport.createMapper(
                     preparedQuery,
@@ -1741,7 +1746,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         @Override
         protected void execute() throws SQLException {
             if (QUERY_LOG.isDebugEnabled()) {
-                QUERY_LOG.debug("Executing SQL query: {}", storedQuery.getQuery());
+                QUERY_LOG.debug("Executing SQL query: {}", OracleReturningRowCount.getQuery(storedQuery));
             }
             try {
                 if (storedQuery.getOperationType() == StoredQuery.OperationType.INSERT_RETURNING
@@ -1802,7 +1807,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
             // For Oracle, RETURNING is expressed via PL/SQL block with INTO placeholders.
             // Use CallableStatement and OUT parameter to capture the generated id and out field parameters.
             if (ctx.dialect == Dialect.ORACLE) {
-                try (CallableStatement cs = logSqlId(ctx.connection.prepareCall(storedQuery.getQuery()))) {
+                try (CallableStatement cs = logSqlId(ctx.connection.prepareCall(OracleReturningRowCount.getQuery(storedQuery)))) {
                     JdbcParameterBinder parameterBinder = new JdbcParameterBinder(ctx.connection, cs, storedQuery);
                     storedQuery.bindParameters(parameterBinder,
                         ctx.invocationContext, entity, previousValues);
@@ -1813,7 +1818,16 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                         jdbcConfiguration.getDialect(),
                         oracleReturningDebugLogger()
                     );
-                    rowsUpdated = cs.executeUpdate();
+                    cs.execute();
+                    if (OracleReturningSupport.isMissingRow(cs, storedQuery, outCtx)) {
+                        if (storedQuery.isOptimisticLock()) {
+                            // reported by the version check
+                            rowsUpdated = 0;
+                            return;
+                        }
+                        throw new DataAccessException("Returning clause produced no results");
+                    }
+                    rowsUpdated = 1;
                     SqlResultEntityTypeMapper mapper = OracleReturningSupport.createEntityMapper(
                         persistentEntity,
                         outCtx,

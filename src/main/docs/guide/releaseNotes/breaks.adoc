@@ -49,6 +49,18 @@ An R2DBC repository method that deletes entities and returns them, for example `
 
 Methods that take an id or other criteria instead of the entity still don't call the listeners. Neither do methods that return only a property of the entity, for example `Mono<String> deleteReturningTitle(Book book)`.
 
+=== Oracle updates and deletes that return the row detect that no row matched
+
+An update or delete on Oracle with a `RETURNING` clause, for example `Book updateReturning(Book book)`, no longer returns an entity or a projection without values when no row matches. Such a call was also counted as one changed row, so that a stale `@Version` was not noticed. Now:
+
+* For an entity with a `@Version`, a stale version fails with an `OptimisticLockException`, on JDBC and R2DBC.
+* For an entity without a version, JDBC fails with a `DataAccessException` and R2DBC gives an empty result, as on PostgreSQL.
+* A method that takes an id or other criteria, or that has a `@Query`, has no result: an empty publisher or `Optional`, `null` for a `@Nullable` return type, and otherwise an `EmptyResultException`.
+
+Micronaut Data adds an `OUT` parameter with `SQL%ROWCOUNT` to the executed PL/SQL block for this. A `@Query` with a PL/SQL block of its own that has more than one statement is run unchanged, and still returns the values of its `OUT` parameters in any case.
+
+On Oracle with R2DBC, the `PostLoad` listeners of the returned entities are now called, as on other databases.
+
 === `null` entity arguments are rejected with `IllegalArgumentException`
 
 Passing `null` as the entity or the entities to a repository method, for example `save(null)`, `update(null)`, `delete(null)` or `saveAll(null)`, now fails immediately with an `IllegalArgumentException`, consistent with a `null` ID. Previously, these methods failed with an `IllegalStateException` (for example `Cannot find parameter with role: entity`) from inside the interceptor. Asynchronous and reactive repositories report the exception through the returned `CompletionStage` or `Publisher`.
