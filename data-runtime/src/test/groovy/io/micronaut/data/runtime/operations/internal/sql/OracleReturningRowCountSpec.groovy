@@ -21,7 +21,7 @@ class OracleReturningRowCountSpec extends Specification {
 
     void "adds the row count to #query"() {
         expect:
-        OracleReturningRowCount.addTo(query) == query.strip()[0..-5].stripTrailing() + ' ? := SQL%ROWCOUNT; END;'
+        OracleReturningRowCount.addTo(query) == query.strip().replace('INTO ?;', 'INTO ?; ? := SQL%ROWCOUNT;')
 
         where:
         query << [
@@ -33,7 +33,9 @@ class OracleReturningRowCountSpec extends Specification {
             "BEGIN UPDATE T SET A=q'[it's;]' RETURNING A INTO ?; END;",
             "BEGIN UPDATE T SET A=nQ'!it's;!' RETURNING A INTO ?; END;",
             "BEGIN DELETE /* it's; */ FROM T RETURNING A INTO ?; END;",
-            "BEGIN DELETE -- it's;\nFROM T RETURNING A INTO ?; END;"
+            "BEGIN DELETE -- it's;\nFROM T RETURNING A INTO ?; END;",
+            "BEGIN DELETE FROM T RETURNING A INTO ?; /* it's; */ END;",
+            "BEGIN DELETE FROM T RETURNING A INTO ?; -- it's;\nEND;"
         ]
     }
 
@@ -45,6 +47,7 @@ class OracleReturningRowCountSpec extends Specification {
         query << [
             'DELETE FROM T RETURNING A INTO ?',
             'BEGIN DELETE FROM T RETURNING A INTO ?; COMMIT; END;',
+            'BEGIN DELETE FROM T RETURNING A INTO ?; /* then */ COMMIT; END;',
             'BEGIN DELETE FROM T RETURNING A INTO ?; EXCEPTION WHEN OTHERS THEN NULL; END;',
             "BEGIN DELETE /* it's */ FROM T RETURNING A INTO ?; COMMIT; END;",
             "BEGIN DELETE -- it's\nFROM T RETURNING A INTO ?; COMMIT; END;",

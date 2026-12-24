@@ -49,23 +49,33 @@ public final class OracleReturningRowCount {
         if (!lowerCase.startsWith(BEGIN) || !lowerCase.endsWith(END)) {
             return null;
         }
-        String statement = block.substring(0, block.length() - END.length()).stripTrailing();
-        return isSingleStatement(statement) ? statement + " ? := SQL%ROWCOUNT; END;" : null;
+        int end = endOfSingleStatement(block.substring(0, block.length() - END.length()));
+        // not at the end of the block, where a line comment could hide it
+        return end < 0 ? null : block.substring(0, end) + " ? := SQL%ROWCOUNT;" + block.substring(end);
     }
 
     /**
-     * Whether the only semicolon outside literals, quoted names and comments ends the text.
+     * @return The index after the first semicolon outside literals, quoted names and comments, or -1 if there is none
+     * or if more than comments follow it
      */
-    private static boolean isSingleStatement(String statement) {
+    private static int endOfSingleStatement(String statement) {
+        int end = -1;
         int i = 0;
         while (i < statement.length()) {
             char c = statement.charAt(i);
+            if (end >= 0 && !Character.isWhitespace(c) && !isComment(statement, i)) {
+                return -1;
+            }
             if (c == ';') {
-                return i == statement.length() - 1;
+                end = i + 1;
             }
             i = skip(statement, i, c);
         }
-        return false;
+        return end;
+    }
+
+    private static boolean isComment(String statement, int index) {
+        return statement.startsWith("--", index) || statement.startsWith("/*", index);
     }
 
     /**
