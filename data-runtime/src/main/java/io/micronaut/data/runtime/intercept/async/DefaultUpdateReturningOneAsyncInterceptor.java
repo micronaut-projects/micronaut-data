@@ -20,8 +20,10 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.intercept.RepositoryMethodKey;
 import io.micronaut.data.intercept.async.UpdateReturningOneAsyncInterceptor;
 import io.micronaut.data.model.runtime.PreparedQuery;
+import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
 
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -45,8 +47,16 @@ public final class DefaultUpdateReturningOneAsyncInterceptor<T, R> extends Abstr
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public CompletionStage<R> intercept(RepositoryMethodKey methodKey, MethodInvocationContext<T, CompletionStage<R>> context) {
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
+        if (operations instanceof DeleteReturningRepositoryOperations && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+            // the entity is updated as one, so that its listeners are called
+            Optional<Object> entity = findEntityParameter(context, Object.class);
+            if (entity.isPresent()) {
+                return (CompletionStage<R>) asyncDatastoreOperations.update(getUpdateOperation(context, entity.get()));
+            }
+        }
         return asyncDatastoreOperations.execute(preparedQuery).thenApply(ts -> {
             if (ts.isEmpty()) {
                 return null;

@@ -56,4 +56,26 @@ class PostgresAsyncRepositorySpec extends AbstractAsyncRepositorySpec implements
         deletedAll*.id as Set == [2L, 3L] as Set
         context.getBean(PostgresReactiveAssignedIdReturningRepository).count().block() == 0
     }
+
+    void "test update returning an entity calls its listeners"() {
+        given:
+        def async = context.getBean(PostgresAsyncAssignedIdReturningRepository)
+        def reactive = context.getBean(PostgresReactiveAssignedIdReturningRepository)
+        reactive.insertReturning(new AssignedIdReturningEntity(10L, "Ten")).block()
+
+        expect:
+        async.updateReturning(new AssignedIdReturningEntity(10L, "Dix")).toCompletableFuture().get().title == "Dix"
+        async.updateReturning(new AssignedIdReturningEntity(11L, "Missing")).toCompletableFuture().get() == null
+
+        when: "the listener vetoes the update"
+        def vetoed = new AssignedIdReturningEntity(10L, VetoingReturningEntityListener.VETOED)
+        async.updateReturning(vetoed).toCompletableFuture().get()
+        reactive.updateReturning(vetoed).block()
+
+        then:
+        reactive.findById(10L).block().title == "Dix"
+
+        cleanup:
+        reactive.deleteAll().block()
+    }
 }

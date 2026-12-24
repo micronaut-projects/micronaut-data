@@ -280,6 +280,35 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
             repository.add1(123).block() == 124
     }
 
+    void "test a listener can veto the update and the removal of an entity that async and reactive methods return"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            rows.deleteAll()
+            rows.insertReturning(new AssignedIdReturningEntity(1L, "One"))
+            def vetoed = new AssignedIdReturningEntity(1L, VetoingReturningEntityListener.VETOED)
+            def async = context.getBean(PostgresAsyncReturningRepository)
+            def reactive = context.getBean(PostgresReactiveReturningRepository)
+
+        when:
+            async.updateReturning(vetoed).toCompletableFuture().get()
+            reactive.updateReturning(vetoed).block()
+
+        then:
+            rows.findById(1L).get().title == "One"
+
+        when:
+            async.deleteReturning(vetoed).toCompletableFuture().get()
+            async.deleteReturning([vetoed]).toCompletableFuture().get()
+            reactive.deleteReturning(vetoed).block()
+            reactive.deleteReturning([vetoed]).collectList().block()
+
+        then:
+            rows.existsById(1L)
+
+        cleanup:
+            rows.deleteAll()
+    }
+
     void "test procedure"() {
         expect:
             bookRepository.add1(123) == 124

@@ -28,6 +28,8 @@ public interface PostgresAsyncAssignedIdReturningRepository extends GenericRepos
 
     CompletionStage<List<AssignedIdReturningEntity>> insertReturning(Iterable<AssignedIdReturningEntity> entities);
 
+    CompletionStage<AssignedIdReturningEntity> updateReturning(AssignedIdReturningEntity entity);
+
     CompletionStage<AssignedIdReturningEntity> deleteReturning(AssignedIdReturningEntity entity);
 
     CompletionStage<List<AssignedIdReturningEntity>> deleteReturning(Iterable<AssignedIdReturningEntity> entities);
