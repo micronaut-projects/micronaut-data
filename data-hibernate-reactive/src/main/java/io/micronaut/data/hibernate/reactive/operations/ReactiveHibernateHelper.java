@@ -114,12 +114,14 @@ final class ReactiveHibernateHelper {
      * @param session         The session
      * @param sessionScheduler The scheduler of the session's thread, if known
      * @param work            The work
+     * @param onTerminate     Invoked once the transaction has completed, before any result is emitted
      * @param <T>             The result type
      * @return The result
      */
-    <T> Flux<T> withTransactionFlux(Stage.Session session, @Nullable Scheduler sessionScheduler, Function<Stage.Transaction, Flux<T>> work) {
+    <T> Flux<T> withTransactionFlux(Stage.Session session, @Nullable Scheduler sessionScheduler, Function<Stage.Transaction, Flux<T>> work, Runnable onTerminate) {
         Scheduler scheduler = sessionScheduler == null ? contextScheduler : sessionScheduler;
         return Flux.deferContextual(contextView -> monoFromCompletionStage(() -> session.withTransaction(tx -> work.apply(tx).collectList().contextWrite(contextView).publishOn(scheduler).toFuture()))
+            .doOnTerminate(onTerminate)
             .flatMapIterable(it -> it))
             .subscribeOn(scheduler, false);
     }
@@ -131,12 +133,14 @@ final class ReactiveHibernateHelper {
      * @param session         The session
      * @param sessionScheduler The scheduler of the session's thread, if known
      * @param work            The work
+     * @param onTerminate     Invoked once the transaction has completed, before the result is emitted
      * @param <T>             The result type
      * @return The result
      */
-    <T> Mono<T> withTransactionMono(Stage.Session session, @Nullable Scheduler sessionScheduler, Function<Stage.Transaction, Mono<T>> work) {
+    <T> Mono<T> withTransactionMono(Stage.Session session, @Nullable Scheduler sessionScheduler, Function<Stage.Transaction, Mono<T>> work, Runnable onTerminate) {
         Scheduler scheduler = sessionScheduler == null ? contextScheduler : sessionScheduler;
-        return Mono.deferContextual(contextView -> monoFromCompletionStage(() -> session.withTransaction(tx -> work.apply(tx).contextWrite(contextView).publishOn(scheduler).toFuture())))
+        return Mono.deferContextual(contextView -> monoFromCompletionStage(() -> session.withTransaction(tx -> work.apply(tx).contextWrite(contextView).publishOn(scheduler).toFuture()))
+                .doOnTerminate(onTerminate))
             .subscribeOn(scheduler);
     }
 
