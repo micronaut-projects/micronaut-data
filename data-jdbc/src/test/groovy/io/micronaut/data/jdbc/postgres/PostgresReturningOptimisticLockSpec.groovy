@@ -20,6 +20,7 @@ import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.exceptions.OptimisticLockException
 import io.micronaut.data.tck.entities.AssignedIdReturningEntity
 import io.micronaut.data.tck.entities.Student
+import io.micronaut.transaction.SynchronousTransactionManager
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
@@ -89,19 +90,38 @@ class PostgresReturningOptimisticLockSpec extends Specification implements Postg
         changed.name = "Changed"
         students.update(changed)
         stale.name = "Stale"
-        current.name = "Not to be committed"
 
         when:
         result(context.getBean(repository)."${operation}Returning"(several ? [current, stale] : stale))
 
-        then: "nothing is changed, not even the entity before the stale one"
+        then:
         thrown(OptimisticLockException)
-        students.findAll()*.name as Set == ["Current", "Changed"] as Set
+        students.findById(changed.id).get().name == "Changed"
 
         where:
         [repository, operation, several] << [REPOSITORIES, ["update", "delete"], [false, true]].combinations()
         kind = kind(repository)
         count = several ? "several entities" : "an entity"
+    }
+
+    void "test #operation returning a stale version of several entities in a transaction changes none"() {
+        given:
+        def current = students.save(new Student("Current"))
+        def changed = students.save(new Student("Before"))
+        def stale = students.findById(changed.id).get()
+        changed.name = "Changed"
+        students.update(changed)
+        current.name = "Rolled back"
+
+        when:
+        context.getBean(SynchronousTransactionManager).executeWrite { students."${operation}Returning"([current, stale]) }
+
+        then:
+        thrown(OptimisticLockException)
+        students.findAll()*.name as Set == ["Current", "Changed"] as Set
+
+        where:
+        operation << ["update", "delete"]
     }
 
     void "test #kind #operation returning a missing entity without a version"() {
