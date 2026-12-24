@@ -18,7 +18,12 @@ snippet::example.UserRepository[project-base="doc-examples/jdbc-example", source
 All other queries performed on the entity will include `enabled = true` in the query statement.
 
 It is also possible to override an entities ann:data.annotation.Where[] annotation by annotating a repository method with it.
+
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 The `findDisabled` example would then be:
+
+[.lang-typescript]
+The following repository returns the disabled users only:
 
 snippet::example.UserRepositoryWithWhere[project-base="doc-examples/jdbc-example", source="main"]
 

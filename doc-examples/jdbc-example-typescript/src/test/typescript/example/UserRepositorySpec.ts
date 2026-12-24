@@ -3,10 +3,12 @@ import { Inject } from "java:jakarta.inject";
 import { Assertions, Test } from "java:org.junit.jupiter.api";
 import { User } from "./User";
 import { UserRepository } from "./UserRepository";
+import { UserRepositoryWithWhere } from "./UserRepositoryWithWhere";
 
 @MicronautTest
 export class UserRepositorySpec {
     @Inject userRepository!: UserRepository;
+    @Inject userRepositoryWithWhere!: UserRepositoryWithWhere;
 
     @Test
     async testSoftDelete(): Promise<void> {
@@ -21,5 +23,7 @@ export class UserRepositorySpec {
 
         const disabled = await this.userRepository.findDisabled();
         Assertions.assertEquals("Joe", disabled.map(user => user.userName).join());
+        const disabledWithWhere = await this.userRepositoryWithWhere.findAll();
+        Assertions.assertEquals("Joe", disabledWithWhere.map(user => user.userName).join());
     }
 }
