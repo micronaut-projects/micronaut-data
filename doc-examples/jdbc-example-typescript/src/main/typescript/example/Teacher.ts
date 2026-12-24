@@ -6,4 +6,7 @@ export class Teacher {
     @Id
     @GeneratedValue(GeneratedValue.Type.IDENTITY)
     id: long | null = null;
+
+    constructor(public name: string) {
+    }
 }

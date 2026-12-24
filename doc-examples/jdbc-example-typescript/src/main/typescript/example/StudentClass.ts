@@ -6,4 +6,8 @@ export class StudentClass {
     @Id
     @GeneratedValue(GeneratedValue.Type.IDENTITY)
     id: long | null = null;
+
+    // the column that joins the class to its student
+    constructor(public studentId: long) {
+    }
 }
