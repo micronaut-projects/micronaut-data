@@ -9,4 +9,6 @@ public class Teacher {
     @Id
     @GeneratedValue(GeneratedValue.Type.IDENTITY)
     private Long id;
+
+    private String name;
 }

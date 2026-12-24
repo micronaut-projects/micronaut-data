@@ -9,4 +9,6 @@ public class StudentClass {
     @Id
     @GeneratedValue(GeneratedValue.Type.IDENTITY)
     private Long id;
+
+    private Long studentId;
 }
