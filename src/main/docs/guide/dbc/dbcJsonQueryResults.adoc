@@ -1,0 +1,180 @@
+You can annotate relational repository methods with ann:data.annotation.QueryResult[] (`type = QueryResult.Type.JSON`) to generate nested SQL/JSON projections at compile time instead of flattened tabular joins. Each returned row contains one JSON document for the root entity and its selected associations, which Micronaut Data deserializes into your entity or read-model graph using the existing JSON result readers.
+
+NOTE: Automatic nested SQL/JSON projection is currently supported for `Dialect.POSTGRES` and `Dialect.ORACLE`. Methods with an explicit ann:data.annotation.Query[] keep their hand-written SQL unchanged.
+
+== Opt-in API
+
+To opt in, annotate a repository method on a `@JdbcRepository` with `@QueryResult(type = QueryResult.Type.JSON)` and declare the associations to include using ann:data.annotation.Join[] fetch paths:
+
+[source.multi-language-sample,java]
+----
+import io.micronaut.data.annotation.Join;
+import io.micronaut.data.annotation.QueryResult;
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.repository.CrudRepository;
+
+import java.util.List;
+import java.util.Optional;
+
+@JdbcRepository(dialect = Dialect.POSTGRES) // or Dialect.ORACLE
+public interface ParentRepository extends CrudRepository<Parent, Long> {
+
+    @Override
+    @Join(value = "children", type = Join.Type.LEFT_FETCH)
+    @Join(value = "tags", type = Join.Type.LEFT_FETCH)
+    @Join(value = "address", type = Join.Type.LEFT_FETCH)
+    @QueryResult(type = QueryResult.Type.JSON)
+    List<Parent> findAll();
+
+    @Override
+    @Join(value = "children", type = Join.Type.LEFT_FETCH)
+    @Join(value = "tags", type = Join.Type.LEFT_FETCH)
+    @QueryResult(type = QueryResult.Type.JSON)
+    Optional<Parent> findById(Long id);
+}
+----
+
+[source.multi-language-sample,kotlin]
+----
+import io.micronaut.data.annotation.Join
+import io.micronaut.data.annotation.QueryResult
+import io.micronaut.data.jdbc.annotation.JdbcRepository
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.repository.CrudRepository
+import java.util.Optional
+
+@JdbcRepository(dialect = Dialect.POSTGRES) // or Dialect.ORACLE
+interface ParentRepository : CrudRepository<Parent, Long> {
+
+    @Join(value = "children", type = Join.Type.LEFT_FETCH)
+    @Join(value = "tags", type = Join.Type.LEFT_FETCH)
+    @Join(value = "address", type = Join.Type.LEFT_FETCH)
+    @QueryResult(type = QueryResult.Type.JSON)
+    override fun findAll(): List<Parent>
+
+    @Join(value = "children", type = Join.Type.LEFT_FETCH)
+    @Join(value = "tags", type = Join.Type.LEFT_FETCH)
+    @QueryResult(type = QueryResult.Type.JSON)
+    override fun findById(id: Long): Optional<Parent>
+}
+----
+
+[source.multi-language-sample,groovy]
+----
+import io.micronaut.data.annotation.Join
+import io.micronaut.data.annotation.QueryResult
+import io.micronaut.data.jdbc.annotation.JdbcRepository
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.repository.CrudRepository
+
+@JdbcRepository(dialect = Dialect.POSTGRES) // or Dialect.ORACLE
+interface ParentRepository extends CrudRepository<Parent, Long> {
+
+    @Override
+    @Join(value = "children", type = Join.Type.LEFT_FETCH)
+    @Join(value = "tags", type = Join.Type.LEFT_FETCH)
+    @Join(value = "address", type = Join.Type.LEFT_FETCH)
+    @QueryResult(type = QueryResult.Type.JSON)
+    List<Parent> findAll()
+
+    @Override
+    @Join(value = "children", type = Join.Type.LEFT_FETCH)
+    @Join(value = "tags", type = Join.Type.LEFT_FETCH)
+    @QueryResult(type = QueryResult.Type.JSON)
+    Optional<Parent> findById(Long id)
+}
+----
+
+You can customize the JSON result column and representation with the following members of ann:data.annotation.QueryResult[]:
+
+* `type` — Set to `QueryResult.Type.JSON` to enable nested JSON projection (`QueryResult.Type.TABULAR` is the default).
+* `column` — Name of the projected JSON column alias. Defaults to `"DATA"` (`QueryResult.DEFAULT_COLUMN`).
+* `jsonDataType` — Selects the api:data.model.JsonDataType[] used for the SQL return type and runtime column reader (`DEFAULT`, `STRING`, or `BLOB`).
+
+== Serialization Requirements
+
+Micronaut Data delegates reading the single JSON column to `JsonQueryResultMapper` and `SqlJsonColumnReader` / `JsonColumnReader`, which materialize the target Java object graph through a configured `JsonMapper` (such as Micronaut Serialization).
+
+Ensure a `JsonMapper` implementation and annotation-processor support are on your classpath, for example Micronaut Serialization:
+
+dependency:micronaut-serde-jackson[groupId="io.micronaut.serde"]
+
+For Oracle native JSON (`JsonDataType.DEFAULT` / OSON), include the Oracle JDBC JSON Serialization integration so `OracleJdbcJsonColumnMapper` can read `OracleJsonParser` directly:
+
+dependency:micronaut-serde-oracle-jdbc-json[groupId="io.micronaut.serde"]
+
+When generating JSON keys and selecting properties, Micronaut Data honors serialization metadata on the entity graph:
+
+* Target entities and read-models must be introspectable/deserializable by `JsonMapper` (for example with `@Introspected` or `@Serdeable`).
+* `@SerdeConfig(property = "...")` and `@JsonProperty("...")` rename the generated JSON field key to match the deserializer's expected property name.
+* `@SerdeConfig.Ignored`, `@SerdeConfig(ignored = true)`, and `@JsonIgnore` omit properties from the generated SQL/JSON projection.
+* `@JsonUnwrapped` on embedded properties inlines the embedded fields directly into the enclosing JSON object.
+* `@ColumnTransformer(read = ...)` expressions are preserved in the generated SQL projection.
+* `@PostLoad` entity callbacks are invoked by `JsonQueryResultMapper` on the deserialized root entity.
+
+== Dialect Representation Choices
+
+=== PostgreSQL
+
+For `Dialect.POSTGRES`, Micronaut Data projects the root entity using `json_build_object(...)` into the configured `column` alias (`"DATA"` by default):
+
+[source,sql]
+----
+SELECT json_build_object(
+    'id', parent_."id",
+    'name', parent_."name",
+    'children', (SELECT COALESCE(json_agg(json_build_object('id', c_."id", 'name', c_."name")), json_build_array())
+                 FROM "child" c_ WHERE c_."parent_id" = parent_."id"),
+    'tags', (SELECT COALESCE(json_agg(json_build_object('id', t_."id", 'name', t_."name")), json_build_array())
+             FROM "tag" t_ WHERE t_."parent_id" = parent_."id"),
+    'address', (SELECT json_build_object('id', a_."id", 'city', a_."city")
+                FROM "address" a_ WHERE a_."id" = parent_."address_id")
+) AS "DATA"
+FROM "parent" parent_
+----
+
+* Properties mapped with `@TypeDef(type = DataType.JSON)` are wrapped with `to_json(alias.col::json)` so nested JSON columns remain structured JSON values rather than escaped strings.
+* Geospatial JSON/WKT properties are projected using `ST_AsGeoJSON(...)::json`.
+
+=== Oracle
+
+For `Dialect.ORACLE`, Micronaut Data uses `JSON_OBJECT(...)` and `JSON_ARRAYAGG(...)` and aligns the root `RETURNING` clause with `jsonDataType`:
+
+* `JsonDataType.DEFAULT` (default): `JSON_OBJECT(... RETURNING JSON)` — produces native Oracle JSON / OSON when supported by the database and `micronaut-serde-oracle-jdbc-json`.
+* `JsonDataType.STRING`: `JSON_OBJECT(... RETURNING CLOB)` — returns JSON text as a `CLOB` instead of the default `VARCHAR2(4000)` limit, avoiding truncation on large documents.
+* `JsonDataType.BLOB`: `JSON_OBJECT(... RETURNING BLOB)` — returns UTF-8 JSON text bytes in a `BLOB` (matching `OracleJdbcJsonColumnMapper` text-byte reading, not OSON).
+
+Nested objects and arrays inside the root projection always use `RETURNING JSON`:
+
+[source,sql]
+----
+SELECT JSON_OBJECT(
+    'id' VALUE parent_."id",
+    'name' VALUE parent_."name",
+    'children' VALUE (SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('id' VALUE c_."id", 'name' VALUE c_."name" RETURNING JSON) RETURNING JSON), JSON_ARRAY(RETURNING JSON))
+                      FROM "child" c_ WHERE c_."parent_id" = parent_."id"),
+    'tags' VALUE (SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('id' VALUE t_."id", 'name' VALUE t_."name" RETURNING JSON) RETURNING JSON), JSON_ARRAY(RETURNING JSON))
+                  FROM "tag" t_ WHERE t_."parent_id" = parent_."id")
+    RETURNING JSON
+) AS "DATA"
+FROM "parent" parent_
+----
+
+* Geospatial JSON/WKT properties are projected using `SDO_UTIL.TO_GEOJSON(...)`.
+
+== Graph Shapes, Ordering, and Pagination
+
+* **Independent collections**: Each to-many association (`ONE_TO_MANY`, `MANY_TO_MANY`, including `@JoinTable` relationships) is aggregated in its own correlated subquery, preventing Cartesian row multiplication across sibling collections.
+* **Empty collections and missing associations**: Empty to-many subqueries coalesce to an empty JSON array (`json_build_array()` / `JSON_ARRAY(RETURNING JSON)`), and missing to-one associations evaluate to `null`.
+* **Nested graphs**: Multi-level `@Join` paths (for example `departments.employees`) and `@Embedded` properties are supported recursively.
+* **Collection ordering**: If an association is annotated with ann:data.annotation.OrderBy[] (or the target entity defines an `ord` property), `ORDER BY` is emitted inside `json_agg(...)` / `JSON_ARRAYAGG(...)`.
+* **Filtering, root ordering, and pagination**: Fetch joins are omitted from the outer `FROM` clause, so `WHERE` predicates, root `ORDER BY`, `Pageable` limit/offset pagination, and `Page` count queries apply directly to the root entity rows before collection expansion.
+
+== Limitations
+
+* **Supported dialects**: Only `Dialect.POSTGRES` and `Dialect.ORACLE` support automatic nested SQL/JSON projection. Using `@QueryResult(type = QueryResult.Type.JSON)` without an explicit `@Query` on another dialect fails at compile time.
+* **Acyclic finite graphs**: Bidirectional or cyclic association graphs cannot be represented as a finite nested JSON tree. If a cycle is encountered in the selected fetch paths, compilation fails with a `MappingException`.
+* **Attribute converters**: Properties configured with a custom `AttributeConverter` (`@MappedProperty(converter = ...)` or `@TypeDef(converter = ...)`) are rejected at compile time with a `MappingException` because SQL constructs the JSON directly on the database. Use `@ColumnTransformer(read = ...)` or an explicit `@Query` for those properties.
+* **Entity root queries**: Automatic generation applies to queries selecting the root entity (`PersistentEntityRoot`). Explicit `@Query` methods continue to execute their user-provided SQL.
+* **Post-load callbacks**: `JsonQueryResultMapper` triggers `@PostLoad` callbacks on the deserialized root entity; nested child entities deserialized by `JsonMapper` do not trigger `@PostLoad` automatically.
