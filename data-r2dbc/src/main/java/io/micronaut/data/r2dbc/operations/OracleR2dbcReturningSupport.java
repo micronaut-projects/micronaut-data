@@ -52,18 +52,25 @@ final class OracleR2dbcReturningSupport {
     }
 
     /**
-     * Whether the statement matched no row. Its OUT parameters are all {@code null} then.
+     * Whether the statement matched no row. Its OUT parameters are all {@code null} then. If the rows are not counted,
+     * this is only known for an entity whose id is returned.
      *
-     * @param outParameters The OUT parameters
-     * @param storedQuery   The query
-     * @return true if the rows are counted and there was none
+     * @param outParameters   The OUT parameters
+     * @param storedQuery     The query
+     * @param identityIndexes The indexes of the id of the returned entity
+     * @return true if no row matched
      */
-    static boolean isMissingRow(Readable outParameters, SqlStoredQuery<?, ?> storedQuery) {
-        if (!OracleReturningRowCount.isCounted(storedQuery)) {
-            return false;
+    static boolean isMissingRow(Readable outParameters, SqlStoredQuery<?, ?> storedQuery, List<Integer> identityIndexes) {
+        if (OracleReturningRowCount.isCounted(storedQuery)) {
+            Integer rowCount = outParameters.get(storedQuery.getOutParameterBindings().size(), Integer.class);
+            return rowCount != null && rowCount == 0;
         }
-        Integer rowCount = outParameters.get(storedQuery.getOutParameterBindings().size(), Integer.class);
-        return rowCount != null && rowCount == 0;
+        for (int index : identityIndexes) {
+            if (outParameters.get(index) != null) {
+                return false;
+            }
+        }
+        return !identityIndexes.isEmpty();
     }
 
     private static R2dbcType findR2dbcType(DataType dataType) {

@@ -96,17 +96,33 @@ final class OracleReturningSupport {
     }
 
     /**
-     * Whether the statement matched no row. Its OUT parameters are all {@code null} then.
+     * Whether the statement matched no row. Its OUT parameters are all {@code null} then. If the rows are not counted,
+     * this is only known for an entity whose id is returned.
      *
      * @param cs     The executed statement
      * @param query  The query
      * @param outCtx The OUT parameters
-     * @return true if the rows are counted and there was none
-     * @throws SQLException if the parameter cannot be read
+     * @param entity The returned entity, or {@code null} if the result is not an entity
+     * @return true if no row matched
+     * @throws SQLException if a parameter cannot be read
      */
-    static boolean isMissingRow(CallableStatement cs, SqlStoredQuery<?, ?> query, OutParameterContext outCtx) throws SQLException {
-        return OracleReturningRowCount.isCounted(query)
-            && cs.getInt(outCtx.inCount() + query.getOutParameterBindings().size() + 1) == 0;
+    static boolean isMissingRow(CallableStatement cs,
+                                SqlStoredQuery<?, ?> query,
+                                OutParameterContext outCtx,
+                                @Nullable RuntimePersistentEntity<?> entity) throws SQLException {
+        if (OracleReturningRowCount.isCounted(query)) {
+            return cs.getInt(outCtx.inCount() + query.getOutParameterBindings().size() + 1) == 0;
+        }
+        if (entity == null) {
+            return false;
+        }
+        List<Integer> identityIndexes = outCtx.metadata().identityColumnIndexes(entity);
+        for (int index : identityIndexes) {
+            if (cs.getObject(index) != null) {
+                return false;
+            }
+        }
+        return !identityIndexes.isEmpty();
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

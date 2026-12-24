@@ -57,7 +57,7 @@ An update or delete on Oracle with a `RETURNING` clause, for example `Book updat
 * For an entity without a version, JDBC fails with a `DataAccessException` and R2DBC gives an empty result, as on PostgreSQL.
 * A method that takes an id or other criteria, or that has a `@Query`, has no result: an empty publisher or `Optional`, `null` for a `@Nullable` return type, and otherwise an `EmptyResultException`.
 
-Micronaut Data adds an `OUT` parameter with `SQL%ROWCOUNT` to the executed PL/SQL block for this. A `@Query` with a PL/SQL block of its own that has more than one statement is run unchanged, and still returns the values of its `OUT` parameters in any case.
+Micronaut Data adds an `OUT` parameter with `SQL%ROWCOUNT` to the executed PL/SQL block for this. A `@Query` with a PL/SQL block of its own that has more than one statement is run unchanged. There, a missing row is only detected for an entity whose id is returned.
 
 On Oracle with R2DBC, the `PostLoad` listeners of the returned entities are now called, as on other databases.
 

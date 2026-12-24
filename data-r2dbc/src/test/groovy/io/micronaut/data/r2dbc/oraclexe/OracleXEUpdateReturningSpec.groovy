@@ -61,4 +61,17 @@ class OracleXEUpdateReturningSpec extends AbstractUpdateReturningSpec implements
         cleanup:
         books.deleteById(book.id).block()
     }
+
+    void "test a PL/SQL block that has several statements"() {
+        given:
+        repository.save(new AssignedIdReturningEntity(1L, "Before")).block()
+
+        expect:
+        repository.updateReturningWithBlock(new AssignedIdReturningEntity(1L, "After")).block().title == "After"
+        repository.deleteReturningWithBlock(1L).block().title == "After"
+
+        and: "the row is missing"
+        repository.updateReturningWithBlock(new AssignedIdReturningEntity(1L, "Missing")).block() == null
+        repository.deleteReturningWithBlock(1L).block() == null
+    }
 }

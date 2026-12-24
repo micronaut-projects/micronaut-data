@@ -789,8 +789,11 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
      * @return The mapped row, or empty if no row matched
      */
     private <R> Mono<R> executeAndMapOracleReturningRow(Statement statement, SqlStoredQuery<?, ?> storedQuery, Function<Readable, @Nullable R> mapper) {
+        List<Integer> identityIndexes = storedQuery.getResultDataType() == DataType.ENTITY
+            ? getOracleReturningMetadata(storedQuery).identityColumnIndexes(getEntity(storedQuery.getResultType()))
+            : List.of();
         return executeAndMapOracleReturningSingleNullable(statement, storedQuery.getDialect(),
-            readable -> OracleR2dbcReturningSupport.isMissingRow(readable, storedQuery) ? null : mapper.apply(readable));
+            readable -> OracleR2dbcReturningSupport.isMissingRow(readable, storedQuery, identityIndexes) ? null : mapper.apply(readable));
     }
 
     private <R> Mono<R> executeAndMapOracleReturningSingleNullable(Statement statement, Dialect dialect, Function<Readable, @Nullable R> mapper) {

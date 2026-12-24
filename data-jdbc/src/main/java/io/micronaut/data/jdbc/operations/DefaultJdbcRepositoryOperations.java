@@ -457,7 +457,10 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                     oracleReturningDebugLogger()
                 );
                 cs.execute();
-                if (OracleReturningSupport.isMissingRow(cs, preparedQuery, outCtx)) {
+                RuntimePersistentEntity<R> resultEntity = preparedQuery.getResultDataType() == DataType.ENTITY
+                    ? getEntity(preparedQuery.getResultType())
+                    : null;
+                if (OracleReturningSupport.isMissingRow(cs, preparedQuery, outCtx, resultEntity)) {
                     return List.of();
                 }
                 List<R> result = new ArrayList<>();
@@ -1819,7 +1822,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                         oracleReturningDebugLogger()
                     );
                     cs.execute();
-                    if (OracleReturningSupport.isMissingRow(cs, storedQuery, outCtx)) {
+                    if (OracleReturningSupport.isMissingRow(cs, storedQuery, outCtx, persistentEntity)) {
                         if (storedQuery.isOptimisticLock()) {
                             // reported by the version check
                             rowsUpdated = 0;

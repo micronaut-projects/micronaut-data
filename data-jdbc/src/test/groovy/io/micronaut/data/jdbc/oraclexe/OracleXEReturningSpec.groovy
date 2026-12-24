@@ -111,4 +111,43 @@ class OracleXEReturningSpec extends Specification implements OracleTestPropertyP
         "several columns"       | { it.customDeleteReturningTitleAndPages(Long.MAX_VALUE) }
         "a property"            | { it.customDeleteReturningTitle(Long.MAX_VALUE) }
     }
+
+    void "test a PL/SQL block that has several statements"() {
+        given:
+        def repository = context.getBean(OracleXEAssignedIdReturningRepository)
+        repository.insertReturning(new AssignedIdReturningEntity(1L, "Before"))
+
+        expect:
+        repository.updateReturningWithBlock(new AssignedIdReturningEntity(1L, "After")).title == "After"
+        repository.deleteReturningWithBlock(1L).title == "After"
+
+        when: "the row of the entity is missing"
+        repository.updateReturningWithBlock(new AssignedIdReturningEntity(1L, "Missing"))
+
+        then:
+        def e = thrown(DataAccessException)
+        e.message == "Returning clause produced no results"
+
+        when: "no row has the id"
+        repository.deleteReturningWithBlock(1L)
+
+        then:
+        thrown(EmptyResultException)
+    }
+
+    void "test a semicolon in a literal"() {
+        given:
+        def repository = context.getBean(OracleXEAssignedIdReturningRepository)
+        repository.insertReturning(new AssignedIdReturningEntity(2L, "Before"))
+
+        expect:
+        repository.updateReturningTitleWithSemicolon(2L) == "--;"
+
+        when: "the row is missing"
+        repository.deleteById(2L)
+        repository.updateReturningTitleWithSemicolon(2L)
+
+        then:
+        thrown(EmptyResultException)
+    }
 }
