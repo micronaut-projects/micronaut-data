@@ -15,10 +15,13 @@
  */
 package io.micronaut.data.r2dbc.postgres;
 
+import io.micronaut.data.annotation.Query;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.r2dbc.annotation.R2dbcRepository;
 import io.micronaut.data.repository.GenericRepository;
 import io.micronaut.data.tck.entities.AssignedIdReturningEntity;
+
+import reactor.core.publisher.Flux;
 
 import java.util.List;
 import java.util.concurrent.CompletionStage;
@@ -33,4 +36,13 @@ public interface PostgresAsyncAssignedIdReturningRepository extends GenericRepos
     CompletionStage<AssignedIdReturningEntity> deleteReturning(AssignedIdReturningEntity entity);
 
     CompletionStage<List<AssignedIdReturningEntity>> deleteReturning(Iterable<AssignedIdReturningEntity> entities);
+
+    @Query("UPDATE \"assigned_id_returning_entity\" SET \"title\" = 'renamed' WHERE \"title\" = :title RETURNING *")
+    CompletionStage<List<AssignedIdReturningEntity>> renameReturning(AssignedIdReturningEntity entity);
+
+    @Query("DELETE FROM \"assigned_id_returning_entity\" WHERE \"title\" = :title RETURNING *")
+    CompletionStage<List<AssignedIdReturningEntity>> removeReturning(AssignedIdReturningEntity entity);
+
+    @Query("UPDATE \"assigned_id_returning_entity\" SET \"title\" = 'reactive' WHERE \"title\" = :title RETURNING *")
+    Flux<AssignedIdReturningEntity> renameReactive(AssignedIdReturningEntity entity);
 }

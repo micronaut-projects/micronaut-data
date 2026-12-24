@@ -45,7 +45,7 @@ public final class DefaultUpdateReturningOneReactiveInterceptor extends Abstract
     @Override
     protected Publisher<?> interceptPublisher(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         PreparedQuery<?, Object> preparedQuery = prepareQuery(methodKey, context);
-        if (operations instanceof DeleteReturningRepositoryOperations && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+        if (operations instanceof DeleteReturningRepositoryOperations && isGeneratedForEntity(preparedQuery)) {
             // the entity is updated as one, so that its listeners are called
             Optional<Object> entity = findEntityParameter(context, Object.class);
             if (entity.isPresent()) {

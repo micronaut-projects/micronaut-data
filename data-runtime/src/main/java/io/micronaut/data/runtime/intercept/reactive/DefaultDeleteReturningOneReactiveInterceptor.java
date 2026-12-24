@@ -44,10 +44,7 @@ public final class DefaultDeleteReturningOneReactiveInterceptor extends Abstract
     @Override
     protected Publisher<?> interceptPublisher(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         PreparedQuery<?, Object> preparedQuery = prepareQuery(methodKey, context);
-        Class<?> rootEntityType = preparedQuery.getRootEntity();
-        Class<?> resultType = preparedQuery.getResultType();
-
-        if (resultType == rootEntityType) {
+        if (isGeneratedForEntity(preparedQuery)) {
             Optional<Object> deleteEntity = findEntityParameter(context, Object.class);
             if (deleteEntity.isPresent()) {
                 return reactiveOperations.deleteReturning(getDeleteReturningOperation(context, deleteEntity.get()));

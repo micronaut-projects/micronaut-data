@@ -42,6 +42,9 @@ public interface PostgresReactiveReturningRepository extends GenericRepository<A
 
     Flux<AssignedIdReturningEntity> deleteReturning(Iterable<AssignedIdReturningEntity> entities);
 
+    @Query("DELETE FROM \"assigned_id_returning_entity\" WHERE \"title\" = :title RETURNING *")
+    Flux<AssignedIdReturningEntity> removeReturning(AssignedIdReturningEntity entity);
+
     @Procedure("add1")
     Mono<Integer> add1(int input);
 }

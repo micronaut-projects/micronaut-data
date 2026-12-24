@@ -20,9 +20,12 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.intercept.RepositoryMethodKey;
 import io.micronaut.data.intercept.reactive.UpdateReturningManyReactiveInterceptor;
 import io.micronaut.data.model.runtime.PreparedQuery;
+import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
 import org.jspecify.annotations.NonNull;
 import org.reactivestreams.Publisher;
+
+import java.util.Optional;
 
 /**
  * Default implementation of {@link UpdateReturningManyReactiveInterceptor}.
@@ -40,6 +43,13 @@ public final class DefaultUpdateReturningManyReactiveInterceptor extends Abstrac
     @Override
     protected Publisher<?> interceptPublisher(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         PreparedQuery<?, Object> preparedQuery = prepareQuery(methodKey, context);
+        if (operations instanceof DeleteReturningRepositoryOperations && isGeneratedForEntity(preparedQuery)) {
+            // the entity is updated as one, so that its listeners are called
+            Optional<Object> entity = findEntityParameter(context, Object.class);
+            if (entity.isPresent()) {
+                return reactiveOperations.update(getUpdateOperation(context, entity.get()));
+            }
+        }
         return reactiveOperations.execute(preparedQuery);
     }
 }
