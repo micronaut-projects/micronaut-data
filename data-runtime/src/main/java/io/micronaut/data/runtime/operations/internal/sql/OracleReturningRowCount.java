@@ -84,15 +84,15 @@ public final class OracleReturningRowCount {
     private static int skip(String statement, int index, char c) {
         if (c == '\'') {
             if (isAlternativeQuote(statement, index)) {
-                char delimiter = statement.charAt(index + 1);
-                char end = switch (delimiter) {
+                int delimiter = statement.codePointAt(index + 1);
+                int end = switch (delimiter) {
                     case '[' -> ']';
                     case '(' -> ')';
                     case '{' -> '}';
                     case '<' -> '>';
                     default -> delimiter;
                 };
-                return after(statement, end + "'", index + 2);
+                return after(statement, Character.toString(end) + "'", index + 1 + Character.charCount(delimiter));
             }
             // a doubled quote is read as the start of the next literal
             return after(statement, "'", index + 1);
