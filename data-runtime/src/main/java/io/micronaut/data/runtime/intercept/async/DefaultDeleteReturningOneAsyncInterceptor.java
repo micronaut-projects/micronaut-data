@@ -22,6 +22,7 @@ import io.micronaut.data.intercept.async.DeleteReturningOneAsyncInterceptor;
 import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
+import io.micronaut.data.operations.async.DeleteReturningAsyncRepositoryOperations;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Iterator;
@@ -51,15 +52,17 @@ public final class DefaultDeleteReturningOneAsyncInterceptor<T, R> extends Abstr
     @Override
     public CompletionStage<R> intercept(RepositoryMethodKey methodKey, MethodInvocationContext<T, CompletionStage<R>> context) {
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
-        if (operations instanceof DeleteReturningRepositoryOperations && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+        if (operations instanceof DeleteReturningRepositoryOperations
+            && asyncDatastoreOperations instanceof DeleteReturningAsyncRepositoryOperations deleteReturningOperations
+            && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
             // the entity is deleted as one, so that its listeners are called
             Optional<Object> entity = findEntityParameter(context, Object.class);
             if (entity.isPresent()) {
-                return asyncDatastoreOperations.deleteReturning(getDeleteReturningOperation(context, entity.get()));
+                return deleteReturningOperations.deleteReturning(getDeleteReturningOperation(context, entity.get()));
             }
             Optional<Iterable<Object>> entities = findEntitiesParameter(context, Object.class);
             if (entities.isPresent()) {
-                return asyncDatastoreOperations.<Object, R>deleteAllReturning(getDeleteReturningBatchOperation(context, entities.get()))
+                return deleteReturningOperations.<Object, R>deleteAllReturning(getDeleteReturningBatchOperation(context, entities.get()))
                     .thenApply(DefaultDeleteReturningOneAsyncInterceptor::first);
             }
         }

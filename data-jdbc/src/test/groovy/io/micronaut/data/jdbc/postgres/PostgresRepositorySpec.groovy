@@ -295,7 +295,8 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
             def returned = [
                 rows.updateReturning(vetoed),
                 async.updateReturning(vetoed).toCompletableFuture().get(),
-                reactive.updateReturning(vetoed).block()
+                reactive.updateReturning(vetoed).block(),
+                mixed.updateReturning(vetoed).toCompletableFuture().get().first()
             ]
 
         then: "each gives the entity back that it was given"
@@ -317,12 +318,15 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
             rows.insertReturning(new AssignedIdReturningEntity(2L, "Two"))
             rows.insertReturning(new AssignedIdReturningEntity(3L, "Three"))
             def updatedSet = mixed.updateReturning([new AssignedIdReturningEntity(1L, "One")]).toCompletableFuture().get()
+            def updatedOne = mixed.updateReturning(new AssignedIdReturningEntity(1L, "One")).toCompletableFuture().get()
             def deletedSet = mixed.deleteReturning(new AssignedIdReturningEntity(1L, "One")).toCompletableFuture().get()
             def deletedFirst = mixed.deleteReturning([new AssignedIdReturningEntity(2L, "Two"), new AssignedIdReturningEntity(3L, "Three")]).toCompletableFuture().get()
 
         then:
             updatedSet instanceof Set
             updatedSet*.title == ["One"]
+            updatedOne instanceof Set
+            updatedOne*.title == ["One"]
             deletedSet instanceof Set
             deletedSet*.title == ["One"]
             deletedFirst.title == "Two"

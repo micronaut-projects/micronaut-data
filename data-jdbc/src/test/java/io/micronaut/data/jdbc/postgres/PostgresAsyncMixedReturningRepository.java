@@ -33,5 +33,7 @@ public interface PostgresAsyncMixedReturningRepository extends GenericRepository
 
     CompletionStage<AssignedIdReturningEntity> deleteReturning(Iterable<AssignedIdReturningEntity> entities);
 
+    CompletionStage<Set<AssignedIdReturningEntity>> updateReturning(AssignedIdReturningEntity entity);
+
     CompletionStage<Set<AssignedIdReturningEntity>> updateReturning(Iterable<AssignedIdReturningEntity> entities);
 }

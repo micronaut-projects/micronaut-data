@@ -31,6 +31,7 @@ import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.UpdateBatchOperation;
 import io.micronaut.data.model.runtime.UpdateOperation;
 import io.micronaut.data.operations.async.AsyncRepositoryOperations;
+import io.micronaut.data.operations.async.DeleteReturningAsyncRepositoryOperations;
 import io.micronaut.data.operations.reactive.ReactorReactiveRepositoryOperations;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -46,7 +47,7 @@ import java.util.concurrent.Executor;
  * @since 3.5.0
  */
 @Experimental
-public final class ReactorToAsyncOperationsAdaptor implements AsyncRepositoryOperations {
+public final class ReactorToAsyncOperationsAdaptor implements DeleteReturningAsyncRepositoryOperations {
 
     private final ReactorReactiveRepositoryOperations reactiveOperations;
     private final Executor executor;
