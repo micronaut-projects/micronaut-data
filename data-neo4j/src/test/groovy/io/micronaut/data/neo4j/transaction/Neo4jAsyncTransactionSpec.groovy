@@ -8,11 +8,16 @@ import io.micronaut.data.neo4j.features.Tag
 import io.micronaut.data.neo4j.features.TagRepository
 import io.micronaut.inject.qualifiers.Qualifiers
 import io.micronaut.transaction.async.AsyncTransactionOperations
+import io.micronaut.transaction.exceptions.UnexpectedRollbackException
 import spock.lang.AutoCleanup
 import spock.lang.Shared
 import spock.lang.Specification
 
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Verifies {@code @Transactional} on methods that return a {@link java.util.concurrent.CompletionStage}.
@@ -110,6 +115,71 @@ class Neo4jAsyncTransactionSpec extends Specification {
         def e = thrown(CompletionException)
         rootCause(e).message == "Rolled back"
         tags.count() == 2
+    }
+
+    void "cancelling the future of an asynchronous method rolls its transaction back"() {
+        given:
+        def existing = tags.save(new Tag("existing"))
+        def renamed = new Tag("renamed")
+        renamed.id = existing.id
+        def written = new CompletableFuture<Void>()
+        def resume = new CompletableFuture<Void>()
+        def done = new CompletableFuture<Object>()
+
+        when: "the caller gives up while the method waits after two writes"
+        def result = service.renameAndWait(renamed, "first", written, resume, "second", done).toCompletableFuture()
+        written.get(30, TimeUnit.SECONDS)
+        result.cancel(true)
+
+        and: "another transaction writes the same node, which the cancelled one had locked"
+        CompletableFuture.runAsync { tags.update(existing) }.get(30, TimeUnit.SECONDS)
+
+        and: "the method goes on"
+        resume.complete(null)
+        done.get(30, TimeUnit.SECONDS)
+
+        then: "nothing it writes becomes durable"
+        result.cancelled
+        tags.findAll()*.name == ["existing"]
+
+        cleanup: "lets the method end if the test failed before, so that it holds no lock"
+        resume?.complete(null)
+    }
+
+    void "a cancelled method that joined a transaction keeps it from being committed"() {
+        when:
+        service.cancelJoinedMethod("first").toCompletableFuture().get(30, TimeUnit.SECONDS)
+
+        then:
+        def e = thrown(ExecutionException)
+        e.cause instanceof UnexpectedRollbackException
+        tags.count() == 0
+    }
+
+    void "a method that moves to another executor takes the transaction there with the propagated context"() {
+        given:
+        def executor = Executors.newSingleThreadExecutor()
+
+        when:
+        service.saveBothOnExecutorAndFail("first", "second", executor).toCompletableFuture().join()
+
+        then:
+        def e = thrown(CompletionException)
+        rootCause(e).message == "Rolled back"
+        tags.count() == 0
+
+        cleanup:
+        executor.shutdownNow()
+    }
+
+    void "the transaction of a blocking method does not cover the calls of an asynchronous repository"() {
+        when:
+        service.saveInBlockingTransactionAndFail("first")
+
+        then: "they run in a session of their own, which has committed"
+        def e = thrown(IllegalStateException)
+        e.message == "Rolled back"
+        tags.findAll()*.name == ["first"]
     }
 
     private static Throwable rootCause(Throwable e) {

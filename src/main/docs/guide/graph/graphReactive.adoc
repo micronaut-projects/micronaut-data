@@ -24,7 +24,11 @@ snippet::example.ReactiveMovieService[project-base="doc-examples/neo4j-example",
 <1> The method runs in a transaction of the reactive session.
 <2> Both operations join the transaction.
 
-A `@Transactional` method that returns a `CompletionStage` runs in a transaction of the reactive session too, which commits or rolls back when the stage completes. The calls of asynchronous and reactive repositories join it; those of a blocking repository do not.
+A `@Transactional` method that returns a `CompletionStage` runs in a transaction of the reactive session too, which commits or rolls back when the stage completes. With Neo4j, it also rolls back when the returned `CompletableFuture` is cancelled before the commit has begun. The calls of asynchronous and reactive repositories join it; those of a blocking repository do not.
+
+The other way round, the transaction of a blocking `@Transactional` method does not cover the calls of an asynchronous or reactive repository, even if the method waits for them: they run in a session of their own, and what they write stays if the method fails.
+
+A repository call joins the transaction through the propagated context, which is there in what is chained to a repository call with `thenCompose` or `thenApply`. A function that runs on another executor, for example with `thenComposeAsync`, may not have it, and then the call runs in its own transaction. Take the context along: read it at the start of the method with `PropagatedContext transaction = PropagatedContext.get()`, and make the call with `transaction.propagate(() -> repository.save(movie))`.
 
 The transaction can also be managed programmatically with api:data.neo4j.transaction.Neo4jReactorTransactionOperations[]:
 

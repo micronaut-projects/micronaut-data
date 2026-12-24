@@ -221,6 +221,34 @@ class AsyncTransactionOperationsTest {
         });
     }
 
+    @Test
+    void theWorkIsCancelledBeforeWhatIsChainedToTheFutureRuns() {
+        OpLogger opLogger = new OpLogger();
+        AsyncTransactionOperations<String> operations = new AsyncUsingReactiveTransactionOperations<>(
+            new ReactiveTxManager(new ReactiveConnManager(opLogger), opLogger), true);
+        CompletableFuture<String> work = new CompletableFuture<>();
+        List<Boolean> cancelled = new ArrayList<>();
+
+        CompletableFuture<String> result = operations.withTransaction(status -> work).toCompletableFuture();
+        result.whenComplete((ignored, failure) -> cancelled.add(work.isCancelled()));
+
+        assertEquals(true, result.cancel(true));
+        assertEquals(List.of(true), cancelled);
+    }
+
+    @Test
+    void theWorkIsLeftToFinishWhereACancelledTransactionIsCommitted() {
+        OpLogger opLogger = new OpLogger();
+        AsyncTransactionOperations<String> operations = new AsyncUsingReactiveTransactionOperations<>(
+            new ReactiveTxManager(new ReactiveConnManager(opLogger), opLogger));
+        CompletableFuture<String> work = new CompletableFuture<>();
+
+        CompletableFuture<String> result = operations.withTransaction(status -> work).toCompletableFuture();
+
+        assertEquals(true, result.cancel(true));
+        assertEquals(false, work.isCancelled());
+    }
+
     private static <T> T get(CompletionStage<T> stage) {
         try {
             return stage.toCompletableFuture().get();

@@ -34,6 +34,7 @@ final class Neo4jTransactionManagersFactory {
 
     @EachBean(Neo4jDriverRegistration.class)
     AsyncUsingReactiveTransactionOperations<Neo4jReactiveConnection> buildAsyncTransactionOperations(@Parameter Neo4jReactorTransactionOperations transactionOperations) {
-        return new AsyncUsingReactiveTransactionOperations<>(transactionOperations);
+        // a cancelled transaction of Neo4j is rolled back
+        return new AsyncUsingReactiveTransactionOperations<>(transactionOperations, true);
     }
 }
