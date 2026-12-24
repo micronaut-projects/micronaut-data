@@ -1573,7 +1573,8 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                 SqlTypeMapper<Readable, R> mapper = createOracleReturningMapper(storedQuery);
                 int columns = storedQuery.getOutParameterBindings().size();
                 row = executeAndMapOracleReturningSingleNullable(statement, ctx.dialect,
-                    readable -> OracleR2dbcReturningSupport.hasReturnedRow(readable, columns)
+                    // a projection can have only nulls, so that a missing row is only known for an entity
+                    readable -> !returnsEntity || OracleR2dbcReturningSupport.hasReturnedRow(readable, columns)
                         ? Optional.ofNullable(mapper.map(readable, storedQuery.getResultType()))
                         : null);
             } else {

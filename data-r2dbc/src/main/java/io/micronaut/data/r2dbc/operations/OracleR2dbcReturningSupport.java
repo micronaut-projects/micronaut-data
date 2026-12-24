@@ -48,8 +48,8 @@ final class OracleR2dbcReturningSupport {
     }
 
     /**
-     * Whether a statement returned a row. The PL/SQL block has no row count and also gives its OUT parameters when
-     * no row matched, all of them {@code null}. A returned entity has at least its id.
+     * Whether a statement returned the row of an entity. The PL/SQL block has no row count and also gives its OUT
+     * parameters when no row matched, all of them {@code null}. The row of an entity has at least its id.
      *
      * @param outParameters The OUT parameters
      * @param columns       The number of returned columns
