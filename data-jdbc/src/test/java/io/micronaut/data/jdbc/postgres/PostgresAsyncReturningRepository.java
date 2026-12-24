@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.jdbc.postgres;
 
+import io.micronaut.data.annotation.Query;
 import io.micronaut.data.annotation.sql.Procedure;
 import io.micronaut.data.jdbc.annotation.JdbcRepository;
 import io.micronaut.data.model.query.builder.sql.Dialect;
@@ -41,6 +42,12 @@ public interface PostgresAsyncReturningRepository extends GenericRepository<Assi
     CompletionStage<AssignedIdReturningEntity> deleteReturning(AssignedIdReturningEntity entity);
 
     CompletionStage<List<AssignedIdReturningEntity>> deleteReturning(Iterable<AssignedIdReturningEntity> entities);
+
+    @Query("DELETE FROM \"assigned_id_returning_entity\" WHERE \"title\" = :title RETURNING *")
+    CompletionStage<List<AssignedIdReturningEntity>> removeReturning(AssignedIdReturningEntity entity);
+
+    @Query("DELETE FROM \"assigned_id_returning_entity\" WHERE \"id\" = :id RETURNING *")
+    CompletionStage<List<AssignedIdReturningEntity>> removeReturning(Iterable<AssignedIdReturningEntity> entities);
 
     @Procedure("add1")
     CompletionStage<Integer> add1(int input);
