@@ -25,6 +25,7 @@ import io.micronaut.data.tck.tests.AbstractRepositorySpec
 
 import java.time.LocalDateTime
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 
 class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresTestPropertyProvider {
 
@@ -331,6 +332,27 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
             deletedSet*.title == ["One"]
             deletedFirst.title == "Two"
             rows.count() == 0
+
+        cleanup:
+            rows.deleteAll()
+    }
+
+    void "test an asynchronous delete with a query of its own returns every row of an entity, and deletes each of several"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            def repository = context.getBean(PostgresAsyncReturningRepository)
+            rows.deleteAll()
+            def entities = (1L..5L).collect { new AssignedIdReturningEntity(it, it < 3 ? "same" : "Entity " + it) }
+            entities.each { rows.insertReturning(it) }
+
+        when:
+            def same = repository.removeReturning(entities[0]).toCompletableFuture().get(30, TimeUnit.SECONDS)
+            def several = repository.removeReturning(entities[2..3]).toCompletableFuture().get(30, TimeUnit.SECONDS)
+
+        then:
+            same*.id as Set == [1L, 2L] as Set
+            several*.id as Set == [3L, 4L] as Set
+            rows.findAll()*.id == [5L]
 
         cleanup:
             rows.deleteAll()

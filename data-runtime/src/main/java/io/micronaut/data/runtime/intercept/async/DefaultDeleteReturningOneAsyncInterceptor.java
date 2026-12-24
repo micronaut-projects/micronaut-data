@@ -54,12 +54,14 @@ public final class DefaultDeleteReturningOneAsyncInterceptor<T, R> extends Abstr
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
         if (operations instanceof DeleteReturningRepositoryOperations
             && asyncDatastoreOperations instanceof DeleteReturningAsyncRepositoryOperations deleteReturningOperations
-            && isGeneratedForEntity(preparedQuery)) {
-            // the entity is deleted as one, so that its listeners are called
-            Optional<Object> entity = findEntityParameter(context, Object.class);
+            && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+            // the entity is deleted as one, so that its listeners are called, unless the method has a query of its own,
+            // which can be about more rows than that of the entity
+            Optional<Object> entity = isGeneratedForEntity(preparedQuery) ? findEntityParameter(context, Object.class) : Optional.empty();
             if (entity.isPresent()) {
                 return deleteReturningOperations.deleteReturning(getDeleteReturningOperation(context, entity.get()));
             }
+            // several entities are bound one by one, whoever wrote the query
             Optional<Iterable<Object>> entities = findEntitiesParameter(context, Object.class);
             if (entities.isPresent()) {
                 return deleteReturningOperations.<Object, R>deleteAllReturning(getDeleteReturningBatchOperation(context, entities.get()))
