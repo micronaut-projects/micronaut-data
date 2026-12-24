@@ -140,6 +140,7 @@ include 'doc-examples:jdbc-geospatial-groovy'
 include 'doc-examples:jdbc-search-example-java'
 include 'doc-examples:jdbc-search-example-kotlin'
 include 'doc-examples:jdbc-search-example-groovy'
+include 'doc-examples:jdbc-search-example-scala'
 include 'doc-examples:jdbc-search-example-python'
 
 include 'doc-examples:mongo-search-example-java'
