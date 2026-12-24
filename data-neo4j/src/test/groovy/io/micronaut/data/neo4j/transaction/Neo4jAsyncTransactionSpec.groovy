@@ -4,6 +4,7 @@ import io.micronaut.context.ApplicationContext
 import io.micronaut.data.neo4j.EmbeddedNeo4j
 import io.micronaut.data.neo4j.features.AsyncTagService
 import io.micronaut.data.neo4j.features.BookmarkRecorder
+import io.micronaut.data.neo4j.features.Tag
 import io.micronaut.data.neo4j.features.TagRepository
 import io.micronaut.inject.qualifiers.Qualifiers
 import io.micronaut.transaction.async.AsyncTransactionOperations
@@ -77,6 +78,21 @@ class Neo4jAsyncTransactionSpec extends Specification {
         def e = thrown(CompletionException)
         rootCause(e).message == "Rolled back"
         tags.count() == 0
+    }
+
+    void "the transaction of an asynchronous method covers each operation that saving several entities takes"() {
+        given: "a tag to create and one to update, which are saved one after the other"
+        def existing = tags.save(new Tag("existing"))
+        def changed = new Tag("changed")
+        changed.id = existing.id
+
+        when:
+        service.saveAllAndFail([new Tag("created"), changed]).toCompletableFuture().join()
+
+        then:
+        def e = thrown(CompletionException)
+        rootCause(e).message == "Rolled back"
+        tags.findAll()*.name == ["existing"]
     }
 
     void "an asynchronous method uses the driver that its transaction names"() {

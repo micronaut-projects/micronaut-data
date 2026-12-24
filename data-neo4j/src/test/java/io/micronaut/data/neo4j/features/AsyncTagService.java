@@ -3,6 +3,7 @@ package io.micronaut.data.neo4j.features;
 import io.micronaut.transaction.annotation.Transactional;
 import jakarta.inject.Singleton;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -37,6 +38,12 @@ public class AsyncTagService {
     public CompletionStage<Tag> saveWithBothRepositoriesAndFail(String first, String second) {
         return repository.save(new Tag(first))
             .thenCompose(saved -> reactiveRepository.save(new Tag(second)).toFuture())
+            .thenCompose(saved -> CompletableFuture.failedFuture(new IllegalStateException("Rolled back")));
+    }
+
+    @Transactional
+    public CompletionStage<Tag> saveAllAndFail(List<Tag> tags) {
+        return repository.saveAll(tags)
             .thenCompose(saved -> CompletableFuture.failedFuture(new IllegalStateException("Rolled back")));
     }
 
