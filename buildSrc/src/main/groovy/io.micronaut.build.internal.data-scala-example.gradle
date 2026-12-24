@@ -30,8 +30,12 @@ dependencies {
 }
 
 tasks.withType(ScalaCompile).configureEach {
-    classpath += configurations.scalaProcessor
     // Without this Gradle asks for Java 8 bytecode, which Scala 3.9 rejects
     scalaCompileOptions.additionalParameters.add('-release:25')
     scalaCompileOptions.forkOptions.jvmArgs.add('--add-modules=java.compiler')
+}
+
+// Not for the source set that the test resources plugin adds
+tasks.named { it in ["compileScala", "compileTestScala"] }.configureEach {
+    classpath += configurations.scalaProcessor
 }
