@@ -39,6 +39,16 @@ Micronaut Data R2DBC now begins read-only transactions, for example `@Transactio
 
 Run writes in a read-write transaction, or use `Propagation.REQUIRES_NEW` for a write called from a read-only transaction. The SQL Server and H2 drivers ignore the attribute, so nothing changes there. See <<jdbcConfiguration, JDBC Configuration>>.
 
+=== R2DBC deletes that return the deleted entities call the entity listeners
+
+An R2DBC repository method that deletes entities and returns them, for example `Mono<Book> deleteReturning(Book book)` or `Flux<Book> deleteReturning(Iterable<Book> books)`, now calls the `PreRemove` and `PostRemove` listeners of each entity, like the methods that only delete it. Previously, it ran the statement without calling them. As a result:
+
+* A `PreRemove` listener that returns `false` keeps the row. The entity is left out of the result: the method for one entity gives an empty `Mono`, or `null` from a `CompletionStage`, as an R2DBC update that is vetoed does.
+* For an entity with a `@Version`, a stale version fails with an `OptimisticLockException`. Previously, the result was empty.
+* On Oracle, the result is empty when no row matches. Previously, it was an entity without values, or an error when the entity could not be created without them.
+
+Methods that take an id or other criteria instead of the entity still don't call the listeners.
+
 === `null` entity arguments are rejected with `IllegalArgumentException`
 
 Passing `null` as the entity or the entities to a repository method, for example `save(null)`, `update(null)`, `delete(null)` or `saveAll(null)`, now fails immediately with an `IllegalArgumentException`, consistent with a `null` ID. Previously, these methods failed with an `IllegalStateException` (for example `Cannot find parameter with role: entity`) from inside the interceptor. Asynchronous and reactive repositories report the exception through the returned `CompletionStage` or `Publisher`.

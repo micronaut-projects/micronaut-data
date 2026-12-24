@@ -22,6 +22,7 @@ import io.micronaut.data.model.runtime.QueryOutParameterBinding;
 import io.micronaut.data.runtime.operations.internal.sql.SqlStoredQuery;
 import io.r2dbc.spi.Parameters;
 import io.r2dbc.spi.R2dbcType;
+import io.r2dbc.spi.Readable;
 import io.r2dbc.spi.Statement;
 
 import java.util.List;
@@ -44,6 +45,23 @@ final class OracleR2dbcReturningSupport {
             statement.bind(index++, Parameters.out(findR2dbcType(outParameterBinding.dataType())));
         }
         return statement;
+    }
+
+    /**
+     * Whether a statement returned a row. The PL/SQL block has no row count and also gives its OUT parameters when
+     * no row matched, all of them {@code null}. A returned entity has at least its id.
+     *
+     * @param outParameters The OUT parameters
+     * @param columns       The number of returned columns
+     * @return true if a value was returned
+     */
+    static boolean hasReturnedRow(Readable outParameters, int columns) {
+        for (int i = 0; i < columns; i++) {
+            if (outParameters.get(i) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static R2dbcType findR2dbcType(DataType dataType) {

@@ -15,6 +15,8 @@
  */
 package io.micronaut.data.r2dbc.postgres;
 
+import io.micronaut.data.annotation.event.PostRemove;
+import io.micronaut.data.annotation.event.PreRemove;
 import io.micronaut.data.annotation.event.PreUpdate;
 import io.micronaut.data.event.EntityEventContext;
 import io.micronaut.data.event.EntityEventListener;
@@ -24,24 +26,53 @@ import io.micronaut.data.tck.entities.Student;
 import jakarta.inject.Singleton;
 
 import java.lang.annotation.Annotation;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Vetoes the update of the entities with the title or name {@link #VETOED}.
+ * Vetoes the update and the removal of the entities with the title or name {@link #VETOED}, and records the removals.
  */
 @Singleton
 public class VetoingReturningEntityListener implements EntityEventListener<Object> {
 
     public static final String VETOED = "Vetoed";
 
+    private static final Set<Class<? extends Annotation>> EVENTS = Set.of(PreUpdate.class, PreRemove.class, PostRemove.class);
+
+    private final List<String> removals = new CopyOnWriteArrayList<>();
+
     @Override
     public boolean supports(RuntimePersistentEntity<Object> entity, Class<? extends Annotation> eventType) {
         Class<?> type = entity.getIntrospection().getBeanType();
-        return eventType == PreUpdate.class && (type == AssignedIdReturningEntity.class || type == Student.class);
+        return EVENTS.contains(eventType) && (type == AssignedIdReturningEntity.class || type == Student.class);
     }
 
     @Override
     public boolean preUpdate(EntityEventContext<Object> context) {
+        return !VETOED.equals(getTitle(context));
+    }
+
+    @Override
+    public boolean preRemove(EntityEventContext<Object> context) {
+        removals.add("pre " + getTitle(context));
+        return !VETOED.equals(getTitle(context));
+    }
+
+    @Override
+    public void postRemove(EntityEventContext<Object> context) {
+        removals.add("post " + getTitle(context));
+    }
+
+    /**
+     * @return The calls for removals, in order
+     */
+    public List<String> getRemovals() {
+        return removals;
+    }
+
+    private static String getTitle(EntityEventContext<Object> context) {
         Object entity = context.getEntity();
-        return !VETOED.equals(entity instanceof Student student ? student.getName() : ((AssignedIdReturningEntity) entity).getTitle());
+        return entity instanceof Student student ? student.getName() : ((AssignedIdReturningEntity) entity).getTitle();
     }
 }
