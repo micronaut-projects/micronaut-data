@@ -9,11 +9,11 @@ dependency:io.micronaut.data:micronaut-data-oracle-graph[]
 
 Repositories are annotated with ann:data.oracle.graph.annotation.OracleGraphRepository[], which names the graph, as shown in the <<graphOracleQuickStart, quick start>>. Queries are compiled to SQL/PGQ `GRAPH_TABLE` queries, the property graph queries of the SQL standard, which run on any Oracle Database 23ai data source. Explicit queries are written in SQL/PGQ as well:
 
-snippet::example.BankGraph[project-base="doc-examples/oracle-graph-example", source="main", tags="query", languages="java,kotlin,groovy,python"]
+snippet::example.BankGraph[project-base="doc-examples/oracle-graph-example", source="main", tags="query", languages="java,kotlin,groovy,scala,python"]
 
 The columns of the query are mapped to the properties of the result type by name:
 
-snippet::example.TransferView[project-base="doc-examples/oracle-graph-example", source="main", tags="view", languages="java,kotlin,groovy,python"]
+snippet::example.TransferView[project-base="doc-examples/oracle-graph-example", source="main", tags="view", languages="java,kotlin,groovy,scala,python"]
 
 Path finders check for paths and count them, with `existsPath` and `countPaths`, and `findAllPaths` returns every path up to the maximum depth, shortest first, on a release whose `GRAPH_TABLE` supports `ONE ROW PER STEP`, such as Oracle AI Database 26ai. Shortest path finders fail at build time, as `GRAPH_TABLE` has no shortest path search. A path takes each relationship once, as in Cypher. A finder that returns paths names their relationships after `By`, even if there is only one relationship type, as SQL/PGQ cannot read the label of an edge. The relationships of a path keep their stored direction, and those that are relationship entities have their identifier and properties. `StartsWith`, `EndsWith` and `Contains` are supported through `LIKE`.
 
@@ -32,7 +32,7 @@ A property graph over tables is a view, so its repositories write nodes to their
 
 Save, update and delete methods, including those of api:data.repository.CrudRepository[], are compiled to SQL for Oracle at build time and run by the JDBC repository operations of the same data source:
 
-snippet::example.BankGraphSpec[project-base="doc-examples/oracle-graph-example", tags="save", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.BankGraphSpec[project-base="doc-examples/oracle-graph-example", tags="save", indent="0", languages="java,kotlin,groovy,scala,python"]
 
 <1> Runs `INSERT INTO "ACCOUNTS" ("NAME","ID") VALUES (?,?)`.
 <2> Runs a SQL/PGQ `GRAPH_TABLE` query over the property graph.
@@ -104,13 +104,13 @@ include::doc-examples/oracle-graph-r2dbc-example-java/src/main/resources/applica
 
 Annotate them with ann:data.oracle.graph.r2dbc.annotation.OracleGraphR2dbcRepository[], and declare methods that return Reactor or Reactive Streams types:
 
-snippet::example.BankGraph[project-base="doc-examples/oracle-graph-r2dbc-example", source="main", tags="repository", languages="java,kotlin,groovy,python"]
+snippet::example.BankGraph[project-base="doc-examples/oracle-graph-r2dbc-example", source="main", tags="repository", languages="java,kotlin,groovy,scala,python"]
 
 <1> The repository queries the `bank_graph` property graph over R2DBC.
 <2> `ReactorCrudRepository` provides reactive create, read, update and delete operations.
 <3> Finders return a `Flux` of results, streamed as the driver reads the rows.
 
-snippet::example.BankGraphSpec[project-base="doc-examples/oracle-graph-r2dbc-example", tags="reactive", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.BankGraphSpec[project-base="doc-examples/oracle-graph-r2dbc-example", tags="reactive", indent="0", languages="java,kotlin,groovy,scala,python"]
 
 <1> Saving a node inserts its row through Micronaut Data R2DBC.
 <2> Then stream the accounts that sent a transfer of more than 1000.
