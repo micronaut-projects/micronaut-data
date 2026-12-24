@@ -1,6 +1,6 @@
 Graph entities use the ann:data.annotation.Index[] and ann:data.annotation.Version[] annotations of Micronaut Data for indexes and optimistic locking:
 
-snippet::example.Article[project-base="doc-examples/neo4j-example", source="main", tags="article", languages="java,kotlin,groovy,python"]
+snippet::example.Article[project-base="doc-examples/neo4j-example", source="main", tags="article", languages="java,kotlin,groovy,python,typescript"]
 
 <1> Articles are indexed by author.
 <2> An assigned identifier is indexed as unique.
@@ -10,7 +10,7 @@ snippet::example.Article[project-base="doc-examples/neo4j-example", source="main
 
 An update or delete of an entity with a ann:data.annotation.Version[] property only matches the node while it still has the version the entity was read with, and increments the version. When another update got there first, the node is not changed and the repository throws `OptimisticLockException`:
 
-snippet::example.ArticleRepositorySpec[project-base="doc-examples/neo4j-example", source="test", tags="optimisticLocking", languages="java,kotlin,groovy,python"]
+snippet::example.ArticleRepositorySpec[project-base="doc-examples/neo4j-example", source="test", tags="optimisticLocking", languages="java,kotlin,groovy,python,typescript"]
 
 <1> The article is saved with version `0`.
 <2> The first update matches version `0` and stores version `1`.

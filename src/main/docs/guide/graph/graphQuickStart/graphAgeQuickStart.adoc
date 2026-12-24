@@ -17,18 +17,18 @@ With https://micronaut-projects.github.io/micronaut-test-resources/latest/guide/
 
 Annotate classes with ann:data.graph.annotation.Node[] to map them to nodes:
 
-snippet::example.Person[project-base="doc-examples/age-example", source="main", tags="person", languages="java,kotlin,groovy,python"]
+snippet::example.Person[project-base="doc-examples/age-example", source="main", tags="person", languages="java,kotlin,groovy,python,typescript"]
 
 <1> The class is mapped to nodes labelled `Person`.
 <2> The name is the identifier, assigned by the application.
 
-snippet::example.Movie[project-base="doc-examples/age-example", source="main", tags="movie", languages="java,kotlin,groovy,python"]
+snippet::example.Movie[project-base="doc-examples/age-example", source="main", tags="movie", languages="java,kotlin,groovy,python,typescript"]
 
 <1> The directors are `DIRECTED` relationships pointing at the movie.
 
 Then define a repository annotated with ann:data.age.annotation.AgeRepository[]:
 
-snippet::example.MovieRepository[project-base="doc-examples/age-example", source="main", tags="repository", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepository[project-base="doc-examples/age-example", source="main", tags="repository", languages="java,kotlin,groovy,python,typescript"]
 
 <1> The repository is an Apache AGE repository, its queries are compiled to Cypher run through the `cypher()` function.
 <2> `CrudRepository` provides the usual create, read, update and delete operations.
@@ -36,7 +36,7 @@ snippet::example.MovieRepository[project-base="doc-examples/age-example", source
 
 Saving a node saves the nodes it is related to and links them:
 
-snippet::example.MovieRepositorySpec[project-base="doc-examples/age-example", tags="save", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepositorySpec[project-base="doc-examples/age-example", tags="save", indent="0", languages="java,kotlin,groovy,python,typescript"]
 
 <1> The movie and its director are written, along with the `DIRECTED` relationship.
 <2> Find the movies directed by Lana Wachowski.

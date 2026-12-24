@@ -1,0 +1,22 @@
+import io.micronaut.testresources.buildtools.KnownModules
+
+plugins {
+    id "io.micronaut.build.internal.data-typescript-example"
+    id "io.micronaut.test-resources"
+}
+
+micronaut {
+    testResources {
+        inferClasspath = false
+        additionalModules.add(KnownModules.NEO4J)
+        clientTimeout = 300
+        version = libs.versions.micronaut.testresources.get()
+    }
+}
+
+dependencies {
+    typescriptCompiler projects.micronautDataGraphProcessor
+
+    implementation projects.micronautDataNeo4j
+    implementation(mnSql.jakarta.persistence.api)
+}

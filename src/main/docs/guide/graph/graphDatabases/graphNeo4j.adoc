@@ -37,7 +37,7 @@ micronaut:
         archive: films
 ----
 
-snippet::example.ArchivedMovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="repository", languages="java,kotlin,groovy,python"]
+snippet::example.ArchivedMovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="repository", languages="java,kotlin,groovy,python,typescript"]
 
 <1> The repository runs on the `archive` driver. Repositories without a name use the `default` driver.
 

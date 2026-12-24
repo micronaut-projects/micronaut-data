@@ -1,0 +1,25 @@
+import io.micronaut.testresources.buildtools.KnownModules
+
+plugins {
+    id "io.micronaut.build.internal.data-typescript-example"
+    id "io.micronaut.test-resources"
+}
+
+micronaut {
+    testResources {
+        inferClasspath = false
+        additionalModules.add(KnownModules.R2DBC_POSTGRESQL)
+        clientTimeout = 300
+        version = libs.versions.micronaut.testresources.get()
+    }
+}
+
+dependencies {
+    typescriptCompiler projects.micronautDataGraphProcessor
+
+    implementation projects.micronautDataPostgresAgeR2dbc
+
+    runtimeOnly mnR2dbc.r2dbc.postgresql
+
+    testResourcesService mnR2dbc.r2dbc.postgresql
+}
