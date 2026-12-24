@@ -146,6 +146,7 @@ include 'doc-examples:jdbc-search-example-python'
 include 'doc-examples:mongo-search-example-java'
 include 'doc-examples:mongo-search-example-kotlin'
 include 'doc-examples:mongo-search-example-groovy'
+include 'doc-examples:mongo-search-example-scala'
 include 'doc-examples:mongo-search-example-python'
 
 include 'doc-examples:elasticsearch-search-example-java'
