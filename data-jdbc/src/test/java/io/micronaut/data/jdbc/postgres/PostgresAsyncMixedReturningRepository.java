@@ -20,16 +20,18 @@ import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.repository.GenericRepository;
 import io.micronaut.data.tck.entities.AssignedIdReturningEntity;
 
-import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Deletes one entity and returns a list, and deletes several and returns one.
+ * Deletes one entity and returns a set, and deletes several and returns one.
  */
 @JdbcRepository(dialect = Dialect.POSTGRES)
 public interface PostgresAsyncMixedReturningRepository extends GenericRepository<AssignedIdReturningEntity, Long> {
 
-    CompletionStage<List<AssignedIdReturningEntity>> deleteReturning(AssignedIdReturningEntity entity);
+    CompletionStage<Set<AssignedIdReturningEntity>> deleteReturning(AssignedIdReturningEntity entity);
 
     CompletionStage<AssignedIdReturningEntity> deleteReturning(Iterable<AssignedIdReturningEntity> entities);
+
+    CompletionStage<Set<AssignedIdReturningEntity>> updateReturning(Iterable<AssignedIdReturningEntity> entities);
 }

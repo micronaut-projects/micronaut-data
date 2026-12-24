@@ -47,6 +47,6 @@ public final class DefaultUpdateReturningManyAsyncInterceptor<T, R> extends Abst
     @Override
     public CompletionStage<? extends Iterable<R>> intercept(RepositoryMethodKey methodKey, MethodInvocationContext<T, CompletionStage<? extends Iterable<R>>> context) {
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
-        return asyncDatastoreOperations.execute(preparedQuery);
+        return toDeclaredCollection(context, asyncDatastoreOperations.execute(preparedQuery));
     }
 }

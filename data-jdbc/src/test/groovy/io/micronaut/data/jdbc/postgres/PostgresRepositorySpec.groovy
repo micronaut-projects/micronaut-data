@@ -316,11 +316,15 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
         when:
             rows.insertReturning(new AssignedIdReturningEntity(2L, "Two"))
             rows.insertReturning(new AssignedIdReturningEntity(3L, "Three"))
-            def deletedList = mixed.deleteReturning(new AssignedIdReturningEntity(1L, "One")).toCompletableFuture().get()
+            Set<AssignedIdReturningEntity> updatedSet = mixed.updateReturning([new AssignedIdReturningEntity(1L, "One")]).toCompletableFuture().get()
+            Set<AssignedIdReturningEntity> deletedSet = mixed.deleteReturning(new AssignedIdReturningEntity(1L, "One")).toCompletableFuture().get()
             def deletedFirst = mixed.deleteReturning([new AssignedIdReturningEntity(2L, "Two"), new AssignedIdReturningEntity(3L, "Three")]).toCompletableFuture().get()
 
         then:
-            deletedList*.title == ["One"]
+            updatedSet instanceof Set
+            updatedSet*.title == ["One"]
+            deletedSet instanceof Set
+            deletedSet*.title == ["One"]
             deletedFirst.title == "Two"
             rows.count() == 0
 
