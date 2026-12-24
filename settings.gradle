@@ -105,6 +105,7 @@ include 'doc-examples:hibernate-example-scala'
 include 'doc-examples:hibernate-reactive-example-java'
 include 'doc-examples:hibernate-reactive-example-kotlin'
 include 'doc-examples:hibernate-reactive-example-groovy'
+include 'doc-examples:hibernate-reactive-example-scala'
 include 'doc-examples:hibernate-reactive-example-python'
 include 'doc-examples:hibernate-sync-and-reactive-example-java'
 
