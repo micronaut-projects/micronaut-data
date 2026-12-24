@@ -1,0 +1,5 @@
+# Keep the CQN container separate from the shared default-datasource container.
+micronaut:
+  test:
+    resources:
+      scope: oracle-cqn-scala
