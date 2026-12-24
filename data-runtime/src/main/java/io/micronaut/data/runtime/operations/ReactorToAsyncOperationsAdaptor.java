@@ -179,13 +179,20 @@ public final class ReactorToAsyncOperationsAdaptor implements AsyncRepositoryOpe
             .contextWrite(ctx -> ReactorPropagation.addPropagatedContext(ctx, propagatedContext))
             .toFuture();
         CompletableFuture<T> result = new CompletableFuture<>();
-        operation.whenComplete((value, throwable) -> propagatedContext.propagate(() -> {
-            if (throwable == null) {
-                result.complete(value);
-            } else {
-                result.completeExceptionally(throwable);
+        operation.whenComplete((value, throwable) -> {
+            try {
+                propagatedContext.propagate(() -> {
+                    if (throwable == null) {
+                        result.complete(value);
+                    } else {
+                        result.completeExceptionally(throwable);
+                    }
+                });
+            } catch (RuntimeException | Error e) {
+                // the context could not be restored on this thread: without this the caller would wait for good
+                result.completeExceptionally(e);
             }
-        }));
+        });
         result.whenComplete((value, throwable) -> {
             if (result.isCancelled()) {
                 operation.cancel(true);

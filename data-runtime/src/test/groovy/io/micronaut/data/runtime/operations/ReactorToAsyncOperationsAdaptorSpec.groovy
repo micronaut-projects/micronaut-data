@@ -2,50 +2,75 @@ package io.micronaut.data.runtime.operations
 
 import io.micronaut.core.propagation.PropagatedContext
 import io.micronaut.core.propagation.PropagatedContextElement
+import io.micronaut.core.propagation.ThreadPropagatedContextElement
 import io.micronaut.data.operations.reactive.ReactorReactiveRepositoryOperations
 import reactor.core.publisher.Mono
+import reactor.core.publisher.Sinks
 import spock.lang.Specification
 
-import java.time.Duration
-import java.util.concurrent.CompletionException
 import java.util.concurrent.CompletionStage
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.function.Supplier
 
 class ReactorToAsyncOperationsAdaptorSpec extends Specification {
 
     void "what is chained to an operation has the context of the caller"() {
         given:
-        def operations = adaptor(Mono.just("found").delayElement(Duration.ofMillis(50)))
-
-        when:
+        def found = Sinks.<String> one()
+        def operations = adaptor(found.asMono())
         def caller = Thread.currentThread()
-        def seen = PropagatedContext.empty().plus(new Caller("one")).propagate({
+
+        when: "the operation completes on another thread, once all is chained to it"
+        def stage = PropagatedContext.empty().plus(new Caller("one")).propagate({
             operations.findOne(String, 1).thenCompose { first ->
                 assert Thread.currentThread() != caller
                 operations.findOne(String, 2)
             }.thenApply { second -> PropagatedContext.getOrEmpty().find(Caller).map { it.name }.orElse(null) }
-        } as java.util.function.Supplier<CompletionStage<String>>).toCompletableFuture().join()
+        } as Supplier<CompletionStage<String>>)
+        Thread.start { found.tryEmitValue("found") }
 
         then:
-        seen == "one"
+        stage.toCompletableFuture().get(10, TimeUnit.SECONDS) == "one"
     }
 
     void "a failure reaches what is chained with the context of the caller"() {
         given:
-        def operations = adaptor(Mono.delay(Duration.ofMillis(50)).then(Mono.error(new IllegalStateException("failed"))))
+        def found = Sinks.<String> one()
+        def operations = adaptor(found.asMono())
         String seen = null
 
         when:
-        PropagatedContext.empty().plus(new Caller("one")).propagate({
+        def stage = PropagatedContext.empty().plus(new Caller("one")).propagate({
             operations.findOne(String, 1).whenComplete { value, failure ->
                 seen = PropagatedContext.getOrEmpty().find(Caller).map { it.name }.orElse(null)
             }
-        } as java.util.function.Supplier<CompletionStage<String>>).toCompletableFuture().join()
+        } as Supplier<CompletionStage<String>>)
+        Thread.start { found.tryEmitError(new IllegalStateException("failed")) }
+        stage.toCompletableFuture().get(10, TimeUnit.SECONDS)
 
         then:
-        def e = thrown(CompletionException)
+        def e = thrown(ExecutionException)
         e.cause instanceof IllegalStateException
         seen == "one"
+    }
+
+    void "a stage fails if the context of the caller cannot be restored"() {
+        given:
+        def found = Sinks.<String> one()
+        def operations = adaptor(found.asMono())
+
+        when:
+        def stage = PropagatedContext.empty().plus(new OfOneThread(Thread.currentThread())).propagate({
+            operations.findOne(String, 1)
+        } as Supplier<CompletionStage<String>>)
+        Thread.start { found.tryEmitValue("found") }
+        stage.toCompletableFuture().get(10, TimeUnit.SECONDS)
+
+        then:
+        def e = thrown(ExecutionException)
+        e.cause.message == "Not on this thread"
     }
 
     void "an empty result is null, and cancelling a stage cancels the operation"() {
@@ -74,6 +99,26 @@ class ReactorToAsyncOperationsAdaptorSpec extends Specification {
 
         Caller(String name) {
             this.name = name
+        }
+    }
+
+    private static class OfOneThread implements ThreadPropagatedContextElement<Object> {
+        final Thread thread
+
+        OfOneThread(Thread thread) {
+            this.thread = thread
+        }
+
+        @Override
+        Object updateThreadContext() {
+            if (Thread.currentThread() != thread) {
+                throw new IllegalStateException("Not on this thread")
+            }
+            return null
+        }
+
+        @Override
+        void restoreThreadContext(Object oldState) {
         }
     }
 }
