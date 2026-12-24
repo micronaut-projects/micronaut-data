@@ -37,6 +37,11 @@ class PostgresReturningOptimisticLockSpec extends Specification implements Postg
     @Shared
     PostgresStudentReturningRepository students = context.getBean(PostgresStudentReturningRepository)
 
+    void setup() {
+        // other specs share the database
+        students.deleteAll()
+    }
+
     void cleanup() {
         students.deleteAll()
     }
