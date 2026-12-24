@@ -90,17 +90,22 @@ include::doc-examples/age-r2dbc-example-java/src/main/resources/application.yml[
 
 Annotate them with ann:data.age.r2dbc.annotation.AgeR2dbcRepository[], and declare methods that return Reactor or Reactive Streams types:
 
-snippet::example.MovieRepository[project-base="doc-examples/age-r2dbc-example", source="main", tags="repository", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepository[project-base="doc-examples/age-r2dbc-example", source="main", tags="repository", languages="java,kotlin,groovy,python,typescript"]
 
 <1> The repository runs Cypher on Apache AGE over R2DBC. Queries are compiled to the same `cypher()` statements as on JDBC.
 <2> `ReactorCrudRepository` provides reactive create, read, update and delete operations.
 <3> Finders return a `Flux` of results.
 
-snippet::example.MovieRepositorySpec[project-base="doc-examples/age-r2dbc-example", tags="reactive", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepositorySpec[project-base="doc-examples/age-r2dbc-example", tags="reactive", indent="0", languages="java,kotlin,groovy,python,typescript"]
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 <1> Saving movies writes their nodes and relationships with Cypher.
 <2> Then stream the movies directed by Lana Wachowski.
 <3> Block only to read the result in the test.
+
+[.lang-typescript]
+<1> Saving movies writes their nodes and relationships with Cypher.
+<2> Then stream the movies directed by Lana Wachowski.
 
 Queries and writes run in the same reactive connection, and join the transaction of a reactive `@Transactional` method. As with any R2DBC repository, a transaction whose subscription is cancelled commits what it wrote so far. AGE is loaded, and its catalog put on the search path, on the connection before each operation, since pooled connections may not have been prepared. Blocking methods are not supported, and indexes declared on entities are created at startup when `create-indexes` is enabled.
 
