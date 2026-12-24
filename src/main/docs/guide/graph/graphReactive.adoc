@@ -27,6 +27,9 @@ Saving an entity writes its node, its labels and its relationships in sequence, 
 
 A method annotated with `@Transactional` that returns a `Mono` or `Flux` runs in a transaction of the reactive session, which commits when the publisher completes and rolls back when it fails. With Neo4j, it also rolls back when the subscription is cancelled. Reactive repository methods called from it join the transaction through the Reactor context.
 
+[.lang-typescript]
+With Neo4j, `@Transactional` does not support an `async` method that calls a reactive repository. Use `withTransaction` as shown below, whose callback can be an async generator.
+
 snippet::example.ReactiveMovieService[project-base="doc-examples/neo4j-example", source="main", tags="transactional", languages="java,kotlin,groovy,python"]
 
 [.lang-java.lang-kotlin.lang-groovy.lang-python]

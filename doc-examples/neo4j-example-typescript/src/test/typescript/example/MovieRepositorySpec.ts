@@ -1,4 +1,5 @@
 import { Pageable, Sort } from "java:io.micronaut.data.model";
+import { Neo4jRepositoryOperations } from "java:io.micronaut.data.neo4j.operations";
 import { MicronautTest } from "java:io.micronaut.test.extensions.junit5.annotation";
 import { Inject } from "java:jakarta.inject";
 import { AfterEach, Assertions, BeforeEach, Test } from "java:org.junit.jupiter.api";
@@ -17,6 +18,8 @@ export class MovieRepositorySpec {
     @Inject personRepository!: PersonRepository;
 
     @Inject movieSpecificationRepository!: MovieSpecificationRepository;
+
+    @Inject operations!: Neo4jRepositoryOperations;
 
     @BeforeEach
     async setup(): Promise<void> {
@@ -154,6 +157,8 @@ export class MovieRepositorySpec {
     async testExplicitQueries(): Promise<void> {
         const { movieRepository } = this;
         await movieRepository.vote("Speed");
+        const [speed] = this.operations.executeQuery("MATCH (m:Movie {title: 'Speed'}) RETURN m.votes AS votes", {});
+        Assertions.assertEquals("1", String(speed.get("votes")));
 
         Assertions.assertEquals("Speed,The Matrix,The Matrix Reloaded", titles(await movieRepository.findMoviesActedInBy("Keanu Reeves")));
         Assertions.assertTrue(await movieRepository.existsById("Speed"));

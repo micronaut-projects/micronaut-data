@@ -4,7 +4,7 @@ import { DynamicAttributes, DynamicRelationships, Node } from "java:io.micronaut
 
 @Node
 export class Pet {
-    @DynamicAttributes // <2>
+    @DynamicAttributes // <1>
     attributes: Record<string, any> = {};
 
     constructor(@Id readonly name: string) {
