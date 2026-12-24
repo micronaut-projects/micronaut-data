@@ -81,6 +81,14 @@ You can then define an `@Entity`:
 
 snippet::example.Book[project-base="doc-examples/jdbc-example", source="main"]
 
+[.multi-language-text.lang-scala]
+--
+Micronaut Data does not support Scala's `Option` and Scala collections as entity properties:
+
+* Declare a generated ID as `Long` with the default value `0`. An entity that is saved through the cascade of another entity needs `java.lang.Long` with the default value `null`, because the cascade treats `0` as the ID of a stored entity.
+* Declare a nullable column with its plain type and `null`, and a relation with a collection of `java.util`.
+--
+
 Followed by an interface that extends from api:data.repository.CrudRepository[]
 
 snippet::example.BookRepository[project-base="doc-examples/jdbc-example", source="main", tags="repository"]

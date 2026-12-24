@@ -77,6 +77,11 @@ If everything is correctly set up you should be able to see the generated metamo
 
 snippet::example.PersonRepository[project-base="doc-examples/jdbc-example", source="main", tags="typesafe", indent="0", languages="java"]
 
+[.multi-language-text.lang-scala]
+--
+The Micronaut generator does not generate metamodel classes for Scala entities. Refer to properties by name in Scala, for example `root.get[String]("name")`.
+--
+
 NOTE: More information about the static metamodel can be found in the https://jakarta.ee/specifications/persistence/3.0/jakarta-persistence-spec-3.0.html#a6933[official specification].
 
 == Disabling Micronaut static metamodel generation
