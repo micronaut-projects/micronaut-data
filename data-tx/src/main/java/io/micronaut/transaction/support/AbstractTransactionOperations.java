@@ -22,6 +22,7 @@ import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.connection.ConnectionStatus;
 import io.micronaut.data.connection.SynchronousConnectionManager;
+import io.micronaut.data.connection.support.AbstractConnectionOperations;
 import io.micronaut.data.connection.support.DefaultConnectionStatus;
 import io.micronaut.transaction.SynchronousTransactionManager;
 import io.micronaut.transaction.TransactionCallback;
@@ -163,6 +164,10 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
     protected boolean appliesToCurrentConnection(T transactionStatus) {
         // Work on a connection the caller supplied runs apart from the transactions around it: a transaction
         // started there begins on the supplied connection instead of joining one on another connection
+        if (connectionOperations instanceof AbstractConnectionOperations<C> operations && !operations.hasSuppliedConnections()) {
+            // No connection was ever supplied: skip looking up the current connection
+            return true;
+        }
         return connectionOperations.findConnectionStatus()
             .filter(status -> status instanceof DefaultConnectionStatus<?> defaultStatus && defaultStatus.isSupplied())
             .map(status -> status.getConnection() == transactionStatus.getConnection())
