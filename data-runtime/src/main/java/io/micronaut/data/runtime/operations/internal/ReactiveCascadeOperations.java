@@ -29,8 +29,10 @@ import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -146,21 +148,19 @@ public final class ReactiveCascadeOperations<Ctx extends OperationContext> exten
                         if (LOG.isDebugEnabled()) {
                             LOG.debug("Cascading many UPDATE for '{}' association: '{}'", persistentEntity.getName(), cascadeOp.ctx.associations);
                         }
-                        Flux<Object> childrenFlux = Flux.empty();
+                        List<Mono<Object>> children = new ArrayList<>();
                         for (Object child : cascadeManyOp.children) {
                             if (ctx.persisted.contains(child)) {
-                                childrenFlux = childrenFlux.concatWith(Mono.just(child));
+                                children.add(Mono.just(child));
                                 continue;
                             }
-                            Mono<Object> modifiedEntity;
                             if (childPersistentEntity.getIdentity().getProperty().get(child) == null) {
-                                modifiedEntity = helper.persistOne(ctx, child, childPersistentEntity);
+                                children.add(helper.persistOne(ctx, child, childPersistentEntity));
                             } else {
-                                modifiedEntity = helper.updateOne(ctx, child, childPersistentEntity);
+                                children.add(helper.updateOne(ctx, child, childPersistentEntity));
                             }
-                            childrenFlux = childrenFlux.concatWith(modifiedEntity);
                         }
-                        return childrenFlux.collectList();
+                        return Flux.concat(children).collectList();
                     });
                 } else if (cascadeType == Relation.Cascade.PERSIST) {
                     if (helper.isSupportsBatchInsert(ctx, childPersistentEntity)) {
@@ -173,11 +173,28 @@ public final class ReactiveCascadeOperations<Ctx extends OperationContext> exten
                             List<Object> sourceChildren = CollectionUtils.iterableToList(association != null && SqlQueryBuilder.isForeignKeyWithJoinTable(association)
                                     ? deduplicateSourceForJoinBatch(childPersistentEntity, cascadeManyOp.children)
                                     : cascadeManyOp.children);
-                            // Resolve the vetoed children before the insert assigns the ids
-                            List<Boolean> vetoed = sourceChildren.stream().map(veto::test).toList();
-                            return helper.persistBatch(ctx, sourceChildren, childPersistentEntity, veto)
+                            // Resolve the vetoed children before the insert assigns the ids,
+                            // the batch insert reuses the result instead of testing every child again
+                            int size = sourceChildren.size();
+                            boolean[] vetoed = new boolean[size];
+                            Set<Object> vetoedChildren = null;
+                            int notVetoedCount = size;
+                            for (int i = 0; i < size; i++) {
+                                Object child = sourceChildren.get(i);
+                                if (veto.test(child)) {
+                                    vetoed[i] = true;
+                                    if (vetoedChildren == null) {
+                                        vetoedChildren = Collections.newSetFromMap(new IdentityHashMap<>());
+                                    }
+                                    vetoedChildren.add(child);
+                                    notVetoedCount--;
+                                }
+                            }
+                            int expectedInserted = notVetoedCount;
+                            Predicate<Object> batchVeto = vetoedChildren == null ? child -> false : vetoedChildren::contains;
+                            return helper.persistBatch(ctx, sourceChildren, childPersistentEntity, batchVeto)
                                     .collectList()
-                                    .map(inserted -> mergeBatchPersisted(sourceChildren, vetoed, inserted));
+                                    .map(inserted -> mergeBatchPersisted(sourceChildren, vetoed, expectedInserted, inserted));
                         });
                     } else {
                         monoEntity = updateChildren(ctx, monoEntity, cascadeOp, cascadeManyOp, childPersistentEntity, e -> {
@@ -186,16 +203,15 @@ public final class ReactiveCascadeOperations<Ctx extends OperationContext> exten
                             }
 
                             RuntimeAssociation<Object> association = (RuntimeAssociation<Object>) cascadeOp.ctx.getAssociation();
-                            Flux<Object> childrenFlux = Flux.empty();
+                            List<Mono<Object>> children = new ArrayList<>();
                             for (Object child : cascadeManyOp.children) {
                                 if (ctx.persisted.contains(child) || !shouldPersistChildOnPersist(childPersistentEntity, association, child)) {
-                                    childrenFlux = childrenFlux.concatWith(Mono.just(child));
+                                    children.add(Mono.just(child));
                                     continue;
                                 }
-                                Mono<Object> persisted = helper.persistOne(ctx, child, childPersistentEntity);
-                                childrenFlux = childrenFlux.concatWith(persisted);
+                                children.add(helper.persistOne(ctx, child, childPersistentEntity));
                             }
-                            return childrenFlux.collectList();
+                            return Flux.concat(children).collectList();
                         });
                     }
                 }
@@ -209,18 +225,19 @@ public final class ReactiveCascadeOperations<Ctx extends OperationContext> exten
      *
      * @param sourceChildren The source children
      * @param vetoed         Whether the source child at the same index was vetoed
+     * @param notVetoedCount The number of the source children that were not vetoed
      * @param inserted       The inserted children
      * @return The children
      */
-    private static List<Object> mergeBatchPersisted(List<Object> sourceChildren, List<Boolean> vetoed, List<Object> inserted) {
+    private static List<Object> mergeBatchPersisted(List<Object> sourceChildren, boolean[] vetoed, int notVetoedCount, List<Object> inserted) {
         List<Object> children = new ArrayList<>(sourceChildren.size());
-        if (inserted.size() != Collections.frequency(vetoed, Boolean.FALSE)) {
+        if (inserted.size() != notVetoedCount) {
             // An insert was vetoed by an event listener, the children cannot be matched with the source.
             // Unlike the sync cascade, the child vetoed by the listener is left out, because the reactive
             // batch persist doesn't expose which entities were vetoed, and the source order isn't kept
             children.addAll(inserted);
             for (int i = 0; i < sourceChildren.size(); i++) {
-                if (Boolean.TRUE.equals(vetoed.get(i))) {
+                if (vetoed[i]) {
                     children.add(sourceChildren.get(i));
                 }
             }
@@ -228,7 +245,7 @@ public final class ReactiveCascadeOperations<Ctx extends OperationContext> exten
         }
         Iterator<Object> insertedIterator = inserted.iterator();
         for (int i = 0; i < sourceChildren.size(); i++) {
-            children.add(Boolean.TRUE.equals(vetoed.get(i)) ? sourceChildren.get(i) : insertedIterator.next());
+            children.add(vetoed[i] ? sourceChildren.get(i) : insertedIterator.next());
         }
         return children;
     }
