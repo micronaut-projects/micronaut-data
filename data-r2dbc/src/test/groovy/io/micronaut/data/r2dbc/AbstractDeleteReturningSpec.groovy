@@ -184,6 +184,28 @@ abstract class AbstractDeleteReturningSpec extends Specification implements Test
         "an async method for several"         | { repo, entity -> get(repo.removeReturning([entity])) }
     }
 
+    void "test #style delete returning several fails if one of them is stale"() {
+        given:
+        def current = versionedRepository.save(new Student("Current")).block()
+        def student = versionedRepository.save(new Student("Before")).block()
+        def stale = versionedRepository.findById(student.id).block()
+        versionedRepository.update(student).block()
+
+        when:
+        call(versionedRepository, [current, stale])
+
+        then: "the entity with the current version is not returned on its own"
+        def e = thrown(Exception)
+        (e instanceof ExecutionException ? e.cause : e) instanceof OptimisticLockException
+        versionedRepository.existsById(student.id).block()
+
+        where:
+        style         | call
+        "reactive"    | { repo, all -> repo.deleteReturning(all).collectList().block() }
+        "async"       | { repo, all -> get(repo.removeReturning(all)) }
+        "synchronous" | { repo, all -> repo.eraseReturning(all) }
+    }
+
     protected static <T> T get(CompletionStage<T> stage) {
         return stage.toCompletableFuture().get()
     }
