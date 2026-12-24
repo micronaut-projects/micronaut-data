@@ -21,7 +21,8 @@ import io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport;
 import io.micronaut.data.model.vector.search.ScoringFunction;
 import org.jspecify.annotations.Nullable;
 
-import java.util.EnumSet;
+import java.util.Collections;
+import java.util.Set;
 
 /**
  * Default no-op vector scoring-function strategy used when a dialect-specific strategy is unavailable.
@@ -40,8 +41,8 @@ final class DefaultVectorScoringDialectSupport implements VectorScoringDialectSu
     }
 
     @Override
-    public EnumSet<ScoringFunction> supportedScoringFunctions() {
-        return EnumSet.noneOf(ScoringFunction.class);
+    public Set<ScoringFunction> supportedScoringFunctions() {
+        return Collections.emptySet();
     }
 
     @Override
