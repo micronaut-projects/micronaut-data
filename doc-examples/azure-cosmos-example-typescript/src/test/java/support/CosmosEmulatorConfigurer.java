@@ -12,7 +12,7 @@ import org.testcontainers.containers.CosmosDBEmulatorContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
-import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
@@ -21,11 +21,11 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Starts the Azure Cosmos emulator (Testcontainers) and supplies its connection properties to the Python
+ * Starts the Azure Cosmos emulator (Testcontainers) and supplies its connection properties to the TypeScript
  * tests, like {@code AbstractAzureCosmosTest} ({@code TestPropertyProvider}) does for the Java tests.
  * <p>
  * The configurer is written in Java because Micronaut Test calls {@code TestPropertyProvider} before the
- * application context, and with it the GraalPy runtime, exists, so a Python test class cannot supply the
+ * application context, and with it the JavaScript runtime, exists, so a TypeScript test class cannot supply the
  * container properties.
  */
 @ContextConfigurer
@@ -51,8 +51,11 @@ public class CosmosEmulatorConfigurer implements ApplicationContextConfigurer {
         Path keyStoreFile;
         try {
             keyStoreFile = Files.createTempFile("azure-cosmos-emulator", ".keystore");
+            keyStoreFile.toFile().deleteOnExit();
             KeyStore keyStore = EMULATOR.buildNewKeyStore();
-            keyStore.store(new FileOutputStream(keyStoreFile.toFile()), EMULATOR.getEmulatorKey().toCharArray());
+            try (OutputStream out = Files.newOutputStream(keyStoreFile)) {
+                keyStore.store(out, EMULATOR.getEmulatorKey().toCharArray());
+            }
         } catch (Exception e) {
             throw new RuntimeException("Failed to initialize Azure Cosmos Emulator", e);
         }

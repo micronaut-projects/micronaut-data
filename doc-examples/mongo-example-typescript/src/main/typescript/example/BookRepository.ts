@@ -1,9 +1,6 @@
 // tag::repository[]
-import { ReturnDocument } from "java:com.mongodb.client.model";
 import { Id } from "java:io.micronaut.data.annotation";
-import {
-    MongoAggregateQuery, MongoDeleteQuery, MongoFindQuery, MongoRepository, MongoUpdateQuery, MongoUpdateReturningQuery
-} from "java:io.micronaut.data.mongodb.annotation";
+import { MongoAggregateQuery, MongoDeleteQuery, MongoFindQuery, MongoRepository, MongoUpdateQuery } from "java:io.micronaut.data.mongodb.annotation";
 import { CrudRepository } from "java:io.micronaut.data.repository";
 import { ObjectId } from "java:org.bson.types";
 import { provided } from "micronaut";
@@ -49,17 +46,6 @@ export abstract class BookRepository {
         return provided();
     }
     // end::custom[]
-
-    // tag::updateReturning[]
-    @MongoUpdateReturningQuery({
-        filter: "{_id: {$eq: :id}}",
-        update: "{$inc:{pages: 1}}",
-        returnDocument: ReturnDocument.AFTER
-    })
-    incrementPagesAfter(id: ObjectId): Promise<Book> {
-        return provided();
-    }
-    // end::updateReturning[]
 // tag::repository[]
 }
 // end::repository[]

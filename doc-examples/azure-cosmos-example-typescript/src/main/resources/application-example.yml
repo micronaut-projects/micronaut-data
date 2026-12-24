@@ -13,11 +13,11 @@ azure:
         request-units: 1000
         auto-scale: false
       database-name: testDb
-      packages: io.micronaut.data.azure.entities
+      packages: example
       update-policy: CREATE_IF_NOT_EXISTS
       container-settings:
         - container-name: family
-          partition-key-path: /lastname
+          partition-key-path: /lastName
           throughput-settings:
             request-units: 1000
             auto-scale: false
