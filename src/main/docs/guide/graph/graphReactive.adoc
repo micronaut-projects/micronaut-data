@@ -24,7 +24,7 @@ snippet::example.ReactiveMovieService[project-base="doc-examples/neo4j-example",
 <1> The method runs in a transaction of the reactive session.
 <2> Both operations join the transaction.
 
-A `@Transactional` method that returns a `CompletionStage` runs in a transaction of the reactive session too, which commits or rolls back when the stage completes. With Neo4j, it also rolls back when the returned `CompletableFuture` is cancelled before the commit has begun. The calls of asynchronous and reactive repositories join it; those of a blocking repository do not.
+A `@Transactional` method that returns a `CompletionStage` runs in a transaction of the reactive session too, which commits or rolls back when the stage completes. With Neo4j, it also rolls back when the returned `CompletableFuture` is cancelled before the commit has begun. If the method joined the transaction of another method, that one is rolled back. A method with the `NESTED` propagation is the exception: Neo4j has no savepoints, so what it wrote before it was cancelled is committed if the method that began the transaction completes. The calls of asynchronous and reactive repositories join it; those of a blocking repository do not.
 
 The other way round, the transaction of a blocking `@Transactional` method does not cover the calls of an asynchronous or reactive repository, even if the method waits for them: they run in a session of their own, and what they write stays if the method fails.
 

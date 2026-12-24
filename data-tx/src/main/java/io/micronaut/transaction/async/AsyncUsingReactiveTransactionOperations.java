@@ -34,6 +34,7 @@ import reactor.util.context.Context;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 /**
@@ -150,20 +151,27 @@ public final class AsyncUsingReactiveTransactionOperations<C> implements AsyncTr
 
     /**
      * Cancels the subscription before it is cancelled itself: what is chained to it could let the method go on, and
-     * runs after that.
+     * runs after that, also if it is cancelled by several callers at once.
      *
      * @param <T> The result type
      */
     private static final class CancellingFuture<T extends @Nullable Object> extends CompletableFuture<T> {
 
+        private final ReentrantLock cancelling = new ReentrantLock();
         private volatile @Nullable Subscription subscription;
 
         @Override
         public boolean cancel(boolean mayInterruptIfRunning) {
-            Subscription current = subscription;
-            if (current != null && !isDone()) {
-                subscription = null;
-                current.cancel();
+            // another caller waits here until the subscription is cancelled
+            cancelling.lock();
+            try {
+                Subscription current = subscription;
+                if (current != null && !isDone()) {
+                    subscription = null;
+                    current.cancel();
+                }
+            } finally {
+                cancelling.unlock();
             }
             return super.cancel(mayInterruptIfRunning);
         }
