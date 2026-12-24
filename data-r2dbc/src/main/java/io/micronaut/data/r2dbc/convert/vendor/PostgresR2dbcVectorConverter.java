@@ -38,6 +38,8 @@ import java.util.Set;
 @Requires(classes = io.r2dbc.postgresql.codec.Vector.class)
 final class PostgresR2dbcVectorConverter extends AbstractR2dbcVectorConverter<io.r2dbc.postgresql.codec.Vector> {
 
+    private static final Set<Class<? extends Vector>> SUPPORTED_VECTOR_TYPES = Set.of(Vector.class, FloatVector.class);
+
     PostgresR2dbcVectorConverter(ConversionService conversionService) {
         super(conversionService);
     }
@@ -49,7 +51,7 @@ final class PostgresR2dbcVectorConverter extends AbstractR2dbcVectorConverter<io
 
     @Override
     public Set<Class<? extends Vector>> supportedVectorTypes() {
-        return Set.of(Vector.class, FloatVector.class);
+        return SUPPORTED_VECTOR_TYPES;
     }
 
     @Override
