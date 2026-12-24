@@ -50,7 +50,7 @@ public final class DefaultUpdateReturningOneAsyncInterceptor<T, R> extends Abstr
     @SuppressWarnings("unchecked")
     public CompletionStage<R> intercept(RepositoryMethodKey methodKey, MethodInvocationContext<T, CompletionStage<R>> context) {
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
-        if (operations instanceof DeleteReturningRepositoryOperations && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+        if (operations instanceof DeleteReturningRepositoryOperations && isGeneratedForEntity(preparedQuery)) {
             // the entity is updated as one, so that its listeners are called
             Optional<Object> entity = findEntityParameter(context, Object.class);
             if (entity.isPresent()) {

@@ -51,7 +51,7 @@ public final class DefaultUpdateReturningManyAsyncInterceptor<T, R> extends Abst
     @SuppressWarnings("unchecked")
     public CompletionStage<? extends Iterable<R>> intercept(RepositoryMethodKey methodKey, MethodInvocationContext<T, CompletionStage<? extends Iterable<R>>> context) {
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
-        if (operations instanceof DeleteReturningRepositoryOperations && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+        if (operations instanceof DeleteReturningRepositoryOperations && isGeneratedForEntity(preparedQuery)) {
             // the entity is updated as one, so that its listeners are called
             Optional<Object> entity = findEntityParameter(context, Object.class);
             if (entity.isPresent()) {

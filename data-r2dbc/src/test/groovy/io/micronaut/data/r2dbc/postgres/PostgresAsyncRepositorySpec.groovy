@@ -83,6 +83,27 @@ class PostgresAsyncRepositorySpec extends AbstractAsyncRepositorySpec implements
         reactive.deleteAll().block()
     }
 
+    void "test methods with an entity and a query of their own return every row"() {
+        given:
+        def async = context.getBean(PostgresAsyncAssignedIdReturningRepository)
+        def reactive = context.getBean(PostgresReactiveAssignedIdReturningRepository)
+        (1L..3L).each { reactive.insertReturning(new AssignedIdReturningEntity(it, it < 3 ? "same" : "other")).block() }
+
+        when:
+        def renamed = async.renameReturning(new AssignedIdReturningEntity(1L, "same")).toCompletableFuture().get()
+        def again = async.renameReactive(new AssignedIdReturningEntity(1L, "renamed")).collectList().block()
+        def removed = async.removeReturning(new AssignedIdReturningEntity(1L, "reactive")).toCompletableFuture().get()
+
+        then:
+        renamed*.id as Set == [1L, 2L] as Set
+        again*.title == ["reactive", "reactive"]
+        removed*.id as Set == [1L, 2L] as Set
+        reactive.findById(3L).block().title == "other"
+
+        cleanup:
+        reactive.deleteAll().block()
+    }
+
     void "test update returning a versioned entity from a method that returns several"() {
         given:
         def repository = context.getBean(PostgresVersionedReturningRepository)

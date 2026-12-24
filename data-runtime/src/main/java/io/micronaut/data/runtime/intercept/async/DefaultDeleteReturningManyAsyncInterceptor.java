@@ -53,7 +53,7 @@ public final class DefaultDeleteReturningManyAsyncInterceptor<T, R> extends Abst
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
         if (operations instanceof DeleteReturningRepositoryOperations
             && asyncDatastoreOperations instanceof DeleteReturningAsyncRepositoryOperations deleteReturningOperations
-            && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+            && isGeneratedForEntity(preparedQuery)) {
             Optional<Object> deleteEntity = findEntityParameter(context, Object.class);
             if (deleteEntity.isPresent()) {
                 return toDeclaredCollection(context, deleteReturningOperations.<Object, R>deleteReturning(getDeleteReturningOperation(context, deleteEntity.get()))

@@ -336,6 +336,27 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
             rows.deleteAll()
     }
 
+    void "test async methods with an entity and a query of their own return every row"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            def mixed = context.getBean(PostgresAsyncMixedReturningRepository)
+            rows.deleteAll()
+            (1L..3L).each { rows.insertReturning(new AssignedIdReturningEntity(it, it < 3 ? "same" : "other")) }
+
+        when:
+            def renamed = mixed.renameReturning(new AssignedIdReturningEntity(1L, "same")).toCompletableFuture().get()
+            def removed = mixed.removeReturning(new AssignedIdReturningEntity(1L, "renamed")).toCompletableFuture().get()
+
+        then:
+            renamed*.id as Set == [1L, 2L] as Set
+            renamed*.title == ["renamed", "renamed"]
+            removed*.id as Set == [1L, 2L] as Set
+            rows.count() == 1
+
+        cleanup:
+            rows.deleteAll()
+    }
+
     void "test async and reactive methods report a missing row as the synchronous method does"() {
         given:
             def rows = context.getBean(PostgresAssignedIdReturningRepository)
