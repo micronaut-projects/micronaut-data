@@ -137,6 +137,7 @@ include 'doc-examples:jdbc-example-records-java'
 include 'doc-examples:jdbc-example-records-kotlin'
 include 'doc-examples:jdbc-example-records-groovy'
 include 'doc-examples:jdbc-example-records-python'
+include 'doc-examples:jdbc-example-records-typescript'
 
 include 'doc-examples:jdbc-sqlite'
 
