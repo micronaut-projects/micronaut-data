@@ -1,0 +1,36 @@
+plugins {
+    id "io.micronaut.build.internal.data-scala-example"
+    id "io.micronaut.test-resources"
+}
+
+application {
+    mainClass = "example.Application"
+}
+
+micronaut {
+    version libs.versions.micronaut.platform.get()
+    runtime "netty"
+    testRuntime "junit5"
+    testResources {
+        additionalModules.add("jdbc-oracle-free")
+        clientTimeout = 300
+        version = libs.versions.micronaut.testresources.get()
+    }
+}
+
+dependencies {
+    scalaProcessor projects.micronautDataProcessor
+
+    implementation projects.micronautDataJdbc
+    implementation mn.micronaut.http.client
+    implementation mnSql.jakarta.persistence.api
+
+    runtimeOnly mnSql.micronaut.jdbc.tomcat
+    runtimeOnly mnLogging.logback.classic
+    runtimeOnly mnSql.ojdbc11
+    runtimeOnly mn.snakeyaml
+
+    testImplementation(libs.jupiter.api)
+    testImplementation(mnTestResources.micronaut.test.resources.extensions.junit.platform)
+    testRuntimeOnly(libs.jupiter.engine)
+}
