@@ -37,15 +37,15 @@ class OracleXEDeleteReturningSpec extends AbstractDeleteReturningSpec implements
         repository.save(new AssignedIdReturningEntity(1L, "One")).block()
 
         expect:
-        repository.deleteReturningWithBlock(new AssignedIdReturningEntity(1L, "Given")).block().title == "One"
+        repository.deleteReturningWithBlock([new AssignedIdReturningEntity(1L, "Given")])*.title == ["One"]
         removals == ["pre Given", "post One"]
 
         when: "the row is missing"
         removals.clear()
-        def deleted = repository.deleteReturningWithBlock(new AssignedIdReturningEntity(1L, "Given")).block()
+        def deleted = repository.deleteReturningWithBlock([new AssignedIdReturningEntity(1L, "Given")])
 
         then:
-        deleted == null
+        deleted.isEmpty()
         removals == ["pre Given"]
     }
 }

@@ -20,7 +20,8 @@ import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.r2dbc.DeleteReturningRepository;
 import io.micronaut.data.r2dbc.annotation.R2dbcRepository;
 import io.micronaut.data.tck.entities.AssignedIdReturningEntity;
-import reactor.core.publisher.Mono;
+
+import java.util.List;
 
 @R2dbcRepository(dialect = Dialect.ORACLE)
 public interface OracleAssignedIdDeleteReturningRepository extends DeleteReturningRepository<AssignedIdReturningEntity> {
@@ -29,5 +30,5 @@ public interface OracleAssignedIdDeleteReturningRepository extends DeleteReturni
      * A block with a second statement, so that the rows are not counted.
      */
     @Query("BEGIN DELETE FROM \"ASSIGNED_ID_RETURNING_ENTITY\" WHERE \"ID\" = :id RETURNING \"ID\",\"TITLE\" INTO ?,?; NULL; END;")
-    Mono<AssignedIdReturningEntity> deleteReturningWithBlock(AssignedIdReturningEntity entity);
+    List<AssignedIdReturningEntity> deleteReturningWithBlock(List<AssignedIdReturningEntity> entities);
 }
