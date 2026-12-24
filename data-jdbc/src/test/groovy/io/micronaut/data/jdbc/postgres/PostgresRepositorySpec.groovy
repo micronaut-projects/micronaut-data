@@ -336,6 +336,24 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
             rows.deleteAll()
     }
 
+    void "test a reactive delete with several entities and a query of its own deletes each of them"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            rows.deleteAll()
+            def entities = (1L..3L).collect { new AssignedIdReturningEntity(it, "Entity " + it) }
+            entities.each { rows.insertReturning(it) }
+
+        when:
+            def removed = context.getBean(PostgresReactiveReturningRepository).removeReturning(entities.take(2)).collectList().block()
+
+        then:
+            removed*.id as Set == [1L, 2L] as Set
+            rows.findAll()*.id == [3L]
+
+        cleanup:
+            rows.deleteAll()
+    }
+
     void "test a reactive delete with an entity and a query of its own returns every row"() {
         given:
             def rows = context.getBean(PostgresAssignedIdReturningRepository)
