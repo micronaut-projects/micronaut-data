@@ -31,7 +31,7 @@ GRANT CHANGE NOTIFICATION TO application_user;
 == Declaring a Listener
 
 [.lang-typescript]
-NOTE: A change listener has to be written in Java: its method must return `void`, so Micronaut Data would not wait for an `async` method of TypeScript.
+NOTE: In TypeScript a change listener has to be a synchronous method. An `async` method returns a `Promise` and not `void`, so it does not compile. Write a listener that has to wait for a repository, for example to reload a cache, in Java.
 
 The following listener uses Object Change Notification to observe the complete mapped `LIBRARY` table.
 
@@ -126,7 +126,7 @@ Enable it with the Oracle JDBC `DCN_QUERY_CHANGE_NOTIFICATION` registration prop
 to describe the result:
 
 [.lang-typescript]
-NOTE: A change listener has to be written in Java: its method must return `void`, so Micronaut Data would not wait for an `async` method of TypeScript.
+NOTE: In TypeScript a change listener has to be a synchronous method. An `async` method returns a `Promise` and not `void`, so it does not compile. Write a listener that has to wait for a repository, for example to reload a cache, in Java.
 
 This example caches only the names of libraries with a capacity of at least 10,000.
 

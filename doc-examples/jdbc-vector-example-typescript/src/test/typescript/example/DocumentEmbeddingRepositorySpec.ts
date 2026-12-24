@@ -21,8 +21,9 @@ export class DocumentEmbeddingRepositorySpec {
 
         const reloaded = (await repository.findById(saved.id!)).orElseThrow();
         Assertions.assertEquals(saved.id, reloaded.id);
-        Assertions.assertEquals("0.1,0.2,0.3",
-            [...reloaded.embedding.toDoubleArray()].map(value => value.toFixed(1)).join());
+        const stored = [...reloaded.embedding.toDoubleArray()];
+        Assertions.assertEquals(3, stored.length);
+        [0.1, 0.2, 0.3].forEach((value, i) => Assertions.assertTrue(Math.abs(stored[i] - value) < 1e-6, `${stored}`));
 
         await repository.store(new DoubleVector([0.15, 0.2, 0.25]));
         await repository.store(new DoubleVector([0.9, 0.1, 0.1]));

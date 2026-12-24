@@ -264,7 +264,7 @@ refresh strategy to suit the application. Statement triggers do not report `ALTE
 == Declaring a Listener
 
 [.lang-typescript]
-NOTE: A change listener has to be written in Java: its method must return `void`, so Micronaut Data would not wait for an `async` method of TypeScript.
+NOTE: In TypeScript a change listener has to be a synchronous method. An `async` method returns a `Promise` and not `void`, so it does not compile. Write a listener that has to wait for a repository, for example to reload a cache, in Java.
 
 The following listener receives change events for the mapped `public.book` table on the `book_changes` channel:
 
