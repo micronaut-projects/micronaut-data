@@ -105,6 +105,15 @@ class PostgresAsyncRepositorySpec extends AbstractAsyncRepositorySpec implements
         student.name == "Async"
         student.version == stale.version + 2
 
+        when: "a listener vetoes the update"
+        def vetoed = repository.findById(student.id).block()
+        vetoed.name = VetoingReturningEntityListener.VETOED
+        repository.updateReturning(vetoed).block()
+        repository.modifyReturning(vetoed).toCompletableFuture().get()
+
+        then:
+        repository.findById(student.id).block().name == "Async"
+
         when:
         repository.updateReturning(stale).block()
 

@@ -15,37 +15,33 @@
  */
 package io.micronaut.data.r2dbc.postgres;
 
-import io.micronaut.data.annotation.event.PreRemove;
 import io.micronaut.data.annotation.event.PreUpdate;
 import io.micronaut.data.event.EntityEventContext;
 import io.micronaut.data.event.EntityEventListener;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.tck.entities.AssignedIdReturningEntity;
+import io.micronaut.data.tck.entities.Student;
 import jakarta.inject.Singleton;
 
 import java.lang.annotation.Annotation;
 
 /**
- * Vetoes the update and the removal of the entities with the title {@link #VETOED}.
+ * Vetoes the update of the entities with the title or name {@link #VETOED}.
  */
 @Singleton
-public class VetoingReturningEntityListener implements EntityEventListener<AssignedIdReturningEntity> {
+public class VetoingReturningEntityListener implements EntityEventListener<Object> {
 
     public static final String VETOED = "Vetoed";
 
     @Override
-    public boolean supports(RuntimePersistentEntity<AssignedIdReturningEntity> entity, Class<? extends Annotation> eventType) {
-        return entity.getIntrospection().getBeanType() == AssignedIdReturningEntity.class
-            && (eventType == PreUpdate.class || eventType == PreRemove.class);
+    public boolean supports(RuntimePersistentEntity<Object> entity, Class<? extends Annotation> eventType) {
+        Class<?> type = entity.getIntrospection().getBeanType();
+        return eventType == PreUpdate.class && (type == AssignedIdReturningEntity.class || type == Student.class);
     }
 
     @Override
-    public boolean preUpdate(EntityEventContext<AssignedIdReturningEntity> context) {
-        return !VETOED.equals(context.getEntity().getTitle());
-    }
-
-    @Override
-    public boolean preRemove(EntityEventContext<AssignedIdReturningEntity> context) {
-        return !VETOED.equals(context.getEntity().getTitle());
+    public boolean preUpdate(EntityEventContext<Object> context) {
+        Object entity = context.getEntity();
+        return !VETOED.equals(entity instanceof Student student ? student.getName() : ((AssignedIdReturningEntity) entity).getTitle());
     }
 }

@@ -22,7 +22,9 @@ import io.micronaut.data.intercept.async.DeleteReturningOneAsyncInterceptor;
 import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
+import org.jspecify.annotations.Nullable;
 
+import java.util.Iterator;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
@@ -55,12 +57,18 @@ public final class DefaultDeleteReturningOneAsyncInterceptor<T, R> extends Abstr
             if (entity.isPresent()) {
                 return asyncDatastoreOperations.deleteReturning(getDeleteReturningOperation(context, entity.get()));
             }
-        }
-        return asyncDatastoreOperations.execute(preparedQuery).thenApply(ts -> {
-            if (ts.isEmpty()) {
-                return null;
+            Optional<Iterable<Object>> entities = findEntitiesParameter(context, Object.class);
+            if (entities.isPresent()) {
+                return asyncDatastoreOperations.<Object, R>deleteAllReturning(getDeleteReturningBatchOperation(context, entities.get()))
+                    .thenApply(DefaultDeleteReturningOneAsyncInterceptor::first);
             }
-            return ts.iterator().next();
-        });
+        }
+        return asyncDatastoreOperations.execute(preparedQuery).thenApply(DefaultDeleteReturningOneAsyncInterceptor::first);
+    }
+
+    @Nullable
+    private static <E> E first(Iterable<? extends E> results) {
+        Iterator<? extends E> iterator = results.iterator();
+        return iterator.hasNext() ? iterator.next() : null;
     }
 }

@@ -1503,6 +1503,9 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
             }
             if (storedQuery.isOptimisticLock()) {
                 data = data.map(d -> {
+                    if (d.vetoed) {
+                        return d;
+                    }
                     checkOptimisticLocking(1, d.rowsUpdated);
                     return d;
                 });

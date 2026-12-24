@@ -23,6 +23,7 @@ import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
@@ -50,6 +51,11 @@ public final class DefaultDeleteReturningManyAsyncInterceptor<T, R> extends Abst
     public CompletionStage<? extends Iterable<R>> intercept(RepositoryMethodKey methodKey, MethodInvocationContext<T, CompletionStage<? extends Iterable<R>>> context) {
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
         if (operations instanceof DeleteReturningRepositoryOperations && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+            Optional<Object> deleteEntity = findEntityParameter(context, Object.class);
+            if (deleteEntity.isPresent()) {
+                return asyncDatastoreOperations.<Object, R>deleteReturning(getDeleteReturningOperation(context, deleteEntity.get()))
+                    .thenApply(deleted -> deleted == null ? List.<R>of() : List.of(deleted));
+            }
             Optional<Iterable<Object>> deleteEntities = findEntitiesParameter(context, Object.class);
             if (deleteEntities.isPresent()) {
                 return asyncDatastoreOperations.deleteAllReturning(getDeleteReturningBatchOperation(context, deleteEntities.get()));

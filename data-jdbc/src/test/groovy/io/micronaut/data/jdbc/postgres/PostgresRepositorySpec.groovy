@@ -289,6 +289,7 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
             def vetoed = new AssignedIdReturningEntity(1L, VetoingReturningEntityListener.VETOED)
             def async = context.getBean(PostgresAsyncReturningRepository)
             def reactive = context.getBean(PostgresReactiveReturningRepository)
+            def mixed = context.getBean(PostgresAsyncMixedReturningRepository)
 
         when:
             def returned = [
@@ -304,11 +305,24 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
         when:
             async.deleteReturning(vetoed).toCompletableFuture().get()
             async.deleteReturning([vetoed]).toCompletableFuture().get()
+            mixed.deleteReturning(vetoed).toCompletableFuture().get()
+            mixed.deleteReturning([vetoed]).toCompletableFuture().get()
             reactive.deleteReturning(vetoed).block()
             reactive.deleteReturning([vetoed]).collectList().block()
 
         then:
             rows.existsById(1L)
+
+        when:
+            rows.insertReturning(new AssignedIdReturningEntity(2L, "Two"))
+            rows.insertReturning(new AssignedIdReturningEntity(3L, "Three"))
+            def deletedList = mixed.deleteReturning(new AssignedIdReturningEntity(1L, "One")).toCompletableFuture().get()
+            def deletedFirst = mixed.deleteReturning([new AssignedIdReturningEntity(2L, "Two"), new AssignedIdReturningEntity(3L, "Three")]).toCompletableFuture().get()
+
+        then:
+            deletedList*.title == ["One"]
+            deletedFirst.title == "Two"
+            rows.count() == 0
 
         cleanup:
             rows.deleteAll()
