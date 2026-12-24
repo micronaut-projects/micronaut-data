@@ -48,20 +48,26 @@ final class OracleR2dbcReturningSupport {
     }
 
     /**
-     * Whether a statement returned the row of an entity. The PL/SQL block has no row count and also gives its OUT
-     * parameters when no row matched, all of them {@code null}. The row of an entity has at least its id.
+     * Binds the parameter that {@code OracleReturningRowCount} added, after the returned columns.
+     *
+     * @param statement   The statement
+     * @param storedQuery The query
+     * @param startIndex  The index of the first OUT parameter
+     */
+    static void bindRowCount(Statement statement, SqlStoredQuery<?, ?> storedQuery, int startIndex) {
+        statement.bind(startIndex + storedQuery.getOutParameterBindings().size(), Parameters.out(R2dbcType.INTEGER));
+    }
+
+    /**
+     * Reads the parameter bound with {@link #bindRowCount}.
      *
      * @param outParameters The OUT parameters
-     * @param columns       The number of returned columns
-     * @return true if a value was returned
+     * @param storedQuery   The query
+     * @return true if the statement changed a row
      */
-    static boolean hasReturnedRow(Readable outParameters, int columns) {
-        for (int i = 0; i < columns; i++) {
-            if (outParameters.get(i) != null) {
-                return true;
-            }
-        }
-        return false;
+    static boolean hasChangedRow(Readable outParameters, SqlStoredQuery<?, ?> storedQuery) {
+        Integer rowCount = outParameters.get(storedQuery.getOutParameterBindings().size(), Integer.class);
+        return rowCount != null && rowCount > 0;
     }
 
     private static R2dbcType findR2dbcType(DataType dataType) {

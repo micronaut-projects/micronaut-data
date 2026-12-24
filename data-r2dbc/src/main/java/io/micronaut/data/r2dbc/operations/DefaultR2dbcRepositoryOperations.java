@@ -108,6 +108,7 @@ import io.micronaut.data.runtime.operations.internal.query.BindableParametersSto
 import io.micronaut.data.runtime.operations.internal.sql.AbstractSqlRepositoryOperations;
 import io.micronaut.data.runtime.operations.internal.sql.DefaultSqlPreparedQuery;
 import io.micronaut.data.runtime.operations.internal.sql.OracleReturningMetadata;
+import io.micronaut.data.runtime.operations.internal.sql.OracleReturningRowCount;
 import io.micronaut.data.runtime.operations.internal.sql.SqlJsonColumnMapperProvider;
 import io.micronaut.data.runtime.operations.internal.sql.SqlPreparedQuery;
 import io.micronaut.data.runtime.operations.internal.sql.SqlStoredQuery;
@@ -1560,21 +1561,25 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
 
         @SuppressWarnings("unchecked")
         private Mono<Data> deleteRow(Data d) {
+            boolean oracleReturning = isOracleReturningQuery(storedQuery);
+            String countingQuery = oracleReturning ? OracleReturningRowCount.addTo(storedQuery.getQuery()) : null;
+            String query = countingQuery != null ? countingQuery : storedQuery.getQuery();
             if (QUERY_LOG.isDebugEnabled()) {
-                QUERY_LOG.debug("Executing SQL query: {}", storedQuery.getQuery());
+                QUERY_LOG.debug("Executing SQL query: {}", query);
             }
-            Statement statement = ctx.connection.createStatement(storedQuery.getQuery());
+            Statement statement = ctx.connection.createStatement(query);
             R2dbcParameterBinder binder = new R2dbcParameterBinder(ctx, statement, storedQuery);
             storedQuery.bindParameters(binder, ctx.invocationContext, d.entity, d.previousValues);
             // An empty optional is a deleted row without a value for the projection
             Mono<Optional<R>> row;
-            if (isOracleReturningQuery(storedQuery)) {
+            if (oracleReturning) {
                 statement = OracleR2dbcReturningSupport.bindOracleReturningOutParameters(statement, storedQuery, binder.currentIndex());
+                if (countingQuery != null) {
+                    OracleR2dbcReturningSupport.bindRowCount(statement, storedQuery, binder.currentIndex());
+                }
                 SqlTypeMapper<Readable, R> mapper = createOracleReturningMapper(storedQuery);
-                int columns = storedQuery.getOutParameterBindings().size();
                 row = executeAndMapOracleReturningSingleNullable(statement, ctx.dialect,
-                    // a projection can have only nulls, so that a missing row is only known for an entity
-                    readable -> !returnsEntity || OracleR2dbcReturningSupport.hasReturnedRow(readable, columns)
+                    readable -> countingQuery == null || OracleR2dbcReturningSupport.hasChangedRow(readable, storedQuery)
                         ? Optional.ofNullable(mapper.map(readable, storedQuery.getResultType()))
                         : null);
             } else {
