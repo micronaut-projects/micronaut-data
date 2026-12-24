@@ -24,6 +24,6 @@ class Person(val name: String, val born: Int):
   // end::labels[]
 
   // tag::cascade[]
-  @Relationship(value = "KNOWS", cascade = Array(Relation.Cascade.NONE)) // <1>
+  @Relationship(value = "KNOWS", cascade = Relation.Cascade.NONE) // <1>
   var knows: util.List[Person] = util.ArrayList()
   // end::cascade[]
