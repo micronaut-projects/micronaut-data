@@ -23,6 +23,9 @@ To retrieve objects from the database you need to define a class annotated with 
 
 snippet::example.Book[project-base="doc-examples/azure-cosmos-example", source="main", tags="book"]
 
+[.multi-language-text.lang-scala]
+NOTE: In Scala, declare a generated identifier and an ann:data.cosmos.annotation.ETag[] property as `var`. Micronaut Data Azure Cosmos sets them on the instance that you pass to the repository.
+
 Followed by an interface that extends from api:data.repository.CrudRepository[]
 
 snippet::example.BookRepository[project-base="doc-examples/azure-cosmos-example", source="main", tags="repository"]

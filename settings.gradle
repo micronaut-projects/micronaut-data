@@ -242,6 +242,7 @@ include 'doc-examples:mongo-multitenancy-discriminator-example-java'
 include 'doc-examples:azure-cosmos-example-java'
 include 'doc-examples:azure-cosmos-example-groovy'
 include 'doc-examples:azure-cosmos-example-kotlin'
+include 'doc-examples:azure-cosmos-example-scala'
 include 'doc-examples:azure-cosmos-example-python'
 
 include 'doc-examples:coherence-example-java'
