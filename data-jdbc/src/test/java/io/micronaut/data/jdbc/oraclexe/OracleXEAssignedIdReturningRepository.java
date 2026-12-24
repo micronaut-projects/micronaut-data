@@ -47,6 +47,6 @@ public interface OracleXEAssignedIdReturningRepository extends CrudRepository<As
     @Query("BEGIN DELETE FROM \"ASSIGNED_ID_RETURNING_ENTITY\" WHERE \"ID\" = :id RETURNING \"ID\",\"TITLE\" INTO ?,?; NULL; END;")
     AssignedIdReturningEntity deleteReturningWithBlock(Long id);
 
-    @Query("UPDATE \"ASSIGNED_ID_RETURNING_ENTITY\" SET \"TITLE\" = '--;' WHERE \"ID\" = :id RETURNING \"TITLE\" INTO ?")
+    @Query("UPDATE \"ASSIGNED_ID_RETURNING_ENTITY\" SET \"TITLE\" = '/*;' WHERE \"ID\" = :id RETURNING \"TITLE\" INTO ?")
     String updateReturningTitleWithSemicolon(Long id);
 }

@@ -141,7 +141,7 @@ class OracleXEReturningSpec extends Specification implements OracleTestPropertyP
         repository.insertReturning(new AssignedIdReturningEntity(2L, "Before"))
 
         expect:
-        repository.updateReturningTitleWithSemicolon(2L) == "--;"
+        repository.updateReturningTitleWithSemicolon(2L) == "/*;"
 
         when: "the row is missing"
         repository.deleteById(2L)
