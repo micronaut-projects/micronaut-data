@@ -70,6 +70,23 @@ final class OracleR2dbcReturningSupport {
         return rowCount != null && rowCount > 0;
     }
 
+    /**
+     * Whether a statement whose rows are not counted returned a row. The block sets its OUT parameters to {@code null}
+     * when no row matched. A row is assumed if the id is not returned.
+     *
+     * @param outParameters   The OUT parameters
+     * @param identityIndexes The indexes of the id
+     * @return false if all the columns of the id are {@code null}
+     */
+    static boolean hasIdentity(Readable outParameters, List<Integer> identityIndexes) {
+        for (int index : identityIndexes) {
+            if (outParameters.get(index) != null) {
+                return true;
+            }
+        }
+        return identityIndexes.isEmpty();
+    }
+
     private static R2dbcType findR2dbcType(DataType dataType) {
         return switch (dataType) {
             case BOOLEAN -> R2dbcType.BOOLEAN;

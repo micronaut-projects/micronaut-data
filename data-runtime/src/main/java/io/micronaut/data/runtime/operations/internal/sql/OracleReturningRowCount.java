@@ -54,26 +54,67 @@ public final class OracleReturningRowCount {
     }
 
     /**
-     * Whether the first semicolon outside quotes ends the text. A comment can have an unpaired quote, so that any
-     * semicolon counts when there is one. This errs on the side of not counting the rows.
+     * Whether the only semicolon outside literals, quoted names and comments ends the text.
      */
     private static boolean isSingleStatement(String statement) {
-        boolean comments = statement.contains("--") || statement.contains("/*");
-        char quote = 0;
-        for (int i = 0; i < statement.length(); i++) {
+        int i = 0;
+        while (i < statement.length()) {
             char c = statement.charAt(i);
-            if (c == ';' && (quote == 0 || comments)) {
-                return quote == 0 && i == statement.length() - 1;
+            if (c == ';') {
+                return i == statement.length() - 1;
             }
-            if (quote != 0) {
-                // a doubled quote ends and starts the literal again
-                if (c == quote) {
-                    quote = 0;
-                }
-            } else if (c == '\'' || c == '"') {
-                quote = c;
-            }
+            i = skip(statement, i, c);
         }
         return false;
+    }
+
+    /**
+     * @return The index after the literal, the quoted name, the comment or the character at the index
+     */
+    private static int skip(String statement, int index, char c) {
+        if (c == '\'') {
+            if (isAlternativeQuote(statement, index)) {
+                char delimiter = statement.charAt(index + 1);
+                char end = switch (delimiter) {
+                    case '[' -> ']';
+                    case '(' -> ')';
+                    case '{' -> '}';
+                    case '<' -> '>';
+                    default -> delimiter;
+                };
+                return after(statement, end + "'", index + 2);
+            }
+            // a doubled quote is read as the start of the next literal
+            return after(statement, "'", index + 1);
+        }
+        if (c == '"') {
+            return after(statement, "\"", index + 1);
+        }
+        if (statement.startsWith("--", index)) {
+            return after(statement, "\n", index + 2);
+        }
+        if (statement.startsWith("/*", index)) {
+            return after(statement, "*/", index + 2);
+        }
+        return index + 1;
+    }
+
+    /**
+     * Whether the quote at the index starts a literal such as {@code q'[it's]'} or {@code nq'[it's]'}.
+     */
+    private static boolean isAlternativeQuote(String statement, int index) {
+        int start = index - 1;
+        if (start < 0 || Character.toLowerCase(statement.charAt(start)) != 'q' || index + 1 == statement.length()) {
+            return false;
+        }
+        if (start > 0 && Character.toLowerCase(statement.charAt(start - 1)) == 'n') {
+            start--;
+        }
+        return start == 0 || !Character.isJavaIdentifierPart(statement.charAt(start - 1));
+    }
+
+    private static int after(String statement, String end, int from) {
+        int index = statement.indexOf(end, from);
+        return index < 0 ? statement.length() : index + end.length();
     }
 }

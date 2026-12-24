@@ -1578,8 +1578,13 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                     OracleR2dbcReturningSupport.bindRowCount(statement, storedQuery, binder.currentIndex());
                 }
                 SqlTypeMapper<Readable, R> mapper = createOracleReturningMapper(storedQuery);
+                List<Integer> identityIndexes = returnsEntity
+                    ? getOracleReturningMetadata(storedQuery).identityColumnIndexes(persistentEntity)
+                    : List.of();
                 row = executeAndMapOracleReturningSingleNullable(statement, ctx.dialect,
-                    readable -> countingQuery == null || OracleR2dbcReturningSupport.hasChangedRow(readable, storedQuery)
+                    readable -> (countingQuery != null
+                        ? OracleR2dbcReturningSupport.hasChangedRow(readable, storedQuery)
+                        : OracleR2dbcReturningSupport.hasIdentity(readable, identityIndexes))
                         ? Optional.ofNullable(mapper.map(readable, storedQuery.getResultType()))
                         : null);
             } else {

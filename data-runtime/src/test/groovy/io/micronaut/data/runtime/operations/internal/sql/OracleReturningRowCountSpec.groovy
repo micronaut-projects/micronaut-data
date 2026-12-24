@@ -21,13 +21,20 @@ class OracleReturningRowCountSpec extends Specification {
 
     void "adds the row count to #query"() {
         expect:
-        OracleReturningRowCount.addTo(query) == expected
+        OracleReturningRowCount.addTo(query) == query.strip()[0..-5].stripTrailing() + ' ? := SQL%ROWCOUNT; END;'
 
         where:
-        query                                                        || expected
-        'BEGIN DELETE FROM T WHERE ID=? RETURNING A INTO ?; END;'     || 'BEGIN DELETE FROM T WHERE ID=? RETURNING A INTO ?; ? := SQL%ROWCOUNT; END;'
-        ' begin DELETE FROM T RETURNING A INTO ?;\nend; '             || 'begin DELETE FROM T RETURNING A INTO ?; ? := SQL%ROWCOUNT; END;'
-        'BEGIN UPDATE T SET A=\'a;\'\';b\' RETURNING "B;" INTO ?; END;' || 'BEGIN UPDATE T SET A=\'a;\'\';b\' RETURNING "B;" INTO ?; ? := SQL%ROWCOUNT; END;'
+        query << [
+            'BEGIN DELETE FROM T WHERE ID=? RETURNING A INTO ?; END;',
+            ' begin DELETE FROM T RETURNING A INTO ?;\nend; ',
+            """BEGIN UPDATE T SET A='a;'';b' RETURNING "B;" INTO ?; END;""",
+            "BEGIN UPDATE T SET A='--;' RETURNING A INTO ?; END;",
+            "BEGIN UPDATE T SET A='/*;' RETURNING A INTO ?; END;",
+            "BEGIN UPDATE T SET A=q'[it's;]' RETURNING A INTO ?; END;",
+            "BEGIN UPDATE T SET A=nQ'!it's;!' RETURNING A INTO ?; END;",
+            "BEGIN DELETE /* it's; */ FROM T RETURNING A INTO ?; END;",
+            "BEGIN DELETE -- it's;\nFROM T RETURNING A INTO ?; END;"
+        ]
     }
 
     void "does not count the rows of #query"() {
@@ -40,7 +47,10 @@ class OracleReturningRowCountSpec extends Specification {
             'BEGIN DELETE FROM T RETURNING A INTO ?; COMMIT; END;',
             'BEGIN DELETE FROM T RETURNING A INTO ?; EXCEPTION WHEN OTHERS THEN NULL; END;',
             "BEGIN DELETE /* it's */ FROM T RETURNING A INTO ?; COMMIT; END;",
+            "BEGIN DELETE -- it's\nFROM T RETURNING A INTO ?; COMMIT; END;",
             "BEGIN DELETE FROM T WHERE A=q'[it's]' RETURNING A INTO ?; COMMIT; END;",
+            "BEGIN DELETE FROM T WHERE SEQ='A' RETURNING A INTO ?; COMMIT; END;",
+            'BEGIN DELETE FROM T RETURNING A INTO ? -- ; END;',
             'BEGIN END;'
         ]
     }

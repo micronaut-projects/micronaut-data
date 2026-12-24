@@ -31,4 +31,21 @@ class OracleXEDeleteReturningSpec extends AbstractDeleteReturningSpec implements
     DeleteReturningRepository<Student> getVersionedRepository() {
         return context.getBean(OracleStudentDeleteReturningRepository)
     }
+
+    void "test delete returning with a PL/SQL block that has several statements"() {
+        given:
+        repository.save(new AssignedIdReturningEntity(1L, "One")).block()
+
+        expect:
+        repository.deleteReturningWithBlock(new AssignedIdReturningEntity(1L, "Given")).block().title == "One"
+        removals == ["pre Given", "post One"]
+
+        when: "the row is missing"
+        removals.clear()
+        def deleted = repository.deleteReturningWithBlock(new AssignedIdReturningEntity(1L, "Given")).block()
+
+        then:
+        deleted == null
+        removals == ["pre Given"]
+    }
 }
