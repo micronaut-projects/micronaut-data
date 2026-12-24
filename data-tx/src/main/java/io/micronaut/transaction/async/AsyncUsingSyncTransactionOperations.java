@@ -59,7 +59,7 @@ public final class AsyncUsingSyncTransactionOperations<C> implements AsyncTransa
     public <T extends @Nullable Object> CompletionStage<T> withTransaction(TransactionDefinition definition,
                                                                           Function<AsyncTransactionStatus<C>, CompletionStage<T>> handler) {
         CompletableFuture<T> newResult = new CompletableFuture<>();
-        TransactionStatus<C> status = synchronousTransactionManager.getTransaction(definition);
+        TransactionStatus<C> status = begin(definition);
         CompletionStage<T> result;
         PropagatedContext propagatedContext = PropagatedContext.getOrEmpty();
         try {
@@ -91,13 +91,88 @@ public final class AsyncUsingSyncTransactionOperations<C> implements AsyncTransa
      * @param newResult  The result returned to the caller
      * @param <T>        The value type
      */
-    // Sonar java:S1181 -- the returned result must complete whatever the transaction manager throws, errors included
-    @SuppressWarnings("java:S1181")
     private <T extends @Nullable Object> void complete(TransactionDefinition definition,
                                                        TransactionStatus<C> status,
                                                        T value,
                                                        @Nullable Throwable throwable,
                                                        CompletableFuture<T> newResult) {
+        Throwable failure = complete(definition, status, throwable);
+        if (failure == null) {
+            newResult.complete(value);
+        } else {
+            newResult.completeExceptionally(failure);
+        }
+    }
+
+    /**
+     * Whether the transaction manager keeps its transactions in the propagated context rather than in thread-bound
+     * state, so that a transaction can begin and complete on different threads.
+     *
+     * @return true if transactions are bound to the propagated context
+     * @since 5.3.0
+     */
+    @Internal
+    public boolean isPropagatedContextBound() {
+        return synchronousTransactionManager instanceof AbstractTransactionOperations<?, ?>;
+    }
+
+    /**
+     * Whether beginning a transaction with the definition may wait for a connection, which is the case unless it joins
+     * the transaction propagated in the current context.
+     *
+     * @param definition The transaction definition
+     * @return true if beginning may block
+     * @since 5.3.0
+     */
+    @Internal
+    public boolean beginMayBlock(TransactionDefinition definition) {
+        TransactionDefinition.Propagation propagation = definition.getPropagationBehavior();
+        return propagation == TransactionDefinition.Propagation.REQUIRES_NEW
+            || propagation == TransactionDefinition.Propagation.NOT_SUPPORTED
+            || synchronousTransactionManager.findTransactionStatus().isEmpty();
+    }
+
+    /**
+     * Begins a transaction, in the propagated context of the current thread.
+     *
+     * @param definition The transaction definition
+     * @return The transaction status
+     * @since 5.3.0
+     */
+    @Internal
+    public TransactionStatus<C> begin(TransactionDefinition definition) {
+        return synchronousTransactionManager.getTransaction(definition);
+    }
+
+    /**
+     * The context to run the transactional work in.
+     *
+     * @param propagatedContext The context the transaction was begun in
+     * @param status            The transaction status
+     * @return The context with the transaction and its connection
+     * @since 5.3.0
+     */
+    @Internal
+    public PropagatedContext transactionContext(PropagatedContext propagatedContext, TransactionStatus<C> status) {
+        DefaultAsyncTransactionStatus<C> txStatus = new DefaultAsyncTransactionStatus<>(status, this);
+        return propagatedContext.plus(status).plus(status.getConnectionStatus()).plus(txStatus);
+    }
+
+    /**
+     * Completes the transaction once the work has completed: rolls it back if the failure of the work triggers a
+     * rollback, otherwise commits it.
+     *
+     * @param definition The transaction definition
+     * @param status     The transaction status
+     * @param throwable  The failure of the work, or {@code null}
+     * @return The failure to report to the caller, or {@code null} if the work succeeded and was committed
+     * @since 5.3.0
+     */
+    // Sonar java:S1181 -- the outcome must be reported whatever the transaction manager throws, errors included
+    @Internal
+    @SuppressWarnings("java:S1181")
+    @Nullable
+    public Throwable complete(TransactionDefinition definition, TransactionStatus<C> status, @Nullable Throwable throwable) {
         if (throwable != null) {
             Throwable rollbackFailure;
             try {
@@ -111,26 +186,27 @@ public final class AsyncUsingSyncTransactionOperations<C> implements AsyncTransa
             }
             if (rollbackFailure != null) {
                 rollback(status);
-                newResult.completeExceptionally(rollbackFailure);
-                return;
+                return rollbackFailure;
             }
         }
         // Same as the synchronous transaction manager: an exception that doesn't trigger a rollback commits the work
         try {
             synchronousTransactionManager.commit(status);
         } catch (Throwable e) {
-            newResult.completeExceptionally(e);
-            return;
+            return e;
         }
-        if (throwable == null) {
-            newResult.complete(value);
-        } else {
-            newResult.completeExceptionally(throwable);
-        }
+        return throwable;
     }
 
+    /**
+     * Rolls the transaction back. A failed rollback is not reported.
+     *
+     * @param status The transaction status
+     * @since 5.3.0
+     */
+    @Internal
     @SuppressWarnings("java:S1181")
-    private void rollback(TransactionStatus<C> status) {
+    public void rollback(TransactionStatus<C> status) {
         try {
             synchronousTransactionManager.rollback(status);
         } catch (Throwable e) {
