@@ -178,6 +178,7 @@ include 'doc-examples:jdbc-multitenancy-discriminator-example-scala'
 include 'doc-examples:jdbc-sessionless-transaction-booking-java'
 include 'doc-examples:jdbc-sessionless-transaction-booking-kotlin'
 include 'doc-examples:jdbc-sessionless-transaction-booking-groovy'
+include 'doc-examples:jdbc-sessionless-transaction-booking-scala'
 
 include 'doc-examples:jdbc-and-r2dbc-example-java'
 
