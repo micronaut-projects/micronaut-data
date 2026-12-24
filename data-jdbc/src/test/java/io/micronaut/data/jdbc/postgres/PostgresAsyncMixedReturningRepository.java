@@ -15,11 +15,13 @@
  */
 package io.micronaut.data.jdbc.postgres;
 
+import io.micronaut.data.annotation.Query;
 import io.micronaut.data.jdbc.annotation.JdbcRepository;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.repository.GenericRepository;
 import io.micronaut.data.tck.entities.AssignedIdReturningEntity;
 
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
 
@@ -33,5 +35,13 @@ public interface PostgresAsyncMixedReturningRepository extends GenericRepository
 
     CompletionStage<AssignedIdReturningEntity> deleteReturning(Iterable<AssignedIdReturningEntity> entities);
 
+    CompletionStage<Set<AssignedIdReturningEntity>> updateReturning(AssignedIdReturningEntity entity);
+
     CompletionStage<Set<AssignedIdReturningEntity>> updateReturning(Iterable<AssignedIdReturningEntity> entities);
+
+    @Query("UPDATE \"assigned_id_returning_entity\" SET \"title\" = 'renamed' WHERE \"title\" = :title RETURNING *")
+    CompletionStage<List<AssignedIdReturningEntity>> renameReturning(AssignedIdReturningEntity entity);
+
+    @Query("DELETE FROM \"assigned_id_returning_entity\" WHERE \"title\" = :title RETURNING *")
+    CompletionStage<List<AssignedIdReturningEntity>> removeReturning(AssignedIdReturningEntity entity);
 }

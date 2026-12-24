@@ -34,6 +34,7 @@ import io.micronaut.data.model.runtime.UpdateOperation;
 import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
 import io.micronaut.data.operations.async.AsyncRepositoryOperations;
+import io.micronaut.data.operations.async.DeleteReturningAsyncRepositoryOperations;
 
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -50,7 +51,7 @@ import java.util.function.Supplier;
  * @author graemerocher
  * @since 1.0.0
  */
-public class ExecutorAsyncOperations implements AsyncRepositoryOperations {
+public class ExecutorAsyncOperations implements DeleteReturningAsyncRepositoryOperations {
 
     private final RepositoryOperations datastore;
     private final Executor executor;
