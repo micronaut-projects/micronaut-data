@@ -37,8 +37,10 @@ import io.micronaut.data.neo4j.session.Neo4jConnection;
 import io.micronaut.data.neo4j.session.Neo4jConnectionOperations;
 import io.micronaut.data.neo4j.session.Neo4jSessionConfigurer;
 import io.micronaut.data.neo4j.transaction.Neo4jTransactionOperations;
+import io.micronaut.data.operations.async.AsyncRepositoryOperations;
 import io.micronaut.data.runtime.convert.DataConversionService;
 import io.micronaut.data.runtime.date.DateTimeProvider;
+import io.micronaut.data.runtime.operations.ReactorToAsyncOperationsAdaptor;
 import io.micronaut.data.runtime.operations.internal.SynchronizedLazyValue;
 import jakarta.inject.Named;
 import org.jspecify.annotations.Nullable;
@@ -78,6 +80,7 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
     private final Driver driver;
     private final Neo4jSessionConfigurer sessions;
     private final SynchronizedLazyValue<Neo4jReactorRepositoryOperations> reactiveOperations = new SynchronizedLazyValue<>();
+    private final SynchronizedLazyValue<ReactorToAsyncOperationsAdaptor> asyncOperations = new SynchronizedLazyValue<>();
 
     DefaultNeo4jRepositoryOperations(@Parameter Neo4jDriverRegistration registration,
                                      @Parameter Neo4jConnectionOperations connectionOperations,
@@ -103,6 +106,12 @@ final class DefaultNeo4jRepositoryOperations extends AbstractGraphRepositoryOper
     @Override
     public Neo4jReactorRepositoryOperations reactive() {
         return reactiveOperations.get(() -> beanLocator.getBean(Neo4jReactorRepositoryOperations.class, Qualifiers.byName(driverName)));
+    }
+
+    @Override
+    public AsyncRepositoryOperations async() {
+        // On the reactive driver, so that a transaction of an asynchronous method covers both kinds of repository
+        return asyncOperations.get(() -> new ReactorToAsyncOperationsAdaptor(reactive(), executor()));
     }
 
     /**
