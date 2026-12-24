@@ -34,6 +34,7 @@ import reactor.util.context.Context;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
@@ -124,7 +125,7 @@ public final class AsyncUsingReactiveTransactionOperations<C> implements AsyncTr
             @Override
             public void onSubscribe(Subscription s) {
                 if (cancelPublisher) {
-                    completableFuture.subscription = s;
+                    completableFuture.subscription.set(s);
                 }
                 s.request(1);
             }
@@ -136,13 +137,13 @@ public final class AsyncUsingReactiveTransactionOperations<C> implements AsyncTr
 
             @Override
             public void onError(Throwable t) {
-                completableFuture.subscription = null;
+                completableFuture.subscription.set(null);
                 propagatedContext.propagate(() -> completableFuture.completeExceptionally(t));
             }
 
             @Override
             public void onComplete() {
-                completableFuture.subscription = null;
+                completableFuture.subscription.set(null);
                 propagatedContext.propagate(() -> completableFuture.complete(result));
             }
         });
@@ -158,16 +159,15 @@ public final class AsyncUsingReactiveTransactionOperations<C> implements AsyncTr
     private static final class CancellingFuture<T extends @Nullable Object> extends CompletableFuture<T> {
 
         private final ReentrantLock cancelling = new ReentrantLock();
-        private volatile @Nullable Subscription subscription;
+        private final AtomicReference<@Nullable Subscription> subscription = new AtomicReference<>();
 
         @Override
         public boolean cancel(boolean mayInterruptIfRunning) {
             // another caller waits here until the subscription is cancelled
             cancelling.lock();
             try {
-                Subscription current = subscription;
-                if (current != null && !isDone()) {
-                    subscription = null;
+                Subscription current = isDone() ? null : subscription.getAndSet(null);
+                if (current != null) {
                     current.cancel();
                 }
             } finally {
