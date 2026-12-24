@@ -531,9 +531,10 @@ micronaut:
 ----
 
 `queue-capacity` must be positive and defaults to `1000`. The setting applies independently to every listener
-method across all PostgreSQL datasources. Reaching the limit replaces waiting data and the new submission with
-one `INVALIDATE` event. Further data is covered by that pending refresh until processing begins. A capacity of `1`
-therefore reconciles every data notification instead of delivering individual row events.
+method across all PostgreSQL datasources and limits the waiting notifications, excluding the one being processed.
+A submission that would exceed the limit replaces waiting data and the new submission with one `INVALIDATE` event.
+Further data is covered by that pending refresh until processing begins. With a capacity of `1`, one data
+notification can wait behind the one being processed.
 
 After reconnection, the recovery `INVALIDATE` replaces waiting notifications and runs after any event already
 being processed. Explicit invalidations, such as `TRUNCATE`, use the same replacement behavior and retain their table metadata.
