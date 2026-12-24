@@ -89,11 +89,12 @@ class PostgresReturningOptimisticLockSpec extends Specification implements Postg
         changed.name = "Changed"
         students.update(changed)
         stale.name = "Stale"
+        current.name = "Not to be committed"
 
         when:
         result(context.getBean(repository)."${operation}Returning"(several ? [current, stale] : stale))
 
-        then:
+        then: "nothing is changed, not even the entity before the stale one"
         thrown(OptimisticLockException)
         students.findAll()*.name as Set == ["Current", "Changed"] as Set
 
