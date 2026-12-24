@@ -168,6 +168,7 @@ include 'doc-examples:elasticsearch-search-example-java'
 include 'doc-examples:elasticsearch-search-example-kotlin'
 include 'doc-examples:elasticsearch-search-example-groovy'
 include 'doc-examples:elasticsearch-search-example-python'
+include 'doc-examples:elasticsearch-search-example-typescript'
 
 include 'doc-examples:jdbc-jakarta-data-example-java'
 include 'doc-examples:jdbc-jakarta-data-example-kotlin'

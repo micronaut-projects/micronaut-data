@@ -18,6 +18,9 @@ Entities are serialised with Micronaut Serialization, so compile them with the d
 
 dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotationProcessor"]
 
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-data-document-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
 Configure the client of the store you use, for example:
 
 [configuration]
