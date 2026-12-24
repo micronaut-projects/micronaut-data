@@ -6,6 +6,9 @@ dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotation
 
 NOTE: For Kotlin, add the `micronaut-data-document-processor` dependency in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope], and for Groovy add `micronaut-data-document-processor` in compileOnly scope.
 
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-data-document-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
 You should then configure a compile-scoped dependency on the `micronaut-data-azure-cosmos` module:
 
 dependency:io.micronaut.data:micronaut-data-azure-cosmos[]

@@ -247,6 +247,7 @@ include 'doc-examples:azure-cosmos-example-java'
 include 'doc-examples:azure-cosmos-example-groovy'
 include 'doc-examples:azure-cosmos-example-kotlin'
 include 'doc-examples:azure-cosmos-example-python'
+include 'doc-examples:azure-cosmos-example-typescript'
 
 include 'doc-examples:coherence-example-java'
 
