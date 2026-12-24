@@ -117,22 +117,25 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
         if (LOG.isDebugEnabled()) {
             LOG.debug("Transaction begin for R2DBC connection: {} and configuration {}.", connection, dataSourceName);
         }
-        Flux<Void> result = Flux.empty();
-        if (definition.getTimeout().isPresent()) {
-            Duration timeout = definition.getTimeout().get();
+        Duration timeout = definition.getTimeout().orElse(null);
+        IsolationLevel isolationLevel = getIsolationLevel(definition);
+        if (timeout == null && isolationLevel == null && transactionExecutionListeners.isEmpty()) {
+            // The common path: nothing precedes or follows the begin
+            // Deferred: a driver that throws instead of returning a failed publisher still fails the transaction
+            return Flux.defer(() -> begin(connection, definition));
+        }
+        Flux<Void> result = null;
+        if (timeout != null) {
             if (LOG.isDebugEnabled()) {
                 LOG.debug("Setting statement timeout ({}) for transaction: {} for dataSource: {}", timeout, definition.getName(), dataSourceName);
             }
-            result = result.thenMany(Flux.defer(() -> connection.setStatementTimeout(timeout)));
+            result = then(result, Flux.defer(() -> connection.setStatementTimeout(timeout)));
         }
-        if (definition.getIsolationLevel().isPresent()) {
-            IsolationLevel isolationLevel = getIsolationLevel(definition);
+        if (isolationLevel != null) {
             if (LOG.isDebugEnabled()) {
                 LOG.debug("Setting Isolation Level ({}) for transaction: {} for dataSource: {}", isolationLevel, definition.getName(), dataSourceName);
             }
-            if (isolationLevel != null) {
-                result = result.thenMany(Flux.defer(() -> connection.setTransactionIsolationLevel(isolationLevel)));
-            }
+            result = then(result, Flux.defer(() -> connection.setTransactionIsolationLevel(isolationLevel)));
         }
         // Only the listeners whose synchronizations belong to the transaction get the status bound to the transaction:
         // the synchronizations of the other listeners keep the lifecycle of the connection
@@ -143,15 +146,19 @@ final class DefaultR2dbcReactorTransactionOperations extends AbstractReactorTran
         }
         for (ReactiveTransactionExecutionListener<Connection> transactionExecutionListener : transactionExecutionListeners) {
             ConnectionStatus<Connection> listenerStatus = listenerStatus(transactionExecutionListener, connectionStatus, transactionBoundStatus);
-            result = result.thenMany(Flux.defer(() -> transactionExecutionListener.beforeBegin(listenerStatus, definition)));
+            result = then(result, Flux.defer(() -> transactionExecutionListener.beforeBegin(listenerStatus, definition)));
         }
         // Deferred: some drivers (e.g. Oracle R2DBC) read the isolation level when beginTransaction is called
-        result = result.thenMany(Flux.defer(() -> begin(connection, definition)));
+        result = then(result, Flux.defer(() -> begin(connection, definition)));
         for (ReactiveTransactionExecutionListener<Connection> transactionExecutionListener : transactionExecutionListeners) {
             ConnectionStatus<Connection> listenerStatus = listenerStatus(transactionExecutionListener, connectionStatus, transactionBoundStatus);
             result = result.thenMany(Flux.defer(() -> transactionExecutionListener.afterBegin(listenerStatus, definition)));
         }
         return result;
+    }
+
+    private static Flux<Void> then(@Nullable Flux<Void> previous, Flux<Void> next) {
+        return previous == null ? next : previous.thenMany(next);
     }
 
     private static ConnectionStatus<Connection> listenerStatus(ReactiveTransactionExecutionListener<Connection> listener,
