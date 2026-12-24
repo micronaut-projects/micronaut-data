@@ -262,7 +262,12 @@ class AsyncTransactionOperationsTest {
 
         CompletableFuture<Boolean> first = CompletableFuture.supplyAsync(() -> joined.get().cancel(true), AsyncTransactionOperationsTest::inThread);
         awaitLatch(cancelling);
-        CompletableFuture<Boolean> second = CompletableFuture.supplyAsync(() -> joined.get().cancel(true), AsyncTransactionOperationsTest::inThread);
+        CountDownLatch secondStarted = new CountDownLatch(1);
+        CompletableFuture<Boolean> second = CompletableFuture.supplyAsync(() -> {
+            secondStarted.countDown();
+            return joined.get().cancel(true);
+        }, AsyncTransactionOperationsTest::inThread);
+        awaitLatch(secondStarted);
         try {
             assertThrows(TimeoutException.class, () -> second.get(300, TimeUnit.MILLISECONDS));
         } finally {
