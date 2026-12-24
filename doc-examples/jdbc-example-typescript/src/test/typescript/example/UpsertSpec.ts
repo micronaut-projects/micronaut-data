@@ -1,6 +1,7 @@
 import { MicronautTest } from "java:io.micronaut.test.extensions.junit5.annotation";
 import { Inject } from "java:jakarta.inject";
 import { Assertions, BeforeEach, Test } from "java:org.junit.jupiter.api";
+import type { long } from "micronaut";
 import { Flight } from "./Flight";
 import { FlightRepository } from "./FlightRepository";
 import { Passenger } from "./Passenger";
@@ -69,12 +70,12 @@ export class UpsertSpec {
     @Test
     async testUpsertByEmail(): Promise<void> {
         const passenger = await this.passengerRepository.upsertByEmail(new Passenger("test@example.com", "testFN", "testLN"));
-        await this.assertPassenger("test@example.com", "testFN", "testLN");
         Assertions.assertNotNull(passenger.id);
+        await this.assertPassenger(passenger.id!, "test@example.com", "testFN", "testLN");
 
-        passenger.firstName = "testFN2";
-        await this.passengerRepository.upsertByEmail(passenger);
-        await this.assertPassenger("test@example.com", "testFN2", "testLN");
+        // no id: only the email tells that the passenger exists
+        await this.passengerRepository.upsertByEmail(new Passenger("test@example.com", "testFN2", "testLN"));
+        await this.assertPassenger(passenger.id!, "test@example.com", "testFN2", "testLN");
         Assertions.assertEquals(1, await this.passengerRepository.count());
     }
 
@@ -87,11 +88,12 @@ export class UpsertSpec {
         Assertions.assertNotNull(passenger1.id);
         Assertions.assertNotNull(passenger2.id);
 
-        passenger1.firstName = "testFN3";
-        passenger2.lastName = "testLN4";
-        await this.passengerRepository.upsertAllByEmail([passenger1, passenger2]);
-        await this.assertPassenger("test1@example.com", "testFN3", "testLN1");
-        await this.assertPassenger("test2@example.com", "testFN2", "testLN4");
+        await this.passengerRepository.upsertAllByEmail([
+            new Passenger("test1@example.com", "testFN3", "testLN1"),
+            new Passenger("test2@example.com", "testFN2", "testLN4")
+        ]);
+        await this.assertPassenger(passenger1.id!, "test1@example.com", "testFN3", "testLN1");
+        await this.assertPassenger(passenger2.id!, "test2@example.com", "testFN2", "testLN4");
         Assertions.assertEquals(2, await this.passengerRepository.count());
     }
 
@@ -101,9 +103,10 @@ export class UpsertSpec {
         Assertions.assertEquals(destination, flight.destination);
     }
 
-    private async assertPassenger(email: string, firstName: string, lastName: string): Promise<void> {
-        const passenger = [...await this.passengerRepository.findAll()].find(candidate => candidate.email === email);
-        Assertions.assertEquals(firstName, passenger!.firstName);
-        Assertions.assertEquals(lastName, passenger!.lastName);
+    private async assertPassenger(id: long, email: string, firstName: string, lastName: string): Promise<void> {
+        const passenger = (await this.passengerRepository.findById(id)).orElseThrow();
+        Assertions.assertEquals(email, passenger.email);
+        Assertions.assertEquals(firstName, passenger.firstName);
+        Assertions.assertEquals(lastName, passenger.lastName);
     }
 }
