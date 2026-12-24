@@ -17,10 +17,14 @@ package io.micronaut.data.r2dbc.postgres
 
 import groovy.transform.Memoized
 import io.micronaut.data.r2dbc.oraclexe.OracleBookAsyncRepository
+import io.micronaut.data.exceptions.OptimisticLockException
 import io.micronaut.data.tck.entities.AssignedIdReturningEntity
+import io.micronaut.data.tck.entities.Student
 import io.micronaut.data.tck.repositories.BookAsyncRepository
 import io.micronaut.data.tck.repositories.PersonAsyncRepository
 import io.micronaut.data.tck.tests.AbstractAsyncRepositorySpec
+
+import java.util.concurrent.ExecutionException
 
 class PostgresAsyncRepositorySpec extends AbstractAsyncRepositorySpec implements PostgresTestPropertyProvider {
 
@@ -77,5 +81,44 @@ class PostgresAsyncRepositorySpec extends AbstractAsyncRepositorySpec implements
 
         cleanup:
         reactive.deleteAll().block()
+    }
+
+    void "test update returning a versioned entity"() {
+        given:
+        def repository = context.getBean(PostgresVersionedReturningRepository)
+        def student = repository.save(new Student("Denis")).block()
+        def stale = repository.findById(student.id).block()
+
+        when:
+        student.name = "Reactive"
+        student = repository.updateReturning(student).block()
+
+        then:
+        student.name == "Reactive"
+        student.version == stale.version + 1
+
+        when:
+        student.name = "Async"
+        student = repository.modifyReturning(student).toCompletableFuture().get()
+
+        then:
+        student.name == "Async"
+        student.version == stale.version + 2
+
+        when:
+        repository.updateReturning(stale).block()
+
+        then:
+        thrown(OptimisticLockException)
+
+        when:
+        repository.modifyReturning(stale).toCompletableFuture().get()
+
+        then:
+        def e = thrown(ExecutionException)
+        e.cause instanceof OptimisticLockException
+
+        cleanup:
+        repository.deleteAll().block()
     }
 }

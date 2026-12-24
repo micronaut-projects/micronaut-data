@@ -24,6 +24,7 @@ import io.micronaut.data.tck.repositories.*
 import io.micronaut.data.tck.tests.AbstractRepositorySpec
 
 import java.time.LocalDateTime
+import java.util.concurrent.ExecutionException
 
 class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresTestPropertyProvider {
 
@@ -290,10 +291,14 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
             def reactive = context.getBean(PostgresReactiveReturningRepository)
 
         when:
-            async.updateReturning(vetoed).toCompletableFuture().get()
-            reactive.updateReturning(vetoed).block()
+            def returned = [
+                rows.updateReturning(vetoed),
+                async.updateReturning(vetoed).toCompletableFuture().get(),
+                reactive.updateReturning(vetoed).block()
+            ]
 
-        then:
+        then: "each gives the entity back that it was given"
+            returned.every { it.is(vetoed) }
             rows.findById(1L).get().title == "One"
 
         when:
@@ -307,6 +312,29 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
 
         cleanup:
             rows.deleteAll()
+    }
+
+    void "test async and reactive methods report a missing row as the synchronous method does"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            rows.deleteAll()
+            def missing = new AssignedIdReturningEntity(100L, "Missing")
+
+        when:
+            call(missing)
+
+        then:
+            def e = thrown(Exception)
+            (e instanceof ExecutionException ? e.cause : e).message == "Returning clause produced no results"
+
+        where:
+            call << [
+                { context.getBean(PostgresAssignedIdReturningRepository).updateReturning(it) },
+                { context.getBean(PostgresAsyncReturningRepository).updateReturning(it).toCompletableFuture().get() },
+                { context.getBean(PostgresAsyncReturningRepository).deleteReturning(it).toCompletableFuture().get() },
+                { context.getBean(PostgresReactiveReturningRepository).updateReturning(it).block() },
+                { context.getBean(PostgresReactiveReturningRepository).deleteReturning(it).block() }
+            ]
     }
 
     void "test procedure"() {
