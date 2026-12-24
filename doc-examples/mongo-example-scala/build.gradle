@@ -1,0 +1,41 @@
+import io.micronaut.testresources.buildtools.KnownModules
+
+plugins {
+    id "io.micronaut.build.internal.data-scala-example"
+    id "io.micronaut.test-resources"
+}
+
+application {
+    mainClass = "example.Application"
+}
+
+micronaut {
+    version libs.versions.micronaut.platform.get()
+    runtime "netty"
+    testRuntime "junit5"
+    testResources {
+        enabled = true
+        inferClasspath = false
+        additionalModules.add(KnownModules.MONGODB)
+        clientTimeout = 300
+        version = libs.versions.micronaut.testresources.get()
+    }
+}
+
+dependencies {
+    scalaProcessor projects.micronautDataDocumentProcessor
+    scalaProcessor mnSerde.micronaut.serde.processor
+
+    implementation mnReactor.micronaut.reactor
+    implementation mnSerde.micronaut.serde.jackson
+    implementation projects.micronautDataMongodb
+    implementation mnMongo.mongo.driver
+    implementation mnSql.jakarta.persistence.api
+    implementation mnSql.jakarta.transaction.api
+
+    runtimeOnly mnLogging.logback.classic
+    runtimeOnly mn.snakeyaml
+
+    testImplementation(libs.jupiter.api)
+    testRuntimeOnly(libs.jupiter.engine)
+}
