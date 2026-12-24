@@ -62,7 +62,11 @@ export class BookRepositorySpec {
     @Test
     async reactiveSearch(): Promise<void> {
         const { reactiveBookRepository } = this;
-        Assertions.assertEquals(2, (await reactiveBookRepository.searchBySearch("coffee"))!.totalHits());
+        const results = (await reactiveBookRepository.searchBySearch("coffee"))!;
+        Assertions.assertEquals(2, results.totalHits());
+        const books = [...results].map(hit => hit.entity());
+        Assertions.assertTrue(books.every(book => book instanceof Book));
+        Assertions.assertEquals("Cooking with Coffee,The Coffee Roaster", books.map(book => book.title).sort().join());
         const titles: string[] = [];
         for await (const book of reactiveBookRepository.findByTitleSearch("roaster")) {
             titles.push(book.title);
