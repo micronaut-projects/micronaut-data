@@ -32,17 +32,22 @@ class PostgresDeleteReturningSpec extends AbstractDeleteReturningSpec implements
         return context.getBean(PostgresStudentDeleteReturningRepository)
     }
 
-    void "test a reactive delete returning several entities with a query of its own runs it for each"() {
+    void "test #style delete returning several entities with a query of its own runs it for each"() {
         given:
         def entities = (1L..3L).collect { new AssignedIdReturningEntity(it, "Entity " + it) }
         repository.saveAll(entities).collectList().block()
 
         when:
-        def deleted = repository.deleteReturningWithQuery(entities.take(2)).collectList().block()
+        def deleted = call(repository, entities.take(2))
 
         then:
         deleted*.title == ["Entity 1", "Entity 2"]
         removals == ["pre Entity 1", "post Entity 1", "pre Entity 2", "post Entity 2"]
         repository.findAll().collectList().block()*.id == [3L]
+
+        where:
+        style      | call
+        "reactive" | { repo, all -> repo.deleteReturningWithQuery(all).collectList().block() }
+        "async"    | { repo, all -> get(repo.removeReturningWithQuery(all)) }
     }
 }
