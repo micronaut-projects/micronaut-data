@@ -19,18 +19,23 @@ import io.micronaut.core.annotation.Internal;
 import org.jspecify.annotations.NonNull;
 import io.micronaut.core.propagation.PropagatedContext;
 import io.micronaut.core.util.ArgumentUtils;
+import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.runtime.DeleteBatchOperation;
 import io.micronaut.data.model.runtime.DeleteOperation;
+import io.micronaut.data.model.runtime.DeleteReturningBatchOperation;
+import io.micronaut.data.model.runtime.DeleteReturningOperation;
 import io.micronaut.data.model.runtime.InsertBatchOperation;
 import io.micronaut.data.model.runtime.InsertOperation;
 import io.micronaut.data.model.runtime.PagedQuery;
 import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.UpdateBatchOperation;
 import io.micronaut.data.model.runtime.UpdateOperation;
+import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
 import io.micronaut.data.operations.async.AsyncRepositoryOperations;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
@@ -166,6 +171,28 @@ public class ExecutorAsyncOperations implements AsyncRepositoryOperations {
     @Override
     public CompletableFuture<Number> executeUpdate(@NonNull PreparedQuery<?, Number> preparedQuery) {
         return supplyAsync(() -> datastore.executeUpdate(preparedQuery).orElse(0));
+    }
+
+    @Override
+    public <R> CompletableFuture<List<R>> execute(PreparedQuery<?, R> preparedQuery) {
+        return supplyAsync(() -> datastore.execute(preparedQuery));
+    }
+
+    @Override
+    public <E, R> CompletableFuture<R> deleteReturning(DeleteReturningOperation<E, R> operation) {
+        return supplyAsync(() -> deleteReturningOperations("deleteReturning").deleteReturning(operation));
+    }
+
+    @Override
+    public <E, R> CompletableFuture<List<R>> deleteAllReturning(DeleteReturningBatchOperation<E, R> operation) {
+        return supplyAsync(() -> deleteReturningOperations("deleteAllReturning").deleteAllReturning(operation));
+    }
+
+    private DeleteReturningRepositoryOperations deleteReturningOperations(String method) {
+        if (datastore instanceof DeleteReturningRepositoryOperations deleteReturningOperations) {
+            return deleteReturningOperations;
+        }
+        throw new DataAccessException("Current repository: " + datastore.getClass() + " doesn't support method '" + method + "'!");
     }
 
     @Override

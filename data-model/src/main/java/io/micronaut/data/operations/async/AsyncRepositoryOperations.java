@@ -21,6 +21,8 @@ import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.runtime.DeleteBatchOperation;
 import io.micronaut.data.model.runtime.DeleteOperation;
+import io.micronaut.data.model.runtime.DeleteReturningBatchOperation;
+import io.micronaut.data.model.runtime.DeleteReturningOperation;
 import io.micronaut.data.model.runtime.InsertBatchOperation;
 import io.micronaut.data.model.runtime.InsertOperation;
 import io.micronaut.data.model.runtime.PagedQuery;
@@ -206,6 +208,32 @@ public interface AsyncRepositoryOperations {
      * @return A completion that emits a boolean true if successful
      */
      <T> CompletionStage<Number> deleteAll(DeleteBatchOperation<T> operation);
+
+    /**
+     * Deletes the entity and returns a deleted result.
+     *
+     * @param operation The delete returning operation
+     * @param <E>       The entity type
+     * @param <R>       The result type
+     * @return A completion that emits the deleted result
+     * @since 5.3.0
+     */
+    default <E, R> CompletionStage<R> deleteReturning(DeleteReturningOperation<E, R> operation) {
+        throw new DataAccessException("Current repository: " + getClass() + " doesn't support method 'deleteReturning'!");
+    }
+
+    /**
+     * Deletes the entities and returns deleted results.
+     *
+     * @param operation The delete returning batch operation
+     * @param <E>       The entity type
+     * @param <R>       The result type
+     * @return A completion that emits the deleted results
+     * @since 5.3.0
+     */
+    default <E, R> CompletionStage<List<R>> deleteAllReturning(DeleteReturningBatchOperation<E, R> operation) {
+        throw new DataAccessException("Current repository: " + getClass() + " doesn't support method 'deleteAllReturning'!");
+    }
 
     /**
      * Find a page for the given entity and pageable.

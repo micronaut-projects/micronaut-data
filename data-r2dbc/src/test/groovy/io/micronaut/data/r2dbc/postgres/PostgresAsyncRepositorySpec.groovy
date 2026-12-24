@@ -17,6 +17,7 @@ package io.micronaut.data.r2dbc.postgres
 
 import groovy.transform.Memoized
 import io.micronaut.data.r2dbc.oraclexe.OracleBookAsyncRepository
+import io.micronaut.data.tck.entities.AssignedIdReturningEntity
 import io.micronaut.data.tck.repositories.BookAsyncRepository
 import io.micronaut.data.tck.repositories.PersonAsyncRepository
 import io.micronaut.data.tck.tests.AbstractAsyncRepositorySpec
@@ -33,5 +34,26 @@ class PostgresAsyncRepositorySpec extends AbstractAsyncRepositorySpec implements
     @Override
     BookAsyncRepository getBookRepository() {
         return context.getBean(PostgresBookAsyncRepository)
+    }
+
+    void "test delete returning entities"() {
+        given:
+        def repository = context.getBean(PostgresAsyncAssignedIdReturningRepository)
+        def entities = [1L, 2L, 3L].collect { new AssignedIdReturningEntity(it, "Entity " + it) }
+
+        when:
+        def inserted = repository.insertReturning(entities).toCompletableFuture().get()
+
+        then:
+        inserted*.title == ["Entity 1", "Entity 2", "Entity 3"]
+
+        when:
+        def deleted = repository.deleteReturning(inserted[0]).toCompletableFuture().get()
+        def deletedAll = repository.deleteReturning(inserted[1..2]).toCompletableFuture().get()
+
+        then:
+        deleted.id == 1L
+        deletedAll*.id as Set == [2L, 3L] as Set
+        context.getBean(PostgresReactiveAssignedIdReturningRepository).count().block() == 0
     }
 }

@@ -24,6 +24,8 @@ import io.micronaut.core.util.ArgumentUtils;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.runtime.DeleteBatchOperation;
 import io.micronaut.data.model.runtime.DeleteOperation;
+import io.micronaut.data.model.runtime.DeleteReturningBatchOperation;
+import io.micronaut.data.model.runtime.DeleteReturningOperation;
 import io.micronaut.data.model.runtime.InsertBatchOperation;
 import io.micronaut.data.model.runtime.InsertOperation;
 import io.micronaut.data.model.runtime.PagedQuery;
@@ -37,6 +39,8 @@ import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
@@ -175,6 +179,27 @@ public class ExecutorReactiveOperations implements ReactiveRepositoryOperations 
     public Publisher<Number> executeUpdate(@NonNull PreparedQuery<?, Number> preparedQuery) {
         return fromCompletableFuture(() -> asyncOperations.executeUpdate(preparedQuery))
                 .map(number -> convertNumberArgumentIfNecessary(number, preparedQuery.getResultArgument()));
+    }
+
+    @Override
+    public <R> Publisher<R> execute(PreparedQuery<?, R> preparedQuery) {
+        return items(() -> asyncOperations.execute(preparedQuery));
+    }
+
+    @Override
+    public <E, R> Publisher<R> deleteReturning(DeleteReturningOperation<E, R> operation) {
+        return fromCompletableFuture(() -> asyncOperations.deleteReturning(operation));
+    }
+
+    @Override
+    public <E, R> Publisher<R> deleteAllReturning(DeleteReturningBatchOperation<E, R> operation) {
+        return items(() -> asyncOperations.deleteAllReturning(operation));
+    }
+
+    private <R> Flux<R> items(Supplier<CompletableFuture<List<R>>> results) {
+        // a returned value can be null, which a publisher cannot emit
+        return fromCompletableFuture(results)
+                .flatMapIterable(list -> list.stream().filter(Objects::nonNull).toList());
     }
 
     @NonNull
