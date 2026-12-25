@@ -2,6 +2,7 @@ package example
 
 import example.MovieSpecifications.{connectedTo, directedBy, releasedAfter, withRoles}
 import io.micronaut.data.model.{Pageable, Sort}
+import io.micronaut.data.neo4j.operations.Neo4jRepositoryOperations
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.{assertEquals, assertTrue}
@@ -22,6 +23,9 @@ class MovieRepositorySpec extends Neo4jTest:
 
   @Inject
   var movieSpecificationRepository: MovieSpecificationRepository = uninitialized
+
+  @Inject
+  var operations: Neo4jRepositoryOperations = uninitialized
 
   @BeforeEach
   def setup(): Unit =
@@ -155,11 +159,13 @@ class MovieRepositorySpec extends Neo4jTest:
   @Test
   def testExplicitQueries(): Unit =
     movieRepository.vote("Speed")
+    movieRepository.vote("Speed")
+    val rows = operations.executeQuery("MATCH (m:Movie {title: $title}) RETURN m.votes AS votes", util.Map.of("title", "Speed"))
+    assertEquals(2L, rows.get(0).get("votes"))
     assertEquals(
       List("Speed", "The Matrix", "The Matrix Reloaded"),
       movieRepository.findMoviesActedInBy("Keanu Reeves").map(_.title)
     )
-    assertTrue(movieRepository.existsById("Speed"))
 
   @Test
   def testSpecifications(): Unit =

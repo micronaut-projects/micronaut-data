@@ -14,7 +14,12 @@ trait Neo4jTest extends TestPropertyProvider:
 
 object EmbeddedNeo4j:
 
-  lazy val boltUri: String =
+  lazy val boltUri: String = start()
+
+  /** A second server, for the driver of the archive. */
+  lazy val archiveBoltUri: String = start()
+
+  private def start(): String =
     val server = Neo4jBuilders.newInProcessBuilder().withDisabledServer().build()
     sys.addShutdownHook(server.close())
     server.boltURI().toString

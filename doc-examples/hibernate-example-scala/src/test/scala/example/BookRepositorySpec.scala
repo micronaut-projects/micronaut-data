@@ -109,6 +109,25 @@ class BookRepositorySpec:
     assertEquals(0, bookRepository.count())
 
   @Test
+  def testCustomUpdateQueries(): Unit =
+    val ids = List("One", "Two", "Three").map(title => bookRepository.save(Book(title, 100)).id)
+
+    bookRepository.updateOne(changed(ids(0), "First"))
+    bookRepository.updateMany(List(changed(ids(1), "Second"), changed(ids(2), "Third")))
+
+    assertEquals(List("First", "Second", "Third"), bookRepository.findTitleByPagesGreaterThan(0).sorted)
+
+  private def changed(id: Long, title: String): Book =
+    val book = Book(title, 100)
+    book.id = id
+    book
+
+  @Test
+  def testNativeQuery(): Unit =
+    bookRepository.insertMany(List(Book("The Stand", 1000), Book("Pet Cemetery", 400))) // A native query does not see entities that are not flushed
+    assertEquals(List("The Stand"), bookRepository.findNativeBooks("The%").map(_.title))
+
+  @Test
   def testPageable(): Unit =
     // tag::saveall[]
     bookRepository.saveAll(util.List.of(

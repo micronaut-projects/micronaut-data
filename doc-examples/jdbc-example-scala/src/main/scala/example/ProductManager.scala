@@ -3,7 +3,7 @@ package example
 import io.micronaut.transaction.TransactionOperations
 import jakarta.inject.Singleton
 
-import java.sql.Connection
+import java.sql.{Connection, Statement}
 import scala.util.Using
 
 @Singleton
@@ -15,12 +15,16 @@ class ProductManager(
 
   def save(name: String, manufacturer: Manufacturer): Product =
     transactionManager.executeWrite { status => // <2>
-      Using.resource(connection.prepareStatement("insert into product (name, manufacturer_id) values (?, ?)")) { ps =>
+      val sql = "insert into product (name, manufacturer_id) values (?, ?)"
+      Using.resource(connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) { ps =>
         ps.setString(1, name)
         ps.setLong(2, manufacturer.id)
-        ps.execute()
+        ps.executeUpdate()
+        Using.resource(ps.getGeneratedKeys) { keys =>
+          keys.next()
+          Product(keys.getLong(1), name, manufacturer)
+        }
       }
-      Product(0, name, manufacturer)
     }
 
   def find(name: String): Option[Product] =

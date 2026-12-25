@@ -100,10 +100,10 @@ trait BookRepository extends CrudRepository[Book, Long]: // <2>
   // end::update3[]
 
   // tag::updateCustomQuery[]
-  @Query("UPDATE book SET title = :title where id = :id")
+  @Query("UPDATE Book SET title = :title where id = :id")
   def updateOne(book: Book): Unit
 
-  @Query("UPDATE book SET title = :title where id = :id")
+  @Query("UPDATE Book SET title = :title where id = :id")
   def updateMany(books: Iterable[Book]): Unit
   // end::updateCustomQuery[]
 
@@ -132,7 +132,7 @@ trait BookRepository extends CrudRepository[Book, Long]: // <2>
   // end::dto[]
 
   // tag::native[]
-  @Query(value = "select * from books b where b.title like :title limit 5", nativeQuery = true)
+  @Query(value = "select * from book b where b.title like :title limit 5", nativeQuery = true)
   def findNativeBooks(title: String): List[Book]
   // end::native[]
 

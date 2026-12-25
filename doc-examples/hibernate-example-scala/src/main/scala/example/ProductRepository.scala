@@ -30,7 +30,7 @@ trait ProductRepository extends CrudRepository[Product, Long], JpaSpecificationE
   // end::join[]
 
   // tag::entitygraph[]
-  @EntityGraph(attributePaths = Array("manufacturer", "title")) // <1>
+  @EntityGraph(attributePaths = Array("manufacturer", "name")) // <1>
   override def findAll(): util.List[Product]
   // end::entitygraph[]
 

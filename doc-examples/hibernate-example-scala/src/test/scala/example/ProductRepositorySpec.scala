@@ -29,6 +29,12 @@ class ProductRepositorySpec @Inject() (
     assertTrue(list.forall(_.manufacturer.name == "Apple"))
 
   @Test
+  def testEntityGraph(): Unit =
+    val products = productRepository.findAll()
+    assertEquals(2, products.size)
+    products.forEach(product => assertEquals("Apple", product.manufacturer.name)) // Loaded, although the session is closed
+
+  @Test
   def testAsync(): Unit =
     // tag::async[]
     val total = productRepository.findByNameContains("o")

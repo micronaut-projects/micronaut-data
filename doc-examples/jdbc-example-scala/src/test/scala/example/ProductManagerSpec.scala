@@ -20,7 +20,8 @@ class ProductManagerSpec @Inject() (
   @Test
   def testProductManager(): Unit =
     val apple = manufacturerRepository.save("Apple")
-    productManager.save("VR", apple)
+    val saved = productManager.save("VR", apple)
+    assertEquals("VR", productRepository.findById(saved.id).orElseThrow().name)
     assertEquals(Some("VR"), productManager.find("VR").map(_.name))
     assertEquals(None, productManager.find("None"))
 
