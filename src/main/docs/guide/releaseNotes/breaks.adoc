@@ -55,7 +55,7 @@ An update or delete on Oracle with a `RETURNING` clause, for example `Book updat
 
 * For an entity with a `@Version`, a stale version fails with an `OptimisticLockException`, on JDBC and R2DBC.
 * For an entity without a version, JDBC fails with a `DataAccessException` and R2DBC gives an empty result, as on PostgreSQL. This is also so for a synchronous update method with a `@Query` that takes the entity.
-* A method that takes an id or other criteria, with or without a `@Query`, has no result: an empty publisher or `Optional`, `null` for a `@Nullable` return type, and otherwise an `EmptyResultException`.
+* A method that takes an id or other criteria, with or without a `@Query`, has no result: an empty publisher or `Optional`, or a `CompletionStage` that completes with `null`, whether or not its result is `@Nullable`. A synchronous method that returns a single result gives `null` if its return type is `@Nullable`, and otherwise throws an `EmptyResultException`.
 
 Micronaut Data adds an `OUT` parameter with `SQL%ROWCOUNT` to the executed PL/SQL block for this. A `@Query` with a PL/SQL block of its own that has more than one statement is run unchanged. There, a missing row is only detected for an entity whose id is returned.
 
