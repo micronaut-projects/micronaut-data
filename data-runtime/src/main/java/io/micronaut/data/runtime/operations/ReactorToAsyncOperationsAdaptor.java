@@ -34,6 +34,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 
@@ -167,18 +168,37 @@ public final class ReactorToAsyncOperationsAdaptor implements AsyncRepositoryOpe
     }
 
     private <T> CompletionStage<Iterable<T>> toCompletionStage(Flux<T> flux) {
-        return flux
-            .contextWrite(ctx -> ReactorPropagation.addPropagatedContext(ctx, PropagatedContext.getOrEmpty()))
-            .collectList()
-            .<Iterable<T>>map(list -> list)
-            .toFuture();
-
+        return toCompletionStage(flux.collectList().<Iterable<T>>map(list -> list));
     }
 
+    // What is chained to the stage runs on the thread that completes it: it is given the context of the caller, so that
+    // an operation started from there joins the transaction the caller is in
     private <T> CompletionStage<T> toCompletionStage(Mono<T> mono) {
-        return mono
-            .contextWrite(ctx -> ReactorPropagation.addPropagatedContext(ctx, PropagatedContext.getOrEmpty()))
+        PropagatedContext propagatedContext = PropagatedContext.getOrEmpty();
+        CompletableFuture<T> operation = mono
+            .contextWrite(ctx -> ReactorPropagation.addPropagatedContext(ctx, propagatedContext))
             .toFuture();
+        CompletableFuture<T> result = new CompletableFuture<>();
+        operation.whenComplete((value, throwable) -> {
+            try {
+                propagatedContext.propagate(() -> {
+                    if (throwable == null) {
+                        result.complete(value);
+                    } else {
+                        result.completeExceptionally(throwable);
+                    }
+                });
+            } catch (RuntimeException | Error e) {
+                // the context could not be restored on this thread: without this the caller would wait for good
+                result.completeExceptionally(e);
+            }
+        });
+        result.whenComplete((value, throwable) -> {
+            if (result.isCancelled()) {
+                operation.cancel(true);
+            }
+        });
+        return result;
     }
 
 }

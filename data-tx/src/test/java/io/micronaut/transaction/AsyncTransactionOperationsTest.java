@@ -21,6 +21,7 @@ import io.micronaut.transaction.async.AsyncUsingSyncTransactionOperations;
 import io.micronaut.transaction.exceptions.OracleTransactionPriorityException;
 import io.micronaut.transaction.exceptions.UnexpectedRollbackException;
 import io.micronaut.transaction.impl.DefaultTransactionStatus;
+import io.micronaut.transaction.reactive.ReactiveTransactionStatus;
 import io.micronaut.transaction.support.DefaultTransactionDefinition;
 import io.micronaut.transaction.support.TransactionUtil;
 import org.junit.jupiter.api.DynamicTest;
@@ -32,8 +33,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -219,6 +223,86 @@ class AsyncTransactionOperationsTest {
             assertInstanceOf(UnexpectedRollbackException.class, failureOf(work.get()));
             assertEquals(ROLLED_BACK, fixture.log());
         });
+    }
+
+    @Test
+    void theWorkIsCancelledBeforeWhatIsChainedToTheFutureRuns() {
+        OpLogger opLogger = new OpLogger();
+        AsyncTransactionOperations<String> operations = new AsyncUsingReactiveTransactionOperations<>(
+            new ReactiveTxManager(new ReactiveConnManager(opLogger), opLogger), true);
+        CompletableFuture<String> work = new CompletableFuture<>();
+        List<Boolean> cancelled = new ArrayList<>();
+
+        CompletableFuture<String> result = operations.withTransaction(status -> work).toCompletableFuture();
+        result.whenComplete((ignored, failure) -> cancelled.add(work.isCancelled()));
+
+        assertEquals(true, result.cancel(true));
+        assertEquals(List.of(true), cancelled);
+    }
+
+    @Test
+    void aSecondCallerThatCancelsDoesNotOvertakeTheFirst() throws Exception {
+        OpLogger opLogger = new OpLogger();
+        CountDownLatch cancelling = new CountDownLatch(1);
+        CountDownLatch goOn = new CountDownLatch(1);
+        ReactiveTxManager transactions = new ReactiveTxManager(new ReactiveConnManager(opLogger), opLogger) {
+            @Override
+            protected void markFailedByJoinedScope(ReactiveTransactionStatus<String> existing) {
+                cancelling.countDown();
+                awaitLatch(goOn);
+                super.markFailedByJoinedScope(existing);
+            }
+        };
+        AsyncTransactionOperations<String> operations = new AsyncUsingReactiveTransactionOperations<>(transactions, true);
+        AtomicReference<CompletableFuture<String>> joined = new AtomicReference<>();
+        CompletableFuture<String> outer = operations.withTransaction(status -> {
+            joined.set(operations.withTransaction(ignored -> new CompletableFuture<String>()).toCompletableFuture());
+            return joined.get().exceptionally(failure -> "recovered");
+        }).toCompletableFuture();
+
+        CompletableFuture<Boolean> first = CompletableFuture.supplyAsync(() -> joined.get().cancel(true), AsyncTransactionOperationsTest::inThread);
+        awaitLatch(cancelling);
+        CountDownLatch secondStarted = new CountDownLatch(1);
+        CompletableFuture<Boolean> second = CompletableFuture.supplyAsync(() -> {
+            secondStarted.countDown();
+            return joined.get().cancel(true);
+        }, AsyncTransactionOperationsTest::inThread);
+        awaitLatch(secondStarted);
+        try {
+            assertThrows(TimeoutException.class, () -> second.get(300, TimeUnit.MILLISECONDS));
+        } finally {
+            goOn.countDown();
+        }
+
+        assertEquals(true, first.get(5, TimeUnit.SECONDS));
+        assertEquals(true, second.get(5, TimeUnit.SECONDS));
+        assertInstanceOf(UnexpectedRollbackException.class, failureOf(outer));
+        assertEquals(ROLLED_BACK, opLogger.getLogs());
+    }
+
+    private static void inThread(Runnable task) {
+        new Thread(task).start();
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(5, TimeUnit.SECONDS));
+        } catch (InterruptedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void theWorkIsLeftToFinishWhereACancelledTransactionIsCommitted() {
+        OpLogger opLogger = new OpLogger();
+        AsyncTransactionOperations<String> operations = new AsyncUsingReactiveTransactionOperations<>(
+            new ReactiveTxManager(new ReactiveConnManager(opLogger), opLogger));
+        CompletableFuture<String> work = new CompletableFuture<>();
+
+        CompletableFuture<String> result = operations.withTransaction(status -> work).toCompletableFuture();
+
+        assertEquals(true, result.cancel(true));
+        assertEquals(false, work.isCancelled());
     }
 
     private static <T> T get(CompletionStage<T> stage) {

@@ -402,6 +402,19 @@ public abstract class AbstractReactorTransactionOperations<C> implements Reactor
     }
 
     /**
+     * Marks the transaction that a scope joined as rollback-only because the scope was cancelled, same as if it had
+     * failed. It has no effect on a scope that began its transaction, or that is nested in one.
+     *
+     * @param status The status of the scope
+     * @since 5.3.0
+     */
+    public final void joinedScopeCancelled(@NonNull ReactiveTransactionStatus<C> status) {
+        if (!status.isNewTransaction() && status.getTransactionDefinition().getPropagationBehavior() != TransactionDefinition.Propagation.NESTED) {
+            markFailedByJoinedScope(status);
+        }
+    }
+
+    /**
      * Marks a transaction as rollback-only because a scope that joined it failed. Unlike a transaction marked with
      * {@link ReactiveTransactionStatus#setRollbackOnly()}, it can't complete normally: when its work completes,
      * it is rolled back and fails with {@link UnexpectedRollbackException}.
