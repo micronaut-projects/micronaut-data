@@ -715,9 +715,7 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                 resultReader,
                 Set.of(),
                 reader,
-                (loadedEntity, entity) -> loadedEntity.hasPostLoadEventListeners()
-                    ? triggerPostLoad(entity, loadedEntity, storedQuery.getAnnotationMetadata())
-                    : entity,
+                (loadedEntity, entity) -> triggerPostLoad(entity, loadedEntity, storedQuery.getAnnotationMetadata()),
                 conversionService,
                 null
             );

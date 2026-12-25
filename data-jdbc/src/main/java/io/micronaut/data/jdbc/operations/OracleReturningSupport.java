@@ -90,7 +90,7 @@ final class OracleReturningSupport {
             columnIndexes.add(columnIndex);
         }
         if (OracleReturningRowCount.isCounted(query)) {
-            cs.registerOutParameter(++pos, Types.INTEGER);
+            cs.registerOutParameter(pos + 1, Types.INTEGER);
         }
         return new OutParameterContext(inCount, OracleReturningMetadata.create(columnNames, columnIndexes));
     }
