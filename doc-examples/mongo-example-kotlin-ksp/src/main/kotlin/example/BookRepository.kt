@@ -101,7 +101,7 @@ interface BookRepository : CrudRepository<Book, ObjectId> { // <2>
     @MongoAggregateQuery("[{\$match: {name:{\$regex: :t}}}, {\$sort: {name: 1}}, {\$project: {name: 1}}]")
     fun customAggregate(t: String): List<Person>
 
-    @MongoUpdateQuery(filter = "{title:{\$regex: :t}}", update = "{\$set:{name: 'tom'}}")
+    @MongoUpdateQuery(filter = "{title:{\$regex: :t}}", update = "{\$set:{pages: 100}}")
     fun customUpdate(t: String)
 
     @MongoDeleteQuery(filter = "{title:{\$regex: :t}}", collation = "{locale:'en_US', numericOrdering:true}")

@@ -8,5 +8,6 @@ import io.micronaut.data.annotation.MappedEntity
 data class StudentClass(
     @field:Id
     @field:GeneratedValue(GeneratedValue.Type.IDENTITY)
-    val id: Long?
+    val id: Long?,
+    val studentId: Long
 )

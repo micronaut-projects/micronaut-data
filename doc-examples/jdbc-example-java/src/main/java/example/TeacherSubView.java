@@ -12,5 +12,25 @@ public class TeacherSubView {
 
     @MappedProperty(value = "name")
     private String teacher;
+
+    // getters and setters
+    // end::class-example[]
+
+    public Long getTeachID() {
+        return teachID;
+    }
+
+    public void setTeachID(Long teachID) {
+        this.teachID = teachID;
+    }
+
+    public String getTeacher() {
+        return teacher;
+    }
+
+    public void setTeacher(String teacher) {
+        this.teacher = teacher;
+    }
+    // tag::class-example[]
 }
 // end::class-example[]

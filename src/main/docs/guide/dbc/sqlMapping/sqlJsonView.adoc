@@ -56,7 +56,7 @@ CREATE OR REPLACE JSON RELATIONAL DUALITY VIEW "STUDENT_VIEW" AS
             'id' : SC."ID"
         }
         FROM "TBL_STUDENT_CLASSES" SC
-        WITH UPDATE INSERT DELETE -- <4>
+        WITH UPDATE INSERT -- <4>
         WHERE S."ID" = SC."STUDENT_ID" -- <5>
         ]}
     FROM "TBL_STUDENT" S

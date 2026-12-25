@@ -135,4 +135,13 @@ class BookRepositorySpec {
 
 		assertEquals("The Shining", book.title());
 	}
+
+	@Test
+	void testCustomUpdate() {
+		bookRepository.saveAll(Arrays.asList(new Book("The Stand", 1000), new Book("Carrie", 200)));
+		bookRepository.customUpdate("^The");
+
+		assertEquals(100, bookRepository.find("The Stand").pages());
+		assertEquals(200, bookRepository.find("Carrie").pages());
+	}
 }

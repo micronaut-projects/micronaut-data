@@ -67,4 +67,19 @@ class BookRepositorySpec extends Specification {
         bookRepository.deleteAll()
     }
 
+    void 'test custom update'() {
+        given:
+        bookRepository.saveAll([new Book("The Stand", 1000), new Book("Carrie", 200)])
+
+        when:
+        bookRepository.customUpdate("^The")
+
+        then:
+        bookRepository.find("The Stand").pages == 100
+        bookRepository.find("Carrie").pages == 200
+
+        cleanup:
+        bookRepository.deleteAll()
+    }
+
 }
