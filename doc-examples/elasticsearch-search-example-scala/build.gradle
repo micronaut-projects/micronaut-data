@@ -13,7 +13,7 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataDocumentProcessor
+    scalaAnnotationProcessor projects.micronautDataDocumentProcessor
 
     implementation projects.micronautDataSearchElasticsearch
     implementation mnReactor.micronaut.reactor

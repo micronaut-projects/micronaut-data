@@ -13,9 +13,9 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataProcessor
-    scalaProcessor mnSerde.micronaut.serde.processor
-    scalaProcessor mnValidation.micronaut.validation.processor
+    scalaAnnotationProcessor projects.micronautDataProcessor
+    scalaAnnotationProcessor mnSerde.micronaut.serde.processor
+    scalaAnnotationProcessor mnValidation.micronaut.validation.processor
 
     implementation mn.micronaut.http.client
     implementation mnRxjava3.micronaut.rxjava3

@@ -19,7 +19,7 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataProcessor
+    scalaAnnotationProcessor projects.micronautDataProcessor
 
     implementation projects.micronautDataJdbc
     implementation mn.micronaut.http.client

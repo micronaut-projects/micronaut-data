@@ -13,8 +13,8 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataProcessor
-    scalaProcessor mnValidation.micronaut.validation.processor
+    scalaAnnotationProcessor projects.micronautDataProcessor
+    scalaAnnotationProcessor mnValidation.micronaut.validation.processor
 
     implementation libs.managed.jakarta.data.api
     implementation projects.micronautDataJdbc

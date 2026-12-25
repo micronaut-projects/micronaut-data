@@ -23,8 +23,8 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataDocumentProcessor
-    scalaProcessor mnSerde.micronaut.serde.processor
+    scalaAnnotationProcessor projects.micronautDataDocumentProcessor
+    scalaAnnotationProcessor mnSerde.micronaut.serde.processor
 
     implementation mnReactor.micronaut.reactor
     implementation mnSerde.micronaut.serde.jackson

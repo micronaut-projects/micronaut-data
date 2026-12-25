@@ -23,7 +23,7 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataProcessor
+    scalaAnnotationProcessor projects.micronautDataProcessor
 
     implementation projects.micronautDataJdbc
     implementation mnSql.jakarta.persistence.api

@@ -1,41 +1,18 @@
-/*
- * Compiles the Scala examples with Micronaut Scala. Its compiler plugin does the work of the annotation processor, and
- * is published once per full Scala version.
- */
 plugins {
-    id "scala"
     id "io.micronaut.build.internal.data-example"
+    id "io.micronaut.build.internal.scala"
 }
 
 configurations {
-    // The processors, such as projects.micronautDataProcessor. The compiler plugin loads their visitors from the
-    // compile classpath, where they need their runtime dependencies too.
-    scalaProcessor {
-        canBeConsumed = false
-        canBeResolved = true
+    scalaAnnotationProcessor {
         extendsFrom micronautBoms
-        attributes {
-            attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
-            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements, LibraryElements.JAR))
-        }
+    }
+    testScalaAnnotationProcessor {
+        extendsFrom scalaAnnotationProcessor
     }
 }
 
-def scalaVersion = libs.versions.scala.get()
-
 dependencies {
-    scalaCompilerPlugins "io.micronaut.scala:micronaut-inject-scala_${scalaVersion}:${libs.versions.micronaut.scala.get()}"
-    implementation libs.scala3.library
-    runtimeOnly libs.micronaut.runtime.scala
-}
-
-tasks.withType(ScalaCompile).configureEach {
-    // Without this Gradle asks for Java 8 bytecode, which Scala 3.9 rejects
-    scalaCompileOptions.additionalParameters.add('-release:25')
-    scalaCompileOptions.forkOptions.jvmArgs.add('--add-modules=java.compiler')
-}
-
-// Not for the source set that the test resources plugin adds
-tasks.named { it in ["compileScala", "compileTestScala"] }.configureEach {
-    classpath += configurations.scalaProcessor
+    // The classes that Micronaut Scala generates need this version of Core, which can be later than the one of the build
+    micronautBoms platform("io.micronaut:micronaut-core-bom:${libs.versions.micronaut.scala.core.get()}")
 }

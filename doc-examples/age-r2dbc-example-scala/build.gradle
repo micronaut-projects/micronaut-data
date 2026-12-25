@@ -23,7 +23,7 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataGraphProcessor
+    scalaAnnotationProcessor projects.micronautDataGraphProcessor
 
     implementation projects.micronautDataPostgresAgeR2dbc
 

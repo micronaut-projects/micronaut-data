@@ -21,8 +21,8 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataProcessor
-    scalaProcessor mnSerde.micronaut.serde.processor
+    scalaAnnotationProcessor projects.micronautDataProcessor
+    scalaAnnotationProcessor mnSerde.micronaut.serde.processor
 
     implementation projects.micronautDataR2dbc
     implementation mnSql.micronaut.jdbc.hikari

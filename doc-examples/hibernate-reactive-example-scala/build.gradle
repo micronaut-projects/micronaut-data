@@ -21,7 +21,7 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataProcessor
+    scalaAnnotationProcessor projects.micronautDataProcessor
 
     implementation projects.micronautDataHibernateReactive
     implementation mnReactor.micronaut.reactor

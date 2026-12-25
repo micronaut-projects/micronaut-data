@@ -24,7 +24,7 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataGraphProcessor
+    scalaAnnotationProcessor projects.micronautDataGraphProcessor
 
     implementation projects.micronautDataOracleGraphR2dbc
 

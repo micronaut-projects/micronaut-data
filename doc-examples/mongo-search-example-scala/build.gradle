@@ -23,7 +23,7 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataDocumentProcessor
+    scalaAnnotationProcessor projects.micronautDataDocumentProcessor
 
     implementation projects.micronautDataMongodb
     implementation mnMongo.mongo.driver

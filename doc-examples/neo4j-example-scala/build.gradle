@@ -13,8 +13,8 @@ micronaut {
 }
 
 dependencies {
-    scalaProcessor projects.micronautDataGraphProcessor
-    scalaProcessor mnSerde.micronaut.serde.processor
+    scalaAnnotationProcessor projects.micronautDataGraphProcessor
+    scalaAnnotationProcessor mnSerde.micronaut.serde.processor
 
     implementation projects.micronautDataNeo4j
     implementation mnSerde.micronaut.serde.api
