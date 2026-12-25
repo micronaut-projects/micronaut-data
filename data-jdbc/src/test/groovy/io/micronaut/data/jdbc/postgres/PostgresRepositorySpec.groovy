@@ -24,6 +24,8 @@ import io.micronaut.data.tck.repositories.*
 import io.micronaut.data.tck.tests.AbstractRepositorySpec
 
 import java.time.LocalDateTime
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 
 class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresTestPropertyProvider {
 
@@ -197,6 +199,242 @@ class PostgresRepositorySpec extends AbstractRepositorySpec implements PostgresT
     @Override
     boolean isSupportsArrays() {
         return true
+    }
+
+    void "test async methods returning what they insert, update and delete"() {
+        given:
+            context.getBean(PostgresAssignedIdReturningRepository).deleteAll()
+            def repository = context.getBean(PostgresAsyncReturningRepository)
+            def entities = [new AssignedIdReturningEntity(2L, "Two"), new AssignedIdReturningEntity(3L, "Three")]
+
+        when:
+            def inserted = repository.insertReturning(new AssignedIdReturningEntity(1L, "One")).get()
+            def insertedAll = repository.insertReturning(entities).toCompletableFuture().get()
+
+        then:
+            inserted.id == 1L
+            inserted.title == "One"
+            insertedAll*.title == ["Two", "Three"]
+
+        when:
+            inserted.title = "Uno"
+            insertedAll.each { it.title += " updated" }
+            def updated = repository.updateReturning(inserted).toCompletableFuture().get()
+            def updatedAll = repository.updateReturning(insertedAll).get()
+
+        then:
+            updated.title == "Uno"
+            updatedAll*.title as Set == ["Two updated", "Three updated"] as Set
+            repository.updateByIdReturningTitle(1L, "Eins").get() == "Eins"
+            repository.updateByIdReturningTitle(100L, "None").get() == null
+
+        when:
+            def deleted = repository.deleteReturning(new AssignedIdReturningEntity(1L, "Eins")).toCompletableFuture().get()
+            def deletedAll = repository.deleteReturning(updatedAll).toCompletableFuture().get()
+
+        then:
+            deleted.id == 1L
+            deletedAll*.id as Set == [2L, 3L] as Set
+            context.getBean(PostgresAssignedIdReturningRepository).count() == 0
+
+        and:
+            repository.add1(123).toCompletableFuture().get() == 124
+    }
+
+    void "test reactive methods returning what they insert, update and delete"() {
+        given:
+            context.getBean(PostgresAssignedIdReturningRepository).deleteAll()
+            def repository = context.getBean(PostgresReactiveReturningRepository)
+            def entities = [new AssignedIdReturningEntity(2L, "Two"), new AssignedIdReturningEntity(3L, "Three")]
+
+        when:
+            def inserted = repository.insertReturning(new AssignedIdReturningEntity(1L, "One")).block()
+            def insertedAll = repository.insertReturning(entities).collectList().block()
+
+        then:
+            inserted.id == 1L
+            insertedAll*.title == ["Two", "Three"]
+
+        when:
+            inserted.title = "Uno"
+            insertedAll.each { it.title += " updated" }
+            def updated = repository.updateReturning(inserted).block()
+            def updatedAll = repository.updateReturning(insertedAll).collectList().block()
+
+        then:
+            updated.title == "Uno"
+            updatedAll*.title as Set == ["Two updated", "Three updated"] as Set
+
+        and: "a null column is no item"
+            repository.updateReturningTitleOrNull(1L, "Eins").block() == "Eins"
+            repository.updateReturningTitleOrNull(1L, "none").block() == null
+
+        when:
+            def deleted = repository.deleteReturning(new AssignedIdReturningEntity(1L, "none")).block()
+            def deletedAll = repository.deleteReturning(updatedAll).collectList().block()
+
+        then:
+            deleted.id == 1L
+            deletedAll*.id as Set == [2L, 3L] as Set
+            context.getBean(PostgresAssignedIdReturningRepository).count() == 0
+
+        and:
+            repository.add1(123).block() == 124
+    }
+
+    void "test a listener can veto the update and the removal of an entity that async and reactive methods return"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            rows.deleteAll()
+            rows.insertReturning(new AssignedIdReturningEntity(1L, "One"))
+            def vetoed = new AssignedIdReturningEntity(1L, VetoingReturningEntityListener.VETOED)
+            def async = context.getBean(PostgresAsyncReturningRepository)
+            def reactive = context.getBean(PostgresReactiveReturningRepository)
+            def mixed = context.getBean(PostgresAsyncMixedReturningRepository)
+
+        when:
+            def returned = [
+                rows.updateReturning(vetoed),
+                async.updateReturning(vetoed).toCompletableFuture().get(),
+                reactive.updateReturning(vetoed).block(),
+                mixed.updateReturning(vetoed).toCompletableFuture().get().first()
+            ]
+
+        then: "each gives the entity back that it was given"
+            returned.every { it.is(vetoed) }
+            rows.findById(1L).get().title == "One"
+
+        when:
+            async.deleteReturning(vetoed).toCompletableFuture().get()
+            async.deleteReturning([vetoed]).toCompletableFuture().get()
+            mixed.deleteReturning(vetoed).toCompletableFuture().get()
+            mixed.deleteReturning([vetoed]).toCompletableFuture().get()
+            reactive.deleteReturning(vetoed).block()
+            reactive.deleteReturning([vetoed]).collectList().block()
+
+        then:
+            rows.existsById(1L)
+
+        when:
+            rows.insertReturning(new AssignedIdReturningEntity(2L, "Two"))
+            rows.insertReturning(new AssignedIdReturningEntity(3L, "Three"))
+            def updatedSet = mixed.updateReturning([new AssignedIdReturningEntity(1L, "One")]).toCompletableFuture().get()
+            def updatedOne = mixed.updateReturning(new AssignedIdReturningEntity(1L, "One")).toCompletableFuture().get()
+            def deletedSet = mixed.deleteReturning(new AssignedIdReturningEntity(1L, "One")).toCompletableFuture().get()
+            def deletedFirst = mixed.deleteReturning([new AssignedIdReturningEntity(2L, "Two"), new AssignedIdReturningEntity(3L, "Three")]).toCompletableFuture().get()
+
+        then:
+            updatedSet instanceof Set
+            updatedSet*.title == ["One"]
+            updatedOne instanceof Set
+            updatedOne*.title == ["One"]
+            deletedSet instanceof Set
+            deletedSet*.title == ["One"]
+            deletedFirst.title == "Two"
+            rows.count() == 0
+
+        cleanup:
+            rows.deleteAll()
+    }
+
+    void "test an asynchronous delete with a query of its own returns every row of an entity, and deletes each of several"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            def repository = context.getBean(PostgresAsyncReturningRepository)
+            rows.deleteAll()
+            def entities = (1L..5L).collect { new AssignedIdReturningEntity(it, it < 3 ? "same" : "Entity " + it) }
+            entities.each { rows.insertReturning(it) }
+
+        when:
+            def same = repository.removeReturning(entities[0]).toCompletableFuture().get(30, TimeUnit.SECONDS)
+            def several = repository.removeReturning(entities[2..3]).toCompletableFuture().get(30, TimeUnit.SECONDS)
+
+        then:
+            same*.id as Set == [1L, 2L] as Set
+            several*.id as Set == [3L, 4L] as Set
+            rows.findAll()*.id == [5L]
+
+        cleanup:
+            rows.deleteAll()
+    }
+
+    void "test a reactive delete with several entities and a query of its own deletes each of them"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            rows.deleteAll()
+            def entities = (1L..3L).collect { new AssignedIdReturningEntity(it, "Entity " + it) }
+            entities.each { rows.insertReturning(it) }
+
+        when:
+            def removed = context.getBean(PostgresReactiveReturningRepository).removeReturning(entities.take(2)).collectList().block()
+
+        then:
+            removed*.id as Set == [1L, 2L] as Set
+            rows.findAll()*.id == [3L]
+
+        cleanup:
+            rows.deleteAll()
+    }
+
+    void "test a reactive delete with an entity and a query of its own returns every row"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            rows.deleteAll()
+            (1L..3L).each { rows.insertReturning(new AssignedIdReturningEntity(it, it < 3 ? "same" : "other")) }
+
+        when:
+            def removed = context.getBean(PostgresReactiveReturningRepository).removeReturning(new AssignedIdReturningEntity(1L, "same")).collectList().block()
+
+        then:
+            removed*.id as Set == [1L, 2L] as Set
+            rows.count() == 1
+
+        cleanup:
+            rows.deleteAll()
+    }
+
+    void "test async methods with an entity and a query of their own return every row"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            def mixed = context.getBean(PostgresAsyncMixedReturningRepository)
+            rows.deleteAll()
+            (1L..3L).each { rows.insertReturning(new AssignedIdReturningEntity(it, it < 3 ? "same" : "other")) }
+
+        when:
+            def renamed = mixed.renameReturning(new AssignedIdReturningEntity(1L, "same")).toCompletableFuture().get()
+            def removed = mixed.removeReturning(new AssignedIdReturningEntity(1L, "renamed")).toCompletableFuture().get()
+
+        then:
+            renamed*.id as Set == [1L, 2L] as Set
+            renamed*.title == ["renamed", "renamed"]
+            removed*.id as Set == [1L, 2L] as Set
+            rows.count() == 1
+
+        cleanup:
+            rows.deleteAll()
+    }
+
+    void "test async and reactive methods report a missing row as the synchronous method does"() {
+        given:
+            def rows = context.getBean(PostgresAssignedIdReturningRepository)
+            rows.deleteAll()
+            def missing = new AssignedIdReturningEntity(100L, "Missing")
+
+        when:
+            call(missing)
+
+        then:
+            def e = thrown(Exception)
+            (e instanceof ExecutionException ? e.cause : e).message == "Returning clause produced no results"
+
+        where:
+            call << [
+                { context.getBean(PostgresAssignedIdReturningRepository).updateReturning(it) },
+                { context.getBean(PostgresAsyncReturningRepository).updateReturning(it).toCompletableFuture().get() },
+                { context.getBean(PostgresAsyncReturningRepository).deleteReturning(it).toCompletableFuture().get() },
+                { context.getBean(PostgresReactiveReturningRepository).updateReturning(it).block() },
+                { context.getBean(PostgresReactiveReturningRepository).deleteReturning(it).block() }
+            ]
     }
 
     void "test procedure"() {

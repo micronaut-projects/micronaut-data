@@ -1462,10 +1462,13 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                     Mono<T> result = isOracleReturningQuery(storedQuery)
                         ? executeAndMapOracleReturningSingle(statement, ctx.dialect, entityTypeMapper::readEntity)
                         : executeAndMapEachRowSingle(statement, ctx.dialect, row -> entityTypeMapper.readEntity(row));
-                    return result.map(entity -> {
+                    Mono<Data> updated = result.map(entity -> {
                         d.entity = entity;
+                        d.rowsUpdated = 1;
                         return d;
                     });
+                    // no row is returned for a stale version, which is reported below
+                    return storedQuery.isOptimisticLock() ? updated.defaultIfEmpty(d) : updated;
                 });
             } else if (shouldReadGeneratedId(storedQuery, hasGeneratedId)) {
                 data = data.flatMap(d -> {
@@ -1500,6 +1503,9 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
             }
             if (storedQuery.isOptimisticLock()) {
                 data = data.map(d -> {
+                    if (d.vetoed) {
+                        return d;
+                    }
                     checkOptimisticLocking(1, d.rowsUpdated);
                     return d;
                 });
