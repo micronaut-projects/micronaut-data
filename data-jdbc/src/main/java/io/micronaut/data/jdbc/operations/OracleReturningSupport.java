@@ -36,6 +36,7 @@ import io.micronaut.data.runtime.mapper.sql.SqlJsonColumnReader;
 import io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper;
 import io.micronaut.data.runtime.mapper.sql.SqlTypeMapper;
 import io.micronaut.data.runtime.operations.internal.sql.OracleReturningMetadata;
+import io.micronaut.data.runtime.operations.internal.sql.OracleReturningRowCount;
 import io.micronaut.data.runtime.operations.internal.sql.SqlPreparedQuery;
 import io.micronaut.data.runtime.operations.internal.sql.SqlStoredQuery;
 import io.micronaut.json.JsonMapper;
@@ -88,7 +89,40 @@ final class OracleReturningSupport {
             columnNames.add(outParam.name());
             columnIndexes.add(columnIndex);
         }
+        if (OracleReturningRowCount.isCounted(query)) {
+            cs.registerOutParameter(pos + 1, Types.INTEGER);
+        }
         return new OutParameterContext(inCount, OracleReturningMetadata.create(columnNames, columnIndexes));
+    }
+
+    /**
+     * Whether the statement matched no row. Its OUT parameters are all {@code null} then. If the rows are not counted,
+     * this is only known for an entity whose id is returned.
+     *
+     * @param cs     The executed statement
+     * @param query  The query
+     * @param outCtx The OUT parameters
+     * @param entity The returned entity, or {@code null} if the result is not an entity
+     * @return true if no row matched
+     * @throws SQLException if a parameter cannot be read
+     */
+    static boolean isMissingRow(CallableStatement cs,
+                                SqlStoredQuery<?, ?> query,
+                                OutParameterContext outCtx,
+                                @Nullable RuntimePersistentEntity<?> entity) throws SQLException {
+        if (OracleReturningRowCount.isCounted(query)) {
+            return cs.getInt(outCtx.inCount() + query.getOutParameterBindings().size() + 1) == 0;
+        }
+        if (entity == null) {
+            return false;
+        }
+        List<Integer> identityIndexes = outCtx.metadata().identityColumnIndexes(entity);
+        for (int index : identityIndexes) {
+            if (cs.getObject(index) != null) {
+                return false;
+            }
+        }
+        return !identityIndexes.isEmpty();
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

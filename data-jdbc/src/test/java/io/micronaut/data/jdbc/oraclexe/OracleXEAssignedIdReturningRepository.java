@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.jdbc.oraclexe;
 
+import io.micronaut.data.annotation.Query;
 import io.micronaut.data.jdbc.annotation.JdbcRepository;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.repository.CrudRepository;
@@ -36,4 +37,16 @@ public interface OracleXEAssignedIdReturningRepository extends CrudRepository<As
     AssignedIdReturningEntity deleteReturning(AssignedIdReturningEntity entity);
 
     List<AssignedIdReturningEntity> deleteReturning(Iterable<AssignedIdReturningEntity> entities);
+
+    /**
+     * A block with a second statement, so that the rows are not counted.
+     */
+    @Query("BEGIN UPDATE \"ASSIGNED_ID_RETURNING_ENTITY\" SET \"TITLE\" = :title WHERE \"ID\" = :id RETURNING \"ID\",\"TITLE\" INTO ?,?; NULL; END;")
+    AssignedIdReturningEntity updateReturningWithBlock(AssignedIdReturningEntity entity);
+
+    @Query("BEGIN DELETE FROM \"ASSIGNED_ID_RETURNING_ENTITY\" WHERE \"ID\" = :id RETURNING \"ID\",\"TITLE\" INTO ?,?; NULL; END;")
+    AssignedIdReturningEntity deleteReturningWithBlock(Long id);
+
+    @Query("UPDATE \"ASSIGNED_ID_RETURNING_ENTITY\" SET \"TITLE\" = '/*;' WHERE \"ID\" = :id RETURNING \"TITLE\" INTO ?")
+    String updateReturningTitleWithSemicolon(Long id);
 }

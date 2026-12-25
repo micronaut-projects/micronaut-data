@@ -20,8 +20,11 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.intercept.RepositoryMethodKey;
 import io.micronaut.data.intercept.async.UpdateReturningManyAsyncInterceptor;
 import io.micronaut.data.model.runtime.PreparedQuery;
+import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -45,8 +48,17 @@ public final class DefaultUpdateReturningManyAsyncInterceptor<T, R> extends Abst
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public CompletionStage<? extends Iterable<R>> intercept(RepositoryMethodKey methodKey, MethodInvocationContext<T, CompletionStage<? extends Iterable<R>>> context) {
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
-        return asyncDatastoreOperations.execute(preparedQuery);
+        if (operations instanceof DeleteReturningRepositoryOperations && isGeneratedForEntity(preparedQuery)) {
+            // the entity is updated as one, so that its listeners are called
+            Optional<Object> entity = findEntityParameter(context, Object.class);
+            if (entity.isPresent()) {
+                return toDeclaredCollection(context, asyncDatastoreOperations.update(getUpdateOperation(context, entity.get()))
+                    .thenApply(updated -> updated == null ? List.<R>of() : List.of((R) updated)));
+            }
+        }
+        return toDeclaredCollection(context, asyncDatastoreOperations.execute(preparedQuery));
     }
 }
