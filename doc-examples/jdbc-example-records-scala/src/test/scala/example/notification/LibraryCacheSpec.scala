@@ -2,6 +2,7 @@ package example.notification
 
 import io.micronaut.context.ApplicationContext
 import io.micronaut.data.jdbc.operations.DefaultJdbcRepositoryOperations
+import io.micronaut.data.model.geo.Point
 import io.micronaut.data.notification.ChangeOperation
 import org.junit.jupiter.api.Assertions.{assertEquals, assertFalse, assertTrue}
 import org.junit.jupiter.api.{AfterEach, BeforeAll, BeforeEach, Test, TestInstance}
@@ -23,8 +24,8 @@ class LibraryCacheSpec:
   def prepareData(): Unit =
     withContext("datasources.default.schema-generate" -> "CREATE") { context =>
       context.getBean(classOf[LibraryRepository]).saveAll(util.List.of(
-        Library("Library 1", "library1@example.com", 5000),
-        Library("Library 2", "library2@example.com", 10000)
+        Library("Library 1", "library1@example.com", 5000, Point(20.46513, 44.80401)),
+        Library("Library 2", "library2@example.com", 10000, Point(21.89830, 43.32090))
       ))
     }
 
@@ -39,12 +40,12 @@ class LibraryCacheSpec:
       val cache = context.getBean(classOf[LibraryCache])
       val events = context.getBean(classOf[ChangeEventRecorder])
 
-      val renamed = cache.find("Library 1").get.copy(name = "Renamed")
+      val renamed = cache.find("Library 1").get.copy(name = "Renamed", location = Point(20.91140, 44.81250))
       repository.update(renamed)
       assertEquals(Some(ChangeOperation.UPDATE), events.poll().map(_.operation))
       assertEquals(Some(renamed), cache.find("Renamed"))
 
-      val inserted = repository.save(Library("Library 3", "library3@example.com", 8000))
+      val inserted = repository.save(Library("Library 3", "library3@example.com", 8000, Point(21.16560, 44.77220)))
       assertEquals(Some(ChangeOperation.INSERT), events.poll().map(_.operation))
       assertEquals(Some(inserted), cache.find("Library 3"))
 
@@ -66,7 +67,7 @@ class LibraryCacheSpec:
       assertFalse(cache.contains("Library 1"))
       assertTrue(cache.contains("Library 2"))
 
-      repository.save(Library("Library 3", "library3@example.com", 12000))
+      repository.save(Library("Library 3", "library3@example.com", 12000, Point(20.68960, 44.01650)))
       assertEquals(Some(ChangeOperation.INSERT), events.poll().map(_.operation))
       assertTrue(cache.contains("Library 3"))
 
