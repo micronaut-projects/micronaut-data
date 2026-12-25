@@ -22,6 +22,7 @@ import io.micronaut.data.model.runtime.QueryOutParameterBinding;
 import io.micronaut.data.runtime.operations.internal.sql.SqlStoredQuery;
 import io.r2dbc.spi.Parameters;
 import io.r2dbc.spi.R2dbcType;
+import io.r2dbc.spi.Readable;
 import io.r2dbc.spi.Statement;
 
 import java.util.List;
@@ -44,6 +45,46 @@ final class OracleR2dbcReturningSupport {
             statement.bind(index++, Parameters.out(findR2dbcType(outParameterBinding.dataType())));
         }
         return statement;
+    }
+
+    /**
+     * Binds the parameter that {@code OracleReturningRowCount} added, after the returned columns.
+     *
+     * @param statement   The statement
+     * @param storedQuery The query
+     * @param startIndex  The index of the first OUT parameter
+     */
+    static void bindRowCount(Statement statement, SqlStoredQuery<?, ?> storedQuery, int startIndex) {
+        statement.bind(startIndex + storedQuery.getOutParameterBindings().size(), Parameters.out(R2dbcType.INTEGER));
+    }
+
+    /**
+     * Reads the parameter bound with {@link #bindRowCount}.
+     *
+     * @param outParameters The OUT parameters
+     * @param storedQuery   The query
+     * @return true if the statement changed a row
+     */
+    static boolean hasChangedRow(Readable outParameters, SqlStoredQuery<?, ?> storedQuery) {
+        Integer rowCount = outParameters.get(storedQuery.getOutParameterBindings().size(), Integer.class);
+        return rowCount != null && rowCount > 0;
+    }
+
+    /**
+     * Whether a statement whose rows are not counted returned a row. The block sets its OUT parameters to {@code null}
+     * when no row matched. A row is assumed if the id is not returned.
+     *
+     * @param outParameters   The OUT parameters
+     * @param identityIndexes The indexes of the id
+     * @return false if all the columns of the id are {@code null}
+     */
+    static boolean hasIdentity(Readable outParameters, List<Integer> identityIndexes) {
+        for (int index : identityIndexes) {
+            if (outParameters.get(index) != null) {
+                return true;
+            }
+        }
+        return identityIndexes.isEmpty();
     }
 
     private static R2dbcType findR2dbcType(DataType dataType) {
