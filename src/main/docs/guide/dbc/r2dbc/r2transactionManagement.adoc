@@ -13,19 +13,34 @@ In the above case the `withTransaction` method is used to initiate a transaction
 
 NOTE: Reactive transactions do not implement every transaction propagation in the same way as synchronous transactions. See <<reactiveTransactions, Reactive Transactions>> for the propagations and for how failures are handled.
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 Note however, that transaction management is possibly one of the most challenging areas to get right in reactive programming since you need to propagate the transaction across the reactive flow.
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 Most R2DBC drivers are implemented in https://projectreactor.io/[Project Reactor] which has the ability to https://projectreactor.io/docs/core/release/reference/#context[propagate a context] across reactive operators and Micronaut Data R2DBC will populate this context and ensure the transaction is re-used if it is found within it.
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 However, it is still pretty easy for the context to be lost since different libraries that implement Reactive Streams don't propagate contexts between each other so if you include RxJava or any other reactive operator library it is likely the context will be lost.
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 To ensure this doesn't happen it is recommended that you annotate write operations that participate within a transaction as `MANDATORY` which ensures it is not possible to run these methods without a surrounding transaction present so that if the transaction is somehow lost within the reactive flow it doesn't cause operations to be run in separate transactions:
+
+[.lang-typescript]
+In TypeScript the transaction follows an `async` method or generator: what it calls after an `await` or inside a loop runs in the same transaction.
+
+[.lang-typescript]
+It is still recommended to annotate write operations that participate within a transaction as `MANDATORY`, so that they fail when they are called without a surrounding transaction instead of running in separate ones:
 
 snippet::example.BookRepository[project-base="doc-examples/r2dbc-example", source="main", indent="0", tags="mandatory"]
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 If the transaction is somehow lost during the reactive flow there are a couple of ways you can solve the problem. One way is to use the `withTransaction` method of the api:data.r2dbc.operations.R2dbcOperations[] interface to obtain the current `ReactiveTransactionStatus`, you can then pass this instance into another execution of the `withTransaction` method or pass it directly as the last argument to any method declared on the repository itself.
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 An example of the former approach is presented below, using RxJava 3 this time which will cause propagation loss:
+
+[.lang-typescript]
+You can also name the transaction to use. The function passed to the `withTransaction` method of the api:data.r2dbc.operations.R2dbcOperations[] interface receives the current `ReactiveTransactionStatus`, which you can pass into another execution of `withTransaction`:
 
 snippet::example.BookControllerTest[project-base="doc-examples/r2dbc-example", source="test", indent="0", tags="programmatic-tx-status"]
 

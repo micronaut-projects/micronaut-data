@@ -33,6 +33,9 @@ ann:data.annotation.ChangeListener[] must:
 * declare exactly one `ChangeEvent<E>` parameter; and
 * use a concrete Micronaut Data persistent entity type for `E`.
 
+[.lang-typescript]
+NOTE: In TypeScript a change listener has to be a synchronous method. An `async` method returns a `Promise` and not `void`, so it does not compile. Write a listener that has to wait for a repository, for example to reload a cache, in Java.
+
 The following excerpt shows the common annotation and method signature; the method body is omitted:
 
 snippet::example.notification.LibraryCache[project-base="doc-examples/jdbc-example-records", source="main", tags="listener-signature", languages="java,groovy,kotlin,python"]

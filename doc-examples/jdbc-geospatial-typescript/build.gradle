@@ -1,0 +1,24 @@
+import io.micronaut.testresources.buildtools.KnownModules
+
+plugins {
+    id "io.micronaut.build.internal.data-typescript-example"
+    id "io.micronaut.test-resources"
+}
+
+micronaut {
+    testResources {
+        inferClasspath = false
+        additionalModules.add(KnownModules.JDBC_POSTGRESQL)
+        clientTimeout = 300
+        version = libs.versions.micronaut.testresources.get()
+    }
+}
+
+dependencies {
+    typescriptCompiler projects.micronautDataProcessor
+
+    implementation projects.micronautDataJdbc
+
+    runtimeOnly mnSql.postgresql
+    runtimeOnly mnSql.micronaut.jdbc.hikari
+}

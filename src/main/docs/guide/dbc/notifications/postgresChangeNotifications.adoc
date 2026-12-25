@@ -263,6 +263,9 @@ refresh strategy to suit the application. Statement triggers do not report `ALTE
 
 == Declaring a Listener
 
+[.lang-typescript]
+NOTE: In TypeScript a change listener has to be a synchronous method. An `async` method returns a `Promise` and not `void`, so it does not compile. Write a listener that has to wait for a repository, for example to reload a cache, in Java.
+
 The following listener receives change events for the mapped `public.book` table on the `book_changes` channel:
 
 snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="listener", languages="java,groovy,kotlin,python"]

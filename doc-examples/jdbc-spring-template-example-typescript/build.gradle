@@ -1,0 +1,13 @@
+plugins {
+    id "io.micronaut.build.internal.data-typescript-example"
+}
+
+dependencies {
+    typescriptCompiler projects.micronautDataProcessor
+
+    implementation projects.micronautDataJdbc
+    implementation projects.micronautDataSpringJdbc
+
+    runtimeOnly mnSql.micronaut.jdbc.tomcat
+    runtimeOnly mnSql.h2
+}

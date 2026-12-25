@@ -2,16 +2,29 @@ Micronaut Data JDBC / R2DBC supports using Java records to model entities.
 
 NOTE: This section applies to Java records. Kotlin users should see <<kotlinData, Support for Kotlin immutable data classes>> for the equivalent approach using Kotlin data classes.
 
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 The following record class demonstrates this capability:
 
-snippet::example.Book[project-base="doc-examples/jdbc-example-records", source="main", languages="java,python"]
+[.lang-typescript]
+The equivalent in TypeScript is a class whose constructor declares `readonly` properties:
 
+snippet::example.Book[project-base="doc-examples/jdbc-example-records", source="main", languages="java,python,typescript"]
+
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 <1> The ann:data.annotation.MappedEntity[] annotation is used on the record
 <2> The database identifier is annotated with ann:data.annotation.Id[] and ann:data.annotation.GeneratedValue[] plus marked as `@Nullable`
 
+[.lang-typescript]
+<1> The ann:data.annotation.MappedEntity[] annotation is used on the class
+<2> The database identifier is annotated with ann:data.annotation.Id[] and ann:data.annotation.GeneratedValue[], and its type allows `null`
+
+[.lang-java.lang-kotlin.lang-groovy.lang-python]
 Since records are immutable constructor arguments that are generated values need to be marked as `@Nullable` and you should pass `null` for those arguments. The following presents an example:
 
-snippet::example.BookRepositorySpec[project-base="doc-examples/jdbc-example-records", tags="save", indent="0", languages="java,python"]
+[.lang-typescript]
+Since the properties are read only, the types of constructor arguments that are generated values need to allow `null`, and you should pass `null` for those arguments. The following presents an example:
+
+snippet::example.BookRepositorySpec[project-base="doc-examples/jdbc-example-records", tags="save", indent="0", languages="java,python,typescript"]
 
 It is important to note that the returned instance is not the same as the instance passed to the `save` method. When a write operation is performed Micronaut Data will use a copy-constructor approach to populate the database identifier and return a new instance from the `save` method.
 
