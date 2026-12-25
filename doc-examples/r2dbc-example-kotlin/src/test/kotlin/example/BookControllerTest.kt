@@ -22,6 +22,9 @@ class BookControllerTest : AbstractTest(true) {
     @Inject
     lateinit var bookClient: BookClient
 
+    @Inject
+    lateinit var authorClient: AuthorClient
+
     @BeforeAll
     fun setupData(operations: R2dbcOperations, authorRepository: AuthorRepository, bookRepository: BookReactiveRepository) {
         // tag::programmatic-tx[]
@@ -68,6 +71,21 @@ class BookControllerTest : AbstractTest(true) {
                 5,
                 list.size
         )
+    }
+
+    @Test
+    fun testGetAuthor() {
+        val author = authorClient.all().first()
+        assertEquals(author.name, authorClient.get(author.id!!).name)
+    }
+
+    @Client("/authors")
+    interface AuthorClient {
+        @Get
+        fun all(): List<Author>
+
+        @Get("/{id}")
+        fun get(id: Long): Author
     }
 
     @Client("/books2")

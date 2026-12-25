@@ -99,7 +99,7 @@ class BookRepository(CrudRepository[Book, ObjectId]):  # <2>
     @MongoAggregateQuery("[{$match: {name:{$regex: :t}}}, {$sort: {name: 1}}, {$project: {name: 1}}]")
     def customAggregate(self, t: str) -> list[Person]: ...
 
-    @MongoUpdateQuery(filter="{title:{$regex: :t}}", update="{$set:{name: 'tom'}}")
+    @MongoUpdateQuery(filter="{title:{$regex: :t}}", update="{$set:{pages: 100}}")
     def customUpdate(self, t: str) -> None: ...
 
     @MongoDeleteQuery(filter="{title:{$regex: :t}}", collation="{locale:'en_US', numericOrdering:true}")

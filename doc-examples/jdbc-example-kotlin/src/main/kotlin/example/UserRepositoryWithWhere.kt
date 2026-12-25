@@ -1,9 +1,13 @@
 package example
 
 import io.micronaut.data.annotation.Where
+import io.micronaut.data.jdbc.annotation.JdbcRepository
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.repository.GenericRepository
 
-interface UserRepositoryWithWhere {
+@JdbcRepository(dialect = Dialect.H2)
+interface UserRepositoryWithWhere : GenericRepository<User, Long> {
     // ...
     @Where("@.enabled = false")
-    fun findDisabled(): List<User>
+    fun findAll(): List<User>
 }

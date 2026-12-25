@@ -20,5 +20,33 @@ public class StudentView {
     @JoinColumn(name = "id", referencedColumnName = "student_id")
     @Relation(Relation.Kind.ONE_TO_MANY)
     private List<StudentScheduleSubView> schedule;
+
+    // getters and setters
+    // end::class-example[]
+
+    public Long getId() {
+        return id;
+    }
+
+    public void setId(Long id) {
+        this.id = id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public List<StudentScheduleSubView> getSchedule() {
+        return schedule;
+    }
+
+    public void setSchedule(List<StudentScheduleSubView> schedule) {
+        this.schedule = schedule;
+    }
+    // tag::class-example[]
 }
 // end::class-example[]
