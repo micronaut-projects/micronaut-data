@@ -20,8 +20,12 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.intercept.RepositoryMethodKey;
 import io.micronaut.data.intercept.async.DeleteReturningManyAsyncInterceptor;
 import io.micronaut.data.model.runtime.PreparedQuery;
+import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
+import io.micronaut.data.operations.async.DeleteReturningAsyncRepositoryOperations;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -47,6 +51,21 @@ public final class DefaultDeleteReturningManyAsyncInterceptor<T, R> extends Abst
     @Override
     public CompletionStage<? extends Iterable<R>> intercept(RepositoryMethodKey methodKey, MethodInvocationContext<T, CompletionStage<? extends Iterable<R>>> context) {
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
-        return asyncDatastoreOperations.execute(preparedQuery);
+        if (operations instanceof DeleteReturningRepositoryOperations
+            && asyncDatastoreOperations instanceof DeleteReturningAsyncRepositoryOperations deleteReturningOperations
+            && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+            // a query of the method's own can be about more rows than that of the entity
+            Optional<Object> deleteEntity = isGeneratedForEntity(preparedQuery) ? findEntityParameter(context, Object.class) : Optional.empty();
+            if (deleteEntity.isPresent()) {
+                return toDeclaredCollection(context, deleteReturningOperations.<Object, R>deleteReturning(getDeleteReturningOperation(context, deleteEntity.get()))
+                    .thenApply(deleted -> deleted == null ? List.<R>of() : List.of(deleted)));
+            }
+            // several entities are bound one by one, whoever wrote the query
+            Optional<Iterable<Object>> deleteEntities = findEntitiesParameter(context, Object.class);
+            if (deleteEntities.isPresent()) {
+                return toDeclaredCollection(context, deleteReturningOperations.deleteAllReturning(getDeleteReturningBatchOperation(context, deleteEntities.get())));
+            }
+        }
+        return toDeclaredCollection(context, asyncDatastoreOperations.execute(preparedQuery));
     }
 }

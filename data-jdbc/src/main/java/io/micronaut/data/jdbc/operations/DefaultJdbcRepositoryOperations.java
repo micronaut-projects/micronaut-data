@@ -1837,6 +1837,11 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 storedQuery.bindParameters(new JdbcParameterBinder(ctx.connection, ps, storedQuery), ctx.invocationContext, entity, previousValues);
                 List<T> result = (List<T>) findAll(storedQuery, ps);
                 if (result.isEmpty()) {
+                    if (storedQuery.isOptimisticLock()) {
+                        // reported by the version check
+                        rowsUpdated = 0;
+                        return;
+                    }
                     throw new DataAccessException("Returning clause produced no results");
                 }
                 rowsUpdated = result.size();
