@@ -1,21 +1,21 @@
 You can use the ann:data.annotation.Where[] annotation to modify compile time generated query with additional query criterion.
 
-A common use case for this is to implement soft delete. For example considering the following `User` entity which declares an `enabled` property:
+A common use case for this is to implement soft delete. For example considering the following `User` entity which declares a flag that tells whether the user is enabled:
 
 snippet::example.User[project-base="doc-examples/jdbc-example", source="main"]
 
-<1> The ann:data.annotation.Where[] annotation is used to declare that all queries should include `enabled = true` and `@` is a placeholder for the query's alias.
-<2> An `enabled` property exists on the entity
+<1> The ann:data.annotation.Where[] annotation is used to declare that all queries should include only the enabled users and `@` is a placeholder for the query's alias.
+<2> The flag is a property of the entity
 
 You can then easily modify the `delete` operations to instead issue an update. For example, consider the following repository implementation:
 
 snippet::example.UserRepository[project-base="doc-examples/jdbc-example", source="main"]
 
 <1> The interface extends api:data.repository.CrudRepository[]
-<2> The `deleteById` is overridden to perform a soft delete by setting `enabled` to false.
+<2> The `deleteById` is overridden to perform a soft delete by setting the flag to false.
 <3> An additional method is added to return disabled entities if needed using an explicit query.
 
-All other queries performed on the entity will include `enabled = true` in the query statement.
+All other queries performed on the entity will include the criterion of the entity in the query statement.
 
 It is also possible to override an entities ann:data.annotation.Where[] annotation by annotating a repository method with it.
 For example, the following repository returns only the disabled users, without an explicit query:

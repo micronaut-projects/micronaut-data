@@ -23,6 +23,13 @@ var name: String? = null
 String name
 ----
 
+.Applying a read transformation
+[source.multi-language-sample,typescript]
+----
+@ColumnTransformer({ read: "UPPER(@.name)" })
+name: string | null = null;
+----
+
 NOTE: `@` is a query alias placeholder and will be replaced with one if the query specifies it. Example: `"UPPER(@.name)` is going to become `UPPER(project_.name).`
 
 To apply a write transformation you should use the `write` member and include exactly one `?` placeholder:
@@ -46,6 +53,13 @@ var name: String? = null
 ----
 @ColumnTransformer(write = "UPPER(?)")
 String name
+----
+
+.Apply a write transformation
+[source.multi-language-sample,typescript]
+----
+@ColumnTransformer({ write: "UPPER(?)" })
+name: string | null = null;
 ----
 
 With this any place any `INSERT` or `UPDATE` statement generated will include the above `write` entry.

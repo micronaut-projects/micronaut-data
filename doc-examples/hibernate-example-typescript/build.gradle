@@ -1,0 +1,19 @@
+plugins {
+    id "io.micronaut.build.internal.data-typescript-example"
+}
+
+// JPA entities cannot be written in TypeScript: this project holds the samples of the Shared Concepts chapter of the
+// guide on Micronaut Data JDBC. The other languages take them from their Hibernate example.
+dependencies {
+    typescriptCompiler projects.micronautDataProcessor
+    typescriptCompiler mnValidation.micronaut.validation.processor
+
+    implementation projects.micronautDataJdbc
+    implementation mnValidation.micronaut.validation
+    implementation(mnSql.jakarta.persistence.api)
+    implementation(mnSerde.micronaut.serde.jackson)
+
+    runtimeOnly mnSql.micronaut.jdbc.tomcat
+    runtimeOnly mnLogging.logback.classic
+    runtimeOnly mnSql.h2
+}

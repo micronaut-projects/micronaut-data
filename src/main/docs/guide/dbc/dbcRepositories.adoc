@@ -30,6 +30,18 @@ interface PhoneRepository extends CrudRepository<Phone, Integer> {
     Optional<Phone> findByAssetId(@NotNull Integer assetId)
 }
 ----
+
+[source.multi-language-sample,typescript]
+----
+export interface PhoneRepository extends CrudRepository<Phone, int> {
+}
+
+@JdbcRepository({ dialect: Dialect.ORACLE, dataSource: "inventoryDataSource" }) // <1>
+@Transactional("inventoryDataSource") // <2>
+export abstract class PhoneRepository {
+    abstract findByAssetId(assetId: int): Promise<Phone | null>;
+}
+----
 <1> @JdbcRepository with a specific dialect and data source configuration 'inventoryDataSource'
 <2> @Transactional annotation, pointing to the data source configuration 'inventoryDataSource'
 
@@ -53,6 +65,9 @@ snippet::example.AbstractBookRepository[project-base="doc-examples/jdbc-example"
 As you can see from the above example, using abstract classes can be useful as it allows you to combine custom code that performs your own SQL queries.
 
 The example above uses the api:data.jdbc.runtime.JdbcOperations[] interface which simplifies executing JDBC queries within the context of transactions.
+
+[.lang-typescript]
+NOTE: JDBC blocks the thread. A method that uses api:data.jdbc.runtime.JdbcOperations[] directly runs on the thread of its caller, so annotate the route or listener that calls it with `@ExecuteOn(TaskExecutors.BLOCKING)`.
 
 You can also integrate whichever other tool you wish to use to handle more complex queries, such as QueryDSL, JOOQ, Spring JdbcTemplate etc.
 

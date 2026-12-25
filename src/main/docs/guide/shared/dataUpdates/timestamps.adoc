@@ -33,6 +33,15 @@ Instant created
 Instant updated
 ----
 
+[source.multi-language-sample,typescript]
+----
+@DateCreated({ skipIfPresent: true })
+created: Instant | null = null;
+
+@DateUpdated({ skipIfPresent: true })
+updated: Instant | null = null;
+----
+
 Behavior:
 
 * `@DateCreated`: `skipIfPresent = true` preserves a non-null value on insert; otherwise Micronaut Data assigns the timestamp.

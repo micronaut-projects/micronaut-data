@@ -58,6 +58,9 @@ The annotation processor needs to have the Micronaut Data processor dependency p
 
 dependency:io.micronaut.data:micronaut-data-processor[scope="annotationProcessor"]
 
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-data-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
 NOTE: For Kotlin, add the `micronaut-data-processor` dependency in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope], and for Groovy add `micronaut-data-processor` in compileOnly scope.
 
 Next up you need to configure at least one data source. The following snippet from the application configuration file is an example of configuring the default JDBC data source:

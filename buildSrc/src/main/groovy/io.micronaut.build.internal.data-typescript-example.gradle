@@ -1,0 +1,60 @@
+/*
+ * Convention for the TypeScript documentation examples (doc-examples/<name>-typescript).
+ *
+ * The annotation processors of an example are `typescriptCompiler` dependencies: they run in the TypeScript
+ * compile tool.
+ */
+plugins {
+    id "io.micronaut.build.internal.data-dependencies"
+    id "io.micronaut.minimal.library"
+    id "io.micronaut.build.internal.java-base"
+    id "io.micronaut.build.internal.typescript"
+}
+
+micronaut {
+    version libs.versions.micronaut.platform.get()
+}
+
+configurations.configureEach {
+    resolutionStrategy.preferProjectModules()
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    if (providers.environmentVariable("GITHUB_ACTIONS").map { it.toBoolean() }.getOrElse(false)) {
+        plugins.withId("io.micronaut.test-resources") {
+            finalizedBy("stopTestResourcesService")
+        }
+    }
+}
+
+tasks.matching { it.name == "internalStartTestResourcesService" }.configureEach {
+    if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_25)) {
+        setProperty("useClassDataSharing", false)
+    }
+}
+
+tasks.register("testExamples") {
+    dependsOn "test"
+}
+
+dependencies {
+    micronautBoms(
+            platform("io.micronaut:micronaut-core-bom:$micronautVersion"),
+            platform(mnMongo.micronaut.mongo.bom),
+            platform(mnSerde.micronaut.serde.bom),
+            platform(mnTest.micronaut.test.bom)
+    )
+    typescriptCompiler platform(mnSerde.micronaut.serde.bom)
+    typescriptCompiler mnSerde.micronaut.serde.processor
+
+    implementation "io.micronaut:micronaut-context-typescript"
+    implementation mn.micronaut.runtime
+
+    testImplementation mnTest.micronaut.test.junit5
+    testRuntimeOnly mnTest.junit.jupiter.engine
+    testRuntimeOnly mnTest.junit.platform.launcher
+    testRuntimeOnly mnSerde.micronaut.serde.jackson
+    testRuntimeOnly mnLogging.logback.classic
+    runtimeOnly mn.snakeyaml
+}
