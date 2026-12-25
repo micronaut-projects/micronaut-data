@@ -1573,20 +1573,7 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
             // An empty optional is a deleted row without a value for the projection
             Mono<Optional<R>> row;
             if (oracleReturning) {
-                statement = OracleR2dbcReturningSupport.bindOracleReturningOutParameters(statement, storedQuery, binder.currentIndex());
-                if (countingQuery != null) {
-                    OracleR2dbcReturningSupport.bindRowCount(statement, storedQuery, binder.currentIndex());
-                }
-                SqlTypeMapper<Readable, R> mapper = createOracleReturningMapper(storedQuery);
-                List<Integer> identityIndexes = countingQuery == null && returnsEntity
-                    ? getOracleReturningMetadata(storedQuery).identityColumnIndexes(persistentEntity)
-                    : List.of();
-                row = executeAndMapOracleReturningSingleNullable(statement, ctx.dialect,
-                    readable -> (countingQuery != null
-                        ? OracleR2dbcReturningSupport.hasChangedRow(readable, storedQuery)
-                        : OracleR2dbcReturningSupport.hasIdentity(readable, identityIndexes))
-                        ? Optional.ofNullable(mapper.map(readable, storedQuery.getResultType()))
-                        : null);
+                row = executeOracleDelete(statement, binder.currentIndex(), countingQuery != null);
             } else {
                 SqlTypeMapper<Row, R> mapper = createMapper(storedQuery, Row.class);
                 row = executeAndMapEachRow(statement, r -> Optional.ofNullable(mapper.map(r, storedQuery.getResultType())))
@@ -1607,6 +1594,29 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                 return deleted.switchIfEmpty(Mono.fromRunnable(() -> checkOptimisticLocking(1, 0)));
             }
             return deleted;
+        }
+
+        /**
+         * @param statement   The statement, with its IN parameters bound
+         * @param startIndex  The index of the first OUT parameter
+         * @param rowsCounted Whether the statement returns the number of deleted rows
+         * @return The deleted row, as an empty optional if it has no value for the projection, or empty if no row was deleted
+         */
+        private Mono<Optional<R>> executeOracleDelete(Statement statement, int startIndex, boolean rowsCounted) {
+            Statement oracleStatement = OracleR2dbcReturningSupport.bindOracleReturningOutParameters(statement, storedQuery, startIndex);
+            if (rowsCounted) {
+                OracleR2dbcReturningSupport.bindRowCount(oracleStatement, storedQuery, startIndex);
+            }
+            SqlTypeMapper<Readable, R> mapper = createOracleReturningMapper(storedQuery);
+            List<Integer> identityIndexes = !rowsCounted && returnsEntity
+                ? getOracleReturningMetadata(storedQuery).identityColumnIndexes(persistentEntity)
+                : List.of();
+            return executeAndMapOracleReturningSingleNullable(oracleStatement, ctx.dialect, readable -> {
+                boolean rowDeleted = rowsCounted
+                    ? OracleR2dbcReturningSupport.hasChangedRow(readable, storedQuery)
+                    : OracleR2dbcReturningSupport.hasIdentity(readable, identityIndexes);
+                return rowDeleted ? Optional.ofNullable(mapper.map(readable, storedQuery.getResultType())) : null;
+            });
         }
 
         /**
