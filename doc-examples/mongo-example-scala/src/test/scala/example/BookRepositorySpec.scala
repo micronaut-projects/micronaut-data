@@ -69,3 +69,11 @@ class BookRepositorySpec:
     bookRepository.customDelete("The.*")
     assertTrue(bookRepository.customFind("The.*").isEmpty)
     assertEquals(1, bookRepository.count())
+
+  @Test
+  def testCustomUpdate(): Unit =
+    bookRepository.saveAll(util.List.of(Book("The Stand", 1000), Book("Carrie", 200)))
+    bookRepository.customUpdate("^The")
+
+    assertEquals(100, bookRepository.find("The Stand").pages)
+    assertEquals(200, bookRepository.find("Carrie").pages)

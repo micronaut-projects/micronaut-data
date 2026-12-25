@@ -3,10 +3,12 @@ package example
 import io.micronaut.data.connection.jdbc.advice.DelegatingDataSource
 import io.micronaut.data.jdbc.notification.DefaultChangeEvent
 import io.micronaut.data.notification.ChangeOperation
+import io.micronaut.http.HttpStatus
 import io.micronaut.http.client.HttpClient
 import io.micronaut.http.client.annotation.Client
+import io.micronaut.http.client.exceptions.HttpClientResponseException
 import io.micronaut.test.extensions.junit5.annotation.{MicronautTest, TestResourcesScope}
-import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.{assertEquals, assertThrows}
 import org.junit.jupiter.api.Test
 
 import javax.sql.DataSource
@@ -26,6 +28,8 @@ class BookNotificationTest(
   def migrationsAndExternalChangesMaintainTheCatalog(): Unit =
     assertEquals(Some(Book(1, "Present before startup")), catalog.find(1))
     assertEquals("Present before startup", client.toBlocking.retrieve("/books/1", classOf[Book]).title)
+    val missing = assertThrows(classOf[HttpClientResponseException], () => client.toBlocking.retrieve("/books/42"))
+    assertEquals(HttpStatus.NOT_FOUND, missing.getStatus)
 
     run("INSERT INTO public.book VALUES (2, 'Inserted externally')")
     assertEvent(ChangeOperation.INSERT)

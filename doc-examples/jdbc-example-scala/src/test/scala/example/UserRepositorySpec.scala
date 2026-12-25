@@ -8,7 +8,10 @@ import org.junit.jupiter.api.Test
 import java.util
 
 @MicronautTest
-class UserRepositorySpec @Inject() (userRepository: UserRepository):
+class UserRepositorySpec @Inject() (
+  userRepository: UserRepository,
+  userRepositoryWithWhere: UserRepositoryWithWhere
+):
 
   @Test
   def testSoftDelete(): Unit =
@@ -22,3 +25,4 @@ class UserRepositorySpec @Inject() (userRepository: UserRepository):
     assertTrue(userRepository.existsById(fred.id))
     assertFalse(userRepository.existsById(joe.id))
     assertEquals(List("Joe"), userRepository.findDisabled().map(_.userName))
+    assertEquals(userRepository.findDisabled(), userRepositoryWithWhere.findAll())

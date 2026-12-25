@@ -2,6 +2,7 @@ package example
 
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.annotation.{Controller, Delete, Get, Post, Put}
+import io.micronaut.transaction.annotation.Transactional
 import jakarta.validation.Valid
 import reactor.core.publisher.{Flux, Mono}
 
@@ -10,6 +11,7 @@ class BookController(bookRepository: BookRepository):
 
   // tag::create[]
   @Post("/")
+  @Transactional
   def create(@Valid book: Book): Mono[Book] = Mono.from(bookRepository.save(book))
   // end::create[]
 
@@ -23,7 +25,7 @@ class BookController(bookRepository: BookRepository):
 
   // tag::update[]
   @Put("/{id}")
-  def update(id: Long, @Valid book: Book): Mono[Book] = Mono.from(bookRepository.update(book))
+  def update(id: Long, @Valid book: Book): Mono[Book] = Mono.from(bookRepository.update(book.copy(id = id)))
   // end::update[]
 
   // tag::delete[]
