@@ -3386,38 +3386,48 @@ interface UserRepository extends CrudRepository&lt;User, Long&gt; { // <b class=
 </div>
 <div class="paragraph">
 <p>It is also possible to override an entities <a href="../api/io/micronaut/data/annotation/Where.html">@Where</a> annotation by annotating a repository method with it.
-The <code>findDisabled</code> example would then be:</p>
+For example, the following repository returns only the disabled users, without an explicit query:</p>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">package example;
 
+import io.micronaut.context.annotation.Requires;
 import io.micronaut.data.annotation.Where;
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.repository.GenericRepository;
 
 import java.util.List;
 
-public interface UserRepositoryWithWhere {
+@JdbcRepository(dialect = Dialect.H2)
+@Requires(notEnv = "oracle")
+public interface UserRepositoryWithWhere extends GenericRepository&lt;User, Long&gt; {
 
     // ...
 
-    @Where("@.enabled = false")
-    List&lt;User&gt; findDisabled();
+    @Where("@.userEnabled = false")
+    List&lt;User&gt; findAll();
 }</code></pre>
 </div>
 </div>
 <div class="listingblock multi-language-sample">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from micronaut.data.annotation import Where
+from micronaut.data.jdbc.annotation import JdbcRepository
+from micronaut.data.model.query.builder.sql import Dialect
+from micronaut.data.repository import GenericRepository
 
 from example.User import User
 
 
-class UserRepositoryWithWhere:
+@JdbcRepository(dialect=Dialect.H2)
+class UserRepositoryWithWhere(GenericRepository[User, int]):
 
     # ...
 
-    @Where("@.enabled = false")
-    def findDisabled(self) -&gt; list[User]: ...</code></pre>
+    @Where("@.userEnabled = false")
+    def findAll(self) -&gt; list[User]: ...</code></pre>
 </div>
 </div>
 <div class="listingblock multi-language-sample">
@@ -3425,11 +3435,15 @@ class UserRepositoryWithWhere:
 <pre class="highlightjs highlight"><code class="language-kotlin hljs" data-lang="kotlin">package example
 
 import io.micronaut.data.annotation.Where
+import io.micronaut.data.jdbc.annotation.JdbcRepository
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.repository.GenericRepository
 
-interface UserRepositoryWithWhere {
+@JdbcRepository(dialect = Dialect.H2)
+interface UserRepositoryWithWhere : GenericRepository&lt;User, Long&gt; {
     // ...
     @Where("@.enabled = false")
-    fun findDisabled(): List&lt;User&gt;
+    fun findAll(): List&lt;User&gt;
 }</code></pre>
 </div>
 </div>
@@ -3438,13 +3452,17 @@ interface UserRepositoryWithWhere {
 <pre class="highlightjs highlight"><code class="language-groovy hljs" data-lang="groovy">package example
 
 import io.micronaut.data.annotation.Where
+import io.micronaut.data.jdbc.annotation.JdbcRepository
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.repository.GenericRepository
 
-interface UserRepositoryWithWhere {
+@JdbcRepository(dialect = Dialect.H2)
+interface UserRepositoryWithWhere extends GenericRepository&lt;User, Long&gt; {
 
     // ...
 
     @Where("@.enabled = false")
-    List&lt;User&gt; findDisabled()
+    List&lt;User&gt; findAll()
 }</code></pre>
 </div>
 </div>
@@ -12448,7 +12466,7 @@ public class AuthorController {
         return repository.findAll();
     }
 
-    @Get("/id")
+    @Get("/{id}")
     Mono&lt;Author&gt; get(Long id) { // <b class="conum">(2)</b>
         return repository.findById(id);
     }
@@ -12474,7 +12492,7 @@ class AuthorController:
     def all(self) -&gt; Flux[Author]:  # <b class="conum">(1)</b>
         return self.repository.findAll()
 
-    @Get("/id")
+    @Get("/{id}")
     def get(self, id: int) -&gt; Mono[Author]:  # <b class="conum">(2)</b>
         return self.repository.findById(id)</code></pre>
 </div>
@@ -12495,7 +12513,7 @@ class AuthorController(private val repository: AuthorRepository) {
         return repository.findAll()
     }
 
-    @Get("/id")
+    @Get("/{id}")
     fun get(id: Long): Mono&lt;Author&gt; { // <b class="conum">(2)</b>
         return repository.findById(id)
     }
@@ -12524,7 +12542,7 @@ class AuthorController {
         return repository.findAll()
     }
 
-    @Get("/id")
+    @Get("/{id}")
     Mono&lt;Author&gt; get(Long id) { // <b class="conum">(2)</b>
         return repository.findById(id)
     }
@@ -17319,6 +17337,8 @@ public class StudentView {
     @JoinColumn(name = "id", referencedColumnName = "student_id")
     @Relation(Relation.Kind.ONE_TO_MANY)
     private List&lt;StudentScheduleSubView&gt; schedule;
+
+    // getters and setters
 }</code></pre>
 </div>
 </div>
@@ -17390,6 +17410,8 @@ public class TeacherSubView {
 
     @MappedProperty(value = "name")
     private String teacher;
+
+    // getters and setters
 }</code></pre>
 </div>
 </div>
@@ -17445,7 +17467,7 @@ class TeacherSubView {
             'id' : SC."ID"
         }
         FROM "TBL_STUDENT_CLASSES" SC
-        WITH UPDATE INSERT DELETE <i class="conum" data-value="4"></i><b>(4)</b>
+        WITH UPDATE INSERT <i class="conum" data-value="4"></i><b>(4)</b>
         WHERE S."ID" = SC."STUDENT_ID" <i class="conum" data-value="5"></i><b>(5)</b>
         ]}
     FROM "TBL_STUDENT" S
@@ -28417,7 +28439,7 @@ List&lt;Book&gt; customFind(String t);
 @MongoAggregateQuery("[{$match: {name:{$regex: :t}}}, {$sort: {name: 1}}, {$project: {name: 1}}]")
 List&lt;Person&gt; customAggregate(String t);
 
-@MongoUpdateQuery(filter = "{title:{$regex: :t}}", update = "{$set:{name: 'tom'}}")
+@MongoUpdateQuery(filter = "{title:{$regex: :t}}", update = "{$set:{pages: 100}}")
 void customUpdate(String t);
 
 @MongoDeleteQuery(filter = "{title:{$regex: :t}}", collation = "{locale:'en_US', numericOrdering:true}")
@@ -28432,7 +28454,7 @@ def customFind(self, t: str) -&gt; list[Book]: ...
 @MongoAggregateQuery("[{$match: {name:{$regex: :t}}}, {$sort: {name: 1}}, {$project: {name: 1}}]")
 def customAggregate(self, t: str) -&gt; list[Person]: ...
 
-@MongoUpdateQuery(filter="{title:{$regex: :t}}", update="{$set:{name: 'tom'}}")
+@MongoUpdateQuery(filter="{title:{$regex: :t}}", update="{$set:{pages: 100}}")
 def customUpdate(self, t: str) -&gt; None: ...
 
 @MongoDeleteQuery(filter="{title:{$regex: :t}}", collation="{locale:'en_US', numericOrdering:true}")
@@ -28447,7 +28469,7 @@ fun customFind(t: String): List&lt;Book&gt;
 @MongoAggregateQuery("[{\$match: {name:{\$regex: :t}}}, {\$sort: {name: 1}}, {\$project: {name: 1}}]")
 fun customAggregate(t: String): List&lt;Person&gt;
 
-@MongoUpdateQuery(filter = "{title:{\$regex: :t}}", update = "{\$set:{name: 'tom'}}")
+@MongoUpdateQuery(filter = "{title:{\$regex: :t}}", update = "{\$set:{pages: 100}}")
 fun customUpdate(t: String)
 
 @MongoDeleteQuery(filter = "{title:{\$regex: :t}}", collation = "{locale:'en_US', numericOrdering:true}")
@@ -28462,7 +28484,7 @@ List&lt;Book&gt; customFind(String t);
 @MongoAggregateQuery('[{$match: {name:{$regex: :t}}}, {$sort: {name: 1}}, {$project: {name: 1}}]')
 List&lt;Person&gt; customAggregate(String t)
 
-@MongoUpdateQuery(filter = '{title:{$regex: :t}}', update = '{$set:{name: "tom"}}')
+@MongoUpdateQuery(filter = '{title:{$regex: :t}}', update = '{$set:{pages: 100}}')
 void customUpdate(String t);
 
 @MongoDeleteQuery(filter = '{title:{$regex: :t}}', collation = "{locale:'en_US', numericOrdering:true}")
