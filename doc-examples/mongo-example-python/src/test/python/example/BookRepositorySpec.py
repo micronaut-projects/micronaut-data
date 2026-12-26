@@ -113,6 +113,13 @@ class BookRepositorySpec:
         assert updated.pages == 401
 
     @Test
+    def testCustomAggregate(self):
+        self.bookRepository.saveAll([Book("The Stand", 1000), Book("Carrie", 200), Book("The Shining", 400)])
+
+        books = self.bookRepository.customAggregate("^The")
+        assert [(book.title, book.pages) for book in books] == [("The Shining", 400), ("The Stand", 1000)]
+
+    @Test
     def testCustomUpdate(self):
         self.bookRepository.saveAll([Book("The Stand", 1000), Book("Carrie", 200)])
         self.bookRepository.customUpdate("^The")
