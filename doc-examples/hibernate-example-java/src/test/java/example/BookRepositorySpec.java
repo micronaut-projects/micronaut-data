@@ -11,7 +11,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 
@@ -156,10 +155,14 @@ public abstract class BookRepositorySpec {
         bookRepository.updateOne(changed(one, "First"));
         bookRepository.updateMany(List.of(changed(two, "Second"), changed(three, "Third")));
 
-        // The database can have other books
-        List<String> titles = bookRepository.findTitleByPagesGreaterThan(0);
-        assertTrue(titles.containsAll(List.of("First", "Second", "Third")));
-        assertTrue(Collections.disjoint(titles, List.of("One", "Two", "Three")));
+        assertTitle(one, "First");
+        assertTitle(two, "Second");
+        assertTitle(three, "Third");
+    }
+
+    private void assertTitle(Book book, String title) {
+        // The database can have other books with this title
+        assertTrue(bookRepository.listBooks(title).stream().anyMatch(found -> found.getId().equals(book.getId())));
     }
 
     @Test

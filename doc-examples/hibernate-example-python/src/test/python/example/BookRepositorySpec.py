@@ -134,7 +134,7 @@ class BookRepositorySpec:
         self.bookRepository.updateOne(Book("First", 100, ids[0]))
         self.bookRepository.updateMany([Book("Second", 100, ids[1]), Book("Third", 100, ids[2])])
 
-        assert sorted(self.bookRepository.findTitleByPagesGreaterThan(0)) == ["First", "Second", "Third"]
+        assert [[book.id for book in self.bookRepository.listBooks(title)] for title in ("First", "Second", "Third")] == [[id] for id in ids]
 
     @Test
     def testNativeQuery(self):

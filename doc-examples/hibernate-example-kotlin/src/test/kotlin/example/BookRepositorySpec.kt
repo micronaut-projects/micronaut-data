@@ -135,7 +135,7 @@ class BookRepositorySpec {
         bookRepository.updateOne(Book(ids[0], "First", 100))
         bookRepository.updateMany(listOf(Book(ids[1], "Second", 100), Book(ids[2], "Third", 100)))
 
-        assertEquals(listOf("First", "Second", "Third"), bookRepository.findTitleByPagesGreaterThan(0).sorted())
+        assertEquals(ids, listOf("First", "Second", "Third").map { bookRepository.listBooks(it).single().id })
     }
 
     @Test

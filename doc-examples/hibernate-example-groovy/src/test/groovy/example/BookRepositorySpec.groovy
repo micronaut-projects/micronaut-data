@@ -127,7 +127,7 @@ class BookRepositorySpec extends Specification {
         bookRepository.updateMany([new Book(id: ids[1], title: "Second"), new Book(id: ids[2], title: "Third")])
 
         then:
-        bookRepository.findTitleByPagesGreaterThan(0).sort() == ["First", "Second", "Third"]
+        ["First", "Second", "Third"].collect { bookRepository.listBooks(it).id } == ids.collect { [it] }
     }
 
     void "test native query"() {
