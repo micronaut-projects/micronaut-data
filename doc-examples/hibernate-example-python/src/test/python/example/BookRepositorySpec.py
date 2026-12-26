@@ -138,9 +138,11 @@ class BookRepositorySpec:
 
     @Test
     def testNativeQuery(self):
-        self.bookRepository.insertMany([Book("The Stand", 1000), Book("Pet Cemetery", 400)])
+        self.bookRepository.insertMany([Book("Pet Cemetery", 400)] + [Book(f"The Stand {i}", 1000) for i in range(1, 7)])
 
-        assert [book.title for book in self.bookRepository.findNativeBooks("The%")] == ["The Stand"]
+        books = self.bookRepository.findNativeBooks("The%")
+        assert len(books) == 5
+        assert all(book.title.startswith("The") for book in books)
 
     @Test
     def testDto(self):

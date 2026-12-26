@@ -140,9 +140,11 @@ class BookRepositorySpec {
 
     @Test
     fun testNativeQuery() {
-        bookRepository.insertMany(listOf(Book(0, "The Stand", 1000), Book(0, "Pet Cemetery", 400)))
+        bookRepository.insertMany(listOf(Book(0, "Pet Cemetery", 400)) + (1..6).map { Book(0, "The Stand $it", 1000) })
 
-        assertEquals(listOf("The Stand"), bookRepository.findNativeBooks("The%").map { it.title })
+        val books = bookRepository.findNativeBooks("The%")
+        assertEquals(5, books.size)
+        assertTrue(books.all { it.title.startsWith("The") })
     }
 
     @Test

@@ -160,9 +160,14 @@ public abstract class BookRepositorySpec {
 
     @Test
     protected void testNativeQuery() {
-        bookRepository.insertMany(List.of(new Book("The Stand", 1000), new Book("Pet Cemetery", 400)));
+        bookRepository.insertOne(new Book("Pet Cemetery", 400));
+        for (int i = 1; i <= 6; i++) {
+            bookRepository.insertOne(new Book("The Stand " + i, 1000));
+        }
 
-        assertEquals(List.of("The Stand"), bookRepository.findNativeBooks("The%").stream().map(Book::getTitle).toList());
+        List<Book> books = bookRepository.findNativeBooks("The%");
+        assertEquals(5, books.size());
+        assertTrue(books.stream().allMatch(book -> book.getTitle().startsWith("The")));
     }
 
     private static Book changed(Book book, String title) {

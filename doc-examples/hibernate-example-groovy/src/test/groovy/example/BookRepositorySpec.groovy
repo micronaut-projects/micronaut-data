@@ -131,11 +131,15 @@ class BookRepositorySpec extends Specification {
     }
 
     void "test native query"() {
+        given:
+        bookRepository.insertMany([new Book("Pet Cemetery", 400)] + (1..6).collect { new Book("The Stand $it", 1000) })
+
         when:
-        bookRepository.insertMany([new Book("The Stand", 1000), new Book("Pet Cemetery", 400)])
+        List<Book> books = bookRepository.findNativeBooks("The%")
 
         then:
-        bookRepository.findNativeBooks("The%").title == ["The Stand"]
+        books.size() == 5
+        books.every { it.title.startsWith("The") }
     }
 
     void "test DTO"() {
