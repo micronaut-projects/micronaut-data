@@ -15,6 +15,7 @@ import java.util.Iterator;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -143,6 +144,47 @@ public abstract class BookRepositorySpec {
         List<Book> results = abstractBookRepository.findByTitle("The Shining");
 
         assertEquals(1, results.size());
+    }
+
+    @Test
+    protected void testCustomUpdateQueries() {
+        Book one = bookRepository.save(new Book("One", 100));
+        Book two = bookRepository.save(new Book("Two", 100));
+        Book three = bookRepository.save(new Book("Three", 100));
+
+        bookRepository.updateOne(changed(one, "First"));
+        bookRepository.updateMany(List.of(changed(two, "Second"), changed(three, "Third")));
+
+        assertTitle(one, "First");
+        assertTitle(two, "Second");
+        assertTitle(three, "Third");
+    }
+
+    private void assertTitle(Book book, String title) {
+        // The database can have other books with this title
+        assertTrue(bookRepository.listBooks(title).stream().anyMatch(found -> found.getId().equals(book.getId())));
+    }
+
+    @Test
+    protected void testNativeQuery() {
+        bookRepository.insertOne(new Book("Pet Cemetery", 400));
+        for (int i = 1; i <= 6; i++) {
+            bookRepository.insertOne(new Book("The Stand " + i, 1000));
+        }
+
+        List<Book> books = bookRepository.findNativeBooks("The%");
+        assertEquals(5, books.size());
+        assertTrue(books.stream().allMatch(book -> book.getTitle().startsWith("The")));
+
+        books = bookRepository.findNativeBooks("Pet%");
+        assertFalse(books.isEmpty());
+        assertTrue(books.stream().allMatch(book -> book.getTitle().startsWith("Pet")));
+    }
+
+    private static Book changed(Book book, String title) {
+        Book changed = new Book(title, book.getPages());
+        changed.setId(book.getId());
+        return changed;
     }
 
     @Test

@@ -143,6 +143,15 @@ class BookRepositorySpec {
 	}
 
 	@Test
+	void testCustomAggregate() {
+		bookRepository.saveAll(Arrays.asList(new Book("The Stand", 1000), new Book("Carrie", 200), new Book("The Shining", 400)));
+
+		List<BookDTO> books = bookRepository.customAggregate("^The");
+		assertEquals(List.of("The Shining", "The Stand"), books.stream().map(BookDTO::getTitle).toList());
+		assertEquals(List.of(400, 1000), books.stream().map(BookDTO::getPages).toList());
+	}
+
+	@Test
 	void testCustomUpdate() {
 		bookRepository.saveAll(Arrays.asList(new Book("The Stand", 1000), new Book("Carrie", 200)));
 		bookRepository.customUpdate("^The");

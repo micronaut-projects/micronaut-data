@@ -25,11 +25,16 @@ class ProductManager {
     Product save(String name, Manufacturer manufacturer) {
         return transactionManager.executeWrite { // <2>
             final Product product = new Product(name, manufacturer)
-            connection.prepareStatement("insert into product (name, manufacturer_id) values (?, ?)")
+            final String sql = "insert into product (name, manufacturer_id) values (?, ?)"
+            connection.prepareStatement(sql, ["id"] as String[])
                     .withCloseable { PreparedStatement ps ->
                         ps.setString(1, name)
                         ps.setLong(2, manufacturer.getId())
                         ps.execute()
+                        ps.getGeneratedKeys().withCloseable { ResultSet keys ->
+                            keys.next()
+                            product.id = keys.getLong(1)
+                        }
                     }
             return product
         }

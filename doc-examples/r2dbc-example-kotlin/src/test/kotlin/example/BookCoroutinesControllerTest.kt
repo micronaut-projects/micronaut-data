@@ -1,7 +1,10 @@
 package example
 
 import io.micronaut.data.r2dbc.operations.R2dbcOperations
+import io.micronaut.http.annotation.Delete
 import io.micronaut.http.annotation.Get
+import io.micronaut.http.annotation.Post
+import io.micronaut.http.annotation.Put
 import io.micronaut.http.client.annotation.Client
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import io.micronaut.transaction.reactive.ReactiveTransactionStatus
@@ -24,6 +27,15 @@ import org.junit.jupiter.api.Assertions.assertTrue
 class BookCoroutinesControllerTest : AbstractTest(false) {
     @Inject
     lateinit var bookClient: BookClient
+
+    @Inject
+    lateinit var coroutinesClient: CoroutinesWriteClient
+
+    @Inject
+    lateinit var reactiveClient: ReactiveWriteClient
+
+    @Inject
+    lateinit var authorRepository: AuthorRepository
 
     @BeforeAll
     fun setupData(operations: R2dbcOperations, authorRepository: AuthorRepository, bookRepository: BookReactiveRepository) {
@@ -86,6 +98,50 @@ class BookCoroutinesControllerTest : AbstractTest(false) {
         val book = bookClient.show(1111111)
         assertTrue(book == null)
     }
+
+    @Test
+    fun testCreateAndUpdate() = createAndUpdate(coroutinesClient)
+
+    @Test
+    fun testCreateAndUpdateReactive() = createAndUpdate(reactiveClient)
+
+    private fun createAndUpdate(client: WriteClient) {
+        val author = Mono.from(authorRepository.save(Author("Agatha Christie"))).block()!!
+        var id: Long? = null
+        try {
+            id = client.create(Book("Curtain", 200, author)).id!!
+
+            client.update(id, Book("Nemesis", 250, author)) // The path has the only ID
+
+            assertEquals("Nemesis", client.show(id).title)
+        } finally {
+            try {
+                id?.let { client.delete(it) }
+            } finally {
+                Mono.from(authorRepository.deleteById(author.id!!)).block()
+            }
+        }
+    }
+
+    interface WriteClient {
+        @Post
+        fun create(book: Book): Book
+
+        @Get("/{id}")
+        fun show(id: Long): Book
+
+        @Put("/{id}")
+        fun update(id: Long, book: Book): Book
+
+        @Delete("/{id}")
+        fun delete(id: Long)
+    }
+
+    @Client("/books")
+    interface CoroutinesWriteClient : WriteClient
+
+    @Client("/books2")
+    interface ReactiveWriteClient : WriteClient
 
     @Client("/books")
     interface BookClient {

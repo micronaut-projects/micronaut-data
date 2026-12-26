@@ -22,7 +22,7 @@ interface ProductRepository extends ReactorCrudRepository<Product, Long>, JpaSpe
     // end::join[]
 
     // tag::entitygraph[]
-    @EntityGraph(attributePaths = ["manufacturer" , "title"])
+    @EntityGraph(attributePaths = ["manufacturer" , "name"])
     // <1>
     Flux<Product> findAll();
     // end::entitygraph[]

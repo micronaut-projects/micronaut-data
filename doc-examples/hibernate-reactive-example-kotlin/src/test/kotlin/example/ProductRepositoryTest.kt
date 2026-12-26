@@ -65,6 +65,13 @@ class ProductRepositoryTest : PostgresHibernateReactiveProperties {
     }
 
     @Test
+    fun testEntityGraph() = runBlocking {
+        val list = productRepository.findAll().toList().filter { it.name == "MacBook" || it.name == "iPhone" }
+        assertEquals(2, list.size)
+        assertTrue(list.all { it.manufacturer.name == "Apple" })
+    }
+
+    @Test
     fun testCoroutineSpecificationPaginationWithFetchJoin() = runBlocking {
         val specification = QuerySpecification<Product> { root, query, criteriaBuilder ->
             val manufacturer: Join<Product, Manufacturer> = if (query.resultType != Long::class.javaObjectType) {
