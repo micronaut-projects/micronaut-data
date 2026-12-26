@@ -158,6 +158,13 @@ public abstract class BookRepositorySpec {
                 bookRepository.findTitleByPagesGreaterThan(0).stream().sorted().toList());
     }
 
+    @Test
+    protected void testNativeQuery() {
+        bookRepository.insertMany(List.of(new Book("The Stand", 1000), new Book("Pet Cemetery", 400)));
+
+        assertEquals(List.of("The Stand"), bookRepository.findNativeBooks("The%").stream().map(Book::getTitle).toList());
+    }
+
     private static Book changed(Book book, String title) {
         Book changed = new Book(title, book.getPages());
         changed.setId(book.getId());

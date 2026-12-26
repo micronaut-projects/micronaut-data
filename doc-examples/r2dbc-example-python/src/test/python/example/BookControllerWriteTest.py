@@ -36,11 +36,17 @@ class BookControllerWriteTest:
     @Test
     def testCreateAndUpdate(self):
         author = Mono.from_(self.authorRepository.save(Author("Agatha Christie"))).block()
-        id = self.client.create(Book("Curtain", 200, author)).id
+        id = None
         try:
+            id = self.client.create(Book("Curtain", 200, author)).id
+            assert id is not None
+
             self.client.update(id, Book("Nemesis", 250, author))  # The path has the only ID
 
             assert self.client.show(id).title == "Nemesis"
         finally:
-            self.client.delete(id)
-            Mono.from_(self.authorRepository.deleteById(author.id)).block()
+            try:
+                if id is not None:
+                    self.client.delete(id)
+            finally:
+                Mono.from_(self.authorRepository.deleteById(author.id)).block()

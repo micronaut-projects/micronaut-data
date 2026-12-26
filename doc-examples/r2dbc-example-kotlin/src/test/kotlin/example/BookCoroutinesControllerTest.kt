@@ -107,14 +107,19 @@ class BookCoroutinesControllerTest : AbstractTest(false) {
 
     private fun createAndUpdate(client: WriteClient) {
         val author = Mono.from(authorRepository.save(Author("Agatha Christie"))).block()!!
-        val id = client.create(Book("Curtain", 200, author)).id!!
+        var id: Long? = null
         try {
+            id = client.create(Book("Curtain", 200, author)).id!!
+
             client.update(id, Book("Nemesis", 250, author)) // The path has the only ID
 
             assertEquals("Nemesis", client.show(id).title)
         } finally {
-            client.delete(id)
-            Mono.from(authorRepository.deleteById(author.id!!)).block()
+            try {
+                id?.let { client.delete(it) }
+            } finally {
+                Mono.from(authorRepository.deleteById(author.id!!)).block()
+            }
         }
     }
 

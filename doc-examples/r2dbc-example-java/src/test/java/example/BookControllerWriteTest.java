@@ -25,16 +25,22 @@ class BookControllerWriteTest {
     @Test
     void testCreateAndUpdate() {
         Author author = Mono.from(authorRepository.save(new Author("Agatha Christie"))).block();
-        Long id = client.create(new Book("Curtain", 200, author)).getId();
+        Long id = null;
         try {
+            id = client.create(new Book("Curtain", 200, author)).getId();
             assertNotNull(id);
 
             client.update(id, new Book("Nemesis", 250, author)); // The path has the only ID
 
             assertEquals("Nemesis", client.show(id).getTitle());
         } finally {
-            client.delete(id);
-            Mono.from(authorRepository.deleteById(author.getId())).block();
+            try {
+                if (id != null) {
+                    client.delete(id);
+                }
+            } finally {
+                Mono.from(authorRepository.deleteById(author.getId())).block();
+            }
         }
     }
 

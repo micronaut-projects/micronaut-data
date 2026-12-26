@@ -1,14 +1,11 @@
 from micronaut.data.model import Page, Pageable
 from micronaut.http.annotation import Controller, Get
-from micronaut.scheduling import TaskExecutors
-from micronaut.scheduling.annotation import ExecuteOn
 
 from example.BookSummary import BookSummary
 from example.PagedBookRepository import PagedBookRepository
 
 
 # tag::controller[]
-@ExecuteOn(TaskExecutors.BLOCKING)
 @Controller("/books")
 class BookController:
 

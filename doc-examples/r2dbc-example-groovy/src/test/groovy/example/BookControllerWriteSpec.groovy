@@ -33,10 +33,13 @@ class BookControllerWriteSpec extends Specification {
         client.show(id).title == "Nemesis"
 
         cleanup:
-        if (id) {
-            client.delete(id)
+        try {
+            if (id) {
+                client.delete(id)
+            }
+        } finally {
+            Mono.from(authorRepository.deleteById(author.id)).block()
         }
-        Mono.from(authorRepository.deleteById(author.id)).block()
     }
 
     @Client("/books")

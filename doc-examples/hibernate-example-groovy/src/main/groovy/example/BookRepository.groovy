@@ -133,7 +133,7 @@ interface BookRepository extends CrudRepository<Book, Long> { // <2>
     // end::dto[]
 
     // tag::native[]
-    @Query(value = "select * from book b where b.title like :title limit 5",
+    @Query(value = "select * from book b where b.title like :title fetch first 5 rows only",
             nativeQuery = true)
     List<Book> findNativeBooks(String title)
     // end::native[]

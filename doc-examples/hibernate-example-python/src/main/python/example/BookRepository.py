@@ -136,7 +136,7 @@ class BookRepository(CrudRepository[Book, int]):  # <2>
     # end::dto[]
 
     # tag::native[]
-    @Query(value="select * from book b where b.title like :title limit 5", nativeQuery=True)
+    @Query(value="select * from book b where b.title like :title fetch first 5 rows only", nativeQuery=True)
     def findNativeBooks(self, title: str) -> list[Book]: ...
     # end::native[]
 

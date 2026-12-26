@@ -131,7 +131,7 @@ interface BookRepository : CrudRepository<Book, Long> { // <2>
     // end::dto[]
 
     // tag::native[]
-    @Query(value = "select * from book b where b.title like :title limit 5", nativeQuery = true)
+    @Query(value = "select * from book b where b.title like :title fetch first 5 rows only", nativeQuery = true)
     fun findNativeBooks(title: String): List<Book>
     // end::native[]
 
