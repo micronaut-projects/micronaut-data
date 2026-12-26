@@ -140,6 +140,7 @@ class BookRepositorySpec extends Specification {
         then:
         books.size() == 5
         books.every { it.title.startsWith("The") }
+        bookRepository.findNativeBooks("Pet%").title == ["Pet Cemetery"]
     }
 
     void "test DTO"() {

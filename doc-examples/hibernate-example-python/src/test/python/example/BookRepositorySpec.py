@@ -143,6 +143,7 @@ class BookRepositorySpec:
         books = self.bookRepository.findNativeBooks("The%")
         assert len(books) == 5
         assert all(book.title.startswith("The") for book in books)
+        assert [book.title for book in self.bookRepository.findNativeBooks("Pet%")] == ["Pet Cemetery"]
 
     @Test
     def testDto(self):

@@ -145,6 +145,7 @@ class BookRepositorySpec {
         val books = bookRepository.findNativeBooks("The%")
         assertEquals(5, books.size)
         assertTrue(books.all { it.title.startsWith("The") })
+        assertEquals(listOf("Pet Cemetery"), bookRepository.findNativeBooks("Pet%").map { it.title })
     }
 
     @Test

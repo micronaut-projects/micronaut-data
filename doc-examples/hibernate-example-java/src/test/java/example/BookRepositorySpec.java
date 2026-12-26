@@ -11,10 +11,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -154,8 +156,10 @@ public abstract class BookRepositorySpec {
         bookRepository.updateOne(changed(one, "First"));
         bookRepository.updateMany(List.of(changed(two, "Second"), changed(three, "Third")));
 
-        assertEquals(List.of("First", "Second", "Third"),
-                bookRepository.findTitleByPagesGreaterThan(0).stream().sorted().toList());
+        // The database can have other books
+        List<String> titles = bookRepository.findTitleByPagesGreaterThan(0);
+        assertTrue(titles.containsAll(List.of("First", "Second", "Third")));
+        assertTrue(Collections.disjoint(titles, List.of("One", "Two", "Three")));
     }
 
     @Test
@@ -168,6 +172,10 @@ public abstract class BookRepositorySpec {
         List<Book> books = bookRepository.findNativeBooks("The%");
         assertEquals(5, books.size());
         assertTrue(books.stream().allMatch(book -> book.getTitle().startsWith("The")));
+
+        books = bookRepository.findNativeBooks("Pet%");
+        assertFalse(books.isEmpty());
+        assertTrue(books.stream().allMatch(book -> book.getTitle().startsWith("Pet")));
     }
 
     private static Book changed(Book book, String title) {
