@@ -25,8 +25,8 @@ trait BookRepository extends CrudRepository[Book, ObjectId]: // <2>
   @MongoFindQuery(filter = "{title:{$regex: :t}}", sort = "{title: 1}")
   def customFind(t: String): List[Book]
 
-  @MongoAggregateQuery("[{$match: {name:{$regex: :t}}}, {$sort: {name: 1}}, {$project: {name: 1}}]")
-  def customAggregate(t: String): List[Person]
+  @MongoAggregateQuery("[{$match: {title:{$regex: :t}}}, {$sort: {title: 1}}, {$project: {title: 1, pages: 1}}]")
+  def customAggregate(t: String): List[BookDTO]
 
   @MongoUpdateQuery(filter = "{title:{$regex: :t}}", update = "{$set:{pages: 100}}")
   def customUpdate(t: String): Unit

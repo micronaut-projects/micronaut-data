@@ -65,6 +65,7 @@ class BookRepositorySpec:
   def testCustomQueries(): Unit =
     bookRepository.saveAll(util.List.of(Book("The Stand", 1000), Book("The Shining", 400), Book("Pet Cemetery", 400)))
     assertEquals(List("The Shining", "The Stand"), bookRepository.customFind("The.*").map(_.title))
+    assertEquals(List(BookDTO("The Shining", 400), BookDTO("The Stand", 1000)), bookRepository.customAggregate("The.*"))
 
     bookRepository.customDelete("The.*")
     assertTrue(bookRepository.customFind("The.*").isEmpty)
