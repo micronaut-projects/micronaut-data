@@ -1,0 +1,22 @@
+package example
+
+import io.micronaut.aop.{InterceptorBean, MethodInterceptor, MethodInvocationContext}
+import io.micronaut.data.annotation.ChangeListener
+import io.micronaut.data.notification.ChangeEvent
+import jakarta.inject.Singleton
+
+import java.util.concurrent.{LinkedBlockingQueue, TimeUnit}
+
+/** Records the events that the listener has handled. */
+@Singleton
+@InterceptorBean(Array(classOf[ChangeListener]))
+class ChangeEventRecorder extends MethodInterceptor[Object, Object]:
+
+  private val events = LinkedBlockingQueue[ChangeEvent[Book]]()
+
+  override def intercept(context: MethodInvocationContext[Object, Object]): Object =
+    val result = context.proceed()
+    events.add(context.getParameterValues()(0).asInstanceOf[ChangeEvent[Book]])
+    result
+
+  def poll(): Option[ChangeEvent[Book]] = Option(events.poll(10, TimeUnit.SECONDS))

@@ -29,6 +29,16 @@ void updateInventory() {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+import io.micronaut.transaction.annotation.OracleTransactional
+
+@OracleTransactional(priority = OracleTransactional.Priority.MEDIUM)
+def updateInventory(): Unit = {
+  // ...
+}
+----
+
 When the transaction uses an Oracle connection, Micronaut Data sets the session `txn_priority` when the transaction begins and restores the priority the session had before when the transaction completes, also when the transaction runs on a connection opened by an outer scope, such as a method annotated with ann:data.connection.annotation.Connectable[]. Setting the priority and reading the previous one take one round trip to the database, restoring it another.
 Non-Oracle databases ignore this property.
 
@@ -80,6 +90,18 @@ import io.micronaut.transaction.exceptions.OracleTransactionPriorityException
 try {
     checkoutService.checkout(accountId)
 } catch (OracleTransactionPriorityException e) {
+    // The transaction is already rolled back. Re-read the account before retrying.
+}
+----
+
+[source.multi-language-sample,scala]
+----
+import io.micronaut.transaction.exceptions.OracleTransactionPriorityException
+
+try {
+  checkoutService.checkout(accountId)
+} catch {
+  case e: OracleTransactionPriorityException =>
     // The transaction is already rolled back. Re-read the account before retrying.
 }
 ----

@@ -67,6 +67,9 @@ dependency:io.micronaut.data:micronaut-data-processor[scope="annotationProcessor
 
 NOTE: For Kotlin, add the `micronaut-data-processor` dependency in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope], and for Groovy add `micronaut-data-processor` in compileOnly scope.
 
+[.multi-language-text.lang-scala]
+NOTE: For Scala, add `micronaut-data-processor` in `compileOnly` scope. The Micronaut compiler plugin finds processors on the compile classpath, not on an annotation processor path.
+
 IMPORTANT: Without a connection pool module no `DataSource` is created and the application fails at startup with `No bean of type [io.micronaut.data.operations.PrimaryRepositoryOperations] exists`. See <<buildConfig, Build Configuration>>.
 
 Use Micronaut SQL project documentation for more information regarding configuring https://micronaut-projects.github.io/micronaut-sql/latest/guide/index.html#hibernate[Hibernate], https://micronaut-projects.github.io/micronaut-sql/latest/guide/index.html#jdbc[JDBC and pooling].

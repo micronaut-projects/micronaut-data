@@ -265,7 +265,7 @@ refresh strategy to suit the application. Statement triggers do not report `ALTE
 
 The following listener receives change events for the mapped `public.book` table on the `book_changes` channel:
 
-snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="listener", languages="java,groovy,kotlin,python"]
+snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="listener", languages="java,groovy,kotlin,scala,python"]
 
 <1> Declare both ann:data.annotation.ChangeListener[] and ann:data.jdbc.annotation.PostgresChangeNotification[].
 The required `channel` attribute names the exact channel used by the table triggers.
@@ -304,7 +304,7 @@ For `DELETE`, the old keys identify the row reported by the payload; Micronaut D
 The following cache example assumes all clients connected to the database are trusted to publish notifications.
 See <<postgresNotificationTrustModel, Notification Trust and Database Access>> before acting on event metadata:
 
-snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="events", indent="0", languages="java,groovy,kotlin,python"]
+snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="events", indent="0", languages="java,groovy,kotlin,scala,python"]
 
 <1> On `INVALIDATE`, refresh the cache from the repository to reconcile changes that individual row events cannot describe.
 <2> On `TERMINATED`, disable and clear the cache. The example ignores later events and reads directly from the

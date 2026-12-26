@@ -64,6 +64,14 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  // repository methods
+}
+----
+
 NOTE: The default implementation is for JPA, add `@JdbcRepository`, `@MongoRepository` etc. for correct implementation
 
 === @OrderBy
@@ -102,6 +110,17 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Find
+  @OrderBy("lastName")
+  @OrderBy("firstName")
+  def findAll(): java.util.List[User]
+}
+----
+
 
 == Query Annotations
 
@@ -132,6 +151,15 @@ interface UserRepository {
 interface UserRepository {
     @Find
     List<User> byEmail(@By("email") String email)
+}
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Find
+  def byEmail(@By("email") email: String): java.util.List[User]
 }
 ----
 
@@ -166,6 +194,15 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Query("SELECT u FROM User u WHERE u.status = :status")
+  def findByCustomQuery(status: String): java.util.List[User]
+}
+----
+
 === @Save
 Conditionally performs insert or update operations on entities. Acts as insert for new entities and update for existing ones.
 
@@ -193,6 +230,15 @@ interface UserRepository {
 interface UserRepository {
     @Save
     User save(User user)
+}
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Save
+  def save(user: User): User
 }
 ----
 
@@ -226,6 +272,15 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Update
+  def update(user: User): User
+}
+----
+
 === @Insert
 Adds new entities to the database. Throws an exception if entity with same ID already exists.
 
@@ -256,6 +311,15 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Insert
+  def insert(user: User): User
+}
+----
+
 === @Delete
 Removes entities from the database.
 
@@ -283,6 +347,15 @@ interface UserRepository {
 interface UserRepository {
     @Delete
     void delete(User user)
+}
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Delete
+  def delete(user: User): Unit
 }
 ----
 
@@ -318,6 +391,15 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Query("SELECT u FROM User u WHERE u.department = :dept")
+  def findByDepartment(@Param("dept") department: String): java.util.List[User]
+}
+----
+
 === Limiting results
 Pass a `jakarta.data.Limit` parameter to restrict the number of results. `Limit.of(10)` returns at most 10 results, and `Limit.range(21, 30)` returns results 21 to 30 (positions start at 1), which also covers offset based access. For paging with totals use `PageRequest` as described in <<_pagination, Pagination>> below.
 
@@ -350,6 +432,18 @@ userRepository.findByLastName("Smith", Limit.range(21, 30))
 @Repository
 interface UserRepository {
     List<User> findByLastName(String lastName, Limit limit)
+}
+
+// usage
+userRepository.findByLastName("Smith", Limit.of(10))
+userRepository.findByLastName("Smith", Limit.range(21, 30))
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  def findByLastName(lastName: String, limit: Limit): java.util.List[User]
 }
 
 // usage
@@ -418,6 +512,26 @@ interface UserRepository {
 
     // Delete methods
     void deleteByLastName(String lastName)
+}
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  // Derived finder methods
+  def findByLastName(lastName: String): java.util.List[User]
+  def findByEmail(email: String): java.util.Optional[User]
+  def findByAgeGreaterThan(age: Int): java.util.List[User]
+
+  // Count methods
+  def countByStatus(status: String): Long
+
+  // Existence checks
+  def existsByEmail(email: String): Boolean
+
+  // Delete methods
+  def deleteByLastName(lastName: String): Unit
 }
 ----
 

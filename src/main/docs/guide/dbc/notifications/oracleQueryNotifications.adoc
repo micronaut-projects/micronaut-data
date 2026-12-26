@@ -32,7 +32,7 @@ GRANT CHANGE NOTIFICATION TO application_user;
 
 The following listener uses Object Change Notification to observe the complete mapped `LIBRARY` table.
 
-snippet::example.notification.LibraryCache[project-base="doc-examples/jdbc-example-records", source="main", tags="listener", languages="java,groovy,kotlin,python"]
+snippet::example.notification.LibraryCache[project-base="doc-examples/jdbc-example-records", source="main", tags="listener", languages="java,groovy,kotlin,scala,python"]
 
 <1> Declare ann:data.annotation.ChangeListener[] on a listener method accepting a `ChangeEvent<Library>`.
 <2> Also annotate the method with ann:data.jdbc.annotation.OracleChangeNotification[] to register it for Oracle change
@@ -60,7 +60,7 @@ Oracle Database row events include api:data.jdbc.notification.oracle.OracleChang
 
 `schema()` and `table()` return names as reported by Oracle Database, including capitalization and special characters.
 
-snippet::example.notification.LibraryCache[project-base="doc-examples/jdbc-example-records", source="main", tags="events", indent="0", languages="java,groovy,kotlin,python"]
+snippet::example.notification.LibraryCache[project-base="doc-examples/jdbc-example-records", source="main", tags="events", indent="0", languages="java,groovy,kotlin,scala,python"]
 
 <1> Read Oracle-specific metadata only when present. It provides the reported table identity and `ROWID`.
 <2> For `INSERT` and `UPDATE`, update the cache with the current entity when it is available.
@@ -124,7 +124,7 @@ to describe the result:
 
 This example caches only the names of libraries with a capacity of at least 10,000.
 
-snippet::example.notification.LibraryNameCache[project-base="doc-examples/jdbc-example-records", source="main", tags="query", indent="0", languages="java,groovy,kotlin,python"]
+snippet::example.notification.LibraryNameCache[project-base="doc-examples/jdbc-example-records", source="main", tags="query", indent="0", languages="java,groovy,kotlin,scala,python"]
 
 <1> Select the columns whose result changes should produce notifications. This controls the result registered with
 Oracle Database, not an entity projection: Micronaut Data still reloads the complete entity by `ROWID` for inserts and updates.

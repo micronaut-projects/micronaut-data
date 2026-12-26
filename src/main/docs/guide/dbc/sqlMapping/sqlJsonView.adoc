@@ -177,6 +177,22 @@ record Metadata(
 ) {
 }
 ----
+
+[source.multi-language-sample,scala]
+----
+/**
+ * The Json Duality View metadata.
+ *
+ * @param etag A unique identifier for a specific version of the document, as a string of hexadecimal characters.
+ * @param asof The latest system change number (SCN) for the JSON document, as a JSON number.
+ *             This records the last logical point in time at which the document was generated.
+ */
+@Introspected
+case class Metadata(
+  etag: String,
+  asof: String
+)
+----
 [source.multi-language-sample,python]
 ----
 @Introspected
@@ -208,6 +224,12 @@ val metadata: Metadata?
 ----
 @JsonProperty("_metadata")
 Metadata metadata
+----
+
+[source.multi-language-sample,scala]
+----
+@JsonProperty("_metadata")
+@Nullable metadata: Metadata = null
 ----
 [source.multi-language-sample,python]
 ----

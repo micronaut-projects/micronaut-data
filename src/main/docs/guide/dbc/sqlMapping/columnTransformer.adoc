@@ -23,6 +23,12 @@ var name: String? = null
 String name
 ----
 
+[source.multi-language-sample,scala]
+----
+@ColumnTransformer(read = "UPPER(@.name)")
+name: String
+----
+
 NOTE: `@` is a query alias placeholder and will be replaced with one if the query specifies it. Example: `"UPPER(@.name)` is going to become `UPPER(project_.name).`
 
 To apply a write transformation you should use the `write` member and include exactly one `?` placeholder:
@@ -46,6 +52,12 @@ var name: String? = null
 ----
 @ColumnTransformer(write = "UPPER(?)")
 String name
+----
+
+[source.multi-language-sample,scala]
+----
+@ColumnTransformer(write = "UPPER(?)")
+name: String
 ----
 
 With this any place any `INSERT` or `UPDATE` statement generated will include the above `write` entry.
