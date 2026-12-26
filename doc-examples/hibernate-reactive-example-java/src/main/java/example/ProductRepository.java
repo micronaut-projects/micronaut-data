@@ -27,7 +27,7 @@ public interface ProductRepository extends ReactorCrudRepository<Product, Long>,
 
     // tag::entitygraph[]
     @Override
-    @EntityGraph(attributePaths = {"manufacturer", "title"}) // <1>
+    @EntityGraph(attributePaths = {"manufacturer", "name"}) // <1>
     Flux<Product> findAll();
     // end::entitygraph[]
 

@@ -28,7 +28,8 @@ internal class ProductManagerSpec {
     @Test
     fun testProductManager() {
         val apple = manufacturerRepository.save("Apple")
-        productManager.save("VR", apple)
+        val saved = productManager.save("VR", apple)
+        Assertions.assertEquals("VR", productRepository.findById(saved.id!!)?.name)
         val (_, name) = productManager.find("VR")
         Assertions.assertEquals("VR", name)
     }

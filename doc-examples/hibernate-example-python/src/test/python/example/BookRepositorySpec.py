@@ -128,6 +128,21 @@ class BookRepositorySpec:
         assert len(results) == 1
 
     @Test
+    def testCustomUpdateQueries(self):
+        ids = [self.bookRepository.save(Book(title, 100)).id for title in ("One", "Two", "Three")]
+
+        self.bookRepository.updateOne(Book("First", 100, ids[0]))
+        self.bookRepository.updateMany([Book("Second", 100, ids[1]), Book("Third", 100, ids[2])])
+
+        assert sorted(self.bookRepository.findTitleByPagesGreaterThan(0)) == ["First", "Second", "Third"]
+
+    @Test
+    def testNativeQuery(self):
+        self.bookRepository.insertMany([Book("The Stand", 1000), Book("Pet Cemetery", 400)])
+
+        assert [book.title for book in self.bookRepository.findNativeBooks("The%")] == ["The Stand"]
+
+    @Test
     def testDto(self):
         self.bookRepository.save(Book("The Shining", 400))
         book = self.bookRepository.findOne("The Shining")

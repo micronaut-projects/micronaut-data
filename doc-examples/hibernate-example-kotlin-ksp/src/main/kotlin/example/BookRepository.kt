@@ -99,10 +99,10 @@ interface BookRepository : CrudRepository<Book, Long> { // <2>
     // end::update3[]
 
     // tag::updateCustomQuery[]
-    @Query("UPDATE book SET title = :title where id = :id")
+    @Query("UPDATE Book SET title = :title where id = :id")
     fun updateOne(book: Book)
 
-    @Query("UPDATE book SET title = :title where id = :id")
+    @Query("UPDATE Book SET title = :title where id = :id")
     fun updateMany(books: Iterable<Book>)
     // end::updateCustomQuery[]
 
@@ -131,7 +131,7 @@ interface BookRepository : CrudRepository<Book, Long> { // <2>
     // end::dto[]
 
     // tag::native[]
-    @Query(value = "select * from books b where b.title like :title limit 5", nativeQuery = true)
+    @Query(value = "select * from book b where b.title like :title limit 5", nativeQuery = true)
     fun findNativeBooks(title: String): List<Book>
     // end::native[]
 

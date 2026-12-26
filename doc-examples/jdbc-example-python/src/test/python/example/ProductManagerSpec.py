@@ -24,7 +24,8 @@ class ProductManagerSpec:
     @Test
     def testProductManager(self):
         apple = self.manufacturerRepository.save("Apple")
-        self.productManager.save("VR", apple)
+        saved = self.productManager.save("VR", apple)
+        assert saved.id == self.productManager.find_using_repo("VR").id
         product = self.productManager.find("VR")
         assert product.name == "VR"
 

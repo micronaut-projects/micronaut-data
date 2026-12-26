@@ -33,7 +33,7 @@ public interface ProductRepository extends CrudRepository<Product, Long>, JpaSpe
 
     // tag::entitygraph[]
     @Override
-    @EntityGraph(attributePaths = {"manufacturer", "title"}) // <1>
+    @EntityGraph(attributePaths = {"manufacturer", "name"}) // <1>
     List<Product> findAll();
     // end::entitygraph[]
 

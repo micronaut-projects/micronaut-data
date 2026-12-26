@@ -34,6 +34,12 @@ class ProductRepositorySpec:
         assert all(p.manufacturer.name == "Apple" for p in products)
 
     @Test
+    def testEntityGraph(self):
+        products = self.productRepository.findAll()
+        assert len(products) == 2
+        assert all(p.manufacturer.name == "Apple" for p in products)
+
+    @Test
     def testAsync(self):
         # tag::async[]
         total = (self.productRepository.findByNameContains("o")

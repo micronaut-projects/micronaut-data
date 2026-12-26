@@ -146,6 +146,25 @@ public abstract class BookRepositorySpec {
     }
 
     @Test
+    protected void testCustomUpdateQueries() {
+        Book one = bookRepository.save(new Book("One", 100));
+        Book two = bookRepository.save(new Book("Two", 100));
+        Book three = bookRepository.save(new Book("Three", 100));
+
+        bookRepository.updateOne(changed(one, "First"));
+        bookRepository.updateMany(List.of(changed(two, "Second"), changed(three, "Third")));
+
+        assertEquals(List.of("First", "Second", "Third"),
+                bookRepository.findTitleByPagesGreaterThan(0).stream().sorted().toList());
+    }
+
+    private static Book changed(Book book, String title) {
+        Book changed = new Book(title, book.getPages());
+        changed.setId(book.getId());
+        return changed;
+    }
+
+    @Test
     protected void testDto() {
         bookRepository.save(new Book("The Shining", 400));
         BookDTO book = bookRepository.findOne("The Shining");

@@ -44,6 +44,13 @@ class ProductRepositoryTest {
     }
 
     @Test
+    void testEntityGraph() {
+        List<Product> list = productRepository.findAll().collectList().block();
+        Assertions.assertFalse(list.isEmpty());
+        Assertions.assertTrue(list.stream().allMatch(p -> p.getManufacturer().getName().equals("Apple")));
+    }
+
+    @Test
     void testProgrammaticTransactions() {
         Manufacturer apple = manufacturerRepository.save("Apple").block();
         final Product watch = productManager.save("Watch", apple).block();

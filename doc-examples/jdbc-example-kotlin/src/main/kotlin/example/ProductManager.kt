@@ -14,13 +14,16 @@ class ProductManager(
 
     fun save(name: String, manufacturer: Manufacturer): Product {
         return transactionManager.executeWrite { // <2>
-            val product = Product(0, name, manufacturer)
-            connection.prepareStatement("insert into product (name, manufacturer_id) values (?, ?)").use { ps ->
+            val sql = "insert into product (name, manufacturer_id) values (?, ?)"
+            connection.prepareStatement(sql, arrayOf("id")).use { ps ->
                 ps.setString(1, name)
                 ps.setLong(2, manufacturer.id!!)
                 ps.execute()
+                ps.generatedKeys.use { keys ->
+                    keys.next()
+                    Product(keys.getLong(1), name, manufacturer)
+                }
             }
-            product
         }
     }
 

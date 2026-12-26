@@ -104,10 +104,10 @@ class BookRepository(CrudRepository[Book, int]):  # <2>
     # end::update3[]
 
     # tag::updateCustomQuery[]
-    @Query("UPDATE book SET title = :title where id = :id")
+    @Query("UPDATE Book SET title = :title where id = :id")
     def updateOne(self, book: Book) -> None: ...
 
-    @Query("UPDATE book SET title = :title where id = :id")
+    @Query("UPDATE Book SET title = :title where id = :id")
     def updateMany(self, books: list[Book]) -> None: ...
     # end::updateCustomQuery[]
 
@@ -136,7 +136,7 @@ class BookRepository(CrudRepository[Book, int]):  # <2>
     # end::dto[]
 
     # tag::native[]
-    @Query(value="select * from books b where b.title like :title limit 5", nativeQuery=True)
+    @Query(value="select * from book b where b.title like :title limit 5", nativeQuery=True)
     def findNativeBooks(self, title: str) -> list[Book]: ...
     # end::native[]
 

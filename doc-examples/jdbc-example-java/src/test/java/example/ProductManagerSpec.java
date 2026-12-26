@@ -31,7 +31,8 @@ public abstract class ProductManagerSpec {
     @Test
     void testProductManager() {
         Manufacturer apple = manufacturerRepository.save("Apple");
-        productManager.save("VR", apple);
+        Product saved = productManager.save("VR", apple);
+        assertEquals(productManager.findUsingRepo("VR").getId(), saved.getId());
 
         Product product = productManager.find("VR");
         assertEquals("VR", product.getName());

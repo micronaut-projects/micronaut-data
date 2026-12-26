@@ -25,10 +25,15 @@ public class ProductManager {
     Product save(String name, Manufacturer manufacturer) {
         return transactionManager.executeWrite(status -> { // <2>
             final Product product = new Product(name, manufacturer);
-            try (PreparedStatement ps = connection.prepareStatement("insert into product (name, manufacturer_id) values (?, ?)")) {
+            final String sql = "insert into product (name, manufacturer_id) values (?, ?)";
+            try (PreparedStatement ps = connection.prepareStatement(sql, new String[]{"id"})) {
                 ps.setString(1, name);
                 ps.setLong(2, manufacturer.getId());
                 ps.execute();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    keys.next();
+                    product.setId(keys.getLong(1));
+                }
             }
             return product;
         });

@@ -129,6 +129,23 @@ class BookRepositorySpec {
     }
 
     @Test
+    fun testCustomUpdateQueries() {
+        val ids = listOf("One", "Two", "Three").map { bookRepository.save(Book(0, it, 100)).id }
+
+        bookRepository.updateOne(Book(ids[0], "First", 100))
+        bookRepository.updateMany(listOf(Book(ids[1], "Second", 100), Book(ids[2], "Third", 100)))
+
+        assertEquals(listOf("First", "Second", "Third"), bookRepository.findTitleByPagesGreaterThan(0).sorted())
+    }
+
+    @Test
+    fun testNativeQuery() {
+        bookRepository.insertMany(listOf(Book(0, "The Stand", 1000), Book(0, "Pet Cemetery", 400)))
+
+        assertEquals(listOf("The Stand"), bookRepository.findNativeBooks("The%").map { it.title })
+    }
+
+    @Test
     fun testDto() {
         bookRepository.save(Book(0, "The Shining", 400))
         val bookDTO = bookRepository.findOne("The Shining")
