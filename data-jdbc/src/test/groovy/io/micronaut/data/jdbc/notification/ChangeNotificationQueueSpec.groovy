@@ -80,7 +80,7 @@ class ChangeNotificationQueueSpec extends Specification {
 
     void "queues up to the capacity before replacing waiting data (capacity #capacity)"() {
         given:
-        def queue = new ChangeNotificationQueue('capacity-' + capacity, capacity)
+        def queue = new ChangeNotificationQueue('capacity-' + capacity, capacity, TestListenerExecutor.INSTANCE)
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def completed = new CountDownLatch(capacity)
@@ -108,7 +108,7 @@ class ChangeNotificationQueueSpec extends Specification {
 
     void "one submission over the capacity replaces waiting data (capacity #capacity)"() {
         given:
-        def queue = new ChangeNotificationQueue('overflow-' + capacity, capacity)
+        def queue = new ChangeNotificationQueue('overflow-' + capacity, capacity, TestListenerExecutor.INSTANCE)
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def refreshed = new CountDownLatch(1)
