@@ -19,9 +19,11 @@ import io.micronaut.core.util.CollectionUtils;
 import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.model.DataType;
 import io.micronaut.data.model.runtime.QueryOutParameterBinding;
+import io.micronaut.data.runtime.operations.internal.sql.OracleReturningRowCount;
 import io.micronaut.data.runtime.operations.internal.sql.SqlStoredQuery;
 import io.r2dbc.spi.Parameters;
 import io.r2dbc.spi.R2dbcType;
+import io.r2dbc.spi.Readable;
 import io.r2dbc.spi.Statement;
 
 import java.util.List;
@@ -43,7 +45,32 @@ final class OracleR2dbcReturningSupport {
         for (QueryOutParameterBinding outParameterBinding : outParameterBindings) {
             statement.bind(index++, Parameters.out(findR2dbcType(outParameterBinding.dataType())));
         }
+        if (OracleReturningRowCount.isCounted(storedQuery)) {
+            statement.bind(index, Parameters.out(R2dbcType.INTEGER));
+        }
         return statement;
+    }
+
+    /**
+     * Whether the statement matched no row. Its OUT parameters are all {@code null} then. If the rows are not counted,
+     * this is only known for an entity whose id is returned.
+     *
+     * @param outParameters   The OUT parameters
+     * @param storedQuery     The query
+     * @param identityIndexes The indexes of the id of the returned entity
+     * @return true if no row matched
+     */
+    static boolean isMissingRow(Readable outParameters, SqlStoredQuery<?, ?> storedQuery, List<Integer> identityIndexes) {
+        if (OracleReturningRowCount.isCounted(storedQuery)) {
+            Integer rowCount = outParameters.get(storedQuery.getOutParameterBindings().size(), Integer.class);
+            return rowCount != null && rowCount == 0;
+        }
+        for (int index : identityIndexes) {
+            if (outParameters.get(index) != null) {
+                return false;
+            }
+        }
+        return !identityIndexes.isEmpty();
     }
 
     private static R2dbcType findR2dbcType(DataType dataType) {

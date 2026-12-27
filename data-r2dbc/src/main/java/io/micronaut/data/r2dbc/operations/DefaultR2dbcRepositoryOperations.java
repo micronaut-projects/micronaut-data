@@ -108,6 +108,7 @@ import io.micronaut.data.runtime.operations.internal.query.BindableParametersSto
 import io.micronaut.data.runtime.operations.internal.sql.AbstractSqlRepositoryOperations;
 import io.micronaut.data.runtime.operations.internal.sql.DefaultSqlPreparedQuery;
 import io.micronaut.data.runtime.operations.internal.sql.OracleReturningMetadata;
+import io.micronaut.data.runtime.operations.internal.sql.OracleReturningRowCount;
 import io.micronaut.data.runtime.operations.internal.sql.SqlJsonColumnMapperProvider;
 import io.micronaut.data.runtime.operations.internal.sql.SqlPreparedQuery;
 import io.micronaut.data.runtime.operations.internal.sql.SqlStoredQuery;
@@ -623,7 +624,7 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
     private <R> Flux<R> executeOracleReturningPreparedQuery(Statement statement, SqlPreparedQuery<?, R> preparedQuery, int startIndex) {
         Statement oracleStatement = OracleR2dbcReturningSupport.bindOracleReturningOutParameters(statement, preparedQuery, startIndex);
         SqlTypeMapper<Readable, R> mapper = createOracleReturningMapper(preparedQuery);
-        return executeAndMapOracleReturningSingleNullable(oracleStatement, preparedQuery.getDialect(), readable -> mapper.map(readable, preparedQuery.getResultType()))
+        return executeAndMapOracleReturningRow(oracleStatement, preparedQuery, readable -> mapper.map(readable, preparedQuery.getResultType()))
             .flux()
             .onErrorResume(errorHandler(preparedQuery.getDialect()));
     }
@@ -714,7 +715,9 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                 resultReader,
                 Set.of(),
                 reader,
-                conversionService
+                (loadedEntity, entity) -> triggerPostLoad(entity, loadedEntity, storedQuery.getAnnotationMetadata()),
+                conversionService,
+                null
             );
         }
         if (isDtoProjection(storedQuery)) {
@@ -780,11 +783,15 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         return placeholders;
     }
 
-    private <R> Mono<R> executeAndMapOracleReturningSingle(Statement statement, Dialect dialect, Function<Readable, R> mapper) {
-        return Flux.from(statement.execute())
-            .flatMap(result -> Flux.from(result.map(mapper)))
-            .onErrorResume(errorHandler(dialect))
-            .as(DefaultR2dbcRepositoryOperations::toSingleResult);
+    /**
+     * @return The mapped row, or empty if no row matched
+     */
+    private <R> Mono<R> executeAndMapOracleReturningRow(Statement statement, SqlStoredQuery<?, ?> storedQuery, Function<Readable, @Nullable R> mapper) {
+        List<Integer> identityIndexes = storedQuery.getResultDataType() == DataType.ENTITY && !OracleReturningRowCount.isCounted(storedQuery)
+            ? getOracleReturningMetadata(storedQuery).identityColumnIndexes(getEntity(storedQuery.getResultType()))
+            : List.of();
+        return executeAndMapOracleReturningSingleNullable(statement, storedQuery.getDialect(),
+            readable -> OracleR2dbcReturningSupport.isMissingRow(readable, storedQuery, identityIndexes) ? null : mapper.apply(readable));
     }
 
     private <R> Mono<R> executeAndMapOracleReturningSingleNullable(Statement statement, Dialect dialect, Function<Readable, @Nullable R> mapper) {
@@ -948,7 +955,7 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                     }
                     return executeAndMapEachReadable(statement, preparedQuery.getDialect(), readable -> readable.get(0, preparedQuery.getResultType()));
                 } else {
-                    Statement statement = prepareStatement(connection::createStatement, preparedQuery, true, false);
+                    Statement statement = prepareStatement(query -> connection.createStatement(OracleReturningRowCount.getQuery(preparedQuery)), preparedQuery, true, false);
                     R2dbcParameterBinder binder = new R2dbcParameterBinder(connection, statement, preparedQuery);
                     preparedQuery.bindParameters(binder);
 
@@ -990,22 +997,7 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
             return executeWriteMono(operation, connection -> {
                 final SqlStoredQuery<E, R> storedQuery = getSqlStoredQuery(operation.getStoredQuery());
                 final R2dbcOperationContext ctx = createContext(operation, connection, storedQuery);
-                Statement statement = connection.createStatement(storedQuery.getQuery());
-                R2dbcParameterBinder binder = new R2dbcParameterBinder(ctx, statement, storedQuery);
-                storedQuery.bindParameters(binder, ctx.invocationContext, operation.getEntity(), null);
-                if (isOracleReturningQuery(storedQuery)) {
-                    statement = OracleR2dbcReturningSupport.bindOracleReturningOutParameters(statement, storedQuery, binder.currentIndex());
-                    SqlTypeMapper<Readable, R> oracleMapper = createOracleReturningMapper(storedQuery);
-                    return executeAndMapOracleReturningSingleNullable(statement, ctx.dialect, readable -> oracleMapper.map(readable, storedQuery.getResultType()));
-                }
-                SqlTypeMapper<Row, R> mapper = createMapper(storedQuery, Row.class);
-                Flux<R> results;
-                if (mapper instanceof SqlResultEntityTypeMapper<Row, R> entityTypeMapper) {
-                    results = executeAndMapEachRow(statement, entityTypeMapper::readEntity).onErrorResume(errorHandler(ctx.dialect));
-                } else {
-                    results = executeAndMapEachRowNullable(statement, row -> mapper.map(row, storedQuery.getResultType())).onErrorResume(errorHandler(ctx.dialect));
-                }
-                return results.as(DefaultR2dbcRepositoryOperations::toSingleResult);
+                return deleteReturning(ctx, storedQuery, operation.getEntity());
             });
         }
 
@@ -1015,25 +1007,17 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
             return executeWriteFlux(operation, connection -> {
                 final SqlStoredQuery<E, R> storedQuery = getSqlStoredQuery(operation.getStoredQuery());
                 final R2dbcOperationContext ctx = createContext(operation, connection, storedQuery);
-                SqlTypeMapper<Row, R> mapper = createMapper(storedQuery, Row.class);
                 return concatMono(
                     operation.split().stream()
-                        .map(deleteOp -> {
-                            Statement statement = connection.createStatement(storedQuery.getQuery());
-                            R2dbcParameterBinder binder = new R2dbcParameterBinder(ctx, statement, storedQuery);
-                            storedQuery.bindParameters(binder, ctx.invocationContext, deleteOp.getEntity(), null);
-                            if (isOracleReturningQuery(storedQuery)) {
-                                statement = OracleR2dbcReturningSupport.bindOracleReturningOutParameters(statement, storedQuery, binder.currentIndex());
-                                SqlTypeMapper<Readable, R> oracleMapper = createOracleReturningMapper(storedQuery);
-                                return executeAndMapOracleReturningSingleNullable(statement, ctx.dialect, readable -> oracleMapper.map(readable, storedQuery.getResultType()));
-                            }
-                            if (mapper instanceof SqlResultEntityTypeMapper<Row, R> entityTypeMapper) {
-                                return executeAndMapEachRow(statement, entityTypeMapper::readEntity).onErrorResume(errorHandler(ctx.dialect)).as(DefaultR2dbcRepositoryOperations::toSingleResult);
-                            }
-                            return executeAndMapEachRowNullable(statement, row -> mapper.map(row, storedQuery.getResultType())).onErrorResume(errorHandler(ctx.dialect)).as(DefaultR2dbcRepositoryOperations::toSingleResult);
-                        })
+                        .map(deleteOp -> deleteReturning(ctx, storedQuery, deleteOp.getEntity()))
                 );
             });
+        }
+
+        private <E, R> Mono<R> deleteReturning(R2dbcOperationContext ctx, SqlStoredQuery<E, R> storedQuery, E entity) {
+            R2dbcDeleteReturningOperations<E, R> op = new R2dbcDeleteReturningOperations<>(ctx, storedQuery, entity);
+            op.delete();
+            return op.getResult();
         }
 
         @NonNull
@@ -1396,8 +1380,9 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                     return d;
                 });
             }
-            LOG.debug(storedQuery.getQuery());
-            Statement statement = connection.createStatement(storedQuery.getQuery());
+            String query = OracleReturningRowCount.getQuery(storedQuery);
+            LOG.debug(query);
+            Statement statement = connection.createStatement(query);
             if (shouldReadGeneratedId(storedQuery, hasGeneratedId)) {
                 if (isJsonEntityGeneratedId(storedQuery, persistentEntity)) {
                     return statement;
@@ -1436,7 +1421,7 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
         @Override
         protected void execute() throws RuntimeException {
             if (QUERY_LOG.isDebugEnabled()) {
-                QUERY_LOG.debug("Executing SQL query: {}", storedQuery.getQuery());
+                QUERY_LOG.debug("Executing SQL query: {}", OracleReturningRowCount.getQuery(storedQuery));
             }
             if (isUpsertReturningOperation(storedQuery)) {
                 executeUpsertReturning();
@@ -1444,7 +1429,7 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
             }
             Statement statement = prepare(ctx.connection);
             setParameters(statement, storedQuery);
-            // DELETE_RETURNING is handled by the dedicated deleteReturning/deleteAllReturning paths.
+            // DELETE_RETURNING is handled by R2dbcDeleteReturningOperations.
             if (storedQuery.getOperationType() == OperationType.INSERT_RETURNING
                 || storedQuery.getOperationType() == OperationType.UPDATE_RETURNING) {
                 data = data.flatMap(d -> {
@@ -1460,12 +1445,15 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                         ? getOracleReturningEntityMapper(storedQuery)
                         : (SqlResultEntityTypeMapper<Readable, T>) (SqlResultEntityTypeMapper<?, ?>) rawEntityTypeMapper;
                     Mono<T> result = isOracleReturningQuery(storedQuery)
-                        ? executeAndMapOracleReturningSingle(statement, ctx.dialect, entityTypeMapper::readEntity)
+                        ? executeAndMapOracleReturningRow(statement, storedQuery, entityTypeMapper::readEntity)
                         : executeAndMapEachRowSingle(statement, ctx.dialect, row -> entityTypeMapper.readEntity(row));
-                    return result.map(entity -> {
+                    Mono<Data> updated = result.map(entity -> {
                         d.entity = entity;
+                        d.rowsUpdated = 1;
                         return d;
                     });
+                    // no row is returned for a stale version, which is reported below
+                    return storedQuery.isOptimisticLock() ? updated.defaultIfEmpty(d) : updated;
                 });
             } else if (shouldReadGeneratedId(storedQuery, hasGeneratedId)) {
                 data = data.flatMap(d -> {
@@ -1500,6 +1488,9 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
             }
             if (storedQuery.isOptimisticLock()) {
                 data = data.map(d -> {
+                    if (d.vetoed) {
+                        return d;
+                    }
                     checkOptimisticLocking(1, d.rowsUpdated);
                     return d;
                 });
@@ -1530,6 +1521,98 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                         return d;
                     });
             });
+        }
+    }
+
+    /**
+     * Deletes one entity with a query that returns the deleted row.
+     *
+     * @param <T> The entity type
+     * @param <R> The result type
+     */
+    private final class R2dbcDeleteReturningOperations<T, R> extends AbstractReactiveEntityOperations<R2dbcOperationContext, T, RuntimeException> {
+        private final SqlStoredQuery<T, R> storedQuery;
+        private final boolean returnsEntity;
+        // the result, when it is not the entity
+        @Nullable
+        private R projection;
+
+        private R2dbcDeleteReturningOperations(R2dbcOperationContext ctx, SqlStoredQuery<T, R> storedQuery, T entity) {
+            super(ctx,
+                DefaultR2dbcRepositoryOperations.this.cascadeOperations,
+                DefaultR2dbcRepositoryOperations.this.conversionService,
+                entityEventRegistry,
+                storedQuery.getPersistentEntity(), entity, false);
+            this.storedQuery = storedQuery;
+            this.returnsEntity = persistentEntity.getIntrospection().getBeanType().isAssignableFrom(storedQuery.getResultType());
+        }
+
+        @Override
+        protected void collectAutoPopulatedPreviousValues() {
+            data = data.map(d -> {
+                d.previousValues = storedQuery.collectAutoPopulatedPreviousValues(d.entity);
+                return d;
+            });
+        }
+
+        @Override
+        protected void execute() {
+            data = data.flatMap(d -> {
+                if (d.vetoed) {
+                    return Mono.just(d);
+                }
+                return Mono.deferContextual(contextView ->
+                    ReactorPropagation.findPropagatedContext(contextView).orElse(PropagatedContext.empty()).propagate(() -> deleteRow(d)));
+            });
+        }
+
+        @SuppressWarnings("unchecked")
+        private Mono<Data> deleteRow(Data d) {
+            String query = OracleReturningRowCount.getQuery(storedQuery);
+            if (QUERY_LOG.isDebugEnabled()) {
+                QUERY_LOG.debug("Executing SQL query: {}", query);
+            }
+            Statement statement = ctx.connection.createStatement(query);
+            R2dbcParameterBinder binder = new R2dbcParameterBinder(ctx, statement, storedQuery);
+            storedQuery.bindParameters(binder, ctx.invocationContext, d.entity, d.previousValues);
+            // An empty optional is a deleted row without a value for the projection
+            Mono<Optional<R>> row;
+            if (isOracleReturningQuery(storedQuery)) {
+                statement = OracleR2dbcReturningSupport.bindOracleReturningOutParameters(statement, storedQuery, binder.currentIndex());
+                SqlTypeMapper<Readable, R> mapper = createOracleReturningMapper(storedQuery);
+                row = executeAndMapOracleReturningRow(statement, storedQuery,
+                    readable -> Optional.ofNullable(mapper.map(readable, storedQuery.getResultType())));
+            } else {
+                SqlTypeMapper<Row, R> mapper = createMapper(storedQuery, Row.class);
+                row = executeAndMapEachRow(statement, r -> Optional.ofNullable(mapper.map(r, storedQuery.getResultType())))
+                    .onErrorResume(errorHandler(ctx.dialect))
+                    .as(DefaultR2dbcRepositoryOperations::toSingleResult);
+            }
+            Mono<Data> deleted = row.map(result -> {
+                if (returnsEntity) {
+                    d.entity = (T) result.orElseThrow(() -> new DataAccessException("Missing result data of the deleted entity: " + persistentEntity.getName()));
+                } else {
+                    projection = result.orElse(null);
+                }
+                d.rowsUpdated = 1;
+                return d;
+            });
+            if (storedQuery.isOptimisticLock()) {
+                // no row is returned for a stale version
+                return deleted.switchIfEmpty(Mono.fromRunnable(() -> checkOptimisticLocking(1, 0)));
+            }
+            return deleted;
+        }
+
+        /**
+         * @return The deleted row, or empty if a listener vetoed the removal or no row was deleted
+         */
+        @SuppressWarnings("unchecked")
+        private Mono<R> getResult() {
+            if (returnsEntity) {
+                return (Mono<R>) getEntity();
+            }
+            return getEntity().flatMap(entity -> Mono.justOrEmpty(projection));
         }
     }
 
@@ -1614,7 +1697,7 @@ final class DefaultR2dbcRepositoryOperations extends AbstractSqlRepositoryOperat
                                 ? getOracleReturningEntityMapper(entityStoredQuery)
                                 : (SqlResultEntityTypeMapper<Readable, T>) (SqlResultEntityTypeMapper<?, ?>) rawEntityTypeMapper;
                             Mono<T> result = isOracleReturningQuery(entityStoredQuery)
-                                ? executeAndMapOracleReturningSingle(statement, ctx.dialect, entityTypeMapper::readEntity)
+                                ? executeAndMapOracleReturningRow(statement, entityStoredQuery, entityTypeMapper::readEntity)
                                 : executeAndMapEachRow(statement, readable -> entityTypeMapper.readEntity(readable))
                                 .onErrorResume(errorHandler(ctx.dialect))
                                 .as(DefaultR2dbcRepositoryOperations::toSingleResult);

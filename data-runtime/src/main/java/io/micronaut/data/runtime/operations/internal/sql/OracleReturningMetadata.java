@@ -16,7 +16,11 @@
 package io.micronaut.data.runtime.operations.internal.sql;
 
 import io.micronaut.core.annotation.Internal;
+import io.micronaut.data.model.PersistentEntity;
+import io.micronaut.data.model.PersistentEntityUtils;
+import io.micronaut.data.model.PersistentProperty;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,6 +74,32 @@ public record OracleReturningMetadata(Map<String, Integer> canonicalColumnIndexe
             canonicalColumnIndexesByName.put(columnNames.get(i), columnIndexes.get(i));
         }
         return create(canonicalColumnIndexesByName);
+    }
+
+    /**
+     * Finds the returned columns of the id of an entity. They are {@code null} only if no row matched, which tells a
+     * missing row where the rows are not counted, see {@link OracleReturningRowCount}.
+     *
+     * @param entity The returned entity
+     * @return The underlying indexes, empty if the entity has no id or if the id is not returned
+     * @since 5.3.0
+     */
+    public List<Integer> identityColumnIndexes(PersistentEntity entity) {
+        List<Integer> indexes = new ArrayList<>();
+        for (PersistentProperty identity : entity.getIdentityProperties()) {
+            PersistentEntityUtils.traversePersistentProperties(identity, (associations, property) -> {
+                String columnName = entity.getNamingStrategy().mappedName(associations, property);
+                Integer index = columnIndexesByName.get(columnName);
+                if (index == null) {
+                    // an unquoted name is in upper case in the database
+                    index = columnIndexesByName.get(columnName.toUpperCase(Locale.ENGLISH));
+                }
+                if (index != null) {
+                    indexes.add(index);
+                }
+            });
+        }
+        return indexes;
     }
 
     private static OracleReturningMetadata create(Map<String, Integer> canonicalColumnIndexesByName) {

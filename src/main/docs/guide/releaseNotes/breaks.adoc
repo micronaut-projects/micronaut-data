@@ -39,6 +39,28 @@ Micronaut Data R2DBC now begins read-only transactions, for example `@Transactio
 
 Run writes in a read-write transaction, or use `Propagation.REQUIRES_NEW` for a write called from a read-only transaction. The SQL Server and H2 drivers ignore the attribute, so nothing changes there. See <<jdbcConfiguration, JDBC Configuration>>.
 
+=== R2DBC deletes that return the deleted entities call the entity listeners
+
+An R2DBC repository method that deletes entities and returns them, for example `Mono<Book> deleteReturning(Book book)` or `Flux<Book> deleteReturning(Iterable<Book> books)`, now calls the `PreRemove` and `PostRemove` listeners of each entity, like the methods that only delete it. Previously, it ran the statement without calling them. As a result:
+
+* A `PreRemove` listener that returns `false` keeps the row. The entity is left out of the result: the method for one entity gives an empty `Mono`, or `null` from a `CompletionStage`, as an R2DBC update that is vetoed does.
+* For an entity with a `@Version`, a stale version fails with an `OptimisticLockException`. Previously, the result was empty.
+* On Oracle, the result is empty when no row matches. Previously, it was an entity without values, or an error when the entity could not be created without them.
+
+Methods that take an id or other criteria instead of the entity still don't call the listeners. Neither do methods that return only a property of the entity, for example `Mono<String> deleteReturningTitle(Book book)`, and reactive or `CompletionStage` methods that take one entity and have a `@Query` of their own. Such a method that takes several entities and returns all of them, for example as a `Flux<Book>` or a `CompletionStage<List<Book>>`, runs its query for each entity and does call the listeners.
+
+=== Oracle updates and deletes that return the row detect that no row matched
+
+An update or delete on Oracle with a `RETURNING` clause, for example `Book updateReturning(Book book)`, no longer returns an entity or a projection without values when no row matches. Such a call was also counted as one changed row, so that a stale `@Version` was not noticed. Now:
+
+* For an entity with a `@Version`, a stale version fails with an `OptimisticLockException`, on JDBC and R2DBC.
+* For an entity without a version, JDBC fails with a `DataAccessException` and R2DBC gives an empty result, as on PostgreSQL. This is also so for a synchronous update method with a `@Query` that takes the entity.
+* A method that takes an id or other criteria, with or without a `@Query`, has no result: an empty publisher or `Optional`, or a `CompletionStage` that completes with `null`, whether or not its result is `@Nullable`. A synchronous method that returns a single result gives `null` if its return type is `@Nullable`, and otherwise throws an `EmptyResultException`.
+
+Micronaut Data adds an `OUT` parameter with `SQL%ROWCOUNT` to the executed PL/SQL block for this. A `@Query` with a PL/SQL block of its own that has more than one statement is run unchanged. There, a missing row is only detected for an entity whose id is returned.
+
+On Oracle with R2DBC, the `PostLoad` listeners of the returned entities are now called, as on other databases.
+
 === `null` entity arguments are rejected with `IllegalArgumentException`
 
 Passing `null` as the entity or the entities to a repository method, for example `save(null)`, `update(null)`, `delete(null)` or `saveAll(null)`, now fails immediately with an `IllegalArgumentException`, consistent with a `null` ID. Previously, these methods failed with an `IllegalStateException` (for example `Cannot find parameter with role: entity`) from inside the interceptor. Asynchronous and reactive repositories report the exception through the returned `CompletionStage` or `Publisher`.
