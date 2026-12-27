@@ -69,6 +69,7 @@ loadScripts(document, 'script');</script>
 <li><a href="#getOutParameterBindings()" tabindex="0">getOutParameterBindings()</a></li>
 <li><a href="#isExpandableQuery()" tabindex="0">isExpandableQuery()</a></li>
 <li><a href="#isTextSearch()" tabindex="0">isTextSearch()</a></li>
+<li><a href="#getDefaultVectorScoringFunction(io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport)" tabindex="0">getDefaultVectorScoringFunction(VectorScoringDialectSupport)</a></li>
 <li><a href="#getDialect()" tabindex="0">getDialect()</a></li>
 <li><a href="#getQueryBuilder()" tabindex="0">getQueryBuilder()</a></li>
 <li><a href="#collectAutoPopulatedPreviousValues(E)" tabindex="0">collectAutoPopulatedPreviousValues(E)</a></li>
@@ -168,44 +169,49 @@ implements <a href="SqlStoredQuery.html" title="interface in io.micronaut.data.r
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Collect auto-populated property values before pre-actions are triggered and property values are modified.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getDialect()" class="member-name-link">getDialect</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="../../../../model/vector/search/ScoringFunction.html" title="enum class in io.micronaut.data.model.vector.search">ScoringFunction</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getDefaultVectorScoringFunction(io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport)" class="member-name-link">getDefaultVectorScoringFunction</a><wbr>(<a href="../../../../model/query/builder/sql/VectorScoringDialectSupport.html" title="interface in io.micronaut.data.model.query.builder.sql">VectorScoringDialectSupport</a>&nbsp;vectorScoringSupport)</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Resolves the default vector scoring function of this query, see <a href="../../../../model/query/builder/sql/VectorScoringDialectSupport.html#defaultScoringFunction(java.lang.String)"><code>VectorScoringDialectSupport.defaultScoringFunction(String)</code></a>.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../../../model/query/builder/sql/Dialect.html" title="enum class in io.micronaut.data.model.query.builder.sql">Dialect</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getDialect()" class="member-name-link">getDialect</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Get dialect.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;@Nullable <a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a><wbr>&lt;T&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getDtoPersistentEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">getDtoPersistentEntity</a><wbr>(io.micronaut.core.annotation.AnnotationMetadata&nbsp;annotationMetadata,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>&lt;T&gt;&nbsp;@Nullable <a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a><wbr>&lt;T&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getDtoPersistentEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">getDtoPersistentEntity</a><wbr>(io.micronaut.core.annotation.AnnotationMetadata&nbsp;annotationMetadata,
  <a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;?&gt;&nbsp;persistentEntity,
  <a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;T&gt;&nbsp;resultPersistentEntity)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Returns the DTO entity stored by <a href="#setDtoPersistentEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity)"><code>setDtoPersistentEntity(AnnotationMetadata, RuntimePersistentEntity, RuntimePersistentEntity, RuntimePersistentEntity)</code></a> for the same instances of its inputs.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../../../../model/runtime/QueryOutParameterBinding.html" title="interface in io.micronaut.data.model.runtime">QueryOutParameterBinding</a>&gt;</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getOutParameterBindings()" class="member-name-link">getOutParameterBindings</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html" title="class or interface in java.util" class="external-link">List</a><wbr>&lt;<a href="../../../../model/runtime/QueryOutParameterBinding.html" title="interface in io.micronaut.data.model.runtime">QueryOutParameterBinding</a>&gt;</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getOutParameterBindings()" class="member-name-link">getOutParameterBindings</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">OUT parameters metadata for this stored query (e.g.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../../../model/query/builder/sql/SqlQueryBuilder.html" title="class in io.micronaut.data.model.query.builder.sql">SqlQueryBuilder</a></code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getQueryBuilder()" class="member-name-link">getQueryBuilder</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="../../../../model/runtime/QueryResultInfo.html" title="class in io.micronaut.data.model.runtime">QueryResultInfo</a></code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getQueryResultInfo()" class="member-name-link">getQueryResultInfo</a>()</code></div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="../../../../model/query/builder/sql/SqlQueryBuilder.html" title="class in io.micronaut.data.model.query.builder.sql">SqlQueryBuilder</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getQueryBuilder()" class="member-name-link">getQueryBuilder</a>()</code></div>
 <div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isExpandableQuery()" class="member-name-link">isExpandableQuery</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>@Nullable <a href="../../../../model/runtime/QueryResultInfo.html" title="class in io.micronaut.data.model.runtime">QueryResultInfo</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#getQueryResultInfo()" class="member-name-link">getQueryResultInfo</a>()</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isTextSearch()" class="member-name-link">isTextSearch</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isExpandableQuery()" class="member-name-link">isExpandableQuery</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">&nbsp;</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isTextSearch()" class="member-name-link">isTextSearch</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Whether the query is a full-text search: its compiled parameter metadata binds a parameter through a
 <a href="../../../../model/runtime/convert/TextSearchQueryConverter.html" title="interface in io.micronaut.data.model.runtime.convert"><code>TextSearchQueryConverter</code></a>, and its score is not a vector distance (see <a href="../../../../model/runtime/StoredQuery.html#isVectorScore()"><code>StoredQuery.isVectorScore()</code></a>).</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setDtoPersistentEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">setDtoPersistentEntity</a><wbr>(io.micronaut.core.annotation.AnnotationMetadata&nbsp;annotationMetadata,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#setDtoPersistentEntity(io.micronaut.core.annotation.AnnotationMetadata,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity,io.micronaut.data.model.runtime.RuntimePersistentEntity)" class="member-name-link">setDtoPersistentEntity</a><wbr>(io.micronaut.core.annotation.AnnotationMetadata&nbsp;annotationMetadata,
  <a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;?&gt;&nbsp;persistentEntity,
  <a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;?&gt;&nbsp;resultPersistentEntity,
  <a href="../../../../model/runtime/RuntimePersistentEntity.html" title="class in io.micronaut.data.model.runtime">RuntimePersistentEntity</a>&lt;?&gt;&nbsp;dtoPersistentEntity)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Stores the DTO entity built for this query from the given inputs.</div>
 </div>
 </div>
@@ -333,6 +339,24 @@ Order corresponds to the order in which OUT parameters must be registered.</div>
 <dd><code><a href="SqlStoredQuery.html#isTextSearch()">isTextSearch</a></code>&nbsp;in interface&nbsp;<code><a href="SqlStoredQuery.html" title="interface in io.micronaut.data.runtime.operations.internal.sql">SqlStoredQuery</a>&lt;<a href="#type-param-E" title="type parameter in DefaultSqlStoredQuery">E</a>,<wbr><a href="#type-param-R" title="type parameter in DefaultSqlStoredQuery">R</a>&gt;</code></dd>
 <dt>Returns:</dt>
 <dd>true if the query is a full-text search</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="getDefaultVectorScoringFunction(io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport)">
+<h3>getDefaultVectorScoringFunction</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">@Nullable <a href="../../../../model/vector/search/ScoringFunction.html" title="enum class in io.micronaut.data.model.vector.search">ScoringFunction</a></span>&nbsp;<span class="element-name">getDefaultVectorScoringFunction</span><wbr><span class="parameters">(<a href="../../../../model/query/builder/sql/VectorScoringDialectSupport.html" title="interface in io.micronaut.data.model.query.builder.sql">VectorScoringDialectSupport</a>&nbsp;vectorScoringSupport)</span></div>
+<div class="block"><span class="description-from-type-label">Description copied from interface:&nbsp;<code><a href="SqlStoredQuery.html#getDefaultVectorScoringFunction(io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport)">SqlStoredQuery</a></code></span></div>
+<div class="block">Resolves the default vector scoring function of this query, see <a href="../../../../model/query/builder/sql/VectorScoringDialectSupport.html#defaultScoringFunction(java.lang.String)"><code>VectorScoringDialectSupport.defaultScoringFunction(String)</code></a>.</div>
+<dl class="notes">
+<dt>Specified by:</dt>
+<dd><code><a href="SqlStoredQuery.html#getDefaultVectorScoringFunction(io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport)">getDefaultVectorScoringFunction</a></code>&nbsp;in interface&nbsp;<code><a href="SqlStoredQuery.html" title="interface in io.micronaut.data.runtime.operations.internal.sql">SqlStoredQuery</a>&lt;<a href="#type-param-E" title="type parameter in DefaultSqlStoredQuery">E</a>,<wbr><a href="#type-param-R" title="type parameter in DefaultSqlStoredQuery">R</a>&gt;</code></dd>
+<dt>Parameters:</dt>
+<dd><code>vectorScoringSupport</code> - The vector scoring support of the query dialect</dd>
+<dt>Returns:</dt>
+<dd>The default scoring function, or <code>null</code> if none applies</dd>
 </dl>
 </div>
 </section>
