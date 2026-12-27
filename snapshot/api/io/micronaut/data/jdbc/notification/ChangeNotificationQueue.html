@@ -58,14 +58,17 @@ loadScripts(document, 'script');</script>
 <li><a href="#method-summary" tabindex="0">Method Summary</a></li>
 <li><a href="#constructor-detail" tabindex="0">Constructor Details</a>
 <ol class="toc-list">
-<li><a href="#%3Cinit%3E(java.lang.String,int)" tabindex="0">ChangeNotificationQueue(String, int)</a></li>
+<li><a href="#%3Cinit%3E(java.lang.String,int,java.util.concurrent.Executor)" tabindex="0">ChangeNotificationQueue(String, int, Executor)</a></li>
 </ol>
 </li>
 <li><a href="#method-detail" tabindex="0">Method Details</a>
 <ol class="toc-list">
 <li><a href="#enqueue(java.lang.Runnable,java.lang.Runnable)" tabindex="0">enqueue(Runnable, Runnable)</a></li>
+<li><a href="#admit(java.lang.Runnable,java.lang.Runnable)" tabindex="0">admit(Runnable, Runnable)</a></li>
 <li><a href="#enqueueInvalidation(java.lang.Runnable)" tabindex="0">enqueueInvalidation(Runnable)</a></li>
+<li><a href="#admitInvalidation(java.lang.Runnable)" tabindex="0">admitInvalidation(Runnable)</a></li>
 <li><a href="#enqueueFinal(java.lang.Runnable)" tabindex="0">enqueueFinal(Runnable)</a></li>
+<li><a href="#admitFinal(java.lang.Runnable)" tabindex="0">admitFinal(Runnable)</a></li>
 <li><a href="#discardPending()" tabindex="0">discardPending()</a></li>
 <li><a href="#stop()" tabindex="0">stop()</a></li>
 <li><a href="#completion()" tabindex="0">completion()</a></li>
@@ -88,23 +91,31 @@ loadScripts(document, 'script');</script>
 <div class="type-signature"><span class="annotations">@Internal
 </span><span class="modifiers">public class </span><span class="element-name type-name-label">ChangeNotificationQueue</span>
 <span class="extends-implements">extends <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html" title="class or interface in java.lang" class="external-link">Object</a></span></div>
-<div class="block">Queues one listener's callbacks for sequential delivery on a dedicated daemon thread.
+<div class="block">Queues one listener's callbacks for sequential delivery on a shared executor.
 
-<p>The worker starts with the first queued callback. Accepted callbacks run in queue order,
-outside this object's monitor. Queue admission, replacement and removal share that monitor.
-Callers supply data processing and reconciliation callbacks and filter out notifications that
-should no longer be delivered.</p>
+<p>No thread is held while the queue is idle. The first callback queued while idle submits one
+drain task to the executor; that task runs accepted callbacks in queue order, outside this
+object's monitor. At most one drain task is active at a time, so the callbacks of one listener
+never run concurrently. A drain task runs a bounded number of callbacks and then submits a new
+task for the rest, so a busy listener cannot monopolize a shared worker. The executor is always
+called outside the monitor, so an executor that runs the task in the calling thread cannot run
+listener code while the monitor is held, and a continuation that such an executor runs inline is
+processed iteratively rather than recursively. If the executor rejects a drain task, for example
+while saturated, the work stays queued and one delayed retry with backoff resubmits it, so even a
+final callback is delivered once the executor recovers; no listener code runs outside the executor.
+Queue admission, replacement and removal share the monitor. Callers supply data processing and
+reconciliation callbacks and filter out notifications that should no longer be delivered.</p>
 
 <p>Data fills the queue up to its limit. The next data submission to a full queue replaces the
 waiting data and that submission with one reconciliation callback. Further data submissions
 are ignored while that callback is queued.
-Once the worker starts it, new data submissions can be queued normally.</p>
+Once it starts, new data submissions can be queued normally.</p>
 
 <p><a href="#enqueueFinal(java.lang.Runnable)"><code>enqueueFinal(Runnable)</code></a> replaces waiting work with one callback and closes admission;
-the worker exits after delivering it. <a href="#stop()"><code>stop()</code></a> closes admission and discards all waiting
+processing ends after delivering it. <a href="#stop()"><code>stop()</code></a> closes admission and discards all waiting
 work, including a queued final callback. Neither operation interrupts a running callback.
 Subsequent submissions are ignored. Runtime exceptions are logged and processing continues;
-an error or an interruption while waiting closes the queue and discards remaining work.</p></div>
+an error closes the queue, discards remaining work and propagates to the executor.</p></div>
 </div>
 </section>
 <section class="summary">
@@ -117,10 +128,11 @@ an error or an interruption while waiting closes the queue and discards remainin
 <div class="summary-table two-column-summary">
 <div class="table-header col-first">Constructor</div>
 <div class="table-header col-last">Description</div>
-<div class="col-constructor-name even-row-color"><code><a href="#%3Cinit%3E(java.lang.String,int)" class="member-name-link">ChangeNotificationQueue</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;threadName,
- int&nbsp;capacity)</code></div>
+<div class="col-constructor-name even-row-color"><code><a href="#%3Cinit%3E(java.lang.String,int,java.util.concurrent.Executor)" class="member-name-link">ChangeNotificationQueue</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ int&nbsp;capacity,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/Executor.html" title="class or interface in java.util.concurrent" class="external-link">Executor</a>&nbsp;executor)</code></div>
 <div class="col-last even-row-color">
-<div class="block">Creates an empty queue without starting its worker.</div>
+<div class="block">Creates an empty queue.</div>
 </div>
 </div>
 </section>
@@ -136,42 +148,61 @@ an error or an interruption while waiting closes the queue and discards remainin
 <div class="table-header col-first">Modifier and Type</div>
 <div class="table-header col-second">Method</div>
 <div class="table-header col-last">Description</div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/CompletionStage.html" title="class or interface in java.util.concurrent" class="external-link">CompletionStage</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#completion()" class="member-name-link">completion</a>()</code></div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#admit(java.lang.Runnable,java.lang.Runnable)" class="member-name-link">admit</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;reconcile)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Admits data like <a href="#enqueue(java.lang.Runnable,java.lang.Runnable)"><code>enqueue(Runnable, Runnable)</code></a> but leaves starting the drain to the
+caller.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a></code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#admitFinal(java.lang.Runnable)" class="member-name-link">admitFinal</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Admits a final callback like <a href="#enqueueFinal(java.lang.Runnable)"><code>enqueueFinal(Runnable)</code></a> but leaves starting the drain
+to the caller, as <a href="#admit(java.lang.Runnable,java.lang.Runnable)"><code>admit(Runnable, Runnable)</code></a> does.</div>
+</div>
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a></code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#admitInvalidation(java.lang.Runnable)" class="member-name-link">admitInvalidation</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;reconcile)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Admits a reconciliation like <a href="#enqueueInvalidation(java.lang.Runnable)"><code>enqueueInvalidation(Runnable)</code></a> but leaves starting the
+drain to the caller, as <a href="#admit(java.lang.Runnable,java.lang.Runnable)"><code>admit(Runnable, Runnable)</code></a> does.</div>
+</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/CompletionStage.html" title="class or interface in java.util.concurrent" class="external-link">CompletionStage</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#completion()" class="member-name-link">completion</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Observes completion without closing admission or discarding waiting work.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#discardPending()" class="member-name-link">discardPending</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#discardPending()" class="member-name-link">discardPending</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Discards all waiting callbacks and clears pending reconciliation without interrupting the
 running callback.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#enqueue(java.lang.Runnable,java.lang.Runnable)" class="member-name-link">enqueue</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command,
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#enqueue(java.lang.Runnable,java.lang.Runnable)" class="member-name-link">enqueue</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;reconcile)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Queues data processing while the queue has a free slot, including the last one.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#enqueueFinal(java.lang.Runnable)" class="member-name-link">enqueueFinal</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command)</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#enqueueFinal(java.lang.Runnable)" class="member-name-link">enqueueFinal</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command)</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Replaces waiting work with one final callback and closes admission.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#enqueueInvalidation(java.lang.Runnable)" class="member-name-link">enqueueInvalidation</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;reconcile)</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#enqueueInvalidation(java.lang.Runnable)" class="member-name-link">enqueueInvalidation</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;reconcile)</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Replaces all waiting work, including a queued reconciliation callback, with the supplied callback.</div>
 </div>
-<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
-<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isStopped()" class="member-name-link">isStopped</a>()</code></div>
-<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>boolean</code></div>
+<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#isStopped()" class="member-name-link">isStopped</a>()</code></div>
+<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
 <div class="block">Reports whether admission is closed.</div>
 </div>
-<div class="col-first even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/CompletionStage.html" title="class or interface in java.util.concurrent" class="external-link">CompletionStage</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
-<div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#stop()" class="member-name-link">stop</a>()</code></div>
-<div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Stops admission, discards waiting work, and wakes an idle worker.</div>
+<div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/CompletionStage.html" title="class or interface in java.util.concurrent" class="external-link">CompletionStage</a><wbr>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</code></div>
+<div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#stop()" class="member-name-link">stop</a>()</code></div>
+<div class="col-last odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
+<div class="block">Stops admission and discards waiting work.</div>
 </div>
 </div>
 </div>
@@ -191,16 +222,18 @@ running callback.</div>
 <h2>Constructor Details</h2>
 <ul class="member-list">
 <li>
-<section class="detail" id="&lt;init&gt;(java.lang.String,int)">
+<section class="detail" id="&lt;init&gt;(java.lang.String,int,java.util.concurrent.Executor)">
 <h3>ChangeNotificationQueue</h3>
 <div class="horizontal-scroll">
-<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="element-name">ChangeNotificationQueue</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;threadName,
- int&nbsp;capacity)</span></div>
-<div class="block">Creates an empty queue without starting its worker.</div>
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="element-name">ChangeNotificationQueue</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html" title="class or interface in java.lang" class="external-link">String</a>&nbsp;name,
+ int&nbsp;capacity,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/Executor.html" title="class or interface in java.util.concurrent" class="external-link">Executor</a>&nbsp;executor)</span></div>
+<div class="block">Creates an empty queue. Nothing is submitted to the executor until a callback is queued.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
-<dd><code>threadName</code> - descriptive name for this listener's daemon worker</dd>
+<dd><code>name</code> - descriptive name for this listener, given to the executor thread while it drains the queue</dd>
 <dd><code>capacity</code> - limit for waiting notifications, excluding the running callback</dd>
+<dd><code>executor</code> - runs the drain tasks; it can be shared between listeners</dd>
 <dt>Throws:</dt>
 <dd><code><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalArgumentException.html" title="class or interface in java.lang" class="external-link">IllegalArgumentException</a></code> - if <code>capacity</code> is less than one</dd>
 </dl>
@@ -235,6 +268,25 @@ Submissions are ignored once admission is closed.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="admit(java.lang.Runnable,java.lang.Runnable)">
+<h3>admit</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a></span>&nbsp;<span class="element-name">admit</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command,
+ <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;reconcile)</span></div>
+<div class="block">Admits data like <a href="#enqueue(java.lang.Runnable,java.lang.Runnable)"><code>enqueue(Runnable, Runnable)</code></a> but leaves starting the drain to the
+caller. Callers that admit while holding their own lock run the returned action after
+releasing it, so an executor that runs tasks inline never invokes a listener under that lock.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>command</code> - data notification processing</dd>
+<dd><code>reconcile</code> - reconciliation covering all discarded notifications</dd>
+<dt>Returns:</dt>
+<dd>the action that starts processing, a no-op if processing is already scheduled</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="enqueueInvalidation(java.lang.Runnable)">
 <h3>enqueueInvalidation</h3>
 <div class="horizontal-scroll">
@@ -249,16 +301,48 @@ A running callback finishes first. Ignored once admission is closed.</div>
 </section>
 </li>
 <li>
+<section class="detail" id="admitInvalidation(java.lang.Runnable)">
+<h3>admitInvalidation</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a></span>&nbsp;<span class="element-name">admitInvalidation</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;reconcile)</span></div>
+<div class="block">Admits a reconciliation like <a href="#enqueueInvalidation(java.lang.Runnable)"><code>enqueueInvalidation(Runnable)</code></a> but leaves starting the
+drain to the caller, as <a href="#admit(java.lang.Runnable,java.lang.Runnable)"><code>admit(Runnable, Runnable)</code></a> does.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>reconcile</code> - reconciliation covering discarded notifications</dd>
+<dt>Returns:</dt>
+<dd>the action that starts processing, a no-op if processing is already scheduled</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
 <section class="detail" id="enqueueFinal(java.lang.Runnable)">
 <h3>enqueueFinal</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">enqueueFinal</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command)</span></div>
 <div class="block">Replaces waiting work with one final callback and closes admission. A running callback
-finishes first, then the worker delivers this callback and exits. Calling <a href="#stop()"><code>stop()</code></a>
+finishes first, then this callback is delivered and processing ends. Calling <a href="#stop()"><code>stop()</code></a>
 before delivery discards it. Ignored if admission is already closed.</div>
 <dl class="notes">
 <dt>Parameters:</dt>
 <dd><code>command</code> - final listener notification</dd>
+</dl>
+</div>
+</section>
+</li>
+<li>
+<section class="detail" id="admitFinal(java.lang.Runnable)">
+<h3>admitFinal</h3>
+<div class="horizontal-scroll">
+<div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a></span>&nbsp;<span class="element-name">admitFinal</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command)</span></div>
+<div class="block">Admits a final callback like <a href="#enqueueFinal(java.lang.Runnable)"><code>enqueueFinal(Runnable)</code></a> but leaves starting the drain
+to the caller, as <a href="#admit(java.lang.Runnable,java.lang.Runnable)"><code>admit(Runnable, Runnable)</code></a> does.</div>
+<dl class="notes">
+<dt>Parameters:</dt>
+<dd><code>command</code> - final listener notification</dd>
+<dt>Returns:</dt>
+<dd>the action that starts processing, a no-op if processing is already scheduled</dd>
 </dl>
 </div>
 </section>
@@ -278,11 +362,12 @@ running callback. Leaves the current admission state unchanged.</div>
 <h3>stop</h3>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/CompletionStage.html" title="class or interface in java.util.concurrent" class="external-link">CompletionStage</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">stop</span>()</div>
-<div class="block">Stops admission, discards waiting work, and wakes an idle worker. Running work is not interrupted.
-Repeated calls are safe. If the worker has never started, completion is immediate.</div>
+<div class="block">Stops admission and discards waiting work. A running callback is not interrupted.
+Repeated calls are safe. If no callback is running, completion is immediate, even if a
+drain task is still waiting for an executor thread; that task then finds nothing to run.</div>
 <dl class="notes">
 <dt>Returns:</dt>
-<dd>a read-only stage completed normally after processing and worker cleanup finish</dd>
+<dd>a read-only stage completed normally once no callback is running</dd>
 </dl>
 </div>
 </section>
@@ -294,13 +379,13 @@ Repeated calls are safe. If the worker has never started, completion is immediat
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type"><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/CompletionStage.html" title="class or interface in java.util.concurrent" class="external-link">CompletionStage</a>&lt;<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Void.html" title="class or interface in java.lang" class="external-link">Void</a>&gt;</span>&nbsp;<span class="element-name">completion</span>()</div>
 <div class="block">Observes completion without closing admission or discarding waiting work.
 
-<p>Used by tests to await final delivery or worker failure without calling <a href="#stop()"><code>stop()</code></a>,
-which could discard the callback being tested. Completion confirms that processing and
-cleanup have ended; it does not indicate that callbacks succeeded. For an unused queue,
-the stage remains incomplete until <a href="#stop()"><code>stop()</code></a> is called.</p></div>
+<p>Used by tests to await final delivery or a callback error without calling <a href="#stop()"><code>stop()</code></a>,
+which could discard the callback being tested. Completion confirms that processing has ended;
+it does not indicate that callbacks succeeded. For an unused queue, the stage remains
+incomplete until <a href="#stop()"><code>stop()</code></a> is called.</p></div>
 <dl class="notes">
 <dt>Returns:</dt>
-<dd>a read-only stage completed normally when processing ends, including after a worker failure</dd>
+<dd>a read-only stage completed normally when processing ends, including after a callback error</dd>
 </dl>
 </div>
 </section>

@@ -22145,7 +22145,8 @@ to reload entities for <code>INSERT</code> and <code>UPDATE</code> events.</p>
 <h2 id="notificationDeliveryAndConcurrency">Delivery and Concurrency</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>Each listener has a dedicated worker and a bounded queue. Entity loading and listener invocation execute
+<p>Each listener has a bounded queue that is processed one notification at a time on the <code>blocking</code> executor
+(<code>TaskExecutors.BLOCKING</code>); an idle listener holds no thread. Entity loading and listener invocation execute
 sequentially in the order notifications enter that queue. Different listeners can execute concurrently, so protect
 state shared between listeners or with other application threads. Queue order does not establish a global order
 across database connections or listeners.</p>
@@ -22224,7 +22225,7 @@ database-specific sections.</p>
 <p>With <code>@Async</code>, entity loading still runs on the listener worker before listener execution is scheduled on the async
 executor. Loading failures can be retried. Failures during async listener execution cannot reach retry or recovery handling
 because the listener invocation has already returned. The subscription&#8217;s queue ordering and shutdown tracking cover loading and
-submission, not completion of the async listener work. Use the dedicated listener worker without <code>@Async</code> when listener
+submission, not completion of the async listener work. Use synchronous listener execution without <code>@Async</code> when listener
 retries, ordered completion, and subscription shutdown tracking are required.</p>
 </div>
 </div>
@@ -23190,9 +23191,9 @@ or the JDBC driver&#8217;s notification-connection retries.</p>
 cannot be scheduled, automatic recovery stops and the application must be restarted to restore notifications.
 Micronaut Data sends a final <code>TERMINATED</code> event in these cases. The listener should stop using notification-backed caches
 rather than refresh them and expect further updates. Termination does not create a replacement registration.
-Termination discards waiting notifications and delivers <code>TERMINATED</code> on the listener&#8217;s dedicated worker after any
+Termination discards waiting notifications and delivers <code>TERMINATED</code> on the listener&#8217;s queue after any
 listener invocation already in progress finishes. Further notifications are ignored. Application shutdown suppresses delivery.
-Delivery is best effort if the worker is unavailable; applications that require independent detection
+Delivery is best effort if the executor is unavailable; applications that require independent detection
 of notification loss should also use their own consistency checks. Changes can be missed while a non-reliable registration
 is unavailable. Micronaut Data cannot detect a silently lost notification connection unless the JDBC driver reports the failure.</p>
 </div>

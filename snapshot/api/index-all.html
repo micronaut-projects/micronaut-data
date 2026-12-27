@@ -674,6 +674,21 @@ is issues.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/model/query/builder/sql/validation/SchemaValidationResult.html#addWarning(java.lang.String)" class="member-name-link">addWarning(String)</a> - Method in class io.micronaut.data.model.query.builder.sql.validation.<a href="io/micronaut/data/model/query/builder/sql/validation/SchemaValidationResult.html" title="class in io.micronaut.data.model.query.builder.sql.validation">SchemaValidationResult</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#admit(java.lang.Runnable,java.lang.Runnable)" class="member-name-link">admit(Runnable, Runnable)</a> - Method in class io.micronaut.data.jdbc.notification.<a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html" title="class in io.micronaut.data.jdbc.notification">ChangeNotificationQueue</a></dt>
+<dd>
+<div class="block">Admits data like <a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#enqueue(java.lang.Runnable,java.lang.Runnable)"><code>ChangeNotificationQueue.enqueue(Runnable, Runnable)</code></a> but leaves starting the drain to the
+caller.</div>
+</dd>
+<dt><a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#admitFinal(java.lang.Runnable)" class="member-name-link">admitFinal(Runnable)</a> - Method in class io.micronaut.data.jdbc.notification.<a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html" title="class in io.micronaut.data.jdbc.notification">ChangeNotificationQueue</a></dt>
+<dd>
+<div class="block">Admits a final callback like <a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#enqueueFinal(java.lang.Runnable)"><code>ChangeNotificationQueue.enqueueFinal(Runnable)</code></a> but leaves starting the drain
+to the caller, as <a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#admit(java.lang.Runnable,java.lang.Runnable)"><code>ChangeNotificationQueue.admit(Runnable, Runnable)</code></a> does.</div>
+</dd>
+<dt><a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#admitInvalidation(java.lang.Runnable)" class="member-name-link">admitInvalidation(Runnable)</a> - Method in class io.micronaut.data.jdbc.notification.<a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html" title="class in io.micronaut.data.jdbc.notification">ChangeNotificationQueue</a></dt>
+<dd>
+<div class="block">Admits a reconciliation like <a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#enqueueInvalidation(java.lang.Runnable)"><code>ChangeNotificationQueue.enqueueInvalidation(Runnable)</code></a> but leaves starting the
+drain to the caller, as <a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#admit(java.lang.Runnable,java.lang.Runnable)"><code>ChangeNotificationQueue.admit(Runnable, Runnable)</code></a> does.</div>
+</dd>
 <dt><a href="io/micronaut/data/model/query/impl/AdvancedPredicateVisitor.html" class="type-name-link" title="interface in io.micronaut.data.model.query.impl">AdvancedPredicateVisitor&lt;P&gt;</a> - Interface in <a href="io/micronaut/data/model/query/impl/package-summary.html">io.micronaut.data.model.query.impl</a></dt>
 <dd>
 <div class="block">A variation of <a href="io/micronaut/data/model/jpa/criteria/impl/PredicateVisitor.html" title="interface in io.micronaut.data.model.jpa.criteria.impl"><code>PredicateVisitor</code></a> that visits more expression methods.</div>
@@ -4015,11 +4030,11 @@ the given packages.</div>
 </dd>
 <dt><a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html" class="type-name-link" title="class in io.micronaut.data.jdbc.notification">ChangeNotificationQueue</a> - Class in <a href="io/micronaut/data/jdbc/notification/package-summary.html">io.micronaut.data.jdbc.notification</a></dt>
 <dd>
-<div class="block">Queues one listener's callbacks for sequential delivery on a dedicated daemon thread.</div>
+<div class="block">Queues one listener's callbacks for sequential delivery on a shared executor.</div>
 </dd>
-<dt><a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#%3Cinit%3E(java.lang.String,int)" class="member-name-link">ChangeNotificationQueue(String, int)</a> - Constructor for class io.micronaut.data.jdbc.notification.<a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html" title="class in io.micronaut.data.jdbc.notification">ChangeNotificationQueue</a></dt>
+<dt><a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#%3Cinit%3E(java.lang.String,int,java.util.concurrent.Executor)" class="member-name-link">ChangeNotificationQueue(String, int, Executor)</a> - Constructor for class io.micronaut.data.jdbc.notification.<a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html" title="class in io.micronaut.data.jdbc.notification">ChangeNotificationQueue</a></dt>
 <dd>
-<div class="block">Creates an empty queue without starting its worker.</div>
+<div class="block">Creates an empty queue.</div>
 </dd>
 <dt><a href="io/micronaut/data/notification/ChangeOperation.html" class="type-name-link" title="enum class in io.micronaut.data.notification">ChangeOperation</a> - Enum Class in <a href="io/micronaut/data/notification/package-summary.html">io.micronaut.data.notification</a></dt>
 <dd>
@@ -41789,7 +41804,7 @@ with a schema.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#stop()" class="member-name-link">stop()</a> - Method in class io.micronaut.data.jdbc.notification.<a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html" title="class in io.micronaut.data.jdbc.notification">ChangeNotificationQueue</a></dt>
 <dd>
-<div class="block">Stops admission, discards waiting work, and wakes an idle worker.</div>
+<div class="block">Stops admission and discards waiting work.</div>
 </dd>
 <dt><a href="io/micronaut/data/cosmos/config/StorageUpdatePolicy.html" class="type-name-link" title="enum class in io.micronaut.data.cosmos.config">StorageUpdatePolicy</a> - Enum Class in <a href="io/micronaut/data/cosmos/config/package-summary.html">io.micronaut.data.cosmos.config</a></dt>
 <dd>
