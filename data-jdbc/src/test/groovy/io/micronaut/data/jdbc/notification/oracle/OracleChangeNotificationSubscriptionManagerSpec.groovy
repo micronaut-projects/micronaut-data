@@ -478,6 +478,7 @@ class OracleChangeNotificationSubscriptionManagerSpec extends Specification {
         when:
         listener.onDatabaseChangeNotification(notification)
         listener.onDatabaseChangeNotification(notification)
+        listener.onDatabaseChangeNotification(notification)
         release.countDown()
 
         then:

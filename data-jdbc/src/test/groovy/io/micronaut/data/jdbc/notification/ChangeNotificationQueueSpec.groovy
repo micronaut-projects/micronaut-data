@@ -46,6 +46,7 @@ class ChangeNotificationQueueSpec extends Specification {
         when:
         executor.enqueue({ delivered.add('discarded-1') }, refresh)
         executor.enqueue({ delivered.add('discarded-2') }, refresh)
+        executor.enqueue({ delivered.add('discarded-3') }, refresh)
         20.times {
             executor.enqueue({ delivered.add('discarded-later') }, {
                 delivered.add('unexpected-replacement-refresh')
@@ -70,6 +71,63 @@ class ChangeNotificationQueueSpec extends Specification {
         release.countDown()
         releaseRefresh.countDown()
         executor.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
+    }
+
+    void "queues up to the capacity before replacing waiting data (capacity #capacity)"() {
+        given:
+        def queue = new ChangeNotificationQueue('capacity-' + capacity, capacity)
+        def started = new CountDownLatch(1)
+        def release = new CountDownLatch(1)
+        def completed = new CountDownLatch(capacity)
+        def delivered = new CopyOnWriteArrayList<String>()
+        submit(queue, { started.countDown(); assert release.await(5, TimeUnit.SECONDS) })
+        assert started.await(5, TimeUnit.SECONDS)
+
+        when:
+        capacity.times { int i ->
+            queue.enqueue({ delivered.add('data-' + i); completed.countDown() }, { delivered.add('refresh') })
+        }
+        release.countDown()
+
+        then:
+        completed.await(5, TimeUnit.SECONDS)
+        delivered == (0..<capacity).collect { 'data-' + it }
+
+        cleanup:
+        release.countDown()
+        queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
+
+        where:
+        capacity << [1, 2, 5]
+    }
+
+    void "one submission over the capacity replaces waiting data (capacity #capacity)"() {
+        given:
+        def queue = new ChangeNotificationQueue('overflow-' + capacity, capacity)
+        def started = new CountDownLatch(1)
+        def release = new CountDownLatch(1)
+        def refreshed = new CountDownLatch(1)
+        def delivered = new CopyOnWriteArrayList<String>()
+        submit(queue, { started.countDown(); assert release.await(5, TimeUnit.SECONDS) })
+        assert started.await(5, TimeUnit.SECONDS)
+
+        when:
+        (capacity + 1).times { int i ->
+            queue.enqueue({ delivered.add('data-' + i) }, { delivered.add('refresh'); refreshed.countDown() })
+        }
+        release.countDown()
+
+        then:
+        refreshed.await(5, TimeUnit.SECONDS)
+        queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS) == null
+        delivered == ['refresh']
+
+        cleanup:
+        release.countDown()
+        queue.stop().toCompletableFuture().get(5, TimeUnit.SECONDS)
+
+        where:
+        capacity << [1, 2, 5]
     }
 
     void "terminal delivery replaces queued refresh and ignores further submissions"() {

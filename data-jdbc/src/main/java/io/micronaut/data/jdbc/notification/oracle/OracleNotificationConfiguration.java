@@ -67,8 +67,9 @@ public final class OracleNotificationConfiguration {
 
     /**
      * Returns the limit for waiting notifications per listener. Defaults to 1000.
-     * A running callback is excluded. Reaching this limit replaces waiting data notifications
-     * with one {@code INVALIDATE} event; the limit counts notifications, not individual row changes.
+     * A running callback is excluded. A notification that arrives when this many are already waiting
+     * replaces the waiting data notifications and itself with one {@code INVALIDATE} event; the limit
+     * counts notifications, not individual row changes.
      *
      * @return the positive notification queue capacity
      */
