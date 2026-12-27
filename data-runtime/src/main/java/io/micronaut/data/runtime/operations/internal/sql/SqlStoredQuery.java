@@ -19,9 +19,11 @@ import io.micronaut.core.annotation.Internal;
 import org.jspecify.annotations.Nullable;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
+import io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport;
 import io.micronaut.data.model.runtime.QueryParameterBinding;
 import io.micronaut.data.model.runtime.QueryResultInfo;
 import io.micronaut.data.model.runtime.convert.TextSearchQueryConverter;
+import io.micronaut.data.model.vector.search.ScoringFunction;
 import io.micronaut.data.runtime.operations.internal.query.BindableParametersStoredQuery;
 
 import java.util.List;
@@ -113,4 +115,15 @@ public interface SqlStoredQuery<E, R> extends BindableParametersStoredQuery<E, R
      */
     @Nullable
     QueryResultInfo getQueryResultInfo();
+
+    /**
+     * Resolves the default vector scoring function of this query, see {@link VectorScoringDialectSupport#defaultScoringFunction(String)}.
+     *
+     * @param vectorScoringSupport The vector scoring support of the query dialect
+     * @return The default scoring function, or {@code null} if none applies
+     * @since 5.3.0
+     */
+    default @Nullable ScoringFunction getDefaultVectorScoringFunction(VectorScoringDialectSupport vectorScoringSupport) {
+        return vectorScoringSupport.defaultScoringFunction(getQuery());
+    }
 }
