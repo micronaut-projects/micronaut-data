@@ -95,8 +95,9 @@ outside this object's monitor. Queue admission, replacement and removal share th
 Callers supply data processing and reconciliation callbacks and filter out notifications that
 should no longer be delivered.</p>
 
-<p>When the queue reaches its limit, waiting data and the new submission are replaced with one
-reconciliation callback. Further data submissions are ignored while that callback is queued.
+<p>Data fills the queue up to its limit. The next data submission to a full queue replaces the
+waiting data and that submission with one reconciliation callback. Further data submissions
+are ignored while that callback is queued.
 Once the worker starts it, new data submissions can be queued normally.</p>
 
 <p><a href="#enqueueFinal(java.lang.Runnable)"><code>enqueueFinal(Runnable)</code></a> replaces waiting work with one callback and closes admission;
@@ -150,8 +151,7 @@ running callback.</div>
 <div class="col-second even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#enqueue(java.lang.Runnable,java.lang.Runnable)" class="member-name-link">enqueue</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;reconcile)</code></div>
 <div class="col-last even-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4">
-<div class="block">Queues data processing, or replaces waiting data with a reconciliation callback when the
-limit is reached.</div>
+<div class="block">Queues data processing while the queue has a free slot, including the last one.</div>
 </div>
 <div class="col-first odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code>void</code></div>
 <div class="col-second odd-row-color method-summary-table method-summary-table-tab2 method-summary-table-tab4"><code><a href="#enqueueFinal(java.lang.Runnable)" class="member-name-link">enqueueFinal</a><wbr>(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command)</code></div>
@@ -221,9 +221,10 @@ limit is reached.</div>
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">void</span>&nbsp;<span class="element-name">enqueue</span><wbr><span class="parameters">(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;command,
  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Runnable.html" title="class or interface in java.lang" class="external-link">Runnable</a>&nbsp;reconcile)</span></div>
-<div class="block">Queues data processing, or replaces waiting data with a reconciliation callback when the
-limit is reached. If a reconciliation callback is already queued, both supplied callbacks
-are ignored and the queued callback is retained. New data can be queued once it starts running.
+<div class="block">Queues data processing while the queue has a free slot, including the last one. A submission
+to a full queue instead replaces waiting data with a reconciliation callback. If a
+reconciliation callback is already queued, both supplied callbacks are ignored and the queued
+callback is retained. New data can be queued once it starts running.
 Submissions are ignored once admission is closed.</div>
 <dl class="notes">
 <dt>Parameters:</dt>

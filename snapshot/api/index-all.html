@@ -10337,8 +10337,7 @@ like the client.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#enqueue(java.lang.Runnable,java.lang.Runnable)" class="member-name-link">enqueue(Runnable, Runnable)</a> - Method in class io.micronaut.data.jdbc.notification.<a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html" title="class in io.micronaut.data.jdbc.notification">ChangeNotificationQueue</a></dt>
 <dd>
-<div class="block">Queues data processing, or replaces waiting data with a reconciliation callback when the
-limit is reached.</div>
+<div class="block">Queues data processing while the queue has a free slot, including the last one.</div>
 </dd>
 <dt><a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html#enqueueFinal(java.lang.Runnable)" class="member-name-link">enqueueFinal(Runnable)</a> - Method in class io.micronaut.data.jdbc.notification.<a href="io/micronaut/data/jdbc/notification/ChangeNotificationQueue.html" title="class in io.micronaut.data.jdbc.notification">ChangeNotificationQueue</a></dt>
 <dd>
@@ -22172,6 +22171,10 @@ syntax.</div>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/model/runtime/BeanPropertyWithAnnotationMetadata.html#hasSetterOrConstructorArgument()" class="member-name-link">hasSetterOrConstructorArgument()</a> - Method in class io.micronaut.data.model.runtime.<a href="io/micronaut/data/model/runtime/BeanPropertyWithAnnotationMetadata.html" title="class in io.micronaut.data.model.runtime">BeanPropertyWithAnnotationMetadata</a></dt>
 <dd>&nbsp;</dd>
+<dt><a href="io/micronaut/data/connection/support/AbstractConnectionOperations.html#hasSuppliedConnections()" class="member-name-link">hasSuppliedConnections()</a> - Method in class io.micronaut.data.connection.support.<a href="io/micronaut/data/connection/support/AbstractConnectionOperations.html" title="class in io.micronaut.data.connection.support">AbstractConnectionOperations</a></dt>
+<dd>
+<div class="block">Whether a connection was ever supplied to <a href="io/micronaut/data/connection/support/AbstractConnectionOperations.html#executeWithConnection(C,io.micronaut.data.connection.ConnectionDefinition,boolean,java.util.function.Function)"><code>AbstractConnectionOperations.executeWithConnection(Object, ConnectionDefinition, boolean, Function)</code></a>.</div>
+</dd>
 <dt><a href="io/micronaut/data/runtime/operations/internal/sql/SqlStoredQuery.html#hasTextSearchBinding(java.util.List)" class="member-name-link">hasTextSearchBinding(List)</a> - Static method in interface io.micronaut.data.runtime.operations.internal.sql.<a href="io/micronaut/data/runtime/operations/internal/sql/SqlStoredQuery.html" title="interface in io.micronaut.data.runtime.operations.internal.sql">SqlStoredQuery</a></dt>
 <dd>&nbsp;</dd>
 <dt><a href="io/micronaut/data/model/CursoredPage.html#hasTotalSize()" class="member-name-link">hasTotalSize()</a> - Method in interface io.micronaut.data.model.<a href="io/micronaut/data/model/CursoredPage.html" title="interface in io.micronaut.data.model">CursoredPage</a></dt>

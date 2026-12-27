@@ -22170,10 +22170,10 @@ notifications and refresh its state when it receives <code>INVALIDATE</code> or 
 replay of previously processed notifications.</p>
 </div>
 <div class="paragraph">
-<p>When a listener queue reaches its limit, waiting data notifications and the new submission are replaced with
-one <code>INVALIDATE</code> callback. A callback already running finishes first. Further data notifications are covered by
+<p>A listener queue holds up to its limit of waiting notifications, excluding the one being processed. A submission
+that would exceed the limit replaces the waiting data notifications and itself with one <code>INVALIDATE</code> callback. A callback already running finishes first. Further data notifications are covered by
 that pending refresh until it starts. Notifications arriving during the refresh are queued normally and can cause
-another invalidation if the queue reaches its limit again.</p>
+another invalidation if the queue exceeds its limit again.</p>
 </div>
 <div class="paragraph">
 <p>Reconciliation after recovery also replaces waiting work. This prevents older queued row changes from being
@@ -24699,9 +24699,10 @@ queue-capacity = 1000</code></pre>
 </div>
 <div class="paragraph">
 <p><code>queue-capacity</code> must be positive and defaults to <code>1000</code>. The setting applies independently to every listener
-method across all PostgreSQL datasources. Reaching the limit replaces waiting data and the new submission with
-one <code>INVALIDATE</code> event. Further data is covered by that pending refresh until processing begins. A capacity of <code>1</code>
-therefore reconciles every data notification instead of delivering individual row events.</p>
+method across all PostgreSQL datasources and limits the waiting notifications, excluding the one being processed.
+A submission that would exceed the limit replaces waiting data and the new submission with one <code>INVALIDATE</code> event.
+Further data is covered by that pending refresh until processing begins. With a capacity of <code>1</code>, one data
+notification can wait behind the one being processed.</p>
 </div>
 <div class="paragraph">
 <p>After reconnection, the recovery <code>INVALIDATE</code> replaces waiting notifications and runs after any event already

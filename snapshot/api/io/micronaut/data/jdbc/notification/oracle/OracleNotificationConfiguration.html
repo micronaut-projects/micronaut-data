@@ -268,8 +268,9 @@ Settings apply to every Oracle notification listener across all datasources.</di
 <div class="horizontal-scroll">
 <div class="member-signature"><span class="modifiers">public</span>&nbsp;<span class="return-type">int</span>&nbsp;<span class="element-name">getQueueCapacity</span>()</div>
 <div class="block">Returns the limit for waiting notifications per listener. Defaults to 1000.
-A running callback is excluded. Reaching this limit replaces waiting data notifications
-with one <code>INVALIDATE</code> event; the limit counts notifications, not individual row changes.</div>
+A running callback is excluded. A notification that arrives when this many are already waiting
+replaces the waiting data notifications and itself with one <code>INVALIDATE</code> event; the limit
+counts notifications, not individual row changes.</div>
 <dl class="notes">
 <dt>Returns:</dt>
 <dd>the positive notification queue capacity</dd>
