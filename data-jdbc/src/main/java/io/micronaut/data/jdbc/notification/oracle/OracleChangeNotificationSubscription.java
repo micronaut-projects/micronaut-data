@@ -36,7 +36,6 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 
 /**
  * Manages one listener method's Oracle Database change-notification registration.
@@ -60,6 +59,7 @@ final class OracleChangeNotificationSubscription {
     private final OracleChangeNotificationRegistrar registrar;
     private final OracleChangeNotificationDispatcher dispatcher;
     private final Executor blockingExecutor;
+    private final ChangeNotificationQueue notificationQueue;
     private final OracleChangeNotificationTaskTracker taskTracker;
     private final TaskScheduler taskScheduler;
     private final int maxRetries;
@@ -137,6 +137,7 @@ final class OracleChangeNotificationSubscription {
         this.methodDescription = definition.method().getDescription(true);
         this.registrar = registrar;
         this.blockingExecutor = blockingExecutor;
+        this.notificationQueue = notificationQueue;
         this.taskTracker = taskTracker;
         this.taskScheduler = taskScheduler;
         this.maxRetries = recoveryConfiguration.getMaxRetries();
@@ -229,16 +230,20 @@ final class OracleChangeNotificationSubscription {
 
     /**
      * Validates and admits data or reconciliation atomically with registration transitions that discard queued data.
-     * The admission returns the action that starts the queue drain, which runs after the lifecycle lock is released,
-     * so an executor that runs tasks inline never invokes a listener under that lock.
+     * The queue drain starts only after the lifecycle lock is released, so an executor that runs tasks inline never
+     * invokes a listener under that lock.
+     *
+     * @param registrationId the registration that produced the data
+     * @param command        data processing
+     * @param reconcile      reconciliation used if the queue reaches its limit
      */
-    void enqueueDataNotification(long registrationId, Supplier<Runnable> admission) {
+    void enqueueDataNotification(long registrationId, Runnable command, Runnable reconcile) {
         Runnable submission;
         synchronized (lifecycleLock) {
             if (!acceptsDataNotification(registrationId)) {
                 return;
             }
-            submission = admission.get();
+            submission = notificationQueue.admit(command, reconcile);
         }
         submission.run();
     }
@@ -514,8 +519,14 @@ final class OracleChangeNotificationSubscription {
         }
         if (published) {
             long replacementId = Objects.requireNonNull(replacement, "Published registration must have a replacement").getRegId();
-            enqueueDataNotification(replacementId, () -> dispatcher.admitLifecycleEvent(replacementId,
-                ChangeOperation.INVALIDATE, "after DCN registration recovery", () -> acceptsDataNotification(replacementId)));
+            Runnable submission = () -> { };
+            synchronized (lifecycleLock) {
+                if (acceptsDataNotification(replacementId)) {
+                    submission = dispatcher.admitLifecycleEvent(replacementId, ChangeOperation.INVALIDATE,
+                        "after DCN registration recovery", () -> acceptsDataNotification(replacementId));
+                }
+            }
+            submission.run();
         } else if (recoveryFailure != null && !closed) {
             rescheduleRecoveryTask(retryCount, failedRegId, recoveryFailure);
         }
