@@ -20,6 +20,7 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import io.micronaut.context.BeanContext
+import io.micronaut.data.jdbc.notification.TestListenerExecutor
 import io.micronaut.data.jdbc.notification.ChangeListenerException
 import io.micronaut.data.jdbc.notification.ChangeListenerExceptionHandler
 import io.micronaut.context.ApplicationContext
@@ -924,7 +925,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
         def taskTracker = new OracleChangeNotificationTaskTracker()
         def callbacksStarted = new CountDownLatch(1)
         def releaseCallbacks = new CountDownLatch(1)
-        def executor = new ChangeNotificationQueue('oracle-serial-shutdown', 2)
+        def executor = new ChangeNotificationQueue('oracle-serial-shutdown', 2, TestListenerExecutor.INSTANCE)
         def shutdownRequests = new AtomicInteger()
         def method = Stub(ExecutableMethod) {
             invoke(_, _) >> {
@@ -1238,7 +1239,7 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
             handleQueryDeregistered(_) >> { long id -> queryDeregistrationHandler.accept(id) }
             handleRegistrationUnavailable(_, null) >> { long id, Throwable ignored -> databaseShutdownHandler.accept(id) }
             acceptsDataNotification(_) >> true
-            enqueueDataNotification(_, _) >> { long id, Runnable enqueue -> enqueue.run() }
+            enqueueDataNotification(_, _) >> { long id, java.util.function.Supplier<Runnable> admission -> admission.get().run() }
         }
         beanContext.createExecutionHandle(definition.beanDefinition(), definition.method()) >> {
             def beanDefinition = definition.beanDefinition()
@@ -1260,6 +1261,9 @@ class OracleChangeNotificationDispatcherSpec extends Specification {
             enqueue(_ as Runnable, _ as Runnable) >> { Runnable task, Runnable refresh -> executor.execute(task) }
             enqueueInvalidation(_ as Runnable) >> { Runnable task -> executor.execute(task) }
             enqueueFinal(_ as Runnable) >> { Runnable task -> executor.execute(task) }
+            admit(_ as Runnable, _ as Runnable) >> { Runnable task, Runnable refresh -> executor.execute(task); ({} as Runnable) }
+            admitInvalidation(_ as Runnable) >> { Runnable task -> executor.execute(task); ({} as Runnable) }
+            admitFinal(_ as Runnable) >> { Runnable task -> executor.execute(task); ({} as Runnable) }
             stop() >> { stopped.set(true); CompletableFuture.completedStage(null) }
             isStopped() >> { stopped.get() }
         }
