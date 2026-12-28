@@ -34,6 +34,9 @@ dependencies {
     testImplementation mn.micronaut.inject.python.test
     testImplementation mn.micronaut.inject.kotlin.test
     testImplementation mn.micronaut.inject.kotlin
+    // the Kotlin compile testing library brings an older KSP than the one inject-kotlin is built with
+    testRuntimeOnly("com.google.devtools.ksp:symbol-processing-aa-embeddable:${mn.versions.ksp.get()}")
+    testRuntimeOnly("com.google.devtools.ksp:symbol-processing-common-deps:${mn.versions.ksp.get()}")
 	testImplementation(libs.managed.javax.persistence.api)
 	testImplementation(mnSql.jakarta.transaction.api)
 	testImplementation libs.spring.data.jpa
