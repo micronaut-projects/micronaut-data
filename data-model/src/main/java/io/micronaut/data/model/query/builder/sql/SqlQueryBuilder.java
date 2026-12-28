@@ -139,9 +139,9 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     private static final String SEARCH_INDEX_SUFFIX = "_search";
     private static final String REFERENCED_COLUMN_NAME = "referencedColumnName";
     // The values of the lock timeout query hint that Hibernate uses for NOWAIT, waiting and SKIP LOCKED
-    private static final String LOCK_TIMEOUT_NO_WAIT = "0";
-    private static final String LOCK_TIMEOUT_WAIT = "-1";
-    private static final String LOCK_TIMEOUT_SKIP_LOCKED = "-2";
+    private static final int LOCK_TIMEOUT_NO_WAIT = 0;
+    private static final int LOCK_TIMEOUT_WAIT = -1;
+    private static final int LOCK_TIMEOUT_SKIP_LOCKED = -2;
     // PostgreSQL's NAMEDATALEN limit is measured in server-encoding bytes, not Java characters.
     // The server encoding is not available to the builder, so non-ASCII code points use the
     // conservative four-byte UTF-8 maximum when sizing aliases.
@@ -3079,13 +3079,13 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     }
 
     private @Nullable String lockOption(AnnotationMetadata annotationMetadata, SelectQueryDefinition definition) {
-        String lockTimeout = annotationMetadata.getAnnotationValuesByType(QueryHint.class).stream()
+        int lockTimeout = annotationMetadata.getAnnotationValuesByType(QueryHint.class).stream()
             .filter(hint -> PersistenceConfiguration.LOCK_TIMEOUT.equals(hint.stringValue("name").orElse(null)))
             .findFirst()
             .flatMap(AnnotationValue::stringValue)
+            .map(SqlQueryBuilder::parseLockTimeout)
             .orElse(LOCK_TIMEOUT_WAIT);
         return switch (lockTimeout) {
-            case LOCK_TIMEOUT_WAIT -> null;
             case LOCK_TIMEOUT_NO_WAIT -> "NOWAIT";
             case LOCK_TIMEOUT_SKIP_LOCKED -> {
                 if (!definition.getJoinPaths().isEmpty()) {
@@ -3094,9 +3094,23 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                 }
                 yield Dialect.SQL_SERVER.equals(dialect) ? "READPAST" : "SKIP LOCKED";
             }
-            default -> throw new IllegalArgumentException("Unsupported value [" + lockTimeout + "] of query hint [" + PersistenceConfiguration.LOCK_TIMEOUT
-                + "]: use " + LOCK_TIMEOUT_NO_WAIT + " for NOWAIT, " + LOCK_TIMEOUT_SKIP_LOCKED + " for SKIP LOCKED or " + LOCK_TIMEOUT_WAIT + " to wait");
+            // -1, and a positive timeout too: not every dialect has a clause that limits the wait, so the query waits as long as the database does
+            default -> null;
         };
+    }
+
+    private static int parseLockTimeout(String value) {
+        try {
+            int lockTimeout = Integer.parseInt(value);
+            if (lockTimeout >= LOCK_TIMEOUT_SKIP_LOCKED) {
+                return lockTimeout;
+            }
+        } catch (NumberFormatException _) {
+            // Not an integer, so not a lock timeout
+        }
+        throw new IllegalArgumentException("Unsupported value [" + value + "] of query hint [" + PersistenceConfiguration.LOCK_TIMEOUT
+            + "]: use " + LOCK_TIMEOUT_NO_WAIT + " for NOWAIT, " + LOCK_TIMEOUT_SKIP_LOCKED + " for SKIP LOCKED, or " + LOCK_TIMEOUT_WAIT
+            + " or a positive timeout to wait");
     }
 
     @Override

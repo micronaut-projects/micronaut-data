@@ -67,7 +67,7 @@ When a repository doesn't declare its root entity, for example because it doesn'
 A JDBC or R2DBC `ForUpdate` finder now applies the `jakarta.persistence.lock.timeout` ann:data.annotation.QueryHint[], see <<pessimisticLocking, Pessimistic Locking>>. Previously, the hint was ignored. As a result:
 
 * `0` adds `NOWAIT` and `-2` adds `SKIP LOCKED` to the query. Both require MySQL 8.0.1 or later. On MariaDB, `NOWAIT` requires 10.3 or later and `SKIP LOCKED` 10.6 or later.
-* Values other than `0`, `-1` and `-2`, and `-2` on a query with joins, now fail to compile. A criteria or specification query built with `forUpdate(true)` fails when it runs instead.
+* Values that aren't an integer or are below `-2` now fail to compile, and so does `-2` on a query with joins. A criteria or specification query built with `forUpdate(true)` fails when it runs instead. `-1` and positive values keep the previous query.
 
 Remove the hint to keep the previous behaviour.
 

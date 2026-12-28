@@ -15,6 +15,7 @@
  */
 package io.micronaut.data.r2dbc.h2;
 
+import io.micronaut.data.annotation.QueryHint;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.r2dbc.annotation.R2dbcRepository;
 import io.micronaut.data.tck.entities.Person;
@@ -22,10 +23,20 @@ import io.micronaut.data.tck.repositories.PersonReactiveRepository;
 import io.micronaut.transaction.reactive.ReactiveTransactionStatus;
 import io.r2dbc.spi.Connection;
 import io.reactivex.rxjava3.core.Single;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 @R2dbcRepository(dialect = Dialect.H2)
 public interface H2ReactivePersonRepository extends PersonReactiveRepository {
 
     Single<Person> findByName(String name, ReactiveTransactionStatus<Connection> connection);
+
+    Mono<Person> findByIdForUpdate(Long id);
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2")
+    Flux<Person> findAllOrderByIdForUpdate();
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "0")
+    Mono<Person> getByIdForUpdate(Long id);
 
 }

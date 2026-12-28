@@ -595,12 +595,16 @@ interface TestRepository extends CrudRepository<Book, Long> {
         'H2'       | '0'         | 'FOR UPDATE NOWAIT'
         'H2'       | '-1'        | 'FOR UPDATE'
         'H2'       | '-2'        | 'FOR UPDATE SKIP LOCKED'
+        'H2'       | '1000'      | 'FOR UPDATE'
         'MYSQL'    | '0'         | 'FOR UPDATE NOWAIT'
         'MYSQL'    | '-2'        | 'FOR UPDATE SKIP LOCKED'
+        'MYSQL'    | '1000'      | 'FOR UPDATE'
         'POSTGRES' | '0'         | 'FOR UPDATE NOWAIT'
         'POSTGRES' | '-2'        | 'FOR UPDATE SKIP LOCKED'
+        'POSTGRES' | '1000'      | 'FOR UPDATE'
         'ORACLE'   | '0'         | 'FOR UPDATE NOWAIT'
         'ORACLE'   | '-2'        | 'FOR UPDATE SKIP LOCKED'
+        'ORACLE'   | '1000'      | 'FOR UPDATE'
     }
 
     @Issue('#2942')
@@ -628,6 +632,7 @@ interface TestRepository extends CrudRepository<Book, Long> {
         '0'         | '@Join("author")' | '[book] book_ WITH (UPDLOCK, ROWLOCK, NOWAIT) INNER JOIN [author] book_author_ WITH (UPDLOCK, ROWLOCK, NOWAIT)'
         '-1'        | ''                | '[book] book_ WITH (UPDLOCK, ROWLOCK) WHERE'
         '-2'        | ''                | '[book] book_ WITH (UPDLOCK, ROWLOCK, READPAST) WHERE'
+        '1000'      | ''                | '[book] book_ WITH (UPDLOCK, ROWLOCK) WHERE'
     }
 
     @Issue('#2942')
@@ -658,7 +663,7 @@ interface TestRepository extends CrudRepository<Book, Long> {
     }
 
     @Issue('#2942')
-    void "test find for update unsupported lock timeout"() {
+    void "test find for update unsupported lock timeout #lockTimeout"() {
         when:
         buildRepository('test.TestRepository', """
 import io.micronaut.data.jdbc.annotation.JdbcRepository;
@@ -669,13 +674,16 @@ import io.micronaut.data.tck.entities.Book;
 @io.micronaut.context.annotation.Executable
 interface TestRepository extends CrudRepository<Book, Long> {
 
-    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "1000")
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "$lockTimeout")
     List<Book> findAllByTitleForUpdate(String title);
 }
 """)
         then:
         RuntimeException exception = thrown()
-        exception.message.contains("Unsupported value [1000] of query hint [jakarta.persistence.lock.timeout]: use 0 for NOWAIT, -2 for SKIP LOCKED or -1 to wait")
+        exception.message.contains("Unsupported value [$lockTimeout] of query hint [jakarta.persistence.lock.timeout]: use 0 for NOWAIT, -2 for SKIP LOCKED, or -1 or a positive timeout to wait")
+
+        where:
+        lockTimeout << ['-3', 'abc']
     }
 
     @Issue('#2942')
@@ -698,7 +706,7 @@ interface TestRepository extends CrudRepository<Book, Long> {
         !repository.findPossibleMethods('findAllByTitle').findFirst().get().stringValue(Query).get().contains("FOR UPDATE")
 
         where:
-        lockTimeout << ['-2', '1000']
+        lockTimeout << ['-2', 'abc']
     }
 
     void "test find for update jpa"() {

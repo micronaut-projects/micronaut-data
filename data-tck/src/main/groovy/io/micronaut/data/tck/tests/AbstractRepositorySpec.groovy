@@ -2401,18 +2401,11 @@ abstract class AbstractRepositorySpec extends Specification {
         def joinFailure = thrown(IllegalArgumentException)
         joinFailure.message.startsWith("SKIP LOCKED is not supported on a query with joins")
 
-        when: "the hint value is not supported"
-        mealRepository.getAll(forUpdate)
+        when: "the hint is a positive timeout"
+        def lockedMeals = mealRepository.getAll(forUpdate)
 
-        then:
-        def valueFailure = thrown(IllegalArgumentException)
-        valueFailure.message.startsWith("Unsupported value [1000]")
-
-        when: "the query runs again"
-        mealRepository.getAll(forUpdate)
-
-        then: "it fails again"
-        thrown(IllegalArgumentException)
+        then: "the query runs as without the hint"
+        lockedMeals*.currentBloodGlucose.sort() == [10, 20, 30]
 
         cleanup:
         cleanupMeals()
