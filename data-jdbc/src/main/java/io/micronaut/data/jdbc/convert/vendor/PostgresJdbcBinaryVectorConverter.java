@@ -36,6 +36,8 @@ import java.util.Set;
 @Requires(classes = PGbit.class)
 final class PostgresJdbcBinaryVectorConverter extends AbstractJdbcVectorConverter<PGbit> {
 
+    private static final Set<Class<? extends Vector>> SUPPORTED_VECTOR_TYPES = Set.of(BinaryVector.class);
+
     PostgresJdbcBinaryVectorConverter(ConversionService conversionService) {
         super(conversionService);
     }
@@ -47,7 +49,7 @@ final class PostgresJdbcBinaryVectorConverter extends AbstractJdbcVectorConverte
 
     @Override
     public Set<Class<? extends Vector>> supportedVectorTypes() {
-        return Set.of(BinaryVector.class);
+        return SUPPORTED_VECTOR_TYPES;
     }
 
     @Override

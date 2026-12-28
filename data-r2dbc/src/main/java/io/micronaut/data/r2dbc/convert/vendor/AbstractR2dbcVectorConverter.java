@@ -20,6 +20,7 @@ import io.micronaut.core.convert.ConversionService;
 import io.micronaut.data.model.runtime.convert.DataAccessType;
 import io.micronaut.data.model.runtime.convert.vector.VectorTypeConverter;
 import io.micronaut.data.model.vector.Vector;
+import io.micronaut.data.runtime.convert.VectorTypeSupport;
 
 /**
  * Shared R2DBC base for dialect-specific {@link VectorTypeConverter} implementations.
@@ -46,7 +47,7 @@ abstract class AbstractR2dbcVectorConverter<T> implements VectorTypeConverter<T>
      */
     @Override
     public T convert(Vector vector) {
-        if (supportedVectorTypes().stream().anyMatch(x -> x.isAssignableFrom(vector.getClass()))) {
+        if (VectorTypeSupport.supportsValueType(supportedVectorTypes(), vector.getClass())) {
             return conversionService.convert(vector, getPersistedType())
                 .orElseThrow(() -> new IllegalArgumentException("Conversion service cannot convert " + vector.getClass().getName() + " to " + getPersistedType().getName()));
 
@@ -63,7 +64,7 @@ abstract class AbstractR2dbcVectorConverter<T> implements VectorTypeConverter<T>
      */
     @Override
     public Vector convert(T object, Class<Vector> targetType) {
-        if (supportedVectorTypes().stream().anyMatch(targetType::isAssignableFrom)) {
+        if (VectorTypeSupport.supportsTargetType(supportedVectorTypes(), targetType)) {
             return conversionService.convert(object, targetType)
                 .orElseThrow(() -> new IllegalArgumentException("Conversion service cannot convert " + object.getClass().getName() + " to " + targetType.getName()));
         }

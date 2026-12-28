@@ -46,6 +46,8 @@ import java.util.Set;
 @Singleton
 final class MySqlJdbcVectorConverter extends AbstractJdbcVectorConverter<byte[]> {
 
+    private static final Set<Class<? extends Vector>> SUPPORTED_VECTOR_TYPES = Set.of(Vector.class, FloatVector.class);
+
     MySqlJdbcVectorConverter(ConversionService conversionService) {
         super(conversionService);
     }
@@ -57,7 +59,7 @@ final class MySqlJdbcVectorConverter extends AbstractJdbcVectorConverter<byte[]>
 
     @Override
     public Set<Class<? extends Vector>> supportedVectorTypes() {
-        return Set.of(Vector.class, FloatVector.class);
+        return SUPPORTED_VECTOR_TYPES;
     }
 
     @Override

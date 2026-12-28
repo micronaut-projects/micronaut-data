@@ -39,6 +39,8 @@ import java.util.Set;
 @Requires(classes = PGvector.class)
 final class PostgresJdbcVectorConverter extends AbstractJdbcVectorConverter<PGvector> {
 
+    private static final Set<Class<? extends Vector>> SUPPORTED_VECTOR_TYPES = Set.of(Vector.class, FloatVector.class);
+
     PostgresJdbcVectorConverter(ConversionService conversionService) {
         super(conversionService);
     }
@@ -50,7 +52,7 @@ final class PostgresJdbcVectorConverter extends AbstractJdbcVectorConverter<PGve
 
     @Override
     public Set<Class<? extends Vector>> supportedVectorTypes() {
-        return Set.of(Vector.class, FloatVector.class);
+        return SUPPORTED_VECTOR_TYPES;
     }
 
     @Override
