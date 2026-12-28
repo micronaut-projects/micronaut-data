@@ -23,12 +23,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.reactivestreams.Publisher;
+import org.reactivestreams.Subscription;
+import reactor.core.publisher.BaseSubscriber;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -37,10 +41,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class DefaultReactiveConnectionStatusTest {
 
@@ -164,6 +170,108 @@ class DefaultReactiveConnectionStatusTest {
             throw new AssertionError(e);
         } finally {
             executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void aScopeReusingTheConnectionSharesTheScheduler() {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            var status = new DefaultReactiveConnectionStatus<>("connection", ConnectionDefinition.DEFAULT, null, true, executor);
+            var scope = status.reuse(ConnectionDefinition.DEFAULT, null, false);
+            var nestedScope = scope.reuse(ConnectionDefinition.DEFAULT, null, true);
+
+            assertSame(status.getScheduler(), scope.getScheduler());
+            assertSame(status.getScheduler(), nestedScope.getScheduler());
+            assertSame(executor, nestedScope.getExecutor());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void fluxWorkOnTheConnectionThreadIsNotScheduledAgain() throws Exception {
+        var executor = new CountingThreadBoundExecutor();
+        try {
+            var status = new DefaultReactiveConnectionStatus<>("connection", ConnectionDefinition.DEFAULT, null, true, executor);
+
+            // From another thread: scheduled on the connection's thread
+            assertIterableEquals(List.of(executor.thread), status.onConnectionExecutorFlux(() -> Flux.defer(() -> Flux.just(Thread.currentThread()))).collectList().block(Duration.ofSeconds(5)));
+            assertEquals(1, executor.executions.get());
+
+            // From the connection's thread: runs directly
+            Future<Thread> onThread = executor.delegate.submit(() ->
+                status.onConnectionExecutorFlux(() -> Flux.defer(() -> Flux.just(Thread.currentThread()))).blockLast()
+            );
+            assertSame(executor.thread, onThread.get(5, TimeUnit.SECONDS));
+            assertEquals(1, executor.executions.get());
+        } finally {
+            executor.delegate.shutdownNow();
+        }
+    }
+
+    @Test
+    void monoWorkRequestedFromAnotherThreadRunsOnTheConnectionThread() throws Exception {
+        var executor = new CountingThreadBoundExecutor();
+        try {
+            var status = new DefaultReactiveConnectionStatus<>("connection", ConnectionDefinition.DEFAULT, null, true, executor);
+            var result = new CompletableFuture<Thread>();
+            var subscription = new AtomicReference<Subscription>();
+
+            // Subscribed on the connection's thread without demand
+            executor.delegate.submit(() -> status.onConnectionExecutor(() -> Mono.fromSupplier(Thread::currentThread))
+                .subscribe(new BaseSubscriber<Thread>() {
+                    @Override
+                    protected void hookOnSubscribe(Subscription s) {
+                        subscription.set(s);
+                    }
+
+                    @Override
+                    protected void hookOnNext(Thread value) {
+                        result.complete(value);
+                    }
+
+                    @Override
+                    protected void hookOnError(Throwable throwable) {
+                        result.completeExceptionally(throwable);
+                    }
+                })).get(5, TimeUnit.SECONDS);
+
+            // Requested from another thread
+            subscription.get().request(1);
+
+            assertSame(executor.thread, result.get(5, TimeUnit.SECONDS));
+        } finally {
+            executor.delegate.shutdownNow();
+        }
+    }
+
+    /**
+     * A single thread executor that counts the tasks submitted with {@link #execute(Runnable)}.
+     */
+    private static final class CountingThreadBoundExecutor implements ThreadBoundExecutor {
+
+        private final AtomicInteger executions = new AtomicInteger();
+        private volatile Thread thread;
+        private final ExecutorService delegate = Executors.newSingleThreadExecutor(runnable -> {
+            thread = new Thread(runnable, "connection-thread");
+            return thread;
+        });
+
+        CountingThreadBoundExecutor() throws Exception {
+            // Starts the thread
+            delegate.submit(() -> { }).get(5, TimeUnit.SECONDS);
+        }
+
+        @Override
+        public boolean isCurrentThread() {
+            return Thread.currentThread() == thread;
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            executions.incrementAndGet();
+            delegate.execute(command);
         }
     }
 
