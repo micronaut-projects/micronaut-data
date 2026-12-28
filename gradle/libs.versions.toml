@@ -54,7 +54,7 @@ h2gis = "2.2.7"
 # Gradle plugins
 
 ksp-gradle-plugin = "2.3.16"
-kotlin-gradle-plugin = "2.4.21"
+kotlin-gradle-plugin = "2.5.0"
 jmh-gradle-plugin = "0.7.4"
 spring-boot-gradle-plugin = "4.1.2"
 spring-dependency-management-gradle-plugin = "1.1.7"
