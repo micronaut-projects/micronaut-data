@@ -17,6 +17,7 @@ package io.micronaut.data.jdbc.notification.oracle
 
 import io.micronaut.context.BeanContext
 import io.micronaut.data.exceptions.DataAccessException
+import io.micronaut.data.jdbc.notification.TestListenerExecutor
 import io.micronaut.data.jdbc.notification.ChangeListenerExceptionHandler
 import io.micronaut.data.jdbc.notification.ChangeNotificationQueue
 import io.micronaut.data.jdbc.notification.oracle.OracleNotificationConfiguration.RegistrationRecoveryConfiguration
@@ -1443,7 +1444,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
         def original = Mock(DatabaseChangeRegistration)
         def replacement = Mock(DatabaseChangeRegistration)
         def fixture = registrarFixture([original, replacement])
-        def notifications = new ChangeNotificationQueue('oracle-recovery-listener', 4)
+        def notifications = new ChangeNotificationQueue('oracle-recovery-listener', 4, TestListenerExecutor.INSTANCE)
         List<Runnable> recoveryTasks = []
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
         def threads = new CopyOnWriteArrayList<Thread>()
@@ -1486,7 +1487,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
     void "a full queue handles #reason termination and stops its worker"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-terminal-listener', 1)
+        def notifications = new ChangeNotificationQueue('oracle-terminal-listener', 1, TestListenerExecutor.INSTANCE)
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
@@ -1546,14 +1547,14 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
         def submissions = new AtomicInteger()
         def failure = new AtomicReference<Throwable>()
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
-        def notifications = new ChangeNotificationQueue('oracle-recovery-admission', 2) {
+        def notifications = new ChangeNotificationQueue('oracle-recovery-admission', 2, TestListenerExecutor.INSTANCE) {
             @Override
-            void enqueueInvalidation(Runnable reconcile) {
+            Runnable admitInvalidation(Runnable reconcile) {
                 if (submissions.incrementAndGet() == 1) {
                     firstAdmission.countDown()
                     assert releaseAdmission.await(5, TimeUnit.SECONDS)
                 }
-                super.enqueueInvalidation(reconcile)
+                super.admitInvalidation(reconcile)
             }
         }
         def subscription = subscription(fixture.registrar, Mock(TaskScheduler), new OracleChangeNotificationTaskTracker(),
@@ -1629,14 +1630,14 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
         def reconciled = new CountDownLatch(1)
         def failure = new AtomicReference<Throwable>()
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
-        def notifications = new ChangeNotificationQueue('oracle-admission-race', 1) {
+        def notifications = new ChangeNotificationQueue('oracle-admission-race', 1, TestListenerExecutor.INSTANCE) {
             @Override
-            void enqueue(Runnable command, Runnable reconcile) {
+            Runnable admit(Runnable command, Runnable reconcile) {
                 if (blockAdmission.compareAndSet(true, false)) {
                     admissionReached.countDown()
                     assert releaseProducer.await(5, TimeUnit.SECONDS)
                 }
-                super.enqueue(command, reconcile)
+                super.admit(command, reconcile)
             }
         }
         OracleChangeNotificationSubscription subscription
@@ -1705,7 +1706,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
     void "stale lifecycle callbacks leave the current listener backlog intact"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-stale-lifecycle', 4)
+        def notifications = new ChangeNotificationQueue('oracle-stale-lifecycle', 4, TestListenerExecutor.INSTANCE)
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def delivered = new CountDownLatch(2)
@@ -1743,7 +1744,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
     void "combines data lost to a full listener queue into one reconciliation"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-overflow-listener', 1)
+        def notifications = new ChangeNotificationQueue('oracle-overflow-listener', 1, TestListenerExecutor.INSTANCE)
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def reconciled = new CountDownLatch(2)
@@ -1785,10 +1786,33 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
         awaitNotificationStop(notifications)
     }
 
+    void "an inline listener executor runs data callbacks after the lifecycle lock is released"() {
+        given:
+        def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
+        def notifications = new ChangeNotificationQueue('oracle-inline-listener', 4, { Runnable task -> task.run() } as Executor)
+        def lockHeld = new CopyOnWriteArrayList<Boolean>()
+        OracleChangeNotificationSubscription subscription = null
+        subscription = this.subscription(fixture.registrar, scheduler([]), new OracleChangeNotificationTaskTracker(),
+            { Runnable task -> task.run() } as Executor,
+            { ChangeEvent<?> ignored -> lockHeld.add(Thread.holdsLock(subscription.@lifecycleLock)) },
+            new RegistrationRecoveryConfiguration(), notifications)
+        subscription.start()
+
+        when:
+        fixture.registeredListeners[0].onDatabaseChangeNotification(dataEvent(1L, DatabaseChangeEvent.EventType.OBJCHANGE))
+
+        then:
+        lockHeld == [false]
+
+        cleanup:
+        subscription?.stop()
+        awaitNotificationStop(notifications)
+    }
+
     void "one-shot data survives deregistration before its queued callback starts"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-queued-one-shot', 1)
+        def notifications = new ChangeNotificationQueue('oracle-queued-one-shot', 1, TestListenerExecutor.INSTANCE)
         def started = new CountDownLatch(1)
         def release = new CountDownLatch(1)
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
@@ -1823,7 +1847,7 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
     void "stops the worker after delivering a one-shot notification"() {
         given:
         def fixture = registrarFixture([Mock(DatabaseChangeRegistration)])
-        def notifications = new ChangeNotificationQueue('oracle-one-shot-listener', 1)
+        def notifications = new ChangeNotificationQueue('oracle-one-shot-listener', 1, TestListenerExecutor.INSTANCE)
         def delivered = new CopyOnWriteArrayList<ChangeOperation>()
         def subscription = subscription(fixture.registrar, Mock(TaskScheduler), new OracleChangeNotificationTaskTracker(),
             { Runnable task -> task.run() } as Executor, { ChangeEvent<?> event -> delivered.add(event.operation()) },
@@ -1970,6 +1994,9 @@ class OracleChangeNotificationSubscriptionSpec extends Specification {
             enqueue(_ as Runnable, _ as Runnable) >> { Runnable task, Runnable refresh -> executor.execute(task) }
             enqueueInvalidation(_ as Runnable) >> { Runnable task -> executor.execute(task) }
             enqueueFinal(_ as Runnable) >> { Runnable task -> executor.execute(task) }
+            admit(_ as Runnable, _ as Runnable) >> { Runnable task, Runnable refresh -> executor.execute(task); ({} as Runnable) }
+            admitInvalidation(_ as Runnable) >> { Runnable task -> executor.execute(task); ({} as Runnable) }
+            admitFinal(_ as Runnable) >> { Runnable task -> executor.execute(task); ({} as Runnable) }
             stop() >> { stopped.set(true); CompletableFuture.completedStage(null) }
             isStopped() >> { stopped.get() }
         }

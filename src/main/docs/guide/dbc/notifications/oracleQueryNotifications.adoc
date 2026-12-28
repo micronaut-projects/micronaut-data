@@ -290,9 +290,9 @@ Notifications remain unavailable during recovery. If a configured retry limit is
 cannot be scheduled, automatic recovery stops and the application must be restarted to restore notifications.
 Micronaut Data sends a final `TERMINATED` event in these cases. The listener should stop using notification-backed caches
 rather than refresh them and expect further updates. Termination does not create a replacement registration.
-Termination discards waiting notifications and delivers `TERMINATED` on the listener's dedicated worker after any
+Termination discards waiting notifications and delivers `TERMINATED` on the listener's queue after any
 listener invocation already in progress finishes. Further notifications are ignored. Application shutdown suppresses delivery.
-Delivery is best effort if the worker is unavailable; applications that require independent detection
+Delivery is best effort if the executor is unavailable; applications that require independent detection
 of notification loss should also use their own consistency checks. Changes can be missed while a non-reliable registration
 is unavailable. Micronaut Data cannot detect a silently lost notification connection unless the JDBC driver reports the failure.
 

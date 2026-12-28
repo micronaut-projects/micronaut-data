@@ -16,6 +16,7 @@ import spock.lang.Specification
 class BookControllerTest extends Specification {
 
     @Inject BookClient bookClient
+    @Inject AuthorClient authorClient
 
     @Shared @Inject R2dbcOperations operations
     @Shared @Inject AuthorRepository authorRepository
@@ -54,6 +55,23 @@ class BookControllerTest extends Specification {
 
         then:
         list.size() == 5
+    }
+
+    void "test get author"() {
+        when:
+        Author author = authorClient.all().first()
+
+        then:
+        authorClient.get(author.id).name == author.name
+    }
+
+    @Client("/authors")
+    static interface AuthorClient {
+        @Get
+        List<Author> all()
+
+        @Get("/{id}")
+        Author get(Long id)
     }
 
     @Client("/books")

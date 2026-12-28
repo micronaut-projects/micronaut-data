@@ -6,12 +6,14 @@ from org.junit.jupiter.api import Test
 
 from example.User import User
 from example.UserRepository import UserRepository
+from example.UserRepositoryWithWhere import UserRepositoryWithWhere
 
 
 @MicronautTest
 class UserRepositorySpec:
 
     userRepository: Annotated[UserRepository, Inject]
+    userRepositoryWithWhere: Annotated[UserRepositoryWithWhere, Inject]
 
     @Test
     def testSoftDelete(self):
@@ -30,3 +32,4 @@ class UserRepositorySpec:
         disabled = self.userRepository.findDisabled()
         assert len(disabled) == 1
         assert disabled[0].userName == "Joe"
+        assert [user.userName for user in self.userRepositoryWithWhere.findAll()] == ["Joe"]

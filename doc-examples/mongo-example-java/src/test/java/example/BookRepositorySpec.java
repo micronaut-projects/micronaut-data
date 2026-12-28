@@ -141,4 +141,13 @@ class BookRepositorySpec {
 
 		assertEquals(401, updated.getPages());
 	}
+
+	@Test
+	void testCustomUpdate() {
+		bookRepository.saveAll(Arrays.asList(new Book("The Stand", 1000), new Book("Carrie", 200)));
+		bookRepository.customUpdate("^The");
+
+		assertEquals(100, bookRepository.find("The Stand").getPages());
+		assertEquals(200, bookRepository.find("Carrie").getPages());
+	}
 }
