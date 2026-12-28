@@ -38,7 +38,7 @@ managed-jakarta-data = "1.1.0-M4"
 jakarta-servlet-api = "6.1.0"
 managed-pg-vector = "0.1.6"
 
-spring-data = "4.1.2"
+spring-data = "4.2.1"
 
 # Lombok
 
@@ -46,7 +46,7 @@ lombok = "1.18.48"
 
 # Testing and benchmarking
 
-benchmark-spring-data = "2026.0.2"
+benchmark-spring-data = "2026.1.1"
 jmh = "1.37"
 neo4j-harness = "2026.09.0"
 h2gis = "2.2.7"
