@@ -48,7 +48,7 @@ lombok = "1.18.48"
 
 benchmark-spring-data = "2026.0.2"
 jmh = "1.37"
-neo4j-harness = "2026.09.0"
+neo4j-harness = "2026.11.0"
 h2gis = "2.2.7"
 
 # Gradle plugins
