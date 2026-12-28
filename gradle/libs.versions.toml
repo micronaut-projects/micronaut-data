@@ -67,7 +67,7 @@ groovy_yaml = "5.1.4"
 antlr = "4.13.2"
 
 jackson-override = "2.23.1"
-micrometer-override = "1.17.2"
+micrometer-override = "1.18.1"
 commons-lang3 = "3.22.0"
 guava = "33.7.2-jre"
 
