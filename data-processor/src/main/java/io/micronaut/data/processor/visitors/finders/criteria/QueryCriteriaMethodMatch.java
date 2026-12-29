@@ -46,6 +46,7 @@ import io.micronaut.data.model.query.JoinPath;
 import io.micronaut.data.model.query.builder.QueryResult;
 import io.micronaut.data.model.query.builder.sql.AbstractSqlLikeQueryBuilder;
 import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.model.query.builder.sql.NestedJsonQueryBuilder;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
 import io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport;
 import io.micronaut.data.model.search.MatchMode;
@@ -250,13 +251,28 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
 
     private boolean isPageableWithJoins(MethodMatchContext matchContext,
                                         Collection<JoinPath> analyzedJoinPaths) {
+        Collection<JoinPath> effectiveJoinPaths = analyzedJoinPaths;
+        if (isJsonQueryResult(matchContext)
+                && matchContext.getQueryBuilder() instanceof SqlQueryBuilder queryBuilder
+                && NestedJsonQueryBuilder.isNestedJsonSupported(queryBuilder.getDialect())) {
+            effectiveJoinPaths = analyzedJoinPaths.stream()
+                .filter(jp -> !jp.getJoinType().isFetch())
+                .toList();
+        }
         SourcePersistentEntity persistentEntity = matchContext.getRootEntity();
-        return requiresPaginationSubquery(analyzedJoinPaths)
+        return requiresPaginationSubquery(effectiveJoinPaths)
             && matchContext.getQueryBuilder() instanceof AbstractSqlLikeQueryBuilder sqlQueryBuilder
             // MySQL doesn't support subquery with limits
             && (!(sqlQueryBuilder instanceof SqlQueryBuilder queryBuilder) || queryBuilder.getDialect() != Dialect.MYSQL)
             && !persistentEntity.hasCompositeIdentity()
             && !(persistentEntity.getIdentity() instanceof Embedded);
+    }
+
+    private static boolean isJsonQueryResult(MethodMatchContext matchContext) {
+        AnnotationValue<io.micronaut.data.annotation.QueryResult> queryResultAnn = matchContext.getMethodElement()
+            .getAnnotation(io.micronaut.data.annotation.QueryResult.class);
+        return queryResultAnn != null && queryResultAnn.enumValue("type", io.micronaut.data.annotation.QueryResult.Type.class)
+            .orElse(io.micronaut.data.annotation.QueryResult.Type.TABULAR) == io.micronaut.data.annotation.QueryResult.Type.JSON;
     }
 
     /**
@@ -369,13 +385,40 @@ public class QueryCriteriaMethodMatch extends AbstractCriteriaMethodMatch {
         // resolve against aliases in that scope. Row-multiplying joins remain on the filtered query.
         applyPaginationJoins(analyzedJoinPaths, paginationRoot);
         applyJoinSpecs(filteredRoot, joinSpecs);
-        applyJoinSpecs(mainRoot, joinSpecs);
+        if (isJsonQueryResult(matchContext)
+                && matchContext.getQueryBuilder() instanceof SqlQueryBuilder queryBuilder
+                && NestedJsonQueryBuilder.isNestedJsonSupported(queryBuilder.getDialect())) {
+            applyJsonMainJoins(analyzedJoinPaths, mainRoot);
+        } else {
+            applyJoinSpecs(mainRoot, joinSpecs);
+        }
 
         // Sort last query
         AbstractPersistentEntityQuery<?, ?> mainEntityQuery = (AbstractPersistentEntityQuery<?, ?>) mainQuery;
         mainEntityQuery.getParametersInRole().put(pageableParameterIndex, TypeRole.SORT);
 
         return mainQuery;
+    }
+
+    private void applyJsonMainJoins(Collection<JoinPath> analyzedJoinPaths,
+                                      PersistentEntityFrom<?, ?> mainRoot) {
+        // Keep fetch paths so NestedJsonQueryBuilder builds the nested JSON graph, plus
+        // non-row-multiplying joins that sorting on mainQuery might reference. Row-multiplying
+        // non-fetch joins already filtered paginationSubquery via filteredSubquery.
+        List<JoinPath> orderedJoinPaths = analyzedJoinPaths.stream()
+            .sorted(Comparator.comparingInt(joinPath -> joinPath.getAssociationPath().length))
+            .toList();
+        for (JoinPath analyzedJoinPath : orderedJoinPaths) {
+            if (!analyzedJoinPath.getJoinType().isFetch() && isRowMultiplyingJoin(analyzedJoinPath)) {
+                continue;
+            }
+            String alias = analyzedJoinPath.getAlias().orElse(null);
+            if (alias == null) {
+                mainRoot.join(analyzedJoinPath.getPath(), analyzedJoinPath.getJoinType());
+            } else {
+                mainRoot.join(analyzedJoinPath.getPath(), analyzedJoinPath.getJoinType(), alias);
+            }
+        }
     }
 
     private void applyPaginationJoins(Collection<JoinPath> analyzedJoinPaths,
