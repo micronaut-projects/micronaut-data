@@ -72,6 +72,15 @@ interface ProductRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+import io.micronaut.data.jdbc.annotation.JdbcRepository
+import io.micronaut.data.model.query.builder.sql.Dialect
+
+@JdbcRepository(dialect = Dialect.ORACLE, version = "23.1")
+trait ProductRepository
+----
+
 With this target version, Micronaut Data can generate native Oracle boolean SQL such as `BOOLEAN`, `TRUE`, `FALSE`, `IS TRUE`, and `IS FALSE`.
 
 When a JDBC repository has a target version, Micronaut Data reads the JDBC server major and minor version on first use and caches a successful result for the datasource.

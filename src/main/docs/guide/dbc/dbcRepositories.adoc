@@ -30,6 +30,15 @@ interface PhoneRepository extends CrudRepository<Phone, Integer> {
     Optional<Phone> findByAssetId(@NotNull Integer assetId)
 }
 ----
+
+[source.multi-language-sample,scala]
+----
+@JdbcRepository(dialect = Dialect.ORACLE, dataSource = "inventoryDataSource") // <1>
+@io.micronaut.transaction.annotation.Transactional("inventoryDataSource") // <2>
+trait PhoneRepository extends CrudRepository[Phone, Integer] {
+  def findByAssetId(@NotNull assetId: Integer): java.util.Optional[Phone]
+}
+----
 <1> @JdbcRepository with a specific dialect and data source configuration 'inventoryDataSource'
 <2> @Transactional annotation, pointing to the data source configuration 'inventoryDataSource'
 

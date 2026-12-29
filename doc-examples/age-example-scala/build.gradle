@@ -1,0 +1,39 @@
+import io.micronaut.testresources.buildtools.KnownModules
+
+plugins {
+    id "io.micronaut.build.internal.data-scala-example"
+    id "io.micronaut.test-resources"
+}
+
+application {
+    mainClass = "example.Application"
+}
+
+micronaut {
+    version libs.versions.micronaut.platform.get()
+    runtime "netty"
+    testRuntime "junit5"
+    testResources {
+        enabled = true
+        inferClasspath = false
+        additionalModules.add(KnownModules.JDBC_POSTGRESQL)
+        clientTimeout = 300
+        version = libs.versions.micronaut.testresources.get()
+    }
+}
+
+dependencies {
+    scalaAnnotationProcessor projects.micronautDataGraphProcessor
+
+    implementation projects.micronautDataPostgresAge
+
+    runtimeOnly mnSql.micronaut.jdbc.hikari
+    runtimeOnly mnSql.postgresql
+    runtimeOnly mnLogging.logback.classic
+    runtimeOnly mn.snakeyaml
+
+    testResourcesService mnSql.postgresql
+
+    testImplementation(libs.jupiter.api)
+    testRuntimeOnly(libs.jupiter.engine)
+}
