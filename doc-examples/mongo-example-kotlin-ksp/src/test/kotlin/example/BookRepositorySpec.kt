@@ -136,4 +136,13 @@ class BookRepositorySpec : AbstractMongoSpec() {
 
         assertEquals("The Shining", bookDTO.title)
     }
+
+    @Test
+    fun testCustomUpdate() {
+        bookRepository.saveAll(listOf(Book(null, "The Stand", 1000), Book(null, "Carrie", 200)))
+        bookRepository.customUpdate("^The")
+
+        assertEquals(100, bookRepository.find("The Stand").pages)
+        assertEquals(200, bookRepository.find("Carrie").pages)
+    }
 }

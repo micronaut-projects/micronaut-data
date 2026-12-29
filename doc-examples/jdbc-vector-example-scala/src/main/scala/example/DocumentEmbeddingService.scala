@@ -1,0 +1,13 @@
+package example
+
+import io.micronaut.data.model.vector.Vector
+import jakarta.inject.Singleton
+
+@Singleton
+class DocumentEmbeddingService(repository: DocumentEmbeddingRepository):
+
+  def saveOne(): Unit =
+    // tag::create_vector[]
+    val vec = Vector.of(0.1, 0.2, 0.3)
+    repository.save(vec)
+    // end::create_vector[]

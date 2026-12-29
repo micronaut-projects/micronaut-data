@@ -22,6 +22,7 @@ import io.micronaut.data.connection.ConnectionDefinition;
 import io.micronaut.data.connection.ConnectionOperations;
 import io.micronaut.data.connection.ConnectionStatus;
 import io.micronaut.data.connection.SynchronousConnectionManager;
+import io.micronaut.data.connection.support.AbstractConnectionOperations;
 import io.micronaut.data.connection.support.DefaultConnectionStatus;
 import io.micronaut.transaction.SynchronousTransactionManager;
 import io.micronaut.transaction.TransactionCallback;
@@ -54,6 +55,10 @@ import java.util.Optional;
 @Internal
 public abstract class AbstractTransactionOperations<T extends InternalTransaction<C>, C>
     extends AbstractPropagatedStatusTransactionOperations<T, C> implements TransactionOperations<C>, SynchronousTransactionManager<C> {
+
+    private static final Runnable NO_RELEASE = () -> {
+        // The connection is released by the scope that executes the transaction
+    };
 
     protected final Logger logger = LoggerFactory.getLogger(getClass());
 
@@ -163,6 +168,10 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
     protected boolean appliesToCurrentConnection(T transactionStatus) {
         // Work on a connection the caller supplied runs apart from the transactions around it: a transaction
         // started there begins on the supplied connection instead of joining one on another connection
+        if (connectionOperations instanceof AbstractConnectionOperations<C> operations && !operations.hasSuppliedConnections()) {
+            // No connection was ever supplied: skip looking up the current connection
+            return true;
+        }
         return connectionOperations.findConnectionStatus()
             .filter(status -> status instanceof DefaultConnectionStatus<?> defaultStatus && defaultStatus.isSupplied())
             .map(status -> status.getConnection() == transactionStatus.getConnection())
@@ -182,6 +191,8 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
         return executeTransactional(getTransaction(definition), callback, definition);
     }
 
+    // Sonar java:S1181 -- the suspended transaction must be resumed after any failure, errors included
+    @SuppressWarnings("java:S1181")
     private <R extends @Nullable Object> R doExecuteWithoutSynchronousConnectionManager(TransactionDefinition definition, TransactionCallback<C, R> callback) {
         Optional<T> existingTransactionOptional = findTransactionStatusInternal();
         if (existingTransactionOptional.isEmpty()) {
@@ -191,39 +202,50 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
                 if (definition.getPropagationBehavior() == TransactionDefinition.Propagation.REQUIRES_NEW) {
                     return connectionOperations.execute(
                         ConnectionDefinition.REQUIRES_NEW,
-                        newConnectionStatus -> executeTransactional(createAndBeginTransaction(definition, newConnectionStatus), callback, definition)
+                        newConnectionStatus -> executeTransactional(createAndBeginOrCleanup(definition, newConnectionStatus), callback, definition)
                     );
                 }
                 return executeTransactional(joinOwnerTransaction(definition, currentConnection, ownerControlled), callback, definition);
             }
             return connectionOperations.execute(
                 txConnectionDefinition(definition),
-                connectionStatus -> executeTransactional(createAndBeginTransaction(definition, connectionStatus), callback, definition)
+                connectionStatus -> executeTransactional(createAndBeginOrCleanup(definition, connectionStatus), callback, definition)
             );
         }
         T existingTransaction = existingTransactionOptional.get();
         validateExistingTransaction(definition);
         if (definition.getPropagationBehavior() == TransactionDefinition.Propagation.REQUIRES_NEW ||  definition.getPropagationBehavior() == TransactionDefinition.Propagation.NOT_SUPPORTED) {
             doSuspend(existingTransaction);
-            return connectionOperations.execute(
-                ConnectionDefinition.REQUIRES_NEW,
-                connectionStatus -> {
-                    T newTransaction = createAndBeginTransaction(definition, connectionStatus);
-                    newTransaction.registerInvocationSynchronization(new TransactionSynchronization() {
-                        @Override
-                        public void afterCompletion(Status status) {
-                            doResume(existingTransaction);
-                        }
-                    });
-                    return executeTransactional(newTransaction, callback, definition);
-                }
-            );
+            ResumeOnce resume = new ResumeOnce(existingTransaction);
+            try {
+                return connectionOperations.execute(
+                    ConnectionDefinition.REQUIRES_NEW,
+                    connectionStatus -> {
+                        T newTransaction = createTransaction(definition, connectionStatus);
+                        newTransaction.registerInvocationSynchronization(new TransactionSynchronization() {
+                            @Override
+                            public void afterCompletion(Status status) {
+                                resume.run();
+                            }
+                        });
+                        bindToConnectionScope(newTransaction);
+                        beginOrCleanup(newTransaction);
+                        return executeTransactional(newTransaction, callback, definition);
+                    }
+                );
+            } catch (RuntimeException | Error e) {
+                // The new transaction didn't complete: the connection couldn't be acquired, or the transaction couldn't begin
+                runAfterBeginFailure(resume, e);
+                throw e;
+            }
         }
         T existingTransactionStatus = createExistingTransactionStatus(definition, existingTransaction);
         begin(existingTransactionStatus);
         return executeTransactional(existingTransactionStatus, callback, definition);
     }
 
+    // Sonar java:S1181 -- the suspended transaction must be resumed after any failure, errors included
+    @SuppressWarnings("java:S1181")
     @NonNull
     @Override
     public T getTransaction(TransactionDefinition definition) throws TransactionException {
@@ -248,7 +270,13 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
         validateExistingTransaction(definition);
         if (definition.getPropagationBehavior() == TransactionDefinition.Propagation.REQUIRES_NEW || definition.getPropagationBehavior() == TransactionDefinition.Propagation.NOT_SUPPORTED) {
             doSuspend(existingTransaction);
-            ConnectionStatus<C> newConnection = synchronousConnectionManager.getConnection(ConnectionDefinition.REQUIRES_NEW);
+            ConnectionStatus<C> newConnection;
+            try {
+                newConnection = synchronousConnectionManager.getConnection(ConnectionDefinition.REQUIRES_NEW);
+            } catch (RuntimeException | Error e) {
+                runAfterBeginFailure(() -> doResume(existingTransaction), e);
+                throw e;
+            }
             return createAndBeginTransaction(definition, newConnection, () -> {
                 try {
                     doResume(existingTransaction);
@@ -658,10 +686,24 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
         }
     }
 
-    private T createAndBeginTransaction(@NonNull TransactionDefinition definition, @NonNull ConnectionStatus<C> connectionStatus) {
+    private T createAndBeginOrCleanup(@NonNull TransactionDefinition definition, @NonNull ConnectionStatus<C> connectionStatus) {
         T transaction = createTransaction(definition, connectionStatus);
-        begin(transaction);
+        bindToConnectionScope(transaction);
+        beginOrCleanup(transaction);
         return transaction;
+    }
+
+    /**
+     * Binds the connection synchronizations of a transaction executed in the scope of
+     * {@link ConnectionOperations#execute(ConnectionDefinition, java.util.function.Function)} to the transaction.
+     * They run when the transaction completes, before the scope completes the connection, and a failed begin whose
+     * rollback also failed can discard them: restoring the auto-commit would commit the partially started transaction.
+     * The scope releases the connection, so the transaction has nothing to release.
+     *
+     * @param transaction The transaction
+     */
+    private void bindToConnectionScope(T transaction) {
+        transaction.bindConnectionSynchronizationsToTransaction(NO_RELEASE);
     }
 
     /**
@@ -782,5 +824,26 @@ public abstract class AbstractTransactionOperations<T extends InternalTransactio
             logger.debug("Rolling back transaction status [{}]", status);
         }
         rollbackInternal((T) status);
+    }
+    /**
+     * Resumes a suspended transaction once: after the completion of the new transaction,
+     * or after a failure that prevented the new transaction from completing.
+     */
+    private final class ResumeOnce implements Runnable {
+
+        private final T suspended;
+        private boolean resumed;
+
+        private ResumeOnce(T suspended) {
+            this.suspended = suspended;
+        }
+
+        @Override
+        public void run() {
+            if (!resumed) {
+                resumed = true;
+                doResume(suspended);
+            }
+        }
     }
 }

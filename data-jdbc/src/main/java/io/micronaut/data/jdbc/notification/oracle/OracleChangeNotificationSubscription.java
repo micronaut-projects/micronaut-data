@@ -59,6 +59,7 @@ final class OracleChangeNotificationSubscription {
     private final OracleChangeNotificationRegistrar registrar;
     private final OracleChangeNotificationDispatcher dispatcher;
     private final Executor blockingExecutor;
+    private final ChangeNotificationQueue notificationQueue;
     private final OracleChangeNotificationTaskTracker taskTracker;
     private final TaskScheduler taskScheduler;
     private final int maxRetries;
@@ -110,13 +111,14 @@ final class OracleChangeNotificationSubscription {
                                          OracleChangeNotificationRegistrar registrar,
                                          BeanContext beanContext,
                                          Executor blockingExecutor,
+                                         Executor listenerExecutor,
                                          OracleNotificationConfiguration notificationConfiguration,
                                          TaskScheduler taskScheduler,
                                          OracleChangeNotificationTaskTracker taskTracker,
                                          ChangeListenerExceptionHandler exceptionHandler) {
         this(dataSourceName, definition, registrar, beanContext, blockingExecutor,
             new ChangeNotificationQueue("oracle-notifications-" + dataSourceName + "-" + definition.method().getDescription(true),
-                notificationConfiguration.getQueueCapacity()),
+                notificationConfiguration.getQueueCapacity(), listenerExecutor),
             taskScheduler, taskTracker, notificationConfiguration.getRegistrationRecovery(), exceptionHandler);
     }
 
@@ -135,6 +137,7 @@ final class OracleChangeNotificationSubscription {
         this.methodDescription = definition.method().getDescription(true);
         this.registrar = registrar;
         this.blockingExecutor = blockingExecutor;
+        this.notificationQueue = notificationQueue;
         this.taskTracker = taskTracker;
         this.taskScheduler = taskScheduler;
         this.maxRetries = recoveryConfiguration.getMaxRetries();
@@ -226,15 +229,23 @@ final class OracleChangeNotificationSubscription {
     }
 
     /**
-     * Validates and enqueues data or reconciliation atomically with registration transitions that discard queued data.
-     * The action only submits to the queue; listener execution takes place on its worker thread.
+     * Validates and admits data or reconciliation atomically with registration transitions that discard queued data.
+     * The queue drain starts only after the lifecycle lock is released, so an executor that runs tasks inline never
+     * invokes a listener under that lock.
+     *
+     * @param registrationId the registration that produced the data
+     * @param command        data processing
+     * @param reconcile      reconciliation used if the queue reaches its limit
      */
-    void enqueueDataNotification(long registrationId, Runnable enqueue) {
+    void enqueueDataNotification(long registrationId, Runnable command, Runnable reconcile) {
+        Runnable submission;
         synchronized (lifecycleLock) {
-            if (acceptsDataNotification(registrationId)) {
-                enqueue.run();
+            if (!acceptsDataNotification(registrationId)) {
+                return;
             }
+            submission = notificationQueue.admit(command, reconcile);
         }
+        submission.run();
     }
 
     /** Whether the subscription no longer accepts data notifications or recovery work. */
@@ -394,9 +405,12 @@ final class OracleChangeNotificationSubscription {
 
     private void submitTermination(long registrationId) {
         cancelRecoveryRetryTask();
+        Runnable submission;
         synchronized (lifecycleLock) {
-            dispatcher.enqueueLifecycleEvent(registrationId, ChangeOperation.TERMINATED, "after DCN notifications stopped", () -> !closed);
+            submission = dispatcher.admitLifecycleEvent(registrationId, ChangeOperation.TERMINATED,
+                "after DCN notifications stopped", () -> !closed);
         }
+        submission.run();
     }
 
     /** Stops the matching recovery sequence once and notifies outside the lifecycle lock. */
@@ -505,8 +519,14 @@ final class OracleChangeNotificationSubscription {
         }
         if (published) {
             long replacementId = Objects.requireNonNull(replacement, "Published registration must have a replacement").getRegId();
-            enqueueDataNotification(replacementId, () -> dispatcher.enqueueLifecycleEvent(replacementId,
-                ChangeOperation.INVALIDATE, "after DCN registration recovery", () -> acceptsDataNotification(replacementId)));
+            Runnable submission = () -> { };
+            synchronized (lifecycleLock) {
+                if (acceptsDataNotification(replacementId)) {
+                    submission = dispatcher.admitLifecycleEvent(replacementId, ChangeOperation.INVALIDATE,
+                        "after DCN registration recovery", () -> acceptsDataNotification(replacementId));
+                }
+            }
+            submission.run();
         } else if (recoveryFailure != null && !closed) {
             rescheduleRecoveryTask(retryCount, failedRegId, recoveryFailure);
         }

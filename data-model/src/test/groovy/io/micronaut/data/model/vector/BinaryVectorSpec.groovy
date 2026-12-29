@@ -50,6 +50,48 @@ class BinaryVectorSpec extends Specification {
         vector != Vector.of([(byte) 0xF0] as byte[])
     }
 
+    void "array conversions read every bit of a multi-byte vector"() {
+        given:
+        BinaryVector vector = new BinaryVector([(byte) 0x80, (byte) 0x01, (byte) 0xFF] as byte[])
+        List<Integer> expected = [1, 0, 0, 0, 0, 0, 0, 0,
+                                  0, 0, 0, 0, 0, 0, 0, 1,
+                                  1, 1, 1, 1, 1, 1, 1, 1]
+
+        expect:
+        vector.toBooleanArray().toList() == expected.collect { it == 1 }
+        vector.toByteArray().toList() == expected.collect { it as byte }
+        vector.toFloatArray().toList() == expected.collect { it as float }
+        vector.toDoubleArray().toList() == expected.collect { it as double }
+        vector.toString() == 'b' + expected.join('')
+        (0..<vector.dimensions()).collect { vector.get(it) } == expected.collect { it == 1 }
+    }
+
+    void "equals handles identity, null and other types"() {
+        given:
+        BinaryVector vector = new BinaryVector([(byte) 0x0F] as byte[])
+
+        expect:
+        vector.equals(vector)
+        !vector.equals(null)
+        !vector.equals('b00001111')
+        new BinaryVector(new byte[0]) == new BinaryVector(new byte[0])
+    }
+
+    void "accepts packed lengths whose dimensions fit in an int and rejects larger ones"() {
+        when:
+        BinaryVector.checkPackedLength(268_435_455)
+
+        then:
+        noExceptionThrown()
+
+        when:
+        BinaryVector.checkPackedLength(268_435_456)
+
+        then:
+        def e = thrown(IllegalArgumentException)
+        e.message.contains('268435455')
+    }
+
     void "rejects a bit count that is not a multiple of 8"() {
         when:
         BinaryVector.of(true, false, true)

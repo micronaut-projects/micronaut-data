@@ -30,7 +30,7 @@ import org.slf4j.LoggerFactory;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Delivers one listener's notifications sequentially on a dedicated worker.
+ * Delivers one listener's notifications sequentially through its notification queue.
  *
  * <p>Entity loading and listener invocation share the same bounded queue. Reaching its limit
  * replaces waiting data with one invalidation. Explicit invalidations, including recovery

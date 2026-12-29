@@ -111,3 +111,11 @@ class BookRepositorySpec:
         updated = self.bookRepository.incrementPagesAfter(book.id)
 
         assert updated.pages == 401
+
+    @Test
+    def testCustomUpdate(self):
+        self.bookRepository.saveAll([Book("The Stand", 1000), Book("Carrie", 200)])
+        self.bookRepository.customUpdate("^The")
+
+        assert self.bookRepository.find("The Stand").pages == 100
+        assert self.bookRepository.find("Carrie").pages == 200

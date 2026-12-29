@@ -20,10 +20,20 @@ class BookClient:
     def list(self) -> list[Book]: ...
 
 
+@Client("/authors")
+class AuthorClient:
+    @Get
+    def all(self) -> list[Author]: ...
+
+    @Get("/{id}")
+    def get(self, id: int) -> Author: ...
+
+
 @MicronautTest(transactional=False)
 class BookControllerTest:
 
     bookClient: Annotated[BookClient, Inject]
+    authorClient: Annotated[AuthorClient, Inject]
     operations: Annotated[R2dbcOperations, Inject]
     authorRepository: Annotated[AuthorRepository, Inject]
     bookRepository: Annotated[BookRepository, Inject]
@@ -66,3 +76,8 @@ class BookControllerTest:
     def testListBooks(self):
         books = self.bookClient.list()
         assert len(books) == 5
+
+    @Test
+    def testGetAuthor(self):
+        author = self.authorClient.all()[0]
+        assert self.authorClient.get(author.id).name == author.name

@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AbstractConnectionOperationsTest {
 
@@ -161,6 +162,24 @@ class AbstractConnectionOperationsTest {
         public void afterClosed() {
             events.add(name + " afterClosed");
         }
+    }
+
+    @Test
+    void suppliedConnectionsAreRecordedOnceUsed() {
+        var operations = new StubConnectionOperations();
+
+        operations.execute(ConnectionDefinition.DEFAULT, _ -> {
+            // A connection opened by the operations is not supplied
+            assertFalse(operations.hasSuppliedConnections());
+            return null;
+        });
+        assertFalse(operations.hasSuppliedConnections());
+        operations.executeWithConnection(new Object(), ConnectionDefinition.DEFAULT, _ -> {
+            assertTrue(operations.hasSuppliedConnections());
+            return null;
+        });
+        // A context captured inside the work can still hold the supplied connection
+        assertTrue(operations.hasSuppliedConnections());
     }
 
     private static final class StubConnectionOperations extends AbstractConnectionOperations<Object> {

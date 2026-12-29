@@ -8,7 +8,7 @@ The following is an example of a couple of reactive methods:
 
 snippet::example.ProductRepository[project-base="doc-examples/hibernate-example", source="main",tags="reactive", indent="0"]
 
-[.lang-java.lang-kotlin.lang-groovy.lang-python]
+[.lang-java.lang-kotlin.lang-groovy.lang-scala.lang-python]
 The above example defines two methods that use reactive return types from RxJava 3, the API for which you can use to compose query operations:
 
 [.lang-typescript]

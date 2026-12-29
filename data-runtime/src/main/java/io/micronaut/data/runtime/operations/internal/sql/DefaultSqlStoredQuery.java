@@ -23,11 +23,13 @@ import io.micronaut.data.annotation.QueryResult;
 import io.micronaut.data.model.JsonDataType;
 import io.micronaut.data.model.query.builder.sql.Dialect;
 import io.micronaut.data.model.query.builder.sql.SqlQueryBuilder;
+import io.micronaut.data.model.query.builder.sql.VectorScoringDialectSupport;
 import io.micronaut.data.model.runtime.QueryOutParameterBinding;
 import io.micronaut.data.model.runtime.QueryParameterBinding;
 import io.micronaut.data.model.runtime.QueryResultInfo;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.runtime.StoredQuery;
+import io.micronaut.data.model.vector.search.ScoringFunction;
 import io.micronaut.data.runtime.operations.internal.query.DefaultBindableParametersStoredQuery;
 import org.jspecify.annotations.Nullable;
 
@@ -61,6 +63,13 @@ public class DefaultSqlStoredQuery<E, R> extends DefaultBindableParametersStored
     @SuppressWarnings("java:S3077") // DtoEntity is an immutable record
     @Nullable
     private volatile DtoEntity dtoEntity;
+    /**
+     * The default vector scoring function resolved for this query, with the support it was resolved by. Resolving
+     * it scans the query SQL, the stored query is shared between threads, the volatile field publishes the immutable holder.
+     */
+    @SuppressWarnings("java:S3077") // DefaultVectorScoringFunction is an immutable record
+    @Nullable
+    private volatile DefaultVectorScoringFunction defaultVectorScoringFunction;
 
     /**
      * @param storedQuery             The stored query
@@ -119,6 +128,16 @@ public class DefaultSqlStoredQuery<E, R> extends DefaultBindableParametersStored
     @Override
     public boolean isTextSearch() {
         return textSearch;
+    }
+
+    @Override
+    public @Nullable ScoringFunction getDefaultVectorScoringFunction(VectorScoringDialectSupport vectorScoringSupport) {
+        DefaultVectorScoringFunction resolved = defaultVectorScoringFunction;
+        if (resolved == null || resolved.vectorScoringSupport() != vectorScoringSupport) {
+            resolved = new DefaultVectorScoringFunction(vectorScoringSupport, vectorScoringSupport.defaultScoringFunction(getQuery()));
+            defaultVectorScoringFunction = resolved;
+        }
+        return resolved.scoringFunction();
     }
 
     @Override
@@ -214,4 +233,7 @@ public class DefaultSqlStoredQuery<E, R> extends DefaultBindableParametersStored
         }
     }
 
+    private record DefaultVectorScoringFunction(VectorScoringDialectSupport vectorScoringSupport,
+                                                @Nullable ScoringFunction scoringFunction) {
+    }
 }

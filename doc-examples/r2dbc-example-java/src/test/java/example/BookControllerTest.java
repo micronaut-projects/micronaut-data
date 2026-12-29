@@ -23,6 +23,9 @@ public class BookControllerTest {
     BookClient bookClient;
 
     @Inject
+    AuthorClient authorClient;
+
+    @Inject
     R2dbcOperations operations;
 
     @Inject
@@ -81,6 +84,22 @@ public class BookControllerTest {
                 5,
                 list.size()
         );
+    }
+
+    @Test
+    void testGetAuthor() {
+        Author author = authorClient.all().get(0);
+
+        Assertions.assertEquals(author.getName(), authorClient.get(author.getId()).getName());
+    }
+
+    @Client("/authors")
+    interface AuthorClient {
+        @Get
+        List<Author> all();
+
+        @Get("/{id}")
+        Author get(Long id);
     }
 
     @Client("/books")

@@ -30,7 +30,9 @@ import io.micronaut.data.jdbc.notification.ChangeNotificationProvider;
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations;
 import io.micronaut.json.JsonMapper;
 import io.micronaut.runtime.graceful.GracefulShutdownCapable;
+import io.micronaut.scheduling.TaskExecutors;
 import jakarta.annotation.PreDestroy;
+import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
 import org.postgresql.PGConnection;
@@ -48,6 +50,7 @@ import java.util.OptionalLong;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -78,6 +81,7 @@ final class PostgresChangeNotificationProvider implements ChangeNotificationProv
     private final PostgresNotificationConfiguration configuration;
     private final PostgresNotificationConnectionFactory connectionFactory;
     private final ChangeListenerExceptionHandler exceptionHandler;
+    private final Executor listenerExecutor;
     private final boolean gracefulShutdownEnabled;
     private final Duration shutdownGracePeriod;
     private final AtomicBoolean shutdownHandled = new AtomicBoolean();
@@ -90,8 +94,10 @@ final class PostgresChangeNotificationProvider implements ChangeNotificationProv
                                        PostgresNotificationConnectionFactory connectionFactory,
                                        @Value("${micronaut.lifecycle.graceful-shutdown.enabled:false}") boolean gracefulShutdownEnabled,
                                        @Value("${micronaut.lifecycle.graceful-shutdown.grace-period:15s}") Duration shutdownGracePeriod,
-                                       ChangeListenerExceptionHandler exceptionHandler) {
+                                       ChangeListenerExceptionHandler exceptionHandler,
+                                       @Named(TaskExecutors.BLOCKING) Executor listenerExecutor) {
         this.beanContext = beanContext;
+        this.listenerExecutor = listenerExecutor;
         this.jsonMapperProvider = jsonMapperProvider;
         this.configuration = configuration;
         this.connectionFactory = connectionFactory;
@@ -131,7 +137,7 @@ final class PostgresChangeNotificationProvider implements ChangeNotificationProv
                     + "Add io.micronaut.serde:micronaut-serde-jackson or provide another JsonMapper implementation.");
             }
             var subscription = new PostgresNotificationSubscription(name, operations, listeners, beanContext,
-                jsonMapperProvider.get(), configuration, connectionFactory, exceptionHandler);
+                jsonMapperProvider.get(), configuration, connectionFactory, exceptionHandler, listenerExecutor);
             LOG.trace("Starting registration of [{}] change listener methods for datasource [{}]", listeners.size(), name);
             started = subscription.start(() -> publishSubscription(name, subscription));
             if (!started) {

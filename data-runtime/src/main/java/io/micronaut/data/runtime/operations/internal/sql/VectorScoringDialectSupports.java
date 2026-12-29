@@ -23,7 +23,9 @@ import org.jspecify.annotations.Nullable;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 
+import java.util.Collections;
 import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * Runtime Micronaut bean implementations of dialect-specific vector scoring-function strategies.
@@ -43,20 +45,22 @@ final class VectorScoringDialectSupports {
     @Named("POSTGRES")
     static final class Postgres implements VectorScoringDialectSupport {
 
+        private static final Set<ScoringFunction> POSTGRES_SCORING_FUNCTIONS = Collections.unmodifiableSet(EnumSet.of(
+            ScoringFunction.COSINE,
+            ScoringFunction.L2_EUCLIDEAN,
+            ScoringFunction.DOT,
+            ScoringFunction.HAMMING,
+            ScoringFunction.JACCARD
+        ));
+
         @Override
         public Dialect dialect() {
             return Dialect.POSTGRES;
         }
 
         @Override
-        public EnumSet<ScoringFunction> supportedScoringFunctions() {
-            return EnumSet.of(
-                ScoringFunction.COSINE,
-                ScoringFunction.L2_EUCLIDEAN,
-                ScoringFunction.DOT,
-                ScoringFunction.HAMMING,
-                ScoringFunction.JACCARD
-            );
+        public Set<ScoringFunction> supportedScoringFunctions() {
+            return POSTGRES_SCORING_FUNCTIONS;
         }
 
         @Override
@@ -94,22 +98,24 @@ final class VectorScoringDialectSupports {
     @Named("ORACLE")
     static final class Oracle implements VectorScoringDialectSupport {
 
+        private static final Set<ScoringFunction> ORACLE_SCORING_FUNCTIONS = Collections.unmodifiableSet(EnumSet.of(
+            ScoringFunction.COSINE,
+            ScoringFunction.L2_EUCLIDEAN,
+            ScoringFunction.L2_EUCLIDEAN_SQUARED,
+            ScoringFunction.DOT,
+            ScoringFunction.L1_MANHATTAN,
+            ScoringFunction.HAMMING,
+            ScoringFunction.JACCARD
+        ));
+
         @Override
         public Dialect dialect() {
             return Dialect.ORACLE;
         }
 
         @Override
-        public EnumSet<ScoringFunction> supportedScoringFunctions() {
-            return EnumSet.of(
-                ScoringFunction.COSINE,
-                ScoringFunction.L2_EUCLIDEAN,
-                ScoringFunction.L2_EUCLIDEAN_SQUARED,
-                ScoringFunction.DOT,
-                ScoringFunction.L1_MANHATTAN,
-                ScoringFunction.HAMMING,
-                ScoringFunction.JACCARD
-            );
+        public Set<ScoringFunction> supportedScoringFunctions() {
+            return ORACLE_SCORING_FUNCTIONS;
         }
 
         @Override
@@ -142,18 +148,20 @@ final class VectorScoringDialectSupports {
     @Named("MYSQL")
     static final class MySql implements VectorScoringDialectSupport {
 
+        private static final Set<ScoringFunction> MYSQL_SCORING_FUNCTIONS = Collections.unmodifiableSet(EnumSet.of(
+            ScoringFunction.COSINE,
+            ScoringFunction.L2_EUCLIDEAN,
+            ScoringFunction.DOT
+        ));
+
         @Override
         public Dialect dialect() {
             return Dialect.MYSQL;
         }
 
         @Override
-        public EnumSet<ScoringFunction> supportedScoringFunctions() {
-            return EnumSet.of(
-                ScoringFunction.COSINE,
-                ScoringFunction.L2_EUCLIDEAN,
-                ScoringFunction.DOT
-            );
+        public Set<ScoringFunction> supportedScoringFunctions() {
+            return MYSQL_SCORING_FUNCTIONS;
         }
 
         @Override
