@@ -25,9 +25,9 @@ import org.testcontainers.utility.DockerImageName;
 import java.util.Map;
 
 /**
- * Starts Elasticsearch for the Python tests. A Python test class cannot declare the per-class
- * test instance lifecycle that a {@code TestPropertyProvider} needs, so the container is
- * configured when the application context is built instead.
+ * Starts Elasticsearch for the TypeScript tests. Micronaut Test calls a {@code TestPropertyProvider} before the
+ * application context, and with it the JavaScript runtime, exists, so a TypeScript test class cannot supply the
+ * address of the container. This class supplies it when the application context is built.
  */
 @ContextConfigurer
 public class ElasticsearchConfigurer implements ApplicationContextConfigurer {
