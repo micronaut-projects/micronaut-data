@@ -12,7 +12,7 @@ class AuthorController(private val repository: AuthorRepository) {
         return repository.findAll()
     }
 
-    @Get("/id")
+    @Get("/{id}")
     fun get(id: Long): Mono<Author> { // <2>
         return repository.findById(id)
     }

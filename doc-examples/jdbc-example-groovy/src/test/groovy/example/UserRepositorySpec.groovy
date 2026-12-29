@@ -8,6 +8,7 @@ import jakarta.inject.Inject
 @MicronautTest
 class UserRepositorySpec extends Specification {
     @Inject UserRepository userRepository
+    @Inject UserRepositoryWithWhere userRepositoryWithWhere
 
     void 'test soft delete'() {
         given:'Some users'
@@ -34,5 +35,6 @@ class UserRepositorySpec extends Specification {
         then:"Only disabled users are returned"
         disabled.size() == 1
         disabled.first().name == 'Joe'
+        userRepositoryWithWhere.findAll() == disabled
     }
 }

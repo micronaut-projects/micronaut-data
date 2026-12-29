@@ -64,6 +64,7 @@ final class OracleChangeNotificationSubscriptionManager {
                                                 JdbcOperations operations,
                                                 BeanContext beanContext,
                                                 Executor blockingExecutor,
+                                                Executor listenerExecutor,
                                                 TaskScheduler taskScheduler,
                                                 List<OracleChangeListenerDefinition> listenerDefinitions,
                                                 OracleNotificationConfiguration notificationConfiguration,
@@ -73,7 +74,7 @@ final class OracleChangeNotificationSubscriptionManager {
         OracleChangeNotificationRegistrar registrar = new OracleChangeNotificationRegistrar(dataSourceName, operations);
         this.subscriptions = listenerDefinitions.stream()
             .map(definition -> new OracleChangeNotificationSubscription(
-                dataSourceName, definition, registrar, beanContext, blockingExecutor, notificationConfiguration,
+                dataSourceName, definition, registrar, beanContext, blockingExecutor, listenerExecutor, notificationConfiguration,
                 taskScheduler, taskTracker, exceptionHandler))
             .toList();
     }

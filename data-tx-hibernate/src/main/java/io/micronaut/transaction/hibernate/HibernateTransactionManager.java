@@ -35,7 +35,6 @@ import io.micronaut.transaction.exceptions.TransactionUsageException;
 import io.micronaut.transaction.impl.DefaultTransactionStatus;
 import io.micronaut.transaction.jdbc.DataSourceTransactionManager;
 import io.micronaut.transaction.support.AbstractDefaultTransactionOperations;
-import io.micronaut.transaction.support.TransactionSynchronization;
 import jakarta.persistence.PersistenceException;
 import org.hibernate.FlushMode;
 import org.hibernate.HibernateException;
@@ -112,24 +111,6 @@ public final class HibernateTransactionManager extends AbstractDefaultTransactio
             // As of 5.1, we're also setting Hibernate's read-only entity mode by default.
             session.setDefaultReadOnly(true);
         }
-        List<Runnable> onComplete = new ArrayList<>(5);
-        // Registered before the connection is modified, so the changes applied before
-        // a failing step are restored too; only the successfully applied changes are recorded
-        txStatus.registerConnectionSynchronization(new ConnectionSynchronization() {
-            @Override
-            public void executionComplete() {
-                if (!onComplete.isEmpty() && isPhysicallyConnected(session)) {
-                    // We're running with connection release mode "on_close": We're able to reset
-                    // the isolation level and/or read-only flag of the JDBC Connection here.
-                    // Else, we need to rely on the connection pool to perform proper cleanup.
-                    // Restore in the reverse order of the changes
-                    for (int i = onComplete.size() - 1; i >= 0; i--) {
-                        onComplete.get(i).run();
-                    }
-                }
-            }
-        });
-
         boolean holdabilityNeeded = allowResultAccessAfterCompletion && !isNewSession;
         boolean isolationLevelNeeded = definition.getIsolationLevel().isPresent();
         if (holdabilityNeeded || isolationLevelNeeded || definition.isReadOnly().isPresent()) {
@@ -138,6 +119,23 @@ public final class HibernateTransactionManager extends AbstractDefaultTransactio
                 if (logger.isDebugEnabled()) {
                     logger.debug("Preparing JDBC Connection of Hibernate Session [{}]", session);
                 }
+                List<Runnable> onComplete = new ArrayList<>(3);
+                // Registered before the connection is modified, so the changes applied before
+                // a failing step are restored too; only the successfully applied changes are recorded
+                txStatus.registerConnectionSynchronization(new ConnectionSynchronization() {
+                    @Override
+                    public void executionComplete() {
+                        if (!onComplete.isEmpty() && isPhysicallyConnected(session)) {
+                            // We're running with connection release mode "on_close": We're able to reset
+                            // the isolation level and/or read-only flag of the JDBC Connection here.
+                            // Else, we need to rely on the connection pool to perform proper cleanup.
+                            // Restore in the reverse order of the changes
+                            for (int i = onComplete.size() - 1; i >= 0; i--) {
+                                onComplete.get(i).run();
+                            }
+                        }
+                    }
+                });
                 Connection connection = getConnection(session);
 
                 definition.isReadOnly().ifPresent(readOnly -> JdbcConnectionUtils.applyReadOnly(logger, connection, readOnly, onComplete));
@@ -167,13 +165,16 @@ public final class HibernateTransactionManager extends AbstractDefaultTransactio
             // We need AUTO or COMMIT for a non-read-only transaction.
             FlushMode flushMode = session.getHibernateFlushMode();
             if (FlushMode.MANUAL.equals(flushMode)) {
-                session.setFlushMode(FlushMode.AUTO.toJpaFlushMode());
-                txStatus.registerInvocationSynchronization(new TransactionSynchronization() {
+                // Restored with the connection, after the commit, which flushes in AUTO mode,
+                // and also when the transaction fails to begin
+                txStatus.registerConnectionSynchronization(new ConnectionSynchronization() {
                     @Override
-                    public void beforeCompletion() {
-                        session.setFlushMode(flushMode.toJpaFlushMode());
+                    public void executionComplete() {
+                        // JPA has no MANUAL flush mode, FlushMode.MANUAL.toJpaFlushMode() would restore COMMIT
+                        session.setHibernateFlushMode(flushMode);
                     }
                 });
+                session.setHibernateFlushMode(FlushMode.AUTO);
             }
         }
 

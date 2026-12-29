@@ -1,0 +1,37 @@
+import io.micronaut.testresources.buildtools.KnownModules
+
+plugins {
+    id "io.micronaut.build.internal.data-scala-example"
+    id "io.micronaut.test-resources"
+}
+
+application {
+    mainClass = "example.Application"
+}
+
+micronaut {
+    version libs.versions.micronaut.platform.get()
+    runtime "netty"
+    testRuntime "junit5"
+    testResources {
+        additionalModules.add(KnownModules.HIBERNATE_REACTIVE_MYSQL)
+        clientTimeout = 300
+        version = libs.versions.micronaut.testresources.get()
+    }
+}
+
+dependencies {
+    scalaAnnotationProcessor projects.micronautDataProcessor
+
+    implementation projects.micronautDataHibernateReactive
+    implementation mnReactor.micronaut.reactor
+
+    runtimeOnly mnLogging.logback.classic
+    runtimeOnly mnSql.vertx.mysql.client
+    // The MySQL container checks its readiness over JDBC
+    runtimeOnly mnSql.mysql.connector.j
+    runtimeOnly mn.snakeyaml
+
+    testImplementation(libs.jupiter.api)
+    testRuntimeOnly(libs.jupiter.engine)
+}
