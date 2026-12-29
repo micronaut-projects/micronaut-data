@@ -18,7 +18,7 @@ public class AuthorController {
         return repository.findAll();
     }
 
-    @Get("/id")
+    @Get("/{id}")
     Mono<Author> get(Long id) { // <2>
         return repository.findById(id);
     }

@@ -116,7 +116,9 @@ public final class DefaultConnectionStatus<C> implements ConnectionStatus<C> {
             connectionSynchronizations = new ArrayList<>(5);
         }
         connectionSynchronizations.add(synchronization);
-        OrderUtil.sort(connectionSynchronizations);
+        if (connectionSynchronizations.size() > 1) {
+            OrderUtil.sort(connectionSynchronizations);
+        }
     }
 
     private void forEachSynchronizations(Consumer<ConnectionSynchronization> consumer) {

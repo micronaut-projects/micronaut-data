@@ -1,8 +1,8 @@
 [versions]
-micronaut = "5.3.0"
-micronaut-platform = "5.2.6"
+micronaut = "5.3.3"
+micronaut-platform = "5.2.11"
 micronaut-docs = "3.0.0"
-micronaut-gradle-plugin = "5.0.2"
+micronaut-gradle-plugin = "5.1.0"
 micronaut-testresources = "4.3.1"
 
 micronaut-azure = "6.2.0"
@@ -14,7 +14,7 @@ micronaut-serde = "3.2.6"
 micronaut-spring = "6.1.0"
 micronaut-test = "5.1.1"
 micronaut-elasticsearch = "6.1.0"
-micronaut-opensearch = "2.1.1"
+micronaut-opensearch = "2.2.3"
 micronaut-mongo = "6.2.0"
 micronaut-neo4j = "8.1.0"
 micronaut-kotlin = "5.1.0"
@@ -31,14 +31,19 @@ micronaut-sourcegen = "2.2.4"
 development-micronaut-r2dbc = "7.3.0-SNAPSHOT"
 development-micronaut-mongo = "6.3.0"
 
-groovy = "5.1.4"
+groovy = "5.1.5"
+micronaut-scala = "1.0.0-M5"
+# The version of Core that Micronaut Scala is built with. The Scala examples need it, or a later one, at run time
+micronaut-scala-core = "5.3.3"
+# The compiler plugin of Micronaut Scala is published once per Scala version, so this must be a version it supports
+scala = "3.9.0"
 
 managed-javax-persistence = "2.2"
 managed-jakarta-data = "1.1.0-M4"
 jakarta-servlet-api = "6.1.0"
 managed-pg-vector = "0.1.6"
 
-spring-data = "4.1.2"
+spring-data = "4.2.1"
 
 # Lombok
 
@@ -46,28 +51,28 @@ lombok = "1.18.48"
 
 # Testing and benchmarking
 
-benchmark-spring-data = "2026.0.2"
+benchmark-spring-data = "2026.1.1"
 jmh = "1.37"
-neo4j-harness = "2026.09.0"
+neo4j-harness = "2026.11.0"
 h2gis = "2.2.7"
 
 # Gradle plugins
 
 ksp-gradle-plugin = "2.3.16"
-kotlin-gradle-plugin = "2.4.21"
+kotlin-gradle-plugin = "2.5.0"
 jmh-gradle-plugin = "0.7.4"
-spring-boot-gradle-plugin = "4.1.2"
+spring-boot-gradle-plugin = "4.2.1"
 spring-dependency-management-gradle-plugin = "1.1.7"
 shadow-gradle-plugin = "9.6.1"
 errorprone-gradle-plugin = "5.2.0"
-nullaway = "0.14.3"
-error_prone_core = "2.52.0"
-groovy_yaml = "5.1.4"
+nullaway = "0.14.4"
+error_prone_core = "2.54.0"
+groovy_yaml = "5.1.5"
 
 antlr = "4.13.2"
 
 jackson-override = "2.23.1"
-micrometer-override = "1.17.2"
+micrometer-override = "1.18.1"
 commons-lang3 = "3.22.0"
 guava = "33.7.2-jre"
 

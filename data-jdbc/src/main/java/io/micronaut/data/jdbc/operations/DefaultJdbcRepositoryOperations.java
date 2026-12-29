@@ -444,7 +444,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
             if (QUERY_LOG.isDebugEnabled()) {
                 QUERY_LOG.debug("Executing Query: {}", preparedQuery.getQuery());
             }
-            try (CallableStatement cs = logSqlId(connection.prepareCall(preparedQuery.getQuery()))) {
+            try (CallableStatement cs = logSqlId(connection.prepareCall(preparedQuery.getQuery()), preparedQuery.getDialect())) {
                 JdbcParameterBinder parameterBinder = new JdbcParameterBinder(connection, cs, preparedQuery);
                 preparedQuery.bindParameters(parameterBinder);
                 OracleReturningSupport.OutParameterContext outCtx = OracleReturningSupport.registerOutParameters(
@@ -684,11 +684,24 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                                                         @NonNull PreparedQuery<T, R> preparedQuery,
                                                         boolean isUpdate,
                                                         boolean isSingleResult) throws SQLException {
-        return logSqlId(super.prepareStatement(statementFunction, preparedQuery, isUpdate, isSingleResult));
+        PreparedStatement statement = super.prepareStatement(statementFunction, preparedQuery, isUpdate, isSingleResult);
+        return logSqlId(statement, getSqlPreparedQuery(preparedQuery).getDialect());
     }
 
-    static <S extends Statement> S logSqlId(S statement) {
-        OracleSqlIdLogger.log(statement);
+    /**
+     * Logs the SQL ID of an Oracle statement, see {@link OracleSqlIdLogger}. The statement of another dialect isn't
+     * probed for an Oracle statement. The default {@link Dialect#ANSI} dialect of a data source without a configured
+     * dialect can be an Oracle data source, its statements are probed.
+     *
+     * @param statement The statement
+     * @param dialect   The dialect of the statement
+     * @param <S>       The statement type
+     * @return The statement
+     */
+    static <S extends Statement> S logSqlId(S statement, Dialect dialect) {
+        if (dialect == Dialect.ORACLE || dialect == Dialect.ANSI) {
+            OracleSqlIdLogger.log(statement);
+        }
         return statement;
     }
 
@@ -785,7 +798,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         if (QUERY_LOG.isDebugEnabled()) {
             QUERY_LOG.debug("Executing Query: {}", preparedQuery.getQuery());
         }
-        try (CallableStatement callableStatement = logSqlId(connection.prepareCall(preparedQuery.getQuery()))) {
+        try (CallableStatement callableStatement = logSqlId(connection.prepareCall(preparedQuery.getQuery()), preparedQuery.getDialect())) {
             preparedQuery.bindParameters(new JdbcParameterBinder(connection, callableStatement, preparedQuery));
             if (!preparedQuery.getResultArgument().isVoid()) {
                 DataType resultDataType = preparedQuery.getResultDataType();
@@ -1164,7 +1177,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         try {
             R result = null;
             try {
-                PreparedStatement ps = logSqlId(connectionCtx.connection.prepareStatement(sql));
+                PreparedStatement ps = logSqlId(connectionCtx.connection.prepareStatement(sql), jdbcConfiguration.getDialect());
                 try {
                     result = callback.call(ps);
                     return result;
@@ -1724,17 +1737,17 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                     if (isJsonEntityGeneratedId(storedQuery, persistentEntity)) {
                         // This is being closed in try with resources from where it is being called
                         @SuppressWarnings({"java:S2095"})
-                        CallableStatement callableStatement = logSqlId(connection.prepareCall(this.storedQuery.getQuery()));
+                        CallableStatement callableStatement = logSqlId(connection.prepareCall(this.storedQuery.getQuery()), storedQuery.getDialect());
                         // Auto generated id by the database will be only numeric in this case
                         callableStatement.registerOutParameter(storedQuery.getQueryBindings().size() + 1, Types.NUMERIC);
                         return callableStatement;
                     }
-                    return logSqlId(connection.prepareStatement(this.storedQuery.getQuery(), new String[]{persistentEntity.getIdentity().getPersistedName()}));
+                    return logSqlId(connection.prepareStatement(this.storedQuery.getQuery(), new String[]{persistentEntity.getIdentity().getPersistedName()}), storedQuery.getDialect());
                 } else {
-                    return logSqlId(connection.prepareStatement(this.storedQuery.getQuery(), readGeneratedId ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS));
+                    return logSqlId(connection.prepareStatement(this.storedQuery.getQuery(), readGeneratedId ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS), storedQuery.getDialect());
                 }
             } else {
-                return logSqlId(connection.prepareStatement(this.storedQuery.getQuery()));
+                return logSqlId(connection.prepareStatement(this.storedQuery.getQuery()), storedQuery.getDialect());
             }
         }
 
@@ -1802,7 +1815,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
             // For Oracle, RETURNING is expressed via PL/SQL block with INTO placeholders.
             // Use CallableStatement and OUT parameter to capture the generated id and out field parameters.
             if (ctx.dialect == Dialect.ORACLE) {
-                try (CallableStatement cs = logSqlId(ctx.connection.prepareCall(storedQuery.getQuery()))) {
+                try (CallableStatement cs = logSqlId(ctx.connection.prepareCall(storedQuery.getQuery()), ctx.dialect)) {
                     JdbcParameterBinder parameterBinder = new JdbcParameterBinder(ctx.connection, cs, storedQuery);
                     storedQuery.bindParameters(parameterBinder,
                         ctx.invocationContext, entity, previousValues);
@@ -1833,7 +1846,7 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 }
             }
             // Default path (e.g. Postgres) uses PreparedStatement and maps a result set
-            try (PreparedStatement ps = logSqlId(ctx.connection.prepareStatement(storedQuery.getQuery()))) {
+            try (PreparedStatement ps = logSqlId(ctx.connection.prepareStatement(storedQuery.getQuery()), ctx.dialect)) {
                 storedQuery.bindParameters(new JdbcParameterBinder(ctx.connection, ps, storedQuery), ctx.invocationContext, entity, previousValues);
                 List<T> result = (List<T>) findAll(storedQuery, ps);
                 if (result.isEmpty()) {
@@ -1924,17 +1937,17 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                     if (isJsonEntityGeneratedId(storedQuery, persistentEntity)) {
                         // This is being closed in try with resources from where it is being called
                         @SuppressWarnings({"java:S2095"})
-                        CallableStatement callableStatement = logSqlId(connection.prepareCall(this.storedQuery.getQuery()));
+                        CallableStatement callableStatement = logSqlId(connection.prepareCall(this.storedQuery.getQuery()), storedQuery.getDialect());
                         // expected auto generated value in insert will be numeric
                         callableStatement.registerOutParameter(storedQuery.getQueryBindings().size() + 1, Types.NUMERIC);
                         return callableStatement;
                     }
-                    return logSqlId(connection.prepareStatement(storedQuery.getQuery(), new String[]{persistentEntity.getIdentity().getPersistedName()}));
+                    return logSqlId(connection.prepareStatement(storedQuery.getQuery(), new String[]{persistentEntity.getIdentity().getPersistedName()}), storedQuery.getDialect());
                 } else {
-                    return logSqlId(connection.prepareStatement(storedQuery.getQuery(), readGeneratedId ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS));
+                    return logSqlId(connection.prepareStatement(storedQuery.getQuery(), readGeneratedId ? Statement.RETURN_GENERATED_KEYS : Statement.NO_GENERATED_KEYS), storedQuery.getDialect());
                 }
             } else {
-                return logSqlId(connection.prepareStatement(storedQuery.getQuery()));
+                return logSqlId(connection.prepareStatement(storedQuery.getQuery()), storedQuery.getDialect());
             }
         }
 
@@ -1983,7 +1996,13 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                 }
                 if (shouldReadGeneratedId(storedQuery, readGeneratedKeys)) {
                     RuntimePersistentProperty<T> identity = persistentEntity.getIdentity();
-                    List<Object> ids = new ArrayList<>();
+                    int notVetoed = 0;
+                    for (Data d : entities) {
+                        if (!d.vetoed) {
+                            notVetoed++;
+                        }
+                    }
+                    List<Object> ids = new ArrayList<>(notVetoed);
                     try (ResultSet generatedKeys = ps.getGeneratedKeys()) {
                         Dialect dialect = storedQuery.getDialect();
                         while (generatedKeys.next()) {
@@ -1991,7 +2010,6 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                         }
                     }
                     // The ids are matched to the entities by position, which a surplus id makes unreliable
-                    long notVetoed = entities.stream().filter(d -> !d.vetoed).count();
                     if (ids.size() > notVetoed) {
                         throw new DataAccessException("Expected " + notVetoed + " generated IDs, one for each inserted entity, but the database returned " + ids.size());
                     }

@@ -40,6 +40,17 @@ void updateInventory() {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+import io.micronaut.transaction.annotation.{OracleTransactional, Transactional}
+
+@Transactional
+@OracleTransactional.Recoverable
+def updateInventory(): Unit = {
+  // repository or JDBC work
+}
+----
+
 The recovery flow is:
 
 - execute the method in a normal synchronous transaction

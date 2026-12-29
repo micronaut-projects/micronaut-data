@@ -73,6 +73,14 @@ export abstract class UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  // repository methods
+}
+----
+
 NOTE: The default implementation is for JPA, add `@JdbcRepository`, `@MongoRepository` etc. for correct implementation
 
 [.lang-typescript]
@@ -127,6 +135,17 @@ export abstract class UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Find
+  @OrderBy("lastName")
+  @OrderBy("firstName")
+  def findAll(): java.util.List[User]
+}
+----
+
 
 == Query Annotations
 
@@ -168,6 +187,15 @@ export abstract class UserRepository {
     byEmail(@By("email") email: string): Promise<User[]> {
         return provided();
     }
+}
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Find
+  def byEmail(@By("email") email: String): java.util.List[User]
 }
 ----
 
@@ -213,6 +241,15 @@ export abstract class UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Query("SELECT u FROM User u WHERE u.status = :status")
+  def findByCustomQuery(status: String): java.util.List[User]
+}
+----
+
 === @Save
 Conditionally performs insert or update operations on entities. Acts as insert for new entities and update for existing ones.
 
@@ -251,6 +288,15 @@ export abstract class UserRepository {
     save(user: User): Promise<User> {
         return provided();
     }
+}
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Save
+  def save(user: User): User
 }
 ----
 
@@ -295,6 +341,15 @@ export abstract class UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Update
+  def update(user: User): User
+}
+----
+
 === @Insert
 Adds new entities to the database. Throws an exception if entity with same ID already exists.
 
@@ -333,6 +388,15 @@ export abstract class UserRepository {
     insert(user: User): Promise<User> {
         return provided();
     }
+}
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Insert
+  def insert(user: User): User
 }
 ----
 
@@ -377,6 +441,15 @@ export abstract class UserRepository {
 }
 ----
 
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Delete
+  def delete(user: User): Unit
+}
+----
+
 == Method Parameters
 
 === @Param
@@ -417,6 +490,15 @@ export abstract class UserRepository {
     findByDepartment(@Param("dept") department: string): Promise<User[]> {
         return provided();
     }
+}
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  @Query("SELECT u FROM User u WHERE u.department = :dept")
+  def findByDepartment(@Param("dept") department: String): java.util.List[User]
 }
 ----
 
@@ -469,6 +551,18 @@ export abstract class UserRepository {
 // usage
 await userRepository.findByLastName("Smith", Limit.of(10));
 await userRepository.findByLastName("Smith", Limit.range(21, 30));
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  def findByLastName(lastName: String, limit: Limit): java.util.List[User]
+}
+
+// usage
+userRepository.findByLastName("Smith", Limit.of(10))
+userRepository.findByLastName("Smith", Limit.range(21, 30))
 ----
 
 
@@ -552,6 +646,26 @@ export abstract class UserRepository {
 
     // Delete methods
     abstract deleteByLastName(lastName: string): Promise<void>;
+}
+----
+
+[source.multi-language-sample,scala]
+----
+@Repository
+trait UserRepository {
+  // Derived finder methods
+  def findByLastName(lastName: String): java.util.List[User]
+  def findByEmail(email: String): java.util.Optional[User]
+  def findByAgeGreaterThan(age: Int): java.util.List[User]
+
+  // Count methods
+  def countByStatus(status: String): Long
+
+  // Existence checks
+  def existsByEmail(email: String): Boolean
+
+  // Delete methods
+  def deleteByLastName(lastName: String): Unit
 }
 ----
 

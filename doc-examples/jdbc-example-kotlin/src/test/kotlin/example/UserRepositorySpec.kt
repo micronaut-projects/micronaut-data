@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
 
 @MicronautTest
-class UserRepositorySpec (val userRepository: UserRepository) {
+class UserRepositorySpec (val userRepository: UserRepository, val userRepositoryWithWhere: UserRepositoryWithWhere) {
 
     @Test
     fun testSoftDelete() {
@@ -23,5 +23,6 @@ class UserRepositorySpec (val userRepository: UserRepository) {
         val disabled = userRepository.findDisabled()
         assertEquals(1, disabled.size)
         assertEquals("Joe", disabled.first().name)
+        assertEquals(disabled, userRepositoryWithWhere.findAll())
     }
 }

@@ -20,7 +20,6 @@ import io.micronaut.data.notification.ChangeOperation;
 import io.micronaut.json.JsonMapper;
 import org.jspecify.annotations.Nullable;
 import java.io.IOException;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -31,9 +30,10 @@ import java.util.Map;
  */
 record PostgresNotificationPayload(ChangeOperation operation, PostgresChangeEventMetadata metadata) {
     private static final String SUPPORTED_VERSION = "1";
+    private static final Argument<Map<String, Object>> PAYLOAD_TYPE = Argument.mapOf(String.class, Object.class);
 
     static PostgresNotificationPayload decode(JsonMapper mapper, String channel, String payload) throws IOException {
-        Map<String, Object> object = mapper.readValue(payload, Argument.mapOf(String.class, Object.class));
+        Map<String, Object> object = mapper.readValue(payload, PAYLOAD_TYPE);
         if (object == null || !(object.get("version") instanceof Number version) || !version.toString().equals(SUPPORTED_VERSION)) {
             throw new IllegalArgumentException("Unsupported PostgreSQL notification version");
         }
@@ -61,17 +61,26 @@ record PostgresNotificationPayload(ChangeOperation operation, PostgresChangeEven
         return string;
     }
 
+    /**
+     * Validates and copies the key object once, into an immutable map that the metadata and the
+     * reload query keep without copying again.
+     */
+    @SuppressWarnings("unchecked")
     private static Map<String, String> keys(@Nullable Object value) {
         if (!(value instanceof Map<?, ?> map)) {
             throw new IllegalArgumentException("Expected a notification key object");
         }
-        Map<String, String> keys = new LinkedHashMap<>();
-        map.forEach((key, item) -> {
-            if (!(item instanceof String text)) {
+        if (map.isEmpty()) {
+            return Map.of();
+        }
+        Map.Entry<String, String>[] keys = new Map.Entry[map.size()];
+        int index = 0;
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (!(entry.getValue() instanceof String text)) {
                 throw new IllegalArgumentException("Expected a string notification key value");
             }
-            keys.put(string(key), text);
-        });
-        return keys;
+            keys[index++] = Map.entry(string(entry.getKey()), text);
+        }
+        return Map.ofEntries(keys);
     }
 }
