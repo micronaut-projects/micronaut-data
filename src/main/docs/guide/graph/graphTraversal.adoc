@@ -1,6 +1,6 @@
 A finder can follow relationships by naming the relationship property, then a property of the related node:
 
-snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="traversal", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="traversal", languages="java,kotlin,groovy,scala,python"]
 
 <1> Movies directed by a person with the given name.
 <2> Movies with a role played by a person with the given name. `roles` is a relationship with properties, so `person` refers to its ann:data.graph.annotation.TargetNode[].
@@ -14,13 +14,13 @@ MATCH (n:Movie), (n)<-[ar0:ACTED_IN]-(a0:Person) WHERE a0.name = $p0 WITH DISTIN
 
 Properties of a relationship with properties are queried the same way, for example `findByRolesRolesArrayContains(String role)` matches movies by the roles stored on `ACTED_IN`.
 
-snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="traverse", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="traverse", indent="0", languages="java,kotlin,groovy,scala,python"]
 
 == Fetching relationships
 
 Relationships are loaded when a finder is annotated with ann:data.annotation.Join[]:
 
-snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="join", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="join", languages="java,kotlin,groovy,scala,python"]
 
 <1> The roles, with the people who played them, and the directors are loaded with the movie.
 
@@ -40,11 +40,11 @@ RETURN n, j_roles, j_directors
 
 A join has no limit of its own. Every node of a joined relationship is collected into the row of its root node, so a node with many relationships returns a large row, and paging bounds the root nodes only, not the nodes collected with them. Join relationships whose size is known to be small. Read a large relationship with an explicit query, which can limit the nodes it collects.
 
-snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="fetch", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="fetch", indent="0", languages="java,kotlin,groovy,scala,python"]
 
 A join path through several relationships also loads the relationships of the related nodes:
 
-snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="nestedJoin", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="nestedJoin", languages="java,kotlin,groovy,scala,python"]
 
 <1> The directors are loaded with the people they follow.
 
@@ -62,7 +62,7 @@ WITH n, collect(DISTINCT CASE WHEN j0 IS NULL THEN NULL ELSE {node: j0, nested: 
 RETURN n, j_directors
 ----
 
-snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="nestedFetch", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepositorySpec[project-base="doc-examples/neo4j-example", tags="nestedFetch", indent="0", languages="java,kotlin,groovy,scala,python"]
 
 <1> The people a director follows are loaded.
 

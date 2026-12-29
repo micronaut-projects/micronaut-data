@@ -1,0 +1,18 @@
+plugins {
+    id "io.micronaut.build.internal.data-example"
+    id "io.micronaut.build.internal.scala"
+}
+
+configurations {
+    scalaAnnotationProcessor {
+        extendsFrom micronautBoms
+    }
+    testScalaAnnotationProcessor {
+        extendsFrom scalaAnnotationProcessor
+    }
+}
+
+dependencies {
+    // The classes that Micronaut Scala generates need this version of Core, which can be later than the one of the build
+    micronautBoms platform("io.micronaut:micronaut-core-bom:${libs.versions.micronaut.scala.core.get()}")
+}

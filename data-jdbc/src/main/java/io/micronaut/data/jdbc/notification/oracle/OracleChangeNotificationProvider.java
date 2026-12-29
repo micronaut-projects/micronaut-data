@@ -152,7 +152,8 @@ final class OracleChangeNotificationProvider implements ChangeNotificationProvid
                 .map(definitionFactory::create)
                 .toList();
             subscriptionManager = new OracleChangeNotificationSubscriptionManager(
-                dataSourceName, operations, beanContext, blockingExecutor, taskScheduler, listenerDefinitions, notificationConfiguration,
+                dataSourceName, operations, beanContext, blockingExecutor, blockingExecutor, taskScheduler, listenerDefinitions,
+                notificationConfiguration,
                 exceptionHandler);
             if (subscriptionManagers.putIfAbsent(dataSourceName, subscriptionManager) != null) {
                 throw new IllegalStateException("DCN subscriptions for datasource [" + dataSourceName

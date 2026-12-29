@@ -1,6 +1,6 @@
 When a finder cannot express a query, write it with ann:data.annotation.Query[] in the query language of the database. Parameters are written `$name` and bound to the method parameters of the same name, and checked at build time.
 
-snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="query", languages="java,kotlin,groovy,python"]
+snippet::example.MovieRepository[project-base="doc-examples/neo4j-example", source="main", tags="query", languages="java,kotlin,groovy,scala,python"]
 
 The operation follows from the query and the return type:
 
@@ -11,7 +11,7 @@ A query returning nodes maps them to the entity type of the method. Paths map to
 
 Queries can also be run without a repository method through the repository operations, for example api:data.neo4j.operations.Neo4jRepositoryOperations[]:
 
-snippet::example.OperationsSpec[project-base="doc-examples/neo4j-example", tags="executeQuery", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.OperationsSpec[project-base="doc-examples/neo4j-example", tags="executeQuery", indent="0", languages="java,kotlin,groovy,scala,python"]
 
 <1> Without a type, each row is a api:data.graph.runtime.GraphRecord[] holding the columns of the query.
 <2> With a type, the nodes the query returns are mapped to the entity.

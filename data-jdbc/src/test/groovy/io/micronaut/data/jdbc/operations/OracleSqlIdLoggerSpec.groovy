@@ -1,5 +1,9 @@
 package io.micronaut.data.jdbc.operations
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import io.micronaut.data.model.query.builder.sql.Dialect
+import io.micronaut.data.runtime.config.DataSettings
 import oracle.jdbc.OracleStatement
 import spock.lang.Specification
 
@@ -54,7 +58,35 @@ class OracleSqlIdLoggerSpec extends Specification {
         OracleSqlIdLogger.sqlIdSupported
     }
 
-    private Statement statement(Closure<String> sqlId, AtomicInteger calls) {
+    void "only the statement of the Oracle or the default dialect is probed for its SQL ID"() {
+        given:
+        Logger logger = (Logger) DataSettings.QUERY_LOG
+        Level level = logger.level
+        logger.level = Level.DEBUG
+        AtomicInteger calls = new AtomicInteger()
+        List<String> statementCalls = []
+        Statement statement = statement({ '6973n8gn5dwvt' }, calls, statementCalls)
+
+        when:
+        def logged = DefaultJdbcRepositoryOperations.logSqlId(statement, dialect)
+
+        then: "the statement of another dialect isn't touched at all"
+        logged.is(statement)
+        calls.get() == expectedCalls
+        statementCalls.empty == (expectedCalls == 0)
+
+        cleanup:
+        logger.level = level
+
+        where:
+        dialect          | expectedCalls
+        Dialect.ORACLE   | 1
+        Dialect.ANSI     | 1
+        Dialect.POSTGRES | 0
+        Dialect.H2       | 0
+    }
+
+    private Statement statement(Closure<String> sqlId, AtomicInteger calls, List<String> statementCalls = []) {
         OracleStatement oracle = (OracleStatement) Proxy.newProxyInstance(getClass().classLoader, [OracleStatement] as Class[], { proxy, Method method, Object[] args ->
             if (method.name == 'getSqlId') {
                 calls.incrementAndGet()
@@ -63,6 +95,7 @@ class OracleSqlIdLoggerSpec extends Specification {
             return null
         } as InvocationHandler)
         return (Statement) Proxy.newProxyInstance(getClass().classLoader, [Statement] as Class[], { proxy, Method method, Object[] args ->
+            statementCalls << method.name
             switch (method.name) {
                 case 'isWrapperFor': return true
                 case 'unwrap': return oracle

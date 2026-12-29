@@ -30,6 +30,7 @@ import io.micronaut.core.type.Argument
 import io.micronaut.data.annotation.Id
 import io.micronaut.data.annotation.MappedEntity
 import io.micronaut.data.jdbc.annotation.PostgresChangeNotification
+import io.micronaut.data.jdbc.notification.TestListenerExecutor
 import io.micronaut.data.jdbc.notification.ChangeListenerExceptionHandler
 import io.micronaut.data.jdbc.notification.ChangeListenerMethod
 import io.micronaut.data.jdbc.operations.JdbcRepositoryOperations
@@ -160,7 +161,8 @@ class PostgresNotificationSubscriptionSpec extends Specification {
 
         when:
         def subscription = new PostgresNotificationSubscription('test', operations, listeners, context,
-            mapper, configuration, factory, Stub(ChangeListenerExceptionHandler))
+            mapper, configuration, factory, Stub(ChangeListenerExceptionHandler),
+            TestListenerExecutor.INSTANCE)
 
         then:
         creations.get() == 0
@@ -393,7 +395,8 @@ class PostgresNotificationSubscriptionSpec extends Specification {
         configuration.connectionRecovery.retryDelay = Duration.ofMillis(1)
         configuration.connectionRecovery.maxRetryDelay = Duration.ofMillis(4)
         def subscription = new PostgresNotificationSubscription('flapping', operations, [listener], context,
-            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler))
+            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler),
+            TestListenerExecutor.INSTANCE)
 
         when:
         subscription.start()
@@ -425,6 +428,42 @@ class PostgresNotificationSubscriptionSpec extends Specification {
 
         where:
         maxRetries << [0, 2]
+    }
+
+    void "a poll timeout changed while running applies to the next poll"() {
+        given:
+        def timeouts = new LinkedBlockingQueue<Integer>()
+        PostgresNotificationConfiguration configuration = new PostgresNotificationConfiguration(
+            pollTimeout: Duration.ofMillis(10), validationInterval: Duration.ofMinutes(1))
+        def postgres = Stub(PGConnection) {
+            getNotifications(_ as int) >> { int timeout ->
+                if (timeouts.isEmpty()) {
+                    // change the timeout during the first poll, before the receive loop reads it again
+                    configuration.pollTimeout = Duration.ofMillis(25)
+                }
+                timeouts.add(timeout)
+                Thread.sleep(1)
+                null
+            }
+        }
+        def connection = Stub(Connection) {
+            unwrap(PGConnection) >> postgres
+            isValid(_ as int) >> true
+        }
+        def source = Stub(PGSimpleDataSource) {
+            getConnection() >> connection
+        }
+        def subscription = newSubscription(source, configuration)
+
+        when:
+        subscription.start()
+
+        then:
+        timeouts.poll(10, TimeUnit.SECONDS) == 10
+        timeouts.poll(10, TimeUnit.SECONDS) == 25
+
+        cleanup:
+        subscription?.stop()?.get(10, TimeUnit.SECONDS)
     }
 
     void "successful validation resets the retry limit and delay for a later failure"() {
@@ -982,7 +1021,8 @@ class PostgresNotificationSubscriptionSpec extends Specification {
             openConnection('test') >> { source.connection }
         }
         new PostgresNotificationSubscription('test', operations, listeners, context,
-            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler))
+            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler),
+            TestListenerExecutor.INSTANCE)
     }
 
     private PostgresNotificationSubscription newSubscription(PGSimpleDataSource source,
@@ -994,7 +1034,8 @@ class PostgresNotificationSubscriptionSpec extends Specification {
             getBean(Environment) >> Stub(Environment)
         }
         new PostgresNotificationSubscription('test', Stub(JdbcRepositoryOperations), [], context,
-            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler))
+            Stub(JsonMapper), configuration, factory, Stub(ChangeListenerExceptionHandler),
+            TestListenerExecutor.INSTANCE)
     }
 
 }

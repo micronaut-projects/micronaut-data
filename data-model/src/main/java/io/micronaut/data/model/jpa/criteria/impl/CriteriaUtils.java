@@ -183,6 +183,7 @@ public final class CriteriaUtils {
             if (predicates.size() == 1) {
                 return normalizeRestriction(predicates.iterator().next());
             }
+            return disjunctionPredicate;
         }
         return new ConjunctionPredicate(Collections.singleton((IExpression<Boolean>) restriction));
     }

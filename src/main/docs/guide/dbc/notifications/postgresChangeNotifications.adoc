@@ -265,7 +265,7 @@ refresh strategy to suit the application. Statement triggers do not report `ALTE
 
 The following listener receives change events for the mapped `public.book` table on the `book_changes` channel:
 
-snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="listener", languages="java,groovy,kotlin,python"]
+snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="listener", languages="java,groovy,kotlin,scala,python"]
 
 <1> Declare both ann:data.annotation.ChangeListener[] and ann:data.jdbc.annotation.PostgresChangeNotification[].
 The required `channel` attribute names the exact channel used by the table triggers.
@@ -304,7 +304,7 @@ For `DELETE`, the old keys identify the row reported by the payload; Micronaut D
 The following cache example assumes all clients connected to the database are trusted to publish notifications.
 See <<postgresNotificationTrustModel, Notification Trust and Database Access>> before acting on event metadata:
 
-snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="events", indent="0", languages="java,groovy,kotlin,python"]
+snippet::example.BookCatalog[project-base="doc-examples/jdbc-postgres-notifications", source="main", tags="events", indent="0", languages="java,groovy,kotlin,scala,python"]
 
 <1> On `INVALIDATE`, refresh the cache from the repository to reconcile changes that individual row events cannot describe.
 <2> On `TERMINATED`, disable and clear the cache. The example ignores later events and reads directly from the
@@ -531,9 +531,10 @@ micronaut:
 ----
 
 `queue-capacity` must be positive and defaults to `1000`. The setting applies independently to every listener
-method across all PostgreSQL datasources. Reaching the limit replaces waiting data and the new submission with
-one `INVALIDATE` event. Further data is covered by that pending refresh until processing begins. A capacity of `1`
-therefore reconciles every data notification instead of delivering individual row events.
+method across all PostgreSQL datasources and limits the waiting notifications, excluding the one being processed.
+A submission that would exceed the limit replaces waiting data and the new submission with one `INVALIDATE` event.
+Further data is covered by that pending refresh until processing begins. With a capacity of `1`, one data
+notification can wait behind the one being processed.
 
 After reconnection, the recovery `INVALIDATE` replaces waiting notifications and runs after any event already
 being processed. Explicit invalidations, such as `TRUNCATE`, use the same replacement behavior and retain their table metadata.
