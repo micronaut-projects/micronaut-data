@@ -51,8 +51,9 @@ class UpsertSpec @Inject() (flightRepository: FlightRepository, passengerReposit
     assertPassengers(passenger)
 
     // A new passenger without an ID, so only the email can match the stored one
-    passengerRepository.upsertByEmailFuture(Passenger(0, "test@example.com", "testFN2", "testLN")).join()
-    assertPassengers(passenger.copy(firstName = "testFN2"))
+    val changed = passengerRepository.upsertByEmailFuture(Passenger(0, "test@example.com", "testFN2", "testLN")).join()
+    assertEquals(passenger.copy(firstName = "testFN2"), changed)
+    assertPassengers(changed)
 
   @Test
   def testUpsertAllByEmail(): Unit =
@@ -61,8 +62,9 @@ class UpsertSpec @Inject() (flightRepository: FlightRepository, passengerReposit
     )
     assertPassengers(passengers*)
 
-    passengerRepository.upsertByEmailFuture(passengers.map(_.copy(id = 0, lastName = "changed"))).join()
-    assertPassengers(passengers.map(_.copy(lastName = "changed"))*)
+    val changed = passengerRepository.upsertByEmailFuture(passengers.map(_.copy(id = 0, lastName = "changed"))).join()
+    assertEquals(passengers.map(_.copy(lastName = "changed")), changed)
+    assertPassengers(changed*)
 
   private def upsertAll(upsert: Iterable[Flight] => Unit): Unit =
     val flights = List(Flight("MN101", "Athens", "London"), Flight("MN102", "Athens", "Paris"))
