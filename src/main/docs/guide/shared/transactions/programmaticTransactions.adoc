@@ -2,7 +2,7 @@ You can use the api:transaction.TransactionOperations[] API to perform programma
 
 The following demonstrates an example:
 
-snippet::example.ProductManager[project-base="doc-examples/hibernate-example", source="main", indent="0", languages="java,kotlin,groovy,python"]
+snippet::example.ProductManager[project-base="doc-examples/hibernate-example", source="main", indent="0", languages="java,kotlin,groovy,scala,python"]
 
 <1> The constructor is injected with the api:transaction.TransactionOperations[] and a session-aware `EntityManager`
 <2> The `save` method uses the `executeWrite` method to execute a write transaction within the context of the passed lambda.
