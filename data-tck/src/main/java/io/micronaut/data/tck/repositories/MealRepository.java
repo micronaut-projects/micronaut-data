@@ -17,7 +17,10 @@ package io.micronaut.data.tck.repositories;
 
 import org.jspecify.annotations.Nullable;
 import io.micronaut.data.annotation.Join;
+import io.micronaut.data.annotation.QueryHint;
+import io.micronaut.data.model.Sort;
 import io.micronaut.data.repository.CrudRepository;
+import io.micronaut.data.repository.jpa.criteria.CriteriaQueryBuilder;
 import io.micronaut.data.tck.entities.Meal;
 import jakarta.validation.Valid;
 
@@ -34,6 +37,18 @@ public interface MealRepository extends CrudRepository<@Valid Meal, Long> {
     Meal searchByIdForUpdate(Long id);
 
     Iterable<Meal> findAllForUpdate();
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2")
+    Iterable<Meal> readAllForUpdate(Sort sort);
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "0")
+    Meal getByIdForUpdate(Long id);
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2")
+    Iterable<Meal> queryAll(CriteriaQueryBuilder<Meal> builder);
+
+    @QueryHint(name = "jakarta.persistence.lock.timeout", value = "1000")
+    Iterable<Meal> getAll(CriteriaQueryBuilder<Meal> builder);
 
     Iterable<Meal> findAllByCurrentBloodGlucoseLessThan(int currentBloodGlucose);
 

@@ -57,6 +57,17 @@ class PessimisticLockingSpec {
     }
 
     @Test
+    void lockTimeoutMethods() {
+        Long id = accountBalanceRepository.save(new AccountBalance(BigInteger.valueOf(100))).getId();
+        accountBalanceRepository.save(new AccountBalance(BigInteger.valueOf(200)));
+
+        List<AccountBalance> balances = accountBalanceRepository.findAllOrderByIdForUpdate();
+        assertEquals(List.of(BigInteger.valueOf(100), BigInteger.valueOf(200)), balances.stream().map(AccountBalance::getBalance).toList());
+
+        assertEquals(BigInteger.valueOf(100), accountBalanceRepository.getByIdForUpdate(id).orElseThrow().getBalance());
+    }
+
+    @Test
     void findMethodsForUpdate() {
         Manufacturer apple = manufacturerRepository.save("Apple");
         Product macBook = productLockingRepository.save(new Product("MacBook", apple));

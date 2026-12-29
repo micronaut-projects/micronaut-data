@@ -1,3 +1,5 @@
+from java.util import Optional
+from micronaut.data.annotation import QueryHint
 from micronaut.data.jdbc.annotation import JdbcRepository
 from micronaut.data.model.query.builder.sql import Dialect
 from micronaut.data.repository import CrudRepository
@@ -18,3 +20,11 @@ class AccountBalanceRepository(CrudRepository[AccountBalance, int]):
         account_balance.balance += amount
         self.update(account_balance)  # <4>
 # end::forUpdate[]
+
+    # tag::lockTimeout[]
+    @QueryHint(name="jakarta.persistence.lock.timeout", value="-2")  # <1>
+    def findAllOrderByIdForUpdate(self) -> list[AccountBalance]: ...
+
+    @QueryHint(name="jakarta.persistence.lock.timeout", value="0")  # <2>
+    def getByIdForUpdate(self, id: int) -> Optional[AccountBalance]: ...
+    # end::lockTimeout[]

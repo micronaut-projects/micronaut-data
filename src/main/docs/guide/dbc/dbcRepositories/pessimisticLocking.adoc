@@ -13,4 +13,25 @@ snippet::example.ProductLockingRepository[project-base="doc-examples/jdbc-exampl
 
 The queries generated for these methods make use of the `FOR UPDATE` SQL clause or the `UPDLOCK` and `ROWLOCK` query hints in the case of SQL Server.
 
+Pessimistic locking isn't supported on SQLite, whose `SELECT` statement has no `FOR UPDATE` clause, so neither `ForUpdate` methods nor the options below work there.
+
 WARNING: The semantics of the `FOR UPDATE` clause may vary depending on the database. Make sure to check the relevant documentation for your engine.
+
+== Skipping locked rows or failing fast
+
+A `ForUpdate` query waits for the rows that another transaction has locked. The `jakarta.persistence.lock.timeout` ann:data.annotation.QueryHint[] changes that:
+
+snippet::example.AccountBalanceRepository[project-base="doc-examples/jdbc-example", source="main", tags="lockTimeout", indent="0"]
+
+<1> `-2` skips the locked rows with `SKIP LOCKED`, so that concurrent callers, such as workers taking rows from a queue, each get different rows.
+<2> `0` fails at once on a locked row with `NOWAIT`, instead of waiting for the database lock timeout.
+
+These are the values Hibernate uses for the same hint. `-1` waits, as without the hint. A positive timeout isn't applied: the query waits as without the hint, until the database's own lock timeout. Values that aren't an integer or are below `-2` fail the compilation, or the execution of a criteria query built with `forUpdate(true)`. The hint has no effect on a query without `ForUpdate` or on a ann:data.annotation.Query[] method, which writes the clause in its query instead.
+
+`SKIP LOCKED` can't be used on a query that joins other tables, for example with ann:data.annotation.Join[]. The database locks the joined rows too, so it would also skip the rows that join a row locked by another transaction.
+
+On MySQL, `NOWAIT` and `SKIP LOCKED` require version 8.0.1 or later. On MariaDB, `NOWAIT` requires version 10.3 or later and `SKIP LOCKED` version 10.6 or later.
+
+On SQL Server, the `READPAST` or `NOWAIT` table hint is added to the `UPDLOCK` and `ROWLOCK` hints. `READPAST` requires the `READ COMMITTED` or `REPEATABLE READ` isolation level. `READPAST` skips row locks but not page locks, so the query still waits for a page that another transaction has locked.
+
+On Oracle, a `ForUpdate` query can't limit its rows, so it can't use `Top`, `First` or a `Pageable`.

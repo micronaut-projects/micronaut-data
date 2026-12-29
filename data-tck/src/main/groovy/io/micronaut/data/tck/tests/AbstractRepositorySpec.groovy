@@ -17,6 +17,7 @@ package io.micronaut.data.tck.tests
 
 import io.micronaut.context.ApplicationContext
 import io.micronaut.core.util.CollectionUtils
+import io.micronaut.data.exceptions.DataAccessException
 import io.micronaut.data.exceptions.EmptyResultException
 import io.micronaut.data.exceptions.OptimisticLockException
 import io.micronaut.data.model.CursoredPageable
@@ -111,7 +112,10 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.Period
 import java.time.ZoneId
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 import static io.micronaut.data.tck.repositories.AuthorRepository.Specifications.authorIdEquals
@@ -2327,6 +2331,129 @@ abstract class AbstractRepositorySpec extends Specification {
 
         cleanup:
         cleanupMeals()
+    }
+
+    @Issue("https://github.com/micronaut-projects/micronaut-data/issues/2942")
+    void "test find for update skip locked"() {
+        if (!transactionManager.isPresent() || !testLockingForUpdate()) {
+            return
+        }
+        given:
+        def meals = mealRepository.saveAll([new Meal(10), new Meal(20), new Meal(30)])
+
+        when: "another transaction reads the meals while the first one is locked"
+        def unlockedMeals = transactionManager.get().executeWrite(new TransactionCallback<Connection, Iterable<Meal>>() {
+            @Override
+            Iterable<Meal> call(TransactionStatus<Connection> status) throws Exception {
+                mealRepository.findByIdForUpdate(meals[0].mid)
+                return inAnotherTransaction { mealRepository.readAllForUpdate(Sort.of(Sort.Order.asc("currentBloodGlucose"))) }
+            }
+        })
+
+        then: "the locked meal is skipped"
+        unlockedMeals*.currentBloodGlucose == [20, 30]
+
+        cleanup:
+        cleanupMeals()
+    }
+
+    @Issue("https://github.com/micronaut-projects/micronaut-data/issues/2942")
+    void "test criteria query for update with the lock timeout hint"() {
+        if (!transactionManager.isPresent() || !testLockingForUpdate()) {
+            return
+        }
+        given:
+        def meals = mealRepository.saveAll([new Meal(10), new Meal(20), new Meal(30)])
+        def forUpdate = new CriteriaQueryBuilder<Meal>() {
+            @Override
+            CriteriaQuery<Meal> build(CriteriaBuilder criteriaBuilder) {
+                PersistentEntityCriteriaQuery<Meal> query = criteriaBuilder.createQuery(Meal)
+                query.from(Meal)
+                return query.forUpdate(true)
+            }
+        }
+        def forUpdateByFoods = new CriteriaQueryBuilder<Meal>() {
+            @Override
+            CriteriaQuery<Meal> build(CriteriaBuilder criteriaBuilder) {
+                PersistentEntityCriteriaQuery<Meal> query = criteriaBuilder.createQuery(Meal)
+                def root = query.from(Meal)
+                query.where(criteriaBuilder.greaterThan(root.join("foods").get("portionGrams"), 10))
+                return query.forUpdate(true)
+            }
+        }
+
+        when: "another transaction reads the meals while the first one is locked"
+        def unlockedMeals = transactionManager.get().executeWrite(new TransactionCallback<Connection, Iterable<Meal>>() {
+            @Override
+            Iterable<Meal> call(TransactionStatus<Connection> status) throws Exception {
+                mealRepository.findByIdForUpdate(meals[0].mid)
+                return inAnotherTransaction { mealRepository.queryAll(forUpdate) }
+            }
+        })
+
+        then: "the locked meal is skipped"
+        unlockedMeals*.currentBloodGlucose.sort() == [20, 30]
+
+        when: "the query joins the foods"
+        mealRepository.queryAll(forUpdateByFoods)
+
+        then:
+        def joinFailure = thrown(IllegalArgumentException)
+        joinFailure.message.startsWith("SKIP LOCKED is not supported on a query with joins")
+
+        when: "the hint is a positive timeout"
+        def lockedMeals = mealRepository.getAll(forUpdate)
+
+        then: "the query runs as without the hint"
+        lockedMeals*.currentBloodGlucose.sort() == [10, 20, 30]
+
+        cleanup:
+        cleanupMeals()
+    }
+
+    @Issue("https://github.com/micronaut-projects/micronaut-data/issues/2942")
+    void "test find for update no wait"() {
+        if (!transactionManager.isPresent() || !testLockingForUpdate()) {
+            return
+        }
+        given:
+        def meal = mealRepository.save(new Meal(10))
+
+        expect: "the meal is found while it is not locked"
+        inAnotherTransaction { mealRepository.getByIdForUpdate(meal.mid) }.currentBloodGlucose == 10
+
+        when: "another transaction reads the meal while it is locked"
+        transactionManager.get().executeWrite(new TransactionCallback<Connection, Meal>() {
+            @Override
+            Meal call(TransactionStatus<Connection> status) throws Exception {
+                mealRepository.findByIdForUpdate(meal.mid)
+                return inAnotherTransaction { mealRepository.getByIdForUpdate(meal.mid) }
+            }
+        })
+
+        then: "it fails instead of waiting for the lock"
+        def e = thrown(ExecutionException)
+        e.cause instanceof DataAccessException
+
+        cleanup:
+        cleanupMeals()
+    }
+
+    private <T> T inAnotherTransaction(Closure<T> query) {
+        // On another thread, so that a query waiting for a lock fails the test instead of blocking it
+        def executor = Executors.newSingleThreadExecutor()
+        try {
+            return CompletableFuture.supplyAsync({
+                transactionManager.get().executeWrite(new TransactionCallback<Connection, T>() {
+                    @Override
+                    T call(TransactionStatus<Connection> status) throws Exception {
+                        return query.call()
+                    }
+                })
+            }, executor).get(5, TimeUnit.SECONDS)
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     void "test IN queries"() {

@@ -45,6 +45,7 @@ import io.micronaut.data.annotation.JsonSubView;
 import io.micronaut.data.annotation.JsonViewField;
 import io.micronaut.data.annotation.JsonViewGenerated;
 import io.micronaut.data.annotation.MappedProperty;
+import io.micronaut.data.annotation.QueryHint;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.annotation.Srid;
 import io.micronaut.data.model.search.SearchCapability;
@@ -78,6 +79,7 @@ import io.micronaut.data.model.schema.sql.SqlJsonViewMapping;
 import io.micronaut.data.model.schema.sql.SqlSequenceMapping;
 import io.micronaut.data.model.schema.sql.SqlTableDistribution;
 import io.micronaut.data.model.schema.sql.SqlTableMapping;
+import jakarta.persistence.PersistenceConfiguration;
 import jakarta.persistence.criteria.Order;
 import jakarta.persistence.criteria.Predicate;
 import org.slf4j.Logger;
@@ -136,6 +138,10 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     private static final String DIALECT_ATTR = "dialect";
     private static final String SEARCH_INDEX_SUFFIX = "_search";
     private static final String REFERENCED_COLUMN_NAME = "referencedColumnName";
+    // The values of the lock timeout query hint that Hibernate uses for NOWAIT, waiting and SKIP LOCKED
+    private static final int LOCK_TIMEOUT_NO_WAIT = 0;
+    private static final int LOCK_TIMEOUT_WAIT = -1;
+    private static final int LOCK_TIMEOUT_SKIP_LOCKED = -2;
     // PostgreSQL's NAMEDATALEN limit is measured in server-encoding bytes, not Java characters.
     // The server encoding is not available to the builder, so non-ASCII code points use the
     // conservative four-byte UTF-8 maximum when sizing aliases.
@@ -2770,7 +2776,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                 query.append(WHERE_CLAUSE);
                 if (Objects.equals(joinType, JoinType.LEFT.name()) || isManyToMany) {
                     join(query,
-                        queryState.baseQueryDefinition(),
+                        queryState,
                         joinType,
                         finalTableName,
                         isManyToMany ? currentJoinAlias : joinTableName,
@@ -2779,7 +2785,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                         ownerJoinTableColumns);
                 } else {
                     join(query,
-                        queryState.baseQueryDefinition(),
+                        queryState,
                         joinType,
                         getTableName(associatedEntity),
                         currentJoinAlias,
@@ -2790,7 +2796,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                 return;
             } else {
                 join(query,
-                    queryState.baseQueryDefinition(),
+                    queryState,
                     joinType,
                     finalTableName,
                     joinTableAlias,
@@ -2799,7 +2805,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                     ownerJoinTableColumns);
                 query.append(SPACE);
                 join(query,
-                    queryState.baseQueryDefinition(),
+                    queryState,
                     joinType,
                     getTableName(associatedEntity),
                     currentJoinAlias,
@@ -2912,7 +2918,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             sb.append(WHERE_CLAUSE);
         }
         join(sb,
-            queryState.baseQueryDefinition(),
+            queryState,
             joinType,
             getTableName(associatedEntity),
             rightTableAlias,
@@ -2922,7 +2928,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     }
 
     private void join(StringBuilder builder,
-                      BaseQueryDefinition queryDefinition,
+                      QueryState queryState,
                       String joinType,
                       String tableName,
                       String tableAlias,
@@ -2934,6 +2940,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
             throw new IllegalStateException("Un-matching join columns size: " + onLeftColumns.size() + " != " + onRightColumns.size() + " " + onLeftColumns + ", " + onRightColumns);
         }
 
+        BaseQueryDefinition queryDefinition = queryState.baseQueryDefinition();
         if (!queryDefinition.persistentEntity().getAnnotationMetadata().hasAnnotation(JsonSubView.class)) {
             builder
                 .append(joinType)
@@ -2941,7 +2948,7 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
                 .append(SPACE)
                 .append(tableAlias);
             if (queryDefinition instanceof SelectQueryDefinition selectQueryDefinition) {
-                appendForUpdate(QueryPosition.AFTER_TABLE_NAME, selectQueryDefinition, builder);
+                appendForUpdate(QueryPosition.AFTER_TABLE_NAME, queryState.getAnnotationMetadata(), selectQueryDefinition, builder);
             }
             builder.append(" ON ");
         }
@@ -3053,14 +3060,57 @@ public class SqlQueryBuilder extends AbstractSqlLikeQueryBuilder {
     }
 
     @Override
-    protected void appendForUpdate(QueryPosition queryPosition, SelectQueryDefinition definition, StringBuilder queryBuilder) {
+    protected void appendForUpdate(QueryPosition queryPosition, AnnotationMetadata annotationMetadata, SelectQueryDefinition definition, StringBuilder queryBuilder) {
         if (definition.isForUpdate()) {
             boolean isSqlServer = Dialect.SQL_SERVER.equals(dialect);
             if (isSqlServer && queryPosition.equals(QueryPosition.AFTER_TABLE_NAME) ||
                 !isSqlServer && queryPosition.equals(QueryPosition.END_OF_QUERY)) {
-                queryBuilder.append(isSqlServer ? SQL_SERVER_FOR_UPDATE_CLAUSE : STANDARD_FOR_UPDATE_CLAUSE);
+                String lockOption = lockOption(annotationMetadata, definition);
+                if (isSqlServer) {
+                    queryBuilder.append(lockOption == null ? SQL_SERVER_FOR_UPDATE_CLAUSE : " WITH (UPDLOCK, ROWLOCK, " + lockOption + ")");
+                } else {
+                    queryBuilder.append(STANDARD_FOR_UPDATE_CLAUSE);
+                    if (lockOption != null) {
+                        queryBuilder.append(SPACE).append(lockOption);
+                    }
+                }
             }
         }
+    }
+
+    private @Nullable String lockOption(AnnotationMetadata annotationMetadata, SelectQueryDefinition definition) {
+        int lockTimeout = annotationMetadata.getAnnotationValuesByType(QueryHint.class).stream()
+            .filter(hint -> PersistenceConfiguration.LOCK_TIMEOUT.equals(hint.stringValue("name").orElse(null)))
+            .findFirst()
+            .flatMap(AnnotationValue::stringValue)
+            .map(SqlQueryBuilder::parseLockTimeout)
+            .orElse(LOCK_TIMEOUT_WAIT);
+        return switch (lockTimeout) {
+            case LOCK_TIMEOUT_NO_WAIT -> "NOWAIT";
+            case LOCK_TIMEOUT_SKIP_LOCKED -> {
+                if (!definition.getJoinPaths().isEmpty()) {
+                    throw new IllegalArgumentException("SKIP LOCKED is not supported on a query with joins, because the database would also skip the rows"
+                        + " that join a row locked by another transaction");
+                }
+                yield Dialect.SQL_SERVER.equals(dialect) ? "READPAST" : "SKIP LOCKED";
+            }
+            // -1, and a positive timeout too: not every dialect has a clause that limits the wait, so the query waits as long as the database does
+            default -> null;
+        };
+    }
+
+    private static int parseLockTimeout(String value) {
+        try {
+            int lockTimeout = Integer.parseInt(value);
+            if (lockTimeout >= LOCK_TIMEOUT_SKIP_LOCKED) {
+                return lockTimeout;
+            }
+        } catch (NumberFormatException _) {
+            // Not an integer, so not a lock timeout
+        }
+        throw new IllegalArgumentException("Unsupported value [" + value + "] of query hint [" + PersistenceConfiguration.LOCK_TIMEOUT
+            + "]: use " + LOCK_TIMEOUT_NO_WAIT + " for NOWAIT, " + LOCK_TIMEOUT_SKIP_LOCKED + " for SKIP LOCKED, or " + LOCK_TIMEOUT_WAIT
+            + " or a positive timeout to wait");
     }
 
     @Override

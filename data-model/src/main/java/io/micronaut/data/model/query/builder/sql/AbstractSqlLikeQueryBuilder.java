@@ -345,7 +345,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
                                           boolean appendLimit,
                                           boolean appendOrder,
                                           @Nullable String tableAliasPrefix) {
-        QueryState queryState = new QueryState(queryBuilder, definition, true, true, tableAliasPrefix);
+        QueryState queryState = new QueryState(queryBuilder, definition, annotationMetadata, true, true, tableAliasPrefix);
 
         Predicate predicate = definition.predicate();
         Selection<?> selection = definition.selection();
@@ -360,7 +360,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         StringBuilder query = queryState.getQuery();
         query.append(SELECT_CLAUSE);
         buildSelectClause(annotationMetadata, definition, queryState);
-        appendForUpdate(QueryPosition.AFTER_TABLE_NAME, definition, query);
+        appendForUpdate(QueryPosition.AFTER_TABLE_NAME, annotationMetadata, definition, query);
 
         queryState.generateJoinQuery();
 
@@ -368,7 +368,7 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
             buildWhereClause(annotationMetadata, predicate, queryState);
         }
         appendLimitAndOrder(annotationMetadata, definition, appendLimit, appendOrder, queryState);
-        appendForUpdate(QueryPosition.END_OF_QUERY, definition, queryState.getQuery());
+        appendForUpdate(QueryPosition.END_OF_QUERY, annotationMetadata, definition, queryState.getQuery());
         return queryState;
     }
 
@@ -947,11 +947,12 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
     /**
      * Adds "forUpdate" pessimistic locking.
      *
-     * @param queryPosition The query position
-     * @param definition    The definition
-     * @param queryBuilder  The builder
+     * @param queryPosition      The query position
+     * @param annotationMetadata The annotation metadata
+     * @param definition         The definition
+     * @param queryBuilder       The builder
      */
-    protected void appendForUpdate(QueryPosition queryPosition, SelectQueryDefinition definition, StringBuilder queryBuilder) {
+    protected void appendForUpdate(QueryPosition queryPosition, AnnotationMetadata annotationMetadata, SelectQueryDefinition definition, StringBuilder queryBuilder) {
         if (definition.isForUpdate()) {
             throw new IllegalStateException("For update not supported for current query builder: " + getClass().getSimpleName());
         }
@@ -2053,19 +2054,26 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
         private final Map<String, JoinPath> appliedJoinPaths = new LinkedHashMap<>();
         private final boolean allowJoins;
         private final BaseQueryDefinition baseQueryDefinition;
+        private final AnnotationMetadata annotationMetadata;
         private final boolean escape;
         private final PersistentEntity entity;
         private List<JoinPath> joinPaths = new ArrayList<>();
         private final TextSearchDialect.Labels textSearchLabels = new TextSearchDialect.Labels();
 
         private QueryState(QueryBuilder queryBuilder, BaseQueryDefinition query, boolean allowJoins, boolean useAlias) {
-            this(queryBuilder, query, allowJoins, useAlias, null);
+            this(queryBuilder, query, AnnotationMetadata.EMPTY_METADATA, allowJoins, useAlias, null);
         }
 
-        private QueryState(QueryBuilder queryBuilder, BaseQueryDefinition query, boolean allowJoins, boolean useAlias, @Nullable String tableAliasPrefix) {
+        private QueryState(QueryBuilder queryBuilder,
+                           BaseQueryDefinition query,
+                           AnnotationMetadata annotationMetadata,
+                           boolean allowJoins,
+                           boolean useAlias,
+                           @Nullable String tableAliasPrefix) {
             this.queryBuilder = queryBuilder;
             this.allowJoins = allowJoins;
             this.baseQueryDefinition = query;
+            this.annotationMetadata = annotationMetadata;
             this.entity = query.persistentEntity();
             this.escape = AbstractSqlLikeQueryBuilder.this.shouldEscape(entity);
             if (useAlias || tableAliasPrefix != null) {
@@ -2158,6 +2166,13 @@ public abstract class AbstractSqlLikeQueryBuilder implements QueryBuilder {
          */
         public BaseQueryDefinition baseQueryDefinition() {
             return baseQueryDefinition;
+        }
+
+        /**
+         * @return The annotation metadata the select query is built with, empty for other queries
+         */
+        public AnnotationMetadata getAnnotationMetadata() {
+            return annotationMetadata;
         }
 
         /**

@@ -309,7 +309,7 @@ public final class CosmosSqlQueryBuilder extends SqlQueryBuilder {
         }
 
         appendOrder(annotationMetadata, definition.order(), queryState);
-        appendForUpdate(QueryPosition.END_OF_QUERY, definition, queryState.getQuery());
+        appendForUpdate(QueryPosition.END_OF_QUERY, annotationMetadata, definition, queryState.getQuery());
 
         return QueryResult.of(
             queryState.getFinalQuery(),
