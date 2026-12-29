@@ -1,17 +1,5 @@
-import io.micronaut.testresources.buildtools.KnownModules
-
 plugins {
     id "io.micronaut.build.internal.data-typescript-example"
-    id "io.micronaut.test-resources"
-}
-
-micronaut {
-    testResources {
-        inferClasspath = false
-        additionalModules.add(KnownModules.NEO4J)
-        clientTimeout = 300
-        version = libs.versions.micronaut.testresources.get()
-    }
 }
 
 dependencies {
@@ -19,4 +7,13 @@ dependencies {
 
     implementation projects.micronautDataNeo4j
     implementation(mnSql.jakarta.persistence.api)
+
+    testImplementation(libs.neo4j.harness) {
+        exclude group: "org.slf4j"
+        exclude group: "ch.qos.logback"
+    }
+}
+
+tasks.withType(Test).configureEach {
+    jvmArgs "--add-opens=java.base/java.nio=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED", "--enable-native-access=ALL-UNNAMED"
 }

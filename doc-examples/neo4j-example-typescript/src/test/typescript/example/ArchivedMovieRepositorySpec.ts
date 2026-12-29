@@ -6,9 +6,9 @@ import { ArchivedMovieRepository } from "./ArchivedMovieRepository";
 import { Movie } from "./Movie";
 import { MovieRepository } from "./MovieRepository";
 
-// Both drivers connect to the same server in the test
+// Each driver connects to a server of its own
 @MicronautTest({ transactional: false })
-@Property({ name: "micronaut.data.neo4j.drivers.archive.uri", value: "${neo4j.uri}" })
+@Property({ name: "micronaut.data.neo4j.drivers.archive.uri", value: "${test.archive.uri}" })
 export class ArchivedMovieRepositorySpec {
     @Inject archivedMovieRepository!: ArchivedMovieRepository;
 
@@ -16,13 +16,14 @@ export class ArchivedMovieRepositorySpec {
 
     @AfterEach
     async cleanup(): Promise<void> {
-        await this.movieRepository.deleteAll();
+        await this.archivedMovieRepository.deleteAll();
     }
 
     @Test
     async testArchiveDriver(): Promise<void> {
         await this.archivedMovieRepository.save(new Movie("Metropolis", "The mediator between head and hands must be the heart", 1927));
 
-        Assertions.assertTrue(await this.movieRepository.existsById("Metropolis"));
+        Assertions.assertTrue(await this.archivedMovieRepository.existsById("Metropolis"));
+        Assertions.assertFalse(await this.movieRepository.existsById("Metropolis"));
     }
 }
