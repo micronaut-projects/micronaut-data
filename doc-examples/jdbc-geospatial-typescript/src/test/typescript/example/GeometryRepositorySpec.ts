@@ -26,7 +26,9 @@ export class GeometryRepositorySpec {
 
         saved.multiPoint = null;
         await repository.update(saved);
-        this.assertStored(await repository.findById(saved.id!), new Point(31, 32), null);
+        const updated = (await repository.findById(saved.id!)).orElseThrow();
+        Assertions.assertEquals(new Point(31, 32), updated.point);
+        Assertions.assertNull(updated.multiPoint);
     }
 
     @Test
@@ -42,11 +44,13 @@ export class GeometryRepositorySpec {
 
         saved.multiPoint = null;
         await repository.update(saved);
-        this.assertStored(await repository.findById(saved.id!), new Point(31, 32), null);
+        const updated = (await repository.findById(saved.id!)).orElseThrow();
+        Assertions.assertEquals(new Point(31, 32), updated.point);
+        Assertions.assertNull(updated.multiPoint);
     }
 
     private assertStored(found: JavaOptional<GeometryEntityJson | GeometryEntityWkt>,
-                         point: Point, multiPoint: MultiPoint | null): void {
+                         point: Point, multiPoint: MultiPoint): void {
         const entity = found.orElseThrow();
         Assertions.assertEquals(point, entity.point);
         Assertions.assertEquals(multiPoint, entity.multiPoint);
