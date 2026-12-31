@@ -4,4 +4,6 @@ Micronaut Data maps the declared transaction annotation to the correct underlyin
 
 NOTE: Starting Micronaut Data 4 repositories are no longer executed using a new transaction and will create a new connection if none is present.
 
+NOTE: For a Kotlin suspend method with one of Micronaut Data's blocking transaction managers (JDBC, Hibernate or the synchronous MongoDB driver), a transaction that has to obtain a connection begins on the `TaskExecutors.BLOCKING` executor, so that waiting for a pooled connection does not block the caller's threads. The method body, the commit and the rollback run in the caller's coroutine context. If `TaskExecutors.BLOCKING` is configured as a fixed thread pool and the calling coroutines also run on it (for example `@ExecuteOn(TaskExecutors.BLOCKING)` suspend routes), more concurrent calls than the pool's threads plus available connections can still exhaust it.
+
 TIP: If you prefer Spring-managed transactions for Hibernate or JDBC you can add the `micronaut-data-spring` dependency and Spring-managed transactions will be used instead. See the section on <<spring, Spring Support>> for more information.

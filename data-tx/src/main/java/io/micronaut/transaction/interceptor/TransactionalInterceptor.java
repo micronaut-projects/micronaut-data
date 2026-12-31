@@ -19,18 +19,24 @@ import io.micronaut.aop.InterceptPhase;
 import io.micronaut.aop.InterceptedMethod;
 import io.micronaut.aop.MethodInterceptor;
 import io.micronaut.aop.MethodInvocationContext;
+import io.micronaut.aop.kotlin.KotlinInterceptedMethod;
 import io.micronaut.context.BeanLocator;
 import io.micronaut.core.annotation.AnnotationMetadata;
 import io.micronaut.core.annotation.Internal;
 import io.micronaut.core.convert.ConversionService;
+import io.micronaut.core.reflect.ClassUtils;
+import io.micronaut.core.util.KotlinUtils;
 import io.micronaut.inject.ExecutableMethod;
+import io.micronaut.inject.qualifiers.Qualifiers;
 import io.micronaut.transaction.TransactionDefinition;
 import io.micronaut.transaction.TransactionOperations;
 import io.micronaut.transaction.TransactionOperationsRegistry;
 import io.micronaut.transaction.annotation.OracleTransactional;
 import io.micronaut.transaction.annotation.Transactional;
 import io.micronaut.transaction.async.AsyncTransactionOperations;
+import io.micronaut.transaction.async.AsyncUsingSyncTransactionOperations;
 import io.micronaut.transaction.exceptions.TransactionUsageException;
+import io.micronaut.transaction.kotlin.SuspendSynchronousTransactionInvoker;
 import io.micronaut.transaction.reactive.ReactiveTransactionOperations;
 import io.micronaut.transaction.reactive.ReactorReactiveTransactionOperations;
 import io.micronaut.transaction.support.TransactionUtil;
@@ -43,6 +49,7 @@ import reactor.core.publisher.Mono;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 
 /**
  * Default implementation of {@link Transactional}. Forked from the reflection based code in Spring.
@@ -55,6 +62,12 @@ import java.util.concurrent.ConcurrentHashMap;
 @Internal
 public final class TransactionalInterceptor implements MethodInterceptor<Object, Object> {
 
+    private static final boolean SUSPEND_SUPPORT_PRESENT = KotlinUtils.KOTLIN_COROUTINES_SUPPORTED
+        && ClassUtils.isPresent("kotlinx.coroutines.CancellableContinuation", TransactionalInterceptor.class.getClassLoader())
+        && ClassUtils.isPresent("io.micronaut.core.async.propagation.KotlinCoroutinePropagation", TransactionalInterceptor.class.getClassLoader());
+    // The name of TaskExecutors.BLOCKING
+    private static final String BLOCKING_EXECUTOR = "blocking";
+
     private final Map<TenantExecutableMethod, TransactionInvocation> transactionInvocationMap = new ConcurrentHashMap<>(30);
 
     @NonNull
@@ -63,6 +76,10 @@ public final class TransactionalInterceptor implements MethodInterceptor<Object,
     private final TransactionDataSourceTenantResolver tenantResolver;
     private final ConversionService conversionService;
     private final RecoverableTransactionExecutor recoverableTransactionExecutor;
+    private final BeanLocator beanLocator;
+    @Nullable
+    private Object suspendInvoker;
+    private volatile boolean suspendInvokerResolved;
 
     /**
      * Default constructor.
@@ -80,6 +97,7 @@ public final class TransactionalInterceptor implements MethodInterceptor<Object,
         this.tenantResolver = tenantResolver;
         this.conversionService = conversionService;
         this.recoverableTransactionExecutor = new RecoverableTransactionExecutor(beanLocator);
+        this.beanLocator = beanLocator;
     }
 
     @Override
@@ -100,7 +118,7 @@ public final class TransactionalInterceptor implements MethodInterceptor<Object,
             validateOracleTransactionModes(context, transactionInvocation.definition);
             return switch (interceptedMethod.resultType()) {
                 case PUBLISHER -> interceptPublisher(context, interceptedMethod, transactionInvocation);
-                case COMPLETION_STAGE -> interceptCompletionStage(interceptedMethod, transactionInvocation);
+                case COMPLETION_STAGE -> interceptCompletionStage(context, interceptedMethod, transactionInvocation);
                 case SYNCHRONOUS -> interceptSynchronous(context, dataSource, transactionInvocation);
                 default -> interceptedMethod.unsupported();
             };
@@ -207,10 +225,20 @@ public final class TransactionalInterceptor implements MethodInterceptor<Object,
     }
 
     @Nullable
-    private Object interceptCompletionStage(InterceptedMethod interceptedMethod,
+    private Object interceptCompletionStage(MethodInvocationContext<Object, Object> context,
+                                            InterceptedMethod interceptedMethod,
                                             TransactionInvocation<?> transactionInvocation) {
         TransactionDefinition definition = transactionInvocation.definition;
         AsyncTransactionOperations<?> asyncTransactionOperations = Objects.requireNonNull(transactionInvocation.asyncTransactionOperations);
+        if (interceptedMethod instanceof KotlinInterceptedMethod
+            && asyncTransactionOperations instanceof AsyncUsingSyncTransactionOperations<?> syncOperations
+            && syncOperations.isPropagatedContextBound()) {
+            Object invoker = suspendInvoker();
+            if (invoker != null) {
+                // Beginning can wait for a connection: the caller's threads may be needed to finish the transactions holding them
+                return SuspendSupport.invoke(invoker, context, this, syncOperations, definition);
+            }
+        }
         return interceptedMethod.handleResult(
             asyncTransactionOperations.withTransaction(definition, status -> interceptedMethod.interceptResultAsCompletionStage())
         );
@@ -231,6 +259,19 @@ public final class TransactionalInterceptor implements MethodInterceptor<Object,
             );
         }
         return transactionManager.<@Nullable Object>execute(definition, status -> context.proceed());
+    }
+
+    @Nullable
+    private Object suspendInvoker() {
+        if (!suspendInvokerResolved) {
+            if (SUSPEND_SUPPORT_PRESENT) {
+                suspendInvoker = beanLocator.findBean(ExecutorService.class, Qualifiers.byName(BLOCKING_EXECUTOR))
+                    .map(SuspendSupport::invoker)
+                    .orElse(null);
+            }
+            suspendInvokerResolved = true;
+        }
+        return suspendInvoker;
     }
 
     /**
@@ -263,6 +304,25 @@ public final class TransactionalInterceptor implements MethodInterceptor<Object,
                                             TransactionDefinition definition,
                                             AnnotationMetadata annotationMetadata) {
 
+    }
+
+    /**
+     * Isolates the Kotlin classes, which may be missing from the classpath.
+     */
+    private static final class SuspendSupport {
+
+        static Object invoker(ExecutorService executor) {
+            return new SuspendSynchronousTransactionInvoker(executor);
+        }
+
+        @Nullable
+        static Object invoke(Object invoker,
+                             MethodInvocationContext<Object, Object> context,
+                             TransactionalInterceptor interceptor,
+                             AsyncUsingSyncTransactionOperations<?> operations,
+                             TransactionDefinition definition) {
+            return ((SuspendSynchronousTransactionInvoker) invoker).invoke(context, interceptor, operations, definition);
+        }
     }
 
     private record TenantExecutableMethod(@Nullable String dataSource, Class<?> targetType, ExecutableMethod method) {
