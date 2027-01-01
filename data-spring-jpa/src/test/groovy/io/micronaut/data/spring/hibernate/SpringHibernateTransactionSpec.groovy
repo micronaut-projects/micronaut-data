@@ -80,6 +80,12 @@ class SpringHibernateTransactionSpec extends AbstractTransactionSpec implements 
     }
 
     @Override
+    boolean supportsNestedTxInConnection() {
+        // SpringHibernateConnectionOperations finds a session only inside a transaction
+        return false
+    }
+
+    @Override
     boolean supportsDontRollbackOn() {
         return false
     }

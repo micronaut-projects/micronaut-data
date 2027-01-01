@@ -72,6 +72,12 @@ class SpringPostgresJdbcTransactionSpec extends AbstractTransactionSpec implemen
     }
 
     @Override
+    boolean supportsNestedTxInConnection() {
+        // SpringJdbcConnectionOperations finds a connection only inside a transaction
+        return false
+    }
+
+    @Override
     boolean supportsDontRollbackOn() {
         return false
     }

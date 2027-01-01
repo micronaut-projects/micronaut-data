@@ -73,6 +73,12 @@ class SpringJdbcTransactionSpec extends AbstractTransactionSpec {
     }
 
     @Override
+    boolean supportsNestedTxInConnection() {
+        // SpringJdbcConnectionOperations finds a connection only inside a transaction
+        return false
+    }
+
+    @Override
     boolean supportsDontRollbackOn() {
         return false
     }
