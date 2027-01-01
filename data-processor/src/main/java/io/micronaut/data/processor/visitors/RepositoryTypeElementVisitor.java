@@ -316,7 +316,15 @@ public class RepositoryTypeElementVisitor implements TypeElementVisitor<Reposito
                             return persistentEntity;
                         }
                     }
-                    return null;
+                    // A JDQL method without a root entity may be visited before the method that returns it.
+                    List<SourcePersistentEntity> matches = element.getMethods().stream()
+                        .map(method -> Utils.resolvePersistentEntity(method.getGenericReturnType(),
+                            type -> type.getSimpleName().equals(entitySimpleName) ? entityResolver.apply(type) : null))
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .limit(2)
+                        .toList();
+                    return matches.size() == 1 ? matches.getFirst() : null;
                 }
             };
             // Annotate repository with EntityRepresentation if present on entity class
