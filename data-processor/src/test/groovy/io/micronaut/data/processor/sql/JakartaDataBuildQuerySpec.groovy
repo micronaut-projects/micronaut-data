@@ -28,6 +28,30 @@ import static io.micronaut.data.processor.visitors.TestUtils.getQuery
 
 class JakartaDataBuildQuerySpec extends AbstractDataSpec {
 
+    void "resolve a JDQL delete target from another repository method's return type"() {
+        given:
+        def repository = buildRepository('test.RestaurantQueries', """
+import io.micronaut.data.jdbc.annotation.JdbcRepository;
+import io.micronaut.data.model.query.builder.sql.Dialect;
+import io.micronaut.data.tck.entities.Restaurant;
+import jakarta.data.repository.Find;
+import jakarta.data.repository.Query;
+import java.util.List;
+
+@JdbcRepository(dialect = Dialect.H2)
+interface RestaurantQueries {
+    @Query("DELETE FROM Restaurant")
+    void erase();
+
+    @Find
+    List<Restaurant> list();
+}
+""")
+
+        expect:
+        getQuery(repository.getRequiredMethod("erase")).tokenize().join(' ') == 'DELETE FROM `restaurant`'
+    }
+
     void "test Jakarta Data @Save on repository without base interface (single, list, array)"() {
         given:
         def repository = buildRepository('test.RestaurantRepoSave', """
