@@ -55,6 +55,8 @@ public interface PersonAsyncRepository extends AsyncPageableRepository<Person, L
 
     CompletableFuture<Page<Person>> findByNameLike(String name, Pageable pageable);
 
+    CompletableFuture<Page<Person>> findByNameLikeOrderByName(String name, Pageable pageable);
+
     @Query(value = "select * from person person_ where person_.name like :n",
             countQuery = "select count(*) from person person_ where person_.name like :n")
     CompletableFuture<Page<Person>> findPeople(String n, Pageable pageable);

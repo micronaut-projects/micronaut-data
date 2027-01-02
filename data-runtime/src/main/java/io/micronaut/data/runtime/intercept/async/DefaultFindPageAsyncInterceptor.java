@@ -22,6 +22,7 @@ import io.micronaut.data.annotation.Query;
 import io.micronaut.data.intercept.RepositoryMethodKey;
 import io.micronaut.data.intercept.async.FindPageAsyncInterceptor;
 import io.micronaut.data.model.Page;
+import io.micronaut.data.model.Pageable;
 import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.operations.RepositoryOperations;
 
@@ -49,11 +50,13 @@ public class DefaultFindPageAsyncInterceptor extends AbstractConvertCompletionSt
     protected CompletionStage<?> interceptCompletionStage(RepositoryMethodKey methodKey, MethodInvocationContext<Object, CompletionStage<Page<Object>>> context) {
         if (context.hasAnnotation(Query.class)) {
             PreparedQuery<?, ?> preparedQuery = prepareQuery(methodKey, context);
+            // The caller's pageable: the prepared query's one also holds the sort of the stored query
+            Pageable pageable = getPageable(context);
             if (!preparedQuery.getPageable().requestTotal()) {
                 return asyncDatastoreOperations.findAll(preparedQuery)
                     .thenApply(objects -> {
                         List<Object> resultList = CollectionUtils.iterableToList((Iterable<Object>) objects);
-                        return Page.of(resultList, getPageable(context), null);
+                        return Page.of(resultList, pageable, null);
                     });
             }
             PreparedQuery<?, Number> countQuery = prepareCountQuery(methodKey, context);
@@ -61,7 +64,7 @@ public class DefaultFindPageAsyncInterceptor extends AbstractConvertCompletionSt
                 .thenCompose(total -> asyncDatastoreOperations.findAll(preparedQuery)
                     .thenApply(objects -> {
                         List<Object> resultList = CollectionUtils.iterableToList((Iterable<Object>) objects);
-                        return Page.of(resultList, getPageable(context), total.longValue());
+                        return Page.of(resultList, pageable, total.longValue());
                     }));
         }
         return asyncDatastoreOperations.findPage(getPagedQuery(context));
