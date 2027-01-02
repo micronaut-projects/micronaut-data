@@ -31,6 +31,8 @@ import java.nio.ByteBuffer;
  */
 final class R2dbcLobReader {
 
+    private static final byte[] EMPTY_BYTES = new byte[0];
+
     private R2dbcLobReader() {
     }
 
@@ -67,6 +69,9 @@ final class R2dbcLobReader {
                 if (chunks.size() == 1) {
                     return chunks.getFirst();
                 }
+                if (chunks.isEmpty()) {
+                    return EMPTY_BYTES;
+                }
                 int length = 0;
                 for (byte[] chunk : chunks) {
                     length += chunk.length;
@@ -89,9 +94,13 @@ final class R2dbcLobReader {
      * @return The remaining bytes
      */
     static byte[] toBytes(ByteBuffer byteBuffer) {
-        ByteBuffer duplicate = byteBuffer.duplicate();
-        byte[] bytes = new byte[duplicate.remaining()];
-        duplicate.get(bytes);
+        int remaining = byteBuffer.remaining();
+        if (remaining == 0) {
+            return EMPTY_BYTES;
+        }
+        byte[] bytes = new byte[remaining];
+        // The absolute bulk get doesn't move the position, no duplicate of the buffer is needed
+        byteBuffer.get(byteBuffer.position(), bytes);
         return bytes;
     }
 
