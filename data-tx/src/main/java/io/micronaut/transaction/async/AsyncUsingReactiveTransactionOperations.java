@@ -24,6 +24,7 @@ import io.micronaut.data.connection.ConnectionStatus;
 import io.micronaut.transaction.TransactionDefinition;
 import io.micronaut.transaction.reactive.ReactiveTransactionStatus;
 import io.micronaut.transaction.reactive.ReactorReactiveTransactionOperations;
+import io.micronaut.transaction.support.AbstractReactorTransactionOperations;
 import org.reactivestreams.Publisher;
 import org.reactivestreams.Subscription;
 import reactor.core.CoreSubscriber;
@@ -33,6 +34,8 @@ import reactor.util.context.Context;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 /**
@@ -46,9 +49,22 @@ import java.util.function.Function;
 public final class AsyncUsingReactiveTransactionOperations<C> implements AsyncTransactionOperations<C> {
 
     private final ReactorReactiveTransactionOperations<C> reactiveTransactionOperations;
+    private final boolean cancelTransaction;
 
     public AsyncUsingReactiveTransactionOperations(ReactorReactiveTransactionOperations<C> reactiveTransactionOperations) {
+        this(reactiveTransactionOperations, false);
+    }
+
+    /**
+     * @param reactiveTransactionOperations The reactive transaction operations
+     * @param cancelTransaction             Whether cancelling the returned future cancels the transaction. Only for
+     *                                      operations that roll a cancelled transaction back: others commit what it
+     *                                      wrote so far, and there the method is left to finish.
+     */
+    public AsyncUsingReactiveTransactionOperations(ReactorReactiveTransactionOperations<C> reactiveTransactionOperations,
+                                                   boolean cancelTransaction) {
         this.reactiveTransactionOperations = reactiveTransactionOperations;
+        this.cancelTransaction = cancelTransaction;
     }
 
     @Override
@@ -71,18 +87,30 @@ public final class AsyncUsingReactiveTransactionOperations<C> implements AsyncTr
     @Override
     public <T extends @Nullable Object> CompletionStage<T> withTransaction(TransactionDefinition definition,
                                                                           Function<AsyncTransactionStatus<C>, CompletionStage<T>> handler) {
-        Mono<T> result = Mono.fromDirect(reactiveTransactionOperations.withTransaction(definition,
-            status -> Mono.deferContextual(contextView -> Mono.fromCompletionStage(() -> {
+        Mono<T> result = Mono.fromDirect(reactiveTransactionOperations.withTransaction(definition, status -> {
+            Mono<T> work = Mono.deferContextual(contextView -> Mono.fromCompletionStage(() -> {
                 DefaultAsyncTransactionStatus<C> asyncStatus = new DefaultAsyncTransactionStatus<>(status, this);
                 PropagatedContext propagatedContext = ReactorPropagation.findPropagatedContext(contextView).orElseGet(PropagatedContext::getOrEmpty);
                 return asyncStatus.propagate(propagatedContext, () -> handler.apply(asyncStatus));
-            }))));
-        return onCompleteCompleteFuture(result);
+            }));
+            // A cancelled method that joined a transaction leaves it to the method that began it, which must not commit
+            return cancelTransaction ? work.doOnCancel(() -> cancelled(status)) : work;
+        }));
+        return onCompleteCompleteFuture(result, cancelTransaction);
     }
 
-    private static <T extends @Nullable Object> CompletableFuture<T> onCompleteCompleteFuture(Publisher<T> publisher) {
+    private void cancelled(ReactiveTransactionStatus<C> status) {
+        if (reactiveTransactionOperations instanceof AbstractReactorTransactionOperations<C> operations) {
+            // the method that began it is told that it was rolled back
+            operations.joinedScopeCancelled(status);
+        } else {
+            status.setRollbackOnly();
+        }
+    }
+
+    private static <T extends @Nullable Object> CompletableFuture<T> onCompleteCompleteFuture(Publisher<T> publisher, boolean cancelPublisher) {
         PropagatedContext propagatedContext = PropagatedContext.getOrEmpty();
-        CompletableFuture<T> completableFuture = new CompletableFuture<>();
+        CancellingFuture<T> completableFuture = new CancellingFuture<>();
         publisher.subscribe(new CoreSubscriber<>() {
 
             @Nullable
@@ -96,6 +124,9 @@ public final class AsyncUsingReactiveTransactionOperations<C> implements AsyncTr
 
             @Override
             public void onSubscribe(Subscription s) {
+                if (cancelPublisher) {
+                    completableFuture.subscription.set(s);
+                }
                 s.request(1);
             }
 
@@ -106,15 +137,44 @@ public final class AsyncUsingReactiveTransactionOperations<C> implements AsyncTr
 
             @Override
             public void onError(Throwable t) {
+                completableFuture.subscription.set(null);
                 propagatedContext.propagate(() -> completableFuture.completeExceptionally(t));
             }
 
             @Override
             public void onComplete() {
+                completableFuture.subscription.set(null);
                 propagatedContext.propagate(() -> completableFuture.complete(result));
             }
         });
         return completableFuture;
+    }
+
+    /**
+     * Cancels the subscription before it is cancelled itself: what is chained to it could let the method go on, and
+     * runs after that, also if it is cancelled by several callers at once.
+     *
+     * @param <T> The result type
+     */
+    private static final class CancellingFuture<T extends @Nullable Object> extends CompletableFuture<T> {
+
+        private final ReentrantLock cancelling = new ReentrantLock();
+        private final AtomicReference<@Nullable Subscription> subscription = new AtomicReference<>();
+
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            // another caller waits here until the subscription is cancelled
+            cancelling.lock();
+            try {
+                Subscription current = isDone() ? null : subscription.getAndSet(null);
+                if (current != null) {
+                    current.cancel();
+                }
+            } finally {
+                cancelling.unlock();
+            }
+            return super.cancel(mayInterruptIfRunning);
+        }
     }
 
     private record DefaultAsyncTransactionStatus<T>(
