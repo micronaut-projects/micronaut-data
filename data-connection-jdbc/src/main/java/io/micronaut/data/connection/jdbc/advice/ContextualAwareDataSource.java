@@ -17,10 +17,12 @@ package io.micronaut.data.connection.jdbc.advice;
 
 import org.jspecify.annotations.NonNull;
 import io.micronaut.context.BeanLocator;
+import io.micronaut.context.Qualifier;
 import io.micronaut.context.event.BeanCreatedEvent;
 import io.micronaut.context.event.BeanCreatedEventListener;
-import io.micronaut.inject.BeanIdentifier;
-import io.micronaut.inject.qualifiers.Qualifiers;
+import io.micronaut.inject.BeanDefinition;
+import io.micronaut.inject.qualifiers.EachBeanQualifier;
+import io.micronaut.inject.qualifiers.PrimaryQualifier;
 
 import jakarta.inject.Singleton;
 import org.jspecify.annotations.Nullable;
@@ -49,12 +51,29 @@ public final class ContextualAwareDataSource implements BeanCreatedEventListener
 
     @Override
     public DataSource onCreated(BeanCreatedEvent<DataSource> event) {
-        final BeanIdentifier beanIdentifier = event.getBeanIdentifier();
-        String name = beanIdentifier.getName();
-        if (name.equalsIgnoreCase("primary")) {
-            name = "default";
+        return new DataSourceProxy(event.getBean(), event.getBeanDefinition());
+    }
+
+    /**
+     * Finds the {@link ContextualConnection} of a data source. The name of the data source bean does not identify it: it
+     * is the same for every data source without a name, and for a named one that is also primary.
+     *
+     * @param dataSourceDefinition The definition of the data source
+     * @return The connection
+     */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private Connection findConnection(BeanDefinition<DataSource> dataSourceDefinition) {
+        Qualifier<Connection> declaredQualifier = (Qualifier) dataSourceDefinition.getDeclaredQualifier();
+        if (declaredQualifier != null) {
+            return beanLocator.getBean(Connection.class, declaredQualifier);
         }
-        return new DataSourceProxy(event.getBean(), name);
+        Qualifier<Connection> originQualifier = new EachBeanQualifier<>(dataSourceDefinition);
+        if (dataSourceDefinition.isPrimary()) {
+            // the connection of the only primary data source is qualified as primary and not by its origin
+            return beanLocator.findBean(Connection.class, originQualifier)
+                .orElseGet(() -> beanLocator.getBean(Connection.class, PrimaryQualifier.instance()));
+        }
+        return beanLocator.getBean(Connection.class, originQualifier);
     }
 
     /**
@@ -64,7 +83,7 @@ public final class ContextualAwareDataSource implements BeanCreatedEventListener
      * @since 1.0.1
      */
     private final class DataSourceProxy extends DelegatingDataSource {
-        private final String qualifier;
+        private final BeanDefinition<DataSource> definition;
         @Nullable
         private Connection transactionAwareConnection;
 
@@ -72,11 +91,11 @@ public final class ContextualAwareDataSource implements BeanCreatedEventListener
          * Create a new DelegatingDataSource.
          *
          * @param targetDataSource the target DataSource
-         * @param qualifier        The qualifier
+         * @param definition       The definition of the data source
          */
-        DataSourceProxy(@NonNull DataSource targetDataSource, String qualifier) {
+        DataSourceProxy(@NonNull DataSource targetDataSource, BeanDefinition<DataSource> definition) {
             super(targetDataSource);
-            this.qualifier = qualifier;
+            this.definition = definition;
         }
 
         @Override
@@ -86,9 +105,7 @@ public final class ContextualAwareDataSource implements BeanCreatedEventListener
 
         private Connection getTransactionAwareConnection() {
             if (transactionAwareConnection == null) {
-                transactionAwareConnection
-                        = beanLocator.getBean(Connection.class, Qualifiers.byName(qualifier));
-
+                transactionAwareConnection = findConnection(definition);
             }
             return transactionAwareConnection;
         }
