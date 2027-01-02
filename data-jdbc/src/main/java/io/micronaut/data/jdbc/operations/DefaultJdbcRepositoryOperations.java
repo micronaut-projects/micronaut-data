@@ -50,6 +50,8 @@ import io.micronaut.data.jdbc.mapper.ColumnIndexCallableResultReader;
 import io.micronaut.data.jdbc.mapper.ColumnIndexResultSetReader;
 import io.micronaut.data.jdbc.mapper.ColumnNameExistenceAwareResultSetReader;
 import io.micronaut.data.jdbc.mapper.ColumnNameResultSetReader;
+import io.micronaut.data.jdbc.mapper.FlatEntityMappingPlan;
+import io.micronaut.data.jdbc.mapper.FlatEntityResultSetMapper;
 import io.micronaut.data.jdbc.mapper.JdbcQueryStatement;
 import io.micronaut.data.jdbc.mapper.JdbcTupleMapper;
 import io.micronaut.data.jdbc.mapper.SqlResultConsumer;
@@ -148,6 +150,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -180,6 +183,11 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
     private final ExecutorServiceResolver executorServiceResolver;
     private final SyncCascadeOperations<JdbcOperationContext> cascadeOperations;
     private final DataJdbcConfiguration jdbcConfiguration;
+    /**
+     * The flat mapping plan of every entity read so far, empty for an entity without one, so that an entity is
+     * examined once.
+     */
+    private final Map<RuntimePersistentEntity<?>, Optional<FlatEntityMappingPlan<?>>> flatEntityMappingPlans = new ConcurrentHashMap<>();
     @Nullable
     private final SchemaTenantResolver schemaTenantResolver;
     private final JdbcSchemaHandler schemaHandler;
@@ -290,6 +298,37 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
     @Override
     protected ResultReader<ResultSet, String> createColumnNameResultSetReaderWithColumnExistenceAware() {
         return new ColumnNameExistenceAwareResultSetReader(columnNameResultSetReader);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A query returning, without joins, an entity the annotation processor generated a row mapper for or marked
+     * as flat (see {@link io.micronaut.data.annotation.FlatEntity}) is mapped by a {@link FlatEntityResultSetMapper}.
+     * Everything else is mapped by the general mapper.</p>
+     */
+    @Override
+    protected <E, R> SqlTypeMapper<ResultSet, R> createMapper(SqlStoredQuery<E, R> preparedQuery, Class<ResultSet> rsType) {
+        if (preparedQuery.getResultDataType() == DataType.ENTITY
+            && !preparedQuery.getResultType().equals(SearchResults.class)
+            && preparedQuery.getJoinPaths().isEmpty()
+            && !preparedQuery.isOptionalEmbeddedProjection()
+            && !isDtoProjection(preparedQuery)
+            && !isJsonResult(preparedQuery, preparedQuery.getQueryResultInfo())) {
+            RuntimePersistentEntity<R> entity = getEntity(preparedQuery.getResultType());
+            FlatEntityMappingPlan<R> plan = (FlatEntityMappingPlan<R>) flatEntityMappingPlans
+                .computeIfAbsent(entity, e -> FlatEntityMappingPlan.supports(e) ? Optional.of(FlatEntityMappingPlan.of(e)) : Optional.empty())
+                .orElse(null);
+            if (plan != null) {
+                BiFunction<RuntimePersistentEntity<Object>, Object, Object> loadListener = entity.hasPostLoadEventListeners()
+                    ? (loadedEntity, o) -> triggerPostLoad(o, loadedEntity, preparedQuery.getAnnotationMetadata())
+                    : null;
+                // The general mapper of an entity result that is no JSON or DTO projection is the entity type mapper
+                return new FlatEntityResultSetMapper<>(plan, conversionService, loadListener, () -> (SqlResultEntityTypeMapper<ResultSet, R>) super.createMapper(preparedQuery, rsType),
+                    getConversionContextFactory(), sqlJsonColumnMapperProvider.getJsonColumnReader(preparedQuery, rsType), columnNameResultSetReader);
+            }
+        }
+        return super.createMapper(preparedQuery, rsType);
     }
 
     @Override
@@ -403,20 +442,11 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
                             : SearchResults.of(List.of()));
                     }
                 } else if (mapper instanceof SqlResultEntityTypeMapper<ResultSet, R> entityTypeMapper) {
-                    final boolean hasJoins = !preparedQuery.getJoinPaths().isEmpty();
-
-                    SqlResultEntityTypeMapper.PushingMapper<ResultSet, R> oneMapper = entityTypeMapper.readOneMapper();
-                    if (rs.next()) {
-                        oneMapper.processRow(rs);
-                    }
-                    if (hasJoins) {
-                        while (rs.next()) {
-                            oneMapper.processRow(rs);
-                        }
-                    } else if (jdbcConfiguration.isUniqueResultOnFindOne() && rs.next()) {
-                        throw new NonUniqueResultException("Multiple results found for query: " + preparedQuery.getQuery());
-                    }
-                    result = oneMapper.getResult();
+                    result = readOne(rs, preparedQuery, entityTypeMapper.readOneMapper(), !preparedQuery.getJoinPaths().isEmpty());
+                } else if (mapper instanceof FlatEntityResultSetMapper<R> flatMapper) {
+                    // A flat entity is read without joins; its one mapper, like the general one, invokes the post
+                    // load listener only once the result is asked for, after a second row was rejected
+                    result = readOne(rs, preparedQuery, flatMapper.readOneMapper(), false);
                 } else if (rs.next()) {
                     result = mapper.map(rs, preparedQuery.getResultType());
                     if (jdbcConfiguration.isUniqueResultOnFindOne() && rs.next()) {
@@ -503,6 +533,39 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         }
     }
 
+    /**
+     * Reads the single entity of the result set with a pushing mapper of either entity mapper.
+     */
+    @Nullable
+    private <T, R> R readOne(ResultSet rs,
+                             SqlPreparedQuery<T, R> preparedQuery,
+                             SqlResultEntityTypeMapper.PushingMapper<ResultSet, R> oneMapper,
+                             boolean hasJoins) throws SQLException {
+        if (rs.next()) {
+            oneMapper.processRow(rs);
+        }
+        if (hasJoins) {
+            while (rs.next()) {
+                oneMapper.processRow(rs);
+            }
+        } else if (jdbcConfiguration.isUniqueResultOnFindOne() && rs.next()) {
+            throw new NonUniqueResultException("Multiple results found for query: " + preparedQuery.getQuery());
+        }
+        return oneMapper.getResult();
+    }
+
+    /**
+     * Reads every entity of the result set with a pushing mapper of either entity mapper.
+     */
+    @NonNull
+    private <R> List<R> readMany(ResultSet rs, SqlResultEntityTypeMapper.PushingMapper<ResultSet, List<R>> manyMapper) throws SQLException {
+        while (rs.next()) {
+            manyMapper.processRow(rs);
+        }
+        List<R> result = manyMapper.getResult();
+        return result == null ? List.of() : result;
+    }
+
     private <T, R> List<R> findAll(SqlStoredQuery<T, R> sqlStoredQuery, PreparedStatement ps) throws SQLException {
         try (ResultSet rs = ps.executeQuery()) {
             return findAll(sqlStoredQuery, rs);
@@ -514,14 +577,11 @@ public final class DefaultJdbcRepositoryOperations extends AbstractSqlRepository
         SqlTypeMapper<ResultSet, R> mapper = createMapper(sqlStoredQuery, ResultSet.class);
         List<R> result;
         if (mapper instanceof SqlResultEntityTypeMapper<ResultSet, R> entityTypeMapper) {
-            SqlResultEntityTypeMapper.PushingMapper<ResultSet, List<R>> manyMapper = entityTypeMapper.readManyMapper();
-            while (rs.next()) {
-                manyMapper.processRow(rs);
-            }
-            result = manyMapper.getResult();
-            if (result == null) {
-                result = List.of();
-            }
+            result = readMany(rs, entityTypeMapper.readManyMapper());
+        } else if (mapper instanceof FlatEntityResultSetMapper<R> flatMapper) {
+            // The many mapper skips a row the entity cannot be read from and invokes the post load listener on
+            // every entity once all rows are read, as the general one does
+            result = readMany(rs, flatMapper.readManyMapper());
         } else {
             result = new ArrayList<>();
             while (rs.next()) {
