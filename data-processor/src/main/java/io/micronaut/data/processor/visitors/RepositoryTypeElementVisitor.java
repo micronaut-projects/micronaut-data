@@ -150,6 +150,11 @@ public class RepositoryTypeElementVisitor implements TypeElementVisitor<Reposito
     private final Set<String> postponedRepositories = new HashSet<>();
     private Map<String, DataType> dataTypes = Collections.emptyMap();
     private final Map<String, SourcePersistentEntity> entityMap = new HashMap<>(50);
+    // The lifecycle entities of the repository being visited, computed lazily once per repository
+    @Nullable
+    private String currentRepositoryLifecycleEntitiesOwner;
+    @Nullable
+    private Map<String, SourcePersistentEntity> currentRepositoryLifecycleEntities;
 
 
     {
@@ -253,6 +258,8 @@ public class RepositoryTypeElementVisitor implements TypeElementVisitor<Reposito
         try {
             jakartaDataConstraint = context.getClassElement("jakarta.data.constraint.Constraint").orElse(null);
             currentClassTypeRoles = new LinkedHashMap<>(COMMON_TYPE_ROLES);
+            currentRepositoryLifecycleEntitiesOwner = null;
+            currentRepositoryLifecycleEntities = null;
             String interfaceName = element.getName();
             if (visitedRepositories.contains(interfaceName)) {
                 // prevent duplicate visits
@@ -1162,6 +1169,18 @@ public class RepositoryTypeElementVisitor implements TypeElementVisitor<Reposito
 
     private Map<String, SourcePersistentEntity> resolveRepositoryLifecycleEntities(ClassElement owningType,
                                                                                     Function<ClassElement, SourcePersistentEntity> entityResolver) {
+        String owningTypeName = owningType.getName();
+        Map<String, SourcePersistentEntity> lifecycleEntities = currentRepositoryLifecycleEntities;
+        if (lifecycleEntities == null || !owningTypeName.equals(currentRepositoryLifecycleEntitiesOwner)) {
+            lifecycleEntities = Collections.unmodifiableMap(scanRepositoryLifecycleEntities(owningType, entityResolver));
+            currentRepositoryLifecycleEntitiesOwner = owningTypeName;
+            currentRepositoryLifecycleEntities = lifecycleEntities;
+        }
+        return lifecycleEntities;
+    }
+
+    private Map<String, SourcePersistentEntity> scanRepositoryLifecycleEntities(ClassElement owningType,
+                                                                                 Function<ClassElement, SourcePersistentEntity> entityResolver) {
         Map<String, SourcePersistentEntity> lifecycleEntities = new LinkedHashMap<>();
         for (MethodElement method : owningType.getMethods()) {
             SourcePersistentEntity methodEntity = resolvePersistentEntityFromLifecycleMethods(method, getParametersNotInRole(method.getParameters()), entityResolver);
