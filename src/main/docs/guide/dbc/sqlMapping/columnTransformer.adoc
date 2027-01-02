@@ -23,6 +23,13 @@ var name: String? = null
 String name
 ----
 
+.Applying a read transformation
+[source.multi-language-sample,typescript]
+----
+@ColumnTransformer({ read: "UPPER(@.name)" })
+name: string | null = null;
+----
+
 [source.multi-language-sample,scala]
 ----
 @ColumnTransformer(read = "UPPER(@.name)")
@@ -52,6 +59,13 @@ var name: String? = null
 ----
 @ColumnTransformer(write = "UPPER(?)")
 String name
+----
+
+.Apply a write transformation
+[source.multi-language-sample,typescript]
+----
+@ColumnTransformer({ write: "UPPER(?)" })
+name: string | null = null;
 ----
 
 [source.multi-language-sample,scala]

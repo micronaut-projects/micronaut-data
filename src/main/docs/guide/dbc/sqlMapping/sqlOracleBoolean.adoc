@@ -72,6 +72,16 @@ interface ProductRepository {
 }
 ----
 
+[source.multi-language-sample,typescript]
+----
+import { JdbcRepository } from "java:io.micronaut.data.jdbc.annotation";
+import { Dialect } from "java:io.micronaut.data.model.query.builder.sql";
+
+@JdbcRepository({ dialect: Dialect.ORACLE, version: "23.1" })
+export abstract class ProductRepository {
+}
+----
+
 [source.multi-language-sample,scala]
 ----
 import io.micronaut.data.jdbc.annotation.JdbcRepository

@@ -37,6 +37,8 @@ micronautBuild {
     importMicronautCatalog("micronaut-opensearch")
     importMicronautCatalog("micronaut-liquibase")
     importMicronautCatalog("micronaut-coherence")
+    // until Micronaut Core 5.4.0 is released
+    requiresDevelopmentVersion("micronaut-core", "claude/typescript-spike-tsc-api")
 }
 
 include 'data-bom'
@@ -100,6 +102,7 @@ include 'doc-examples:hibernate-example-groovy'
 include 'doc-examples:hibernate-example-kotlin'
 include 'doc-examples:hibernate-example-kotlin-ksp'
 include 'doc-examples:hibernate-example-python'
+include 'doc-examples:hibernate-example-typescript'
 include 'doc-examples:hibernate-example-scala'
 
 include 'doc-examples:hibernate-reactive-example-java'
@@ -122,6 +125,7 @@ include 'doc-examples:jdbc-vector-example-python'
 include 'doc-examples:jdbc-example-groovy'
 include 'doc-examples:jdbc-example-kotlin'
 include 'doc-examples:jdbc-example-python'
+include 'doc-examples:jdbc-example-typescript'
 include 'doc-examples:jdbc-example-scala'
 include 'doc-examples:jdbc-example-records-java'
 include 'doc-examples:jdbc-example-records-kotlin'

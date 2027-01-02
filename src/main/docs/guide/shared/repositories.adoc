@@ -1,5 +1,8 @@
 Micronaut Data repositories are defined as interfaces that are annotated with the ann:data.annotation.Repository[] annotation.
 
+[.lang-typescript]
+In TypeScript, which has no annotations on interfaces, a repository is an abstract class with the annotation, and an interface of the same name that extends the built-in repository interface. TypeScript merges the two, so the class has the inherited methods as well. A method whose signature carries annotations has a body that returns `provided()`, since TypeScript has no decorators on abstract methods. As methods cannot be overloaded, each one needs a name of its own.
+
 The ann:data.annotation.Repository[] annotation accepts an optional string value which represents the name of the connection or datasource in a multiple datasource scenario. By default, Micronaut Data will look for the default datasource.
 
 It's possible to annotate the repository injection point with ann:data.annotation.Repository[] and set the data source name. Note that you cannot inject generic repositories, each repository needs to be bound to an entity.

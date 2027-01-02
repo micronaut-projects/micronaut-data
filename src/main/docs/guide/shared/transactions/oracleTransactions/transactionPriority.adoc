@@ -28,6 +28,15 @@ void updateInventory() {
     // ...
 }
 ----
+[source.multi-language-sample,typescript]
+----
+import { OracleTransactional } from "java:io.micronaut.transaction.annotation";
+
+@OracleTransactional({ priority: OracleTransactional.Priority.MEDIUM })
+async updateInventory(): Promise<void> {
+    // ...
+}
+----
 
 [source.multi-language-sample,scala]
 ----
@@ -90,6 +99,19 @@ import io.micronaut.transaction.exceptions.OracleTransactionPriorityException
 try {
     checkoutService.checkout(accountId)
 } catch (OracleTransactionPriorityException e) {
+    // The transaction is already rolled back. Re-read the account before retrying.
+}
+----
+[source.multi-language-sample,typescript]
+----
+import { OracleTransactionPriorityException } from "java:io.micronaut.transaction.exceptions";
+
+try {
+    await this.checkoutService.checkout(accountId);
+} catch (e) {
+    if (!(e instanceof OracleTransactionPriorityException)) {
+        throw e;
+    }
     // The transaction is already rolled back. Re-read the account before retrying.
 }
 ----

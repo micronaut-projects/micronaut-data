@@ -29,6 +29,13 @@ var id: UUID? = null
 UUID id
 ----
 
+[source.multi-language-sample,typescript]
+----
+@Id
+@AutoPopulated({ skipIfPresent: true })
+id: UUID | null = null;
+----
+
 [source.multi-language-sample,scala]
 ----
 @Id

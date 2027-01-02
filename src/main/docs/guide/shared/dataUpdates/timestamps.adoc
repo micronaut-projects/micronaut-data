@@ -33,6 +33,15 @@ Instant created
 Instant updated
 ----
 
+[source.multi-language-sample,typescript]
+----
+@DateCreated({ skipIfPresent: true })
+created: Instant | null = null;
+
+@DateUpdated({ skipIfPresent: true })
+updated: Instant | null = null;
+----
+
 [source.multi-language-sample,scala]
 ----
 @DateCreated(skipIfPresent = true)
