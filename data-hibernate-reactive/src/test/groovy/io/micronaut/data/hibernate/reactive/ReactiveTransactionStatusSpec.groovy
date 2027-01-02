@@ -60,6 +60,34 @@ class ReactiveTransactionStatusSpec extends Specification implements PostgresHib
         transactionStatus.isCompleted()
     }
 
+    void "every result of a Flux transaction is emitted after the transaction has completed"() {
+        given:
+        ReactiveTransactionStatus<Stage.Session> transactionStatus = null
+
+        when:
+        def completedOnEmit = transactionOperations.withTransactionFlux { status ->
+            transactionStatus = status
+            Flux.just(1, 2, 3)
+        }.map { transactionStatus.isCompleted() }.collectList().block()
+
+        then:
+        completedOnEmit == [true, true, true]
+    }
+
+    void "the result of a Mono transaction is emitted after the transaction has completed"() {
+        given:
+        ReactiveTransactionStatus<Stage.Session> transactionStatus = null
+
+        when:
+        def completedOnEmit = transactionOperations.withTransactionMono { status ->
+            transactionStatus = status
+            Mono.just(1)
+        }.map { transactionStatus.isCompleted() }.block()
+
+        then:
+        completedOnEmit
+    }
+
     void "the status of a rolled back transaction is completed"() {
         given:
         ReactiveTransactionStatus<Stage.Session> transactionStatus = null
