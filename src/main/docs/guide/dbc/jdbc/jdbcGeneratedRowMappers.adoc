@@ -1,0 +1,46 @@
+Micronaut Data JDBC reads the rows of a query into entities at compile time where it can: for every Java entity annotated with ann:data.annotation.MappedEntity[], the annotation processor generates a row mapper class next to the entity (`<Entity>$JdbcRowMapper`) that reads each column with the typed getter of the property type, by column ordinal, and builds the entity through its constructor and setters directly, with neither per-column dispatch nor bean introspection. At runtime the JDBC operations use the generated mapper for a query that returns the entity without joins; the general mapper remains in use for joined queries, DTO and JSON projections, and for every entity no mapper was generated for.
+
+A generated mapper reads exactly the values the general mapper reads: identity, version, embedded values, the targets of unjoined single-ended associations (built from their identity), attribute converters, JSON columns and the conversion service for the types a getter does not return. The processor generates no mapper, and the entity keeps the runtime mappers, when it could not read the entity exactly that way, for example for a composite identity, an array or custom property type, an attribute converter that reads the result set itself, a join column override, a property written through its field (`@Introspected(accessKind = FIELD)`), a constructor or setter that declares a checked exception, or a type the generated class cannot instantiate from the entity's package.
+
+The generation runs when both hold:
+
+* The entity is compiled by the Java annotation processor. Kotlin (KSP and KAPT) and Groovy entities keep the runtime mappers.
+* The `micronaut-data-jdbc` module is on the compile classpath of the entities, as it is for a Micronaut Data JDBC application. The generated class implements an interface of that module.
+
+Two annotation processor options control it:
+
+.Annotation processor options
+[cols="2,1,3"]
+|===
+|Option |Default |Purpose
+
+|`micronaut.data.jdbc.generatedRowMappers`
+|`true`
+|Set to `false` to generate no row mappers. This is the escape hatch should a generated source fail to compile.
+
+|`micronaut.data.jdbc.generatedRowMappers.report`
+|`false`
+|Set to `true` to report, as a compiler note on the entity, every entity no mapper is generated for and the reason.
+|===
+
+The options are passed to `javac` with the `-A` prefix. With Gradle:
+
+.Gradle
+[source,groovy]
+----
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs.add("-Amicronaut.data.jdbc.generatedRowMappers.report=true")
+}
+----
+
+With Maven, add them to the `compilerArgs` of the `maven-compiler-plugin`:
+
+.Maven
+[source,xml]
+----
+<compilerArgs>
+    <arg>-Amicronaut.data.jdbc.generatedRowMappers.report=true</arg>
+</compilerArgs>
+----
+
+A generated mapper is a plain class, registered as a Micronaut service the way the other classes the processor generates are, and is found in a GraalVM native image as well.

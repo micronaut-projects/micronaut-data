@@ -25,6 +25,9 @@ import io.micronaut.data.exceptions.DataAccessException;
 import io.micronaut.data.exceptions.NonUniqueResultException;
 import io.micronaut.data.model.runtime.RuntimePersistentEntity;
 import io.micronaut.data.model.runtime.RuntimePersistentProperty;
+import io.micronaut.data.runtime.convert.DatabaseConversionContextFactory;
+import io.micronaut.data.runtime.mapper.ResultReader;
+import io.micronaut.data.runtime.mapper.sql.SqlJsonColumnReader;
 import io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper;
 import io.micronaut.data.runtime.mapper.sql.SqlResultEntityTypeMapper.PushingMapper;
 import io.micronaut.data.runtime.mapper.sql.SqlTypeMapper;
@@ -78,6 +81,9 @@ import static io.micronaut.data.jdbc.mapper.FlatEntityMappingPlan.UUID_VALUE;
  * read by the general mapper instead, whose reader falls back to the named getters. The plan that decides what to
  * read is shared between executions, see {@link FlatEntityMappingPlan}.</p>
  *
+ * <p>When the plan holds a {@link GeneratedRowMapper}, the row is read by that generated class instead, with the
+ * ordinals resolved here the same way; the values are the same.</p>
+ *
  * @param <R> The entity type
  * @since 5.3.0
  */
@@ -101,6 +107,10 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
     private final int identityColumn;
     private final int versionColumn;
     private final boolean embeddable;
+    @Nullable
+    private final GeneratedRowMapper<R> generatedMapper;
+    @Nullable
+    private final GeneratedRowMapperContext generatedContext;
     private final ConversionService conversionService;
     @Nullable
     private final BiFunction<RuntimePersistentEntity<Object>, Object, Object> loadListener;
@@ -129,7 +139,31 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
                                      ConversionService conversionService,
                                      @Nullable BiFunction<RuntimePersistentEntity<Object>, Object, Object> loadListener,
                                      Supplier<SqlResultEntityTypeMapper<ResultSet, R>> generalMapper) {
+        this(plan, conversionService, loadListener, generalMapper, null, null, null);
+    }
+
+    /**
+     * @param plan                     The plan
+     * @param conversionService        The conversion service, for the values a getter doesn't return in the property type
+     * @param loadListener             The listener invoked with every mapped entity, for the post load events
+     * @param generalMapper            Supplies the general mapper for the operations this mapper does not perform, and
+     *                                 for a result set whose column ordinals cannot be resolved
+     * @param conversionContextFactory The factory of the conversion contexts the attribute converters of a generated
+     *                                 mapper's columns receive, or {@code null} for plain ones
+     * @param jsonColumnReader         The JSON column reader of the query for the JSON columns of a generated mapper, or
+     *                                 {@code null} to read them as strings
+     * @param resultReader             The result reader the JSON column reader reads with
+     */
+    public FlatEntityResultSetMapper(FlatEntityMappingPlan<R> plan,
+                                     ConversionService conversionService,
+                                     @Nullable BiFunction<RuntimePersistentEntity<Object>, Object, Object> loadListener,
+                                     Supplier<SqlResultEntityTypeMapper<ResultSet, R>> generalMapper,
+                                     @Nullable DatabaseConversionContextFactory conversionContextFactory,
+                                     @Nullable SqlJsonColumnReader<ResultSet> jsonColumnReader,
+                                     @Nullable ResultReader<ResultSet, String> resultReader) {
         this.plan = plan;
+        this.generatedMapper = plan.getGeneratedMapper();
+        this.generatedContext = generatedMapper == null ? null : plan.createContext(conversionService, conversionContextFactory, jsonColumnReader, resultReader);
         this.introspection = plan.getIntrospection();
         this.properties = plan.getProperties();
         this.persistentProperties = plan.getPersistentProperties();
@@ -264,6 +298,24 @@ public final class FlatEntityResultSetMapper<R> implements SqlTypeMapper<ResultS
      */
     @Nullable
     private R readRow(ResultSet rs) {
+        return generatedMapper != null ? readGenerated(rs, generatedMapper) : readFlatRow(rs);
+    }
+
+    @SuppressWarnings("unchecked")
+    private R readGenerated(ResultSet rs, GeneratedRowMapper<R> mapper) {
+        try {
+            return (R) mapper.map(rs, ordinals, Objects.requireNonNull(generatedContext));
+        } catch (SQLException e) {
+            throw new DataAccessException("Error reading entity [" + plan.getEntity().getName() + "] from result set: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Reads the entity column by column: instantiated, then every property that is not a constructor argument set
+     * when its column is not NULL.
+     */
+    @Nullable
+    private R readFlatRow(ResultSet rs) {
         R entity;
         @Nullable Object @Nullable [] arguments = null;
         try {
