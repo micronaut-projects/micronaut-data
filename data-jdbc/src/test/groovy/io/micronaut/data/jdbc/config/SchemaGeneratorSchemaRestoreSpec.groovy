@@ -62,17 +62,31 @@ class SchemaGeneratorSchemaRestoreSpec extends Specification {
             def connection = oracleConnection("APP")
 
         when:
-            generator(handler, Dialect.ORACLE, generatedSchema).createOrValidateSchema(beanLocator(connection))
+            generator(handler, Dialect.ORACLE, "GEN").createOrValidateSchema(beanLocator(connection))
 
         then:
             1 * connection.prepareCall(SchemaNameUtils.ORACLE_RESTORE_CURRENT_SCHEMA) >> restore
             1 * restore.setString(1, "APP")
             1 * restore.execute()
             1 * connection.close()
-            used == (generatedSchema == null ? [] : [generatedSchema])
+            used == ["GEN"]
+    }
 
-        where:
-            generatedSchema << ["GEN", null]
+    void "an Oracle session that isn't switched to a generated schema doesn't read or restore its schema"() {
+        given:
+            def handler = Mock(JdbcSchemaHandler)
+            def connection = oracleConnection("APP")
+
+        when:
+            generator(handler, Dialect.ORACLE, null).createOrValidateSchema(beanLocator(connection))
+
+        then:
+            0 * handler.readSchemaSetting(*_)
+            0 * handler.useSchema(*_)
+            0 * handler.restoreSchemaSetting(*_)
+            0 * connection.getSchema()
+            0 * connection.prepareCall(_)
+            1 * connection.close()
     }
 
     void "the schema setting read by the schema handler is restored instead"() {

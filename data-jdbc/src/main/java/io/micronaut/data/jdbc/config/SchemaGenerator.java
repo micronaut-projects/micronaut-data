@@ -261,8 +261,9 @@ public class SchemaGenerator {
         boolean switchesSchema = CollectionUtils.isNotEmpty(schemaNames) || configuration.getSchemaGenerateName() != null;
         String previousSchemaSetting = switchesSchema ? schemaHandler.readSchemaSetting(connection, dialect) : null;
         // A schema handler that doesn't read the schema setting: the generator switches an Oracle session back
-        // to its schema itself, as it did before the schema handlers restored it
-        String originalOracleSchema = previousSchemaSetting == null && dialect == Dialect.ORACLE ? connection.getSchema() : null;
+        // to its schema itself, as it did before the schema handlers restored it. Without a schema to switch to,
+        // the session keeps its schema and there is nothing to read or restore.
+        String originalOracleSchema = switchesSchema && previousSchemaSetting == null && dialect == Dialect.ORACLE ? connection.getSchema() : null;
         try {
             if (CollectionUtils.isNotEmpty(schemaNames)) {
                 for (String schemaName : schemaNames) {
