@@ -30,9 +30,10 @@ class ProductManagerSpec extends Specification {
             Manufacturer apple = manufacturerRepository.save("Apple")
 
         when:
-            productManager.save("VR", apple)
+            Product saved = productManager.save("VR", apple)
 
         then:
+            saved.id == productManager.findUsingRepo("VR").id
             def vr = productManager.find("VR")
             vr.name == "VR"
     }

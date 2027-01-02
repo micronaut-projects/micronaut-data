@@ -29,7 +29,7 @@ interface ProductRepository : CrudRepository<Product, Long>, JpaSpecificationExe
     // end::join[]
 
     // tag::entitygraph[]
-    @EntityGraph(attributePaths = ["manufacturer", "title"]) // <1>
+    @EntityGraph(attributePaths = ["manufacturer", "name"]) // <1>
     override fun findAll(): List<Product>
     // end::entitygraph[]
 

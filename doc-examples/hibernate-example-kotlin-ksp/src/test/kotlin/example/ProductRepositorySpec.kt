@@ -40,6 +40,13 @@ internal class ProductRepositorySpec {
     }
 
     @Test
+    fun testEntityGraph() {
+        val list = productRepository.findAll()
+        assertTrue(list.isNotEmpty())
+        assertTrue(list.all { it.manufacturer.name == "Apple" })
+    }
+
+    @Test
     @Throws(Exception::class)
     fun testAsync() {
         // tag::async[]

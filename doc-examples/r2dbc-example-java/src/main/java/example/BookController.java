@@ -5,6 +5,7 @@ import io.micronaut.http.annotation.*;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
+import jakarta.transaction.Transactional;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 
@@ -18,6 +19,7 @@ public class BookController {
 
      // tag::create[]
     @Post("/")
+    @Transactional
     Mono<Book> create(@Valid Book book) {
         return Mono.from(bookRepository.save(book));
     }
@@ -38,6 +40,7 @@ public class BookController {
     // tag::update[]
     @Put("/{id}")
     Mono<Book> update(@NotNull Long id, @Valid Book book) {
+        book.setId(id);
         return Mono.from(bookRepository.update(book));
     }
     // end::update[]

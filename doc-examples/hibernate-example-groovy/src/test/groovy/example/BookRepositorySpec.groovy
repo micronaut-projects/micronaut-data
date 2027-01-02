@@ -118,6 +118,31 @@ class BookRepositorySpec extends Specification {
         page.getTotalSize() == 4
     }
 
+    void "test custom update queries"() {
+        given:
+        List<Long> ids = ["One", "Two", "Three"].collect { bookRepository.save(new Book(it, 100)).id }
+
+        when:
+        bookRepository.updateOne(new Book(id: ids[0], title: "First"))
+        bookRepository.updateMany([new Book(id: ids[1], title: "Second"), new Book(id: ids[2], title: "Third")])
+
+        then:
+        ["First", "Second", "Third"].collect { bookRepository.listBooks(it).id } == ids.collect { [it] }
+    }
+
+    void "test native query"() {
+        given:
+        bookRepository.insertMany([new Book("Pet Cemetery", 400)] + (1..6).collect { new Book("The Stand $it", 1000) })
+
+        when:
+        List<Book> books = bookRepository.findNativeBooks("The%")
+
+        then:
+        books.size() == 5
+        books.every { it.title.startsWith("The") }
+        bookRepository.findNativeBooks("Pet%").title == ["Pet Cemetery"]
+    }
+
     void "test DTO"() {
         when:"A DTO object is queried for"
         bookRepository.save(new Book("The Shining", 400))

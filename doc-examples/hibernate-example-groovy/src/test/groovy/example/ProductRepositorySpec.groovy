@@ -40,6 +40,15 @@ class ProductRepositorySpec extends Specification {
         }
     }
 
+    void "test entity graph"() {
+        when:
+        List<Product> list = productRepository.findAll()
+
+        then:
+        !list.empty
+        list.every { it.manufacturer.name == "Apple" }
+    }
+
     void "test async"() throws Exception {
         // tag::async[]
         when:"A result is retrieved using async composition"

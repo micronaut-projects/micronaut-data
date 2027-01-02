@@ -67,6 +67,21 @@ class BookRepositorySpec extends Specification {
         bookRepository.deleteAll()
     }
 
+    void 'test custom aggregate'() {
+        given:
+        bookRepository.saveAll([new Book("The Stand", 1000), new Book("Carrie", 200), new Book("The Shining", 400)])
+
+        when:
+        List<BookDTO> books = bookRepository.customAggregate("^The")
+
+        then:
+        books.title == ["The Shining", "The Stand"]
+        books.pages == [400, 1000]
+
+        cleanup:
+        bookRepository.deleteAll()
+    }
+
     void 'test custom update'() {
         given:
         bookRepository.saveAll([new Book("The Stand", 1000), new Book("Carrie", 200)])

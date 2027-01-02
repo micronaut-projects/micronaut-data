@@ -31,7 +31,7 @@ class ProductRepository(CrudRepository[Product, int]):
     # end::join[]
 
     # tag::entitygraph[]
-    @EntityGraph(attributePaths=["manufacturer", "title"])  # <1>
+    @EntityGraph(attributePaths=["manufacturer", "name"])  # <1>
     def findAll(self) -> list[Product]: ...
     # end::entitygraph[]
 

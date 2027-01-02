@@ -1,5 +1,5 @@
 from jakarta.inject import Singleton
-from java.sql import Connection
+from java.sql import Connection, Statement
 from micronaut.transaction import TransactionOperations
 
 from example.Manufacturer import Manufacturer
@@ -20,11 +20,18 @@ class ProductManager:
     def save(self, name: str, manufacturer: Manufacturer) -> Product:
         def insert(status):  # <2>
             product = Product(name, manufacturer)
-            ps = self.connection.prepareStatement("insert into product (name, manufacturer_id) values (?, ?)")
+            sql = "insert into product (name, manufacturer_id) values (?, ?)"
+            ps = self.connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)
             try:
                 ps.setString(1, name)
                 ps.setLong(2, manufacturer.id)
                 ps.execute()
+                keys = ps.getGeneratedKeys()
+                try:
+                    keys.next()
+                    product.id = keys.getLong(1)
+                finally:
+                    keys.close()
             finally:
                 ps.close()
             return product

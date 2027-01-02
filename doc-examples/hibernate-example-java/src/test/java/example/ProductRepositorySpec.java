@@ -51,6 +51,13 @@ public abstract class ProductRepositorySpec {
     }
 
     @Test
+    void testEntityGraph() {
+        List<Product> list = productRepository.findAll();
+        Assertions.assertFalse(list.isEmpty());
+        Assertions.assertTrue(list.stream().allMatch(p -> p.getManufacturer().getName().equals("Apple")));
+    }
+
+    @Test
     void testAsync() throws Exception {
         // tag::async[]
         long total = productRepository.findByNameContains("o")

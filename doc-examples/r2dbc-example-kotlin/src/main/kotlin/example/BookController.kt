@@ -3,13 +3,15 @@ package example
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.annotation.*
 import kotlinx.coroutines.flow.Flow
+import jakarta.transaction.Transactional
 import jakarta.validation.Valid
 
 @Controller("/books")
-class BookController(private val bookRepository: BookRepository) {
+open class BookController(private val bookRepository: BookRepository) {
     // tag::create[]
     @Post("/")
-    suspend fun create(book: @Valid Book): Book {
+    @Transactional
+    open suspend fun create(book: @Valid Book): Book {
         return bookRepository.save(book)
     }
     // end::create[]
@@ -29,6 +31,7 @@ class BookController(private val bookRepository: BookRepository) {
     // tag::update[]
     @Put("/{id}")
     suspend fun update(id: Long, book: @Valid Book): Book {
+        book.id = id
         return bookRepository.update(book)
     }
     // end::update[]

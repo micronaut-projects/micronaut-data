@@ -31,7 +31,7 @@ abstract class ProductRepository implements CrudRepository<Product, Long>, JpaSp
     // end::join[]
 
     // tag::entitygraph[]
-    @EntityGraph(attributePaths = ["manufacturer", "title"]) // <1>
+    @EntityGraph(attributePaths = ["manufacturer", "name"]) // <1>
     abstract List<Product> findAll()
     // end::entitygraph[]
 

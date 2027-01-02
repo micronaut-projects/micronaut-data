@@ -1,5 +1,6 @@
 from typing import Annotated
 
+from jakarta.transaction import Transactional
 from jakarta.validation import Valid
 from jakarta.validation.constraints import NotNull
 from micronaut.http import HttpResponse
@@ -18,6 +19,7 @@ class BookController:
 
     # tag::create[]
     @Post("/")
+    @Transactional
     def create(self, book: Annotated[Book, Valid]) -> Mono[Book]:
         return Mono.from_(self.book_repository.save(book))
     # end::create[]
@@ -35,6 +37,7 @@ class BookController:
     # tag::update[]
     @Put("/{id}")
     def update(self, id: Annotated[int, NotNull], book: Annotated[Book, Valid]) -> Mono[Book]:
+        book.id = id
         return Mono.from_(self.book_repository.update(book))
     # end::update[]
 

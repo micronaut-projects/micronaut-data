@@ -38,6 +38,15 @@ class ProductRepositorySpec extends Specification implements PostgresHibernateRe
         }
     }
 
+    void "test entity graph"() {
+        when:
+        List<Product> list = productRepository.findAll().collectList().block()
+
+        then:
+        !list.empty
+        list.every { it.manufacturer.name == "Apple" }
+    }
+
 //    void "test find case-insensitive"() {
 //        when:
 //        long totalCaseInsensitive = productRepository.findByName("macbook", true, false).size();

@@ -99,8 +99,8 @@ interface BookRepository : CrudRepository<Book, ObjectId> { // <2>
     @MongoFindQuery(filter = "{title:{\$regex: :t}}", sort = "{title: 1}")
     fun customFind(t: String): List<Book>
 
-    @MongoAggregateQuery("[{\$match: {name:{\$regex: :t}}}, {\$sort: {name: 1}}, {\$project: {name: 1}}]")
-    fun customAggregate(t: String): List<Person>
+    @MongoAggregateQuery("[{\$match: {title:{\$regex: :t}}}, {\$sort: {title: 1}}, {\$project: {title: 1, pages: 1}}]")
+    fun customAggregate(t: String): List<BookDTO>
 
     @MongoUpdateQuery(filter = "{title:{\$regex: :t}}", update = "{\$set:{pages: 100}}")
     fun customUpdate(t: String)

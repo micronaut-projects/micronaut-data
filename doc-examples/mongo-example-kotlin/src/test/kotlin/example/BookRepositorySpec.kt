@@ -146,6 +146,13 @@ class BookRepositorySpec : AbstractMongoSpec() {
     }
 
     @Test
+    fun testCustomAggregate() {
+        bookRepository.saveAll(listOf(Book(null, "The Stand", 1000), Book(null, "Carrie", 200), Book(null, "The Shining", 400)))
+
+        assertEquals(listOf(BookDTO("The Shining", 400), BookDTO("The Stand", 1000)), bookRepository.customAggregate("^The"))
+    }
+
+    @Test
     fun testCustomUpdate() {
         bookRepository.saveAll(listOf(Book(null, "The Stand", 1000), Book(null, "Carrie", 200)))
         bookRepository.customUpdate("^The")
