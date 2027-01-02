@@ -71,4 +71,20 @@ abstract sealed class AbstractAsyncInterceptor2<T, R> extends AbstractQueryInter
         return returnType.asArgument().getFirstTypeVariable().orElse(defaultArg);
     }
 
+    /**
+     * Converts the results to the collection that the method declares, such as a set.
+     *
+     * @param context The context
+     * @param results The results
+     * @param <E>     The element type
+     * @return The results in the declared collection
+     */
+    @SuppressWarnings("unchecked")
+    protected final <E> CompletionStage<Iterable<E>> toDeclaredCollection(MethodInvocationContext<?, ?> context,
+                                                                         CompletionStage<? extends Iterable<E>> results) {
+        Argument<?> type = getReturnType(context);
+        return results.thenApply(found -> type.isInstance(found) ? found
+            : (Iterable<E>) operations.getConversionService().convertRequired(found, type));
+    }
+
 }

@@ -8,7 +8,10 @@ import io.micronaut.data.mongodb.annotation.MongoUpdateReturningQuery;
 import com.mongodb.client.model.ReturnDocument;
 
 import jakarta.transaction.Transactional;
+import reactor.core.publisher.Mono;
+
 import java.util.Optional;
+import java.util.concurrent.CompletionStage;
 
 @MongoRepository
 public abstract class MongoBookRepository extends BookRepository {
@@ -25,4 +28,10 @@ public abstract class MongoBookRepository extends BookRepository {
 
     @MongoUpdateReturningQuery(filter = "{_id: {$eq: :id}}", update = "{$inc:{totalPages: 1} }", returnDocument = ReturnDocument.AFTER)
     public abstract Book incrementTotalPagesAfter(String id);
+
+    @MongoUpdateReturningQuery(filter = "{_id: {$eq: :id}}", update = "{$inc:{totalPages: 1} }", returnDocument = ReturnDocument.AFTER)
+    public abstract CompletionStage<Book> incrementTotalPagesAsync(String id);
+
+    @MongoUpdateReturningQuery(filter = "{_id: {$eq: :id}}", update = "{$inc:{totalPages: 1} }", returnDocument = ReturnDocument.AFTER)
+    public abstract Mono<Book> incrementTotalPagesReactive(String id);
 }
