@@ -175,6 +175,9 @@ Sparse storage describes the database representation, while the Java response ty
 
 snippet::example.DocumentEmbeddingService[project-base="doc-examples/jdbc-vector-example", source="main", tags="create_vector"]
 
+[.lang-typescript]
+NOTE: Create a vector with the class of the type you want, such as `new DoubleVector([...])` or `new FloatVector([...])`. TypeScript has one type of number, so the values alone would decide which overload `Vector.of` calls: `Vector.of(1, 0, 0)` creates a `ByteVector`.
+
 == DDL generation and dimensions
 
 Micronaut Data determines vector dimensions from `@VectorStorage(length = N)`, or from `@jakarta.persistence.Column(length = N)` when `@VectorStorage` does not define a length:

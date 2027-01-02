@@ -64,6 +64,15 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,typescript]
+----
+@Repository
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    // repository methods
+}
+----
+
 [source.multi-language-sample,scala]
 ----
 @Repository
@@ -73,6 +82,9 @@ trait UserRepository {
 ----
 
 NOTE: The default implementation is for JPA, add `@JdbcRepository`, `@MongoRepository` etc. for correct implementation
+
+[.lang-typescript]
+NOTE: The methods of the Jakarta Data interfaces `BasicRepository` and `CrudRepository` block the thread, which in TypeScript is the event loop. Declare the methods you need in the repository instead, with a `Promise` as the result.
 
 === @OrderBy
 Specifies the ordering of query results. The annotation is repeatable; each occurrence adds one sort criterion, applied in the order declared.
@@ -107,6 +119,19 @@ interface UserRepository {
     @OrderBy("lastName")
     @OrderBy("firstName")
     List<User> findAll()
+}
+----
+
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    @Find
+    @OrderBy("lastName")
+    @OrderBy("firstName")
+    findAll(): Promise<User[]> {
+        return provided();
+    }
 }
 ----
 
@@ -154,6 +179,17 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    @Find
+    byEmail(@By("email") email: string): Promise<User[]> {
+        return provided();
+    }
+}
+----
+
 [source.multi-language-sample,scala]
 ----
 @Repository
@@ -191,6 +227,17 @@ interface UserRepository {
 interface UserRepository {
     @Query("SELECT u FROM User u WHERE u.status = :status")
     List<User> findByCustomQuery(String status)
+}
+----
+
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    @Query("SELECT u FROM User u WHERE u.status = :status")
+    findByCustomQuery(status: string): Promise<User[]> {
+        return provided();
+    }
 }
 ----
 
@@ -233,6 +280,17 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    @Save
+    save(user: User): Promise<User> {
+        return provided();
+    }
+}
+----
+
 [source.multi-language-sample,scala]
 ----
 @Repository
@@ -269,6 +327,17 @@ interface UserRepository {
 interface UserRepository {
     @Update
     User update(User user)
+}
+----
+
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    @Update
+    update(user: User): Promise<User> {
+        return provided();
+    }
 }
 ----
 
@@ -311,6 +380,17 @@ interface UserRepository {
 }
 ----
 
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    @Insert
+    insert(user: User): Promise<User> {
+        return provided();
+    }
+}
+----
+
 [source.multi-language-sample,scala]
 ----
 @Repository
@@ -347,6 +427,17 @@ interface UserRepository {
 interface UserRepository {
     @Delete
     void delete(User user)
+}
+----
+
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    @Delete
+    delete(user: User): Promise<void> {
+        return provided();
+    }
 }
 ----
 
@@ -388,6 +479,17 @@ interface UserRepository {
 interface UserRepository {
     @Query("SELECT u FROM User u WHERE u.department = :dept")
     List<User> findByDepartment(@Param("dept") String department)
+}
+----
+
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    @Query("SELECT u FROM User u WHERE u.department = :dept")
+    findByDepartment(@Param("dept") department: string): Promise<User[]> {
+        return provided();
+    }
 }
 ----
 
@@ -437,6 +539,18 @@ interface UserRepository {
 // usage
 userRepository.findByLastName("Smith", Limit.of(10))
 userRepository.findByLastName("Smith", Limit.range(21, 30))
+----
+
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    abstract findByLastName(lastName: string, limit: Limit): Promise<User[]>;
+}
+
+// usage
+await userRepository.findByLastName("Smith", Limit.of(10));
+await userRepository.findByLastName("Smith", Limit.range(21, 30));
 ----
 
 [source.multi-language-sample,scala]
@@ -512,6 +626,26 @@ interface UserRepository {
 
     // Delete methods
     void deleteByLastName(String lastName)
+}
+----
+
+[source.multi-language-sample,typescript]
+----
+@JdbcRepository({ dialect: Dialect.H2 })
+export abstract class UserRepository {
+    // Derived finder methods
+    abstract findByLastName(lastName: string): Promise<User[]>;
+    abstract findByEmail(email: string): Promise<User | null>;
+    abstract findByAgeGreaterThan(age: int): Promise<User[]>;
+
+    // Count methods
+    abstract countByStatus(status: string): Promise<long>;
+
+    // Existence checks
+    abstract existsByEmail(email: string): Promise<boolean>;
+
+    // Delete methods
+    abstract deleteByLastName(lastName: string): Promise<void>;
 }
 ----
 
