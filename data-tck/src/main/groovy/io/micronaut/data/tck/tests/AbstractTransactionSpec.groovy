@@ -80,6 +80,10 @@ abstract class AbstractTransactionSpec extends Specification implements TestProp
         return true
     }
 
+    boolean supportsNestedTxInConnection() {
+        return true
+    }
+
     boolean cannotInsertInReadOnlyTx(Exception e) {
         return false
     }
@@ -89,14 +93,13 @@ abstract class AbstractTransactionSpec extends Specification implements TestProp
     }
 
     void "connectable with nested transaction"() {
-        try {
-            when:
-                bookService.bookAddedInConnectableNestedTransaction()
-            then:
-                bookService.countBooksTransactional() == 1
-        } catch (NoClassDefFoundError e) {
-            // Avoid Spring Integration failing with Hibernate 6
+        if (!supportsNestedTxInConnection()) {
+            return
         }
+        when:
+            bookService.bookAddedInConnectableNestedTransaction()
+        then:
+            bookService.countBooksTransactional() == 1
     }
 
     void "custom name transaction"() {
