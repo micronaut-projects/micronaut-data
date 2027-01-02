@@ -42,14 +42,13 @@ public final class DefaultDeleteReturningManyReactiveInterceptor extends Abstrac
     @Override
     protected Publisher<?> interceptPublisher(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         PreparedQuery<?, Object> preparedQuery = prepareQuery(methodKey, context);
-        Class<?> rootEntityType = preparedQuery.getRootEntity();
-        Class<?> resultType = preparedQuery.getResultType();
-
-        if (resultType == rootEntityType) {
-            Optional<Object> deleteEntity = findEntityParameter(context, Object.class);
+        if (preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+            // a query of the method's own can be about more rows than that of the entity
+            Optional<Object> deleteEntity = isGeneratedForEntity(preparedQuery) ? findEntityParameter(context, Object.class) : Optional.empty();
             if (deleteEntity.isPresent()) {
                 return reactiveOperations.deleteReturning(getDeleteReturningOperation(context, deleteEntity.get()));
             }
+            // several entities are bound one by one, whoever wrote the query
             Optional<Iterable<Object>> deleteEntities = findEntitiesParameter(context, Object.class);
             if (deleteEntities.isPresent()) {
                 return reactiveOperations.deleteAllReturning(getDeleteReturningBatchOperation(context, deleteEntities.get()));

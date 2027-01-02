@@ -402,6 +402,18 @@ public abstract class AbstractQueryInterceptor<T, R> implements DataInterceptor<
     }
 
     /**
+     * Whether a query was generated and returns entities. Such a query of a method with an entity is about the row of
+     * that entity, while one that the user wrote can be about any number of rows.
+     *
+     * @param preparedQuery The query
+     * @return true if it was generated and returns entities
+     * @since 5.3.0
+     */
+    protected final boolean isGeneratedForEntity(PreparedQuery<?, ?> preparedQuery) {
+        return !preparedQuery.isRawQuery() && preparedQuery.getResultType() == preparedQuery.getRootEntity();
+    }
+
+    /**
      * Find an entity parameter value in role.
      *
      * @param context The context
