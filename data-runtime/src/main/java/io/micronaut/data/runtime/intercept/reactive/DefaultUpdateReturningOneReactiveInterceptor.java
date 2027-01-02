@@ -20,11 +20,14 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.intercept.RepositoryMethodKey;
 import io.micronaut.data.intercept.reactive.UpdateReturningOneReactiveInterceptor;
 import io.micronaut.data.model.runtime.PreparedQuery;
+import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
 import org.jspecify.annotations.NonNull;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+
+import java.util.Optional;
 
 /**
  * Default implementation of {@link UpdateReturningOneReactiveInterceptor}.
@@ -42,6 +45,13 @@ public final class DefaultUpdateReturningOneReactiveInterceptor extends Abstract
     @Override
     protected Publisher<?> interceptPublisher(RepositoryMethodKey methodKey, MethodInvocationContext<Object, Object> context) {
         PreparedQuery<?, Object> preparedQuery = prepareQuery(methodKey, context);
+        if (operations instanceof DeleteReturningRepositoryOperations && isGeneratedForEntity(preparedQuery)) {
+            // the entity is updated as one, so that its listeners are called
+            Optional<Object> entity = findEntityParameter(context, Object.class);
+            if (entity.isPresent()) {
+                return reactiveOperations.update(getUpdateOperation(context, entity.get()));
+            }
+        }
         return Flux.from(reactiveOperations.execute(preparedQuery)).collectList().flatMap(results -> {
             if (results.isEmpty()) {
                 return Mono.empty();

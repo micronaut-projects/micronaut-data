@@ -20,8 +20,13 @@ import io.micronaut.core.annotation.Internal;
 import io.micronaut.data.intercept.RepositoryMethodKey;
 import io.micronaut.data.intercept.async.DeleteReturningOneAsyncInterceptor;
 import io.micronaut.data.model.runtime.PreparedQuery;
+import io.micronaut.data.operations.DeleteReturningRepositoryOperations;
 import io.micronaut.data.operations.RepositoryOperations;
+import io.micronaut.data.operations.async.DeleteReturningAsyncRepositoryOperations;
+import org.jspecify.annotations.Nullable;
 
+import java.util.Iterator;
+import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 
 /**
@@ -47,11 +52,28 @@ public final class DefaultDeleteReturningOneAsyncInterceptor<T, R> extends Abstr
     @Override
     public CompletionStage<R> intercept(RepositoryMethodKey methodKey, MethodInvocationContext<T, CompletionStage<R>> context) {
         PreparedQuery<?, R> preparedQuery = prepareQuery(methodKey, context);
-        return asyncDatastoreOperations.execute(preparedQuery).thenApply(ts -> {
-            if (ts.isEmpty()) {
-                return null;
+        if (operations instanceof DeleteReturningRepositoryOperations
+            && asyncDatastoreOperations instanceof DeleteReturningAsyncRepositoryOperations deleteReturningOperations
+            && preparedQuery.getResultType() == preparedQuery.getRootEntity()) {
+            // the entity is deleted as one, so that its listeners are called, unless the method has a query of its own,
+            // which can be about more rows than that of the entity
+            Optional<Object> entity = isGeneratedForEntity(preparedQuery) ? findEntityParameter(context, Object.class) : Optional.empty();
+            if (entity.isPresent()) {
+                return deleteReturningOperations.deleteReturning(getDeleteReturningOperation(context, entity.get()));
             }
-            return ts.iterator().next();
-        });
+            // several entities are bound one by one, whoever wrote the query
+            Optional<Iterable<Object>> entities = findEntitiesParameter(context, Object.class);
+            if (entities.isPresent()) {
+                return deleteReturningOperations.<Object, R>deleteAllReturning(getDeleteReturningBatchOperation(context, entities.get()))
+                    .thenApply(DefaultDeleteReturningOneAsyncInterceptor::first);
+            }
+        }
+        return asyncDatastoreOperations.execute(preparedQuery).thenApply(DefaultDeleteReturningOneAsyncInterceptor::first);
+    }
+
+    @Nullable
+    private static <E> E first(Iterable<? extends E> results) {
+        Iterator<? extends E> iterator = results.iterator();
+        return iterator.hasNext() ? iterator.next() : null;
     }
 }

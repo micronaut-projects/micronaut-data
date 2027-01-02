@@ -1212,4 +1212,30 @@ class MongoDocumentRepositorySpec extends AbstractDocumentRepositorySpec impleme
             mongoBookRepository.findById(saved.id).get().totalPages == 101
     }
 
+    void "test mongo update query increment totalPages returning book later"() {
+        if (this instanceof io.micronaut.data.document.mongodb.reactive.MongoSelectReactiveDriver) {
+            return
+        }
+        given:
+            def book = new Book()
+            book.title = "Increment Test Later"
+            book.totalPages = 100
+            def saved = mongoBookRepository.save(book)
+
+        when:
+            def async = mongoBookRepository.incrementTotalPagesAsync(saved.id).toCompletableFuture().get()
+
+        then:
+            async.id == saved.id
+            async.totalPages == 101
+
+        when:
+            def reactive = mongoBookRepository.incrementTotalPagesReactive(saved.id).block()
+
+        then:
+            reactive.id == saved.id
+            reactive.totalPages == 102
+            mongoBookRepository.findById(saved.id).get().totalPages == 102
+    }
+
 }

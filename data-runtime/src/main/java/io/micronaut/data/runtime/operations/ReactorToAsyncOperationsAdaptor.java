@@ -22,6 +22,8 @@ import io.micronaut.core.propagation.PropagatedContext;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.runtime.DeleteBatchOperation;
 import io.micronaut.data.model.runtime.DeleteOperation;
+import io.micronaut.data.model.runtime.DeleteReturningBatchOperation;
+import io.micronaut.data.model.runtime.DeleteReturningOperation;
 import io.micronaut.data.model.runtime.InsertBatchOperation;
 import io.micronaut.data.model.runtime.InsertOperation;
 import io.micronaut.data.model.runtime.PagedQuery;
@@ -29,6 +31,7 @@ import io.micronaut.data.model.runtime.PreparedQuery;
 import io.micronaut.data.model.runtime.UpdateBatchOperation;
 import io.micronaut.data.model.runtime.UpdateOperation;
 import io.micronaut.data.operations.async.AsyncRepositoryOperations;
+import io.micronaut.data.operations.async.DeleteReturningAsyncRepositoryOperations;
 import io.micronaut.data.operations.reactive.ReactorReactiveRepositoryOperations;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -44,7 +47,7 @@ import java.util.concurrent.Executor;
  * @since 3.5.0
  */
 @Experimental
-public final class ReactorToAsyncOperationsAdaptor implements AsyncRepositoryOperations {
+public final class ReactorToAsyncOperationsAdaptor implements DeleteReturningAsyncRepositoryOperations {
 
     private final ReactorReactiveRepositoryOperations reactiveOperations;
     private final Executor executor;
@@ -146,6 +149,16 @@ public final class ReactorToAsyncOperationsAdaptor implements AsyncRepositoryOpe
     @Override
     public <R> CompletionStage<List<R>> execute(PreparedQuery<?, R> preparedQuery) {
         return toCompletionStage(reactiveOperations.execute(preparedQuery).collectList());
+    }
+
+    @Override
+    public <E, R> CompletionStage<R> deleteReturning(DeleteReturningOperation<E, R> operation) {
+        return toCompletionStage(Mono.from(reactiveOperations.deleteReturning(operation)));
+    }
+
+    @Override
+    public <E, R> CompletionStage<List<R>> deleteAllReturning(DeleteReturningBatchOperation<E, R> operation) {
+        return toCompletionStage(Flux.from(reactiveOperations.deleteAllReturning(operation)).collectList());
     }
 
     @NonNull
