@@ -433,7 +433,7 @@ abstract class AbstractHibernateQuerySpec extends AbstractQuerySpec {
         then:
         cnt == 3
         cntDistinct <= cnt
-        cntDistinctName <= cntDistinctName
+        cntDistinctName == 2
 
         when:
         entityWithIdClassRepository.delete(e)

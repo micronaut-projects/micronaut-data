@@ -3309,7 +3309,7 @@ abstract class AbstractRepositorySpec extends Specification {
         then:
         cnt == 3
         cntDistinct <= cnt
-        cntDistinctName <= cntDistinctName
+        cntDistinctName == 2
 
         when:
         entityWithIdClassRepository.delete(e)
@@ -3372,7 +3372,7 @@ abstract class AbstractRepositorySpec extends Specification {
         then:
         cnt == 3
         cntDistinct <= cnt
-        cntDistinctName <= cntDistinctName
+        cntDistinctName == 2
 
         when:
         entityWithIdClass2Repository.delete(e)
