@@ -76,6 +76,9 @@ dependency:io.micronaut.data:micronaut-data-document-processor[scope="annotation
 
 NOTE: For Kotlin, add the `micronaut-data-document-processor` dependency in https://docs.micronaut.io/latest/guide/#kaptOrKsp[kapt or ksp scope], and for Groovy add `micronaut-data-document-processor` in compileOnly scope.
 
+[.lang-typescript]
+NOTE: For TypeScript, put `micronaut-data-document-processor` on the classpath of the TypeScript compile tool instead, see https://docs.micronaut.io/latest/guide/#tsBuilding[Building an Application].
+
 [.multi-language-text.lang-scala]
 NOTE: For Scala, add `micronaut-data-document-processor` in `compileOnly` scope. The Micronaut compiler plugin finds processors on the compile classpath, not on an annotation processor path. It also needs `io.micronaut.sourcegen:micronaut-sourcegen-generator` in `compileOnly` scope, because the serialization processor that it brings in loads this module.
 

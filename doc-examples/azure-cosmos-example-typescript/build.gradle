@@ -1,0 +1,13 @@
+plugins {
+    id "io.micronaut.build.internal.data-typescript-example"
+}
+
+dependencies {
+    typescriptCompiler projects.micronautDataDocumentProcessor
+
+    implementation projects.micronautDataAzureCosmos
+    implementation(mnSql.jakarta.persistence.api)
+
+    testImplementation(platform(mnTestResources.boms.testcontainers))
+    testImplementation libs.testcontainers.azure
+}

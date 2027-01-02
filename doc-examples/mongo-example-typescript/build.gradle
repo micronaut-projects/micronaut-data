@@ -1,0 +1,23 @@
+import io.micronaut.testresources.buildtools.KnownModules
+
+plugins {
+    id "io.micronaut.build.internal.data-typescript-example"
+    id "io.micronaut.test-resources"
+}
+
+micronaut {
+    testResources {
+        inferClasspath = false
+        additionalModules.add(KnownModules.MONGODB)
+        clientTimeout = 300
+        version = libs.versions.micronaut.testresources.get()
+    }
+}
+
+dependencies {
+    typescriptCompiler projects.micronautDataDocumentProcessor
+
+    implementation projects.micronautDataMongodb
+    implementation mnMongo.mongo.driver
+    implementation(mnSql.jakarta.persistence.api)
+}
